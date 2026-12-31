@@ -184,13 +184,13 @@ TEST_CASE("a point in a wall, off the map or over nothing is said at the point, 
 
 TEST_CASE("one that has no route is left alone: another kind, one whose record has none, and what cannot be read as one") {
     const std::string wrong = R"("trip": {"stops": [{"where": [3, 1]}], "turns": "back"})";
-    const Session session = Harbor("routes-none", {Ferry(701, "[1, 1, 3]", {}, "raft.json"), Ferry(702, "[1, 1, 6]", wrong), Ferry(703, "[1, 1, 9]", R"("trip": 5)"), Ferry(704, "[1, 1, 12]"),
+    const Session session = Harbor("routes-none", {Ferry(701, "[1, 1, 3]", {}, "raft"), Ferry(702, "[1, 1, 6]", wrong), Ferry(703, "[1, 1, 9]", R"("trip": 5)"), Ferry(704, "[1, 1, 12]"),
                                                    R"({"id": 1, "set": "doors", "data": {"hinge": [2, 1, 9], "yaw": 0, "width": 1, "height": 2.1, "thickness": 0.1, "swing": 1, "open": false, "color": [1, 1, 1]}})"});
     // The records are read by who has them open: here only what the boats say of themselves.
     Project project = session.level.Game();
     const auto slow = Need(Json::Parse(R"({"rig": {"sails": true, "reach": 1.5}})"));
     const auto raft = Need(Json::Parse("{}"));
-    project.recordAt = [&](const std::string&, bool, const std::string_view value) { return std::optional(*(value == "raft.json" ? raft : slow).Root().AsObject()); };
+    project.recordAt = [&](const std::string&, bool, const std::string_view value) { return std::optional(*(value == "raft" ? raft : slow).Root().AsObject()); };
     const Scene& scene = session.level.Objects();
     for (const std::uint64_t id : {701, 702, 703, 1}) {
         CAPTURE(id);
@@ -235,7 +235,7 @@ TEST_CASE("a route whose points are in the thing itself has beside them what the
 TEST_CASE("a route names fields that are there and can be it; with one of a type the editor does not know the kind has none") {
     const auto with = [](const std::string& from, const std::string& to) {
         const std::string whole = R"({"schema": "gyo.game_description", "version": 1, "product": "other", "title": "Other", "content": "c", "maps": "m.json",
-            "player": {"file": "p.json", "height": "h", "radius": "r"}, "lists": {}, "placeable": [)" + kFerryKind + "], " + kBoatRecords + "}";
+            "player": {"file": "p.json", "height": "h", "radius": "r"}, "lists": {)" + kBoatList + R"(}, "placeable": [)" + kFerryKind + "], " + kBoatRecords + "}";
         std::string text = whole;
         REQUIRE(text.find(from) != std::string::npos);
         return ParseDescription(text.replace(text.rfind(from), from.size(), to));

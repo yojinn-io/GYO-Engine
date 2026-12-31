@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 技能系統與冷卻：研究（`v8-arch-gyo2-skill-research`）
 
 研究卡，2026-11-27。只研究、只改文件；交出決策點，不寫程式。使用者的決定由主會話記錄（HANDOFF），本文件不寫「使用者的決定」一節。

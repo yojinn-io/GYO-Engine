@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 研究：突變量過大怎麼處理（`v8-arch-gyo2-mutation-volume`）
 
 更新：2026-12-19（修訂 0）。研究卡由 GYO2 主會話（架構師）開出，和「任務卡」harness 調整（PR #528）一起做。**本卡只研究：不改工具、不改規則檔、不改 #528 的檔案。** 結論要併進 #528 的方案，由 harness 卡改它自己的方案檔。

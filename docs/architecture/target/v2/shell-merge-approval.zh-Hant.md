@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 合併前核准：命令層 `shell` 與兩個工具的操作表（`v8-arch-gyo2-shell`）
 
 更新：2026-12-12。**狀態：等合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#497](https://github.com/yojinn-io/GYO-Engine/pull/497)（draft，base `gyo2`）。宣告：[shell-declaration.zh-Hant.md](shell-declaration.zh-Hant.md) 修訂 3（R1～R22）。Module 頁：[shell.zh-Hant.md](shell.zh-Hant.md)。dev_log：[2026_12_11_gyo2_shell_module.zh-Hant.md](../../../dev_logs/2026_12_11_gyo2_shell_module.zh-Hant.md)、[2026_12_12_gyo2_shell_tools.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_shell_tools.zh-Hant.md)。

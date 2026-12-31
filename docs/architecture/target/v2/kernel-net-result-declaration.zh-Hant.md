@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：Kernel 同步點照淨結果套用（`v8-arch-gyo2-kernel-net-result`）
 
 **修訂 1**（2026-12-11；修訂 0 的敵對式檢查的處理在第 13 節，主會話補充的〈後續小事〉三列在第 9.1 節）。Owner：「任務卡」Kernel 同步點淨結果（GYO2 重建主會話 `local_cb825af5` 開出，回報主會話）。分支 `claude/gyo2-kernel-net-result-449edd`，draft PR 開向 `gyo2`；宣告與之後的實作同一條功能線、同一張 PR。

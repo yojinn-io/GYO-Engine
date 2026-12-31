@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 合併前核准：AssetBuilder AB-core（`v8-arch-gyo2-asset-builder`）
 
 更新：2026-12-13。**狀態：等使用者合併前核准（P7＝A 的修訂 5 已完成：L1 三平台過、Linux 相關突變 137／137）。合併要使用者另外說「合併」。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#508](https://github.com/yojinn-io/GYO-Engine/pull/508)（開向 `gyo2`）。宣告：[asset-builder-declaration.zh-Hant.md](asset-builder-declaration.zh-Hant.md) 修訂 1（2026-12-12 動工前核准）＋修訂 2（第 15 節）＋修訂 3（第 16 節）＋修訂 4（第 17 節）。架構頁：[asset-builder.zh-Hant.md](asset-builder.zh-Hant.md)。dev_log：[2026_12_12_gyo2_asset_builder.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_asset_builder.zh-Hant.md)。

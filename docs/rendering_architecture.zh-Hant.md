@@ -1,3 +1,4 @@
+<!-- batch: old-rendering_architecture -->
 # GYO 渲染架構與跨平台建置
 
 [日本語](rendering_architecture.ja.md) · [整體架構](architecture.md)
