@@ -2317,18 +2317,18 @@ TEST_CASE("a link is pulled from the dot of what is chosen to one that is lit, a
 }
 
 TEST_CASE("an arrow is taken where a line goes over it") {
-    const auto root = MakeDoors("window-link-under-arrow", {{2, R"("on": {"opened": [{"target": 1, "action": "open"}]})"}});
+    const auto root = MakeDoors("window-link-under-arrow", {{803, R"("on": {"used": [{"target": 1, "action": "open"}]})"}});
     User user(root, ProjectFolder(root));
     user.Settle();
     LookDown(user);
-    user.Map().Choose({2});
+    user.Map().Choose({803});
     user.Settle();
-    MoveAt(user, OnLine(Gui::color::kGreen, {4, 1, 4.5F}, user));
+    MoveAt(user, OnLine(Gui::color::kGreen, {3, 2.6F, 6}, user)); // it begins over a low thing's name, where the arrow up is
     user.Press(MouseButton::Left);
     user.MoveBy(0, -60);
     user.Release(MouseButton::Left);
-    CHECK(PlaceOf(user, 2).at[2] > 3);
-    CHECK(user.Map().Chosen() == Ids{2});
+    CHECK(PlaceOf(user, 803).at[1] > 1);
+    CHECK(user.Map().Chosen() == Ids{803});
 }
 
 TEST_CASE("before it is made one is told what else a link does: whom it joins, what it takes away") {
