@@ -750,7 +750,7 @@ TEST_CASE("client: inventory: the shipped lines name every slot of the game; a s
     PW::GameContent one = *object_fps_pvp::test::ShippedContent();
     std::erase_if(one.items, [](const auto& item) { return item.id != "pack_basic"; });
     const std::vector<std::string> left = PC::LeftOutSlotLines(one, present::UiLines{});
-    CHECK_MESSAGE(left.size() == 27U, "[pvp-i4u-slot-left-out] the character's 9 and the backpack's 18, each once: " << left.size());
+    CHECK_MESSAGE(left.size() == 28U, "[pvp-i4u-slot-left-out] the character's 10 and the backpack's 18, each once: " << left.size());
     CHECK_MESSAGE(left.front() == "the line slot.primary (the slot's name does not show)", "[pvp-i4u-slot-left-out] " << left.front());
     // Of the places: the pockets that the grid has no cell for.
     present::InventoryLayout layout = ShippedLayout();

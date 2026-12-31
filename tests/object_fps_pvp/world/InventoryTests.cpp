@@ -144,7 +144,7 @@ std::size_t ItemsHeldBy(K::World& world, const K::EntityId holder) {
 const std::string kShippedSlots =
     R"("equipment_slots": [{"name": "primary", "kind": "weapon"}, {"name": "secondary", "kind": "weapon"},)"
     R"( {"name": "pocket_1", "kind": "pocket"}, {"name": "pocket_2", "kind": "pocket"}, {"name": "pocket_3", "kind": "pocket"},)"
-    R"( {"name": "pocket_4", "kind": "pocket"}, {"name": "backpack", "kind": "backpack"}])";
+    R"( {"name": "pocket_4", "kind": "pocket"}, {"name": "backpack", "kind": "backpack"}, {"name": "quick", "kind": "quick"}])";
 // A character's health of the shipped four parts, with these permilles (the arm's as shipped).
 std::string HealthOf(const std::string& maximum, const std::string& head, const std::string& body, const std::string& leg) {
     return R"("health": {"maximum_hp": )" + maximum + R"(, "parts": [{"name": "body", "permille": )" + body + R"(, "rank": 2}, {"name": "head", "permille": )" + head +
@@ -427,10 +427,10 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-character-health-slots-refused] " << error << " names " << named);
     }
     // Names of 32 bytes; other health values: read as given, and another character digest. (The shipped items need a
-    // slot of each of their kinds: the guns a weapon one, the backpack a backpack one.)
+    // slot of each of their kinds: the guns a weapon one, the backpack a backpack one, the bandage a quick one.)
     const std::string longest(32, 'n');
     CharacterTail(folder, R"("equipment_slots": [)" + slot("primary", "weapon") + ", " + slot("secondary", "weapon") + ", " + slot(longest, "pocket") + ", " +
-                              slot("backpack", "backpack") + R"(], )" +
+                              slot("backpack", "backpack") + ", " + slot("quick", "quick") + R"(], )" +
                               HealthOf("80", "1500", "900", "600"));
     const auto other = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(other.has_value(), error);
@@ -441,7 +441,7 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
                                                               {.name = "arm", .permille = 1000, .rank = 1}}}),
                   "[pvp-character-health-read]");
     CHECK_MESSAGE(other->characters.Player().equipmentSlots ==
-                      (std::vector<sim::EquipmentSlot>{{"primary", "weapon"}, {"secondary", "weapon"}, {longest, "pocket"}, {"backpack", "backpack"}}),
+                      (std::vector<sim::EquipmentSlot>{{"primary", "weapon"}, {"secondary", "weapon"}, {longest, "pocket"}, {"backpack", "backpack"}, {"quick", "quick"}}),
                   "[pvp-character-slots-read]");
     CHECK(other->characterDigest != ShippedContent()->characterDigest);
 }

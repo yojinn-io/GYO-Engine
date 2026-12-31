@@ -6478,6 +6478,8 @@ std::string CarriedRows(const std::string& primary, const std::string& pocket1, 
     return "[武器 1|" + primary + "][武器 2|][バックパック|" + backpack + "][所持品 1|" + pocket1 + "][所持品 2|" + pocket2 + "][所持品 3|" + pocket3 +
            "][所持品 4|" + pocket4 + "][所持品 5|][所持品 6|]";
 }
+// After them on the stash's page: the quick slot, nothing in it.
+const std::string kQuickFree = "[クイック|]";
 
 // The pages' lines ("items: ...").
 struct ItemNotes final : LogNotes {
@@ -7073,7 +7075,7 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     const K::EntityId first = 7'300'010;
     const K::EntityId second = 7'300'020;
     const auto theirs = [&] { return RowCentre(setup, "inv_opened_cell", wear - 1); };
-    // After the six pockets, the cell where one's own is worn.
+    // After the six pockets, the cell where one's own is worn (then the quick slot's).
     const auto mine = [&] { return RowCentre(setup, "inv_pocket_cell", 6); };
     const auto said = [&] { return PageBinding<std::string>(setup, "inv_refused").value_or(""); };
     const auto label = [&] { return PageBinding<std::string>(setup, "inv_drag_label").value_or(""); };
@@ -7118,7 +7120,7 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     CHECK_MESSAGE((FramesUntil(setup, [&] { return wornBy(first, own); }) && whole(first, 25)), "[pvp-wear-cell] put on, what is in it with it");
     // One worn: said before it is let go, and after; nothing asked, nothing moved.
     putOn(second, 7);
-    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pocket").ends_with("[バックパック|バックパック]"); }, 400));
+    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pocket").ends_with("[バックパック|バックパック][クイック|]"); }, 400));
     setup.Frames(3);
     CHECK_MESSAGE(heldOver(mine()) == "バックパック → 背負えない", "[pvp-worn-first]");
     CHECK_MESSAGE(FramesUntil(setup, [&] { return said() == "先に自分のバックパックを下ろしてください"; }), "[pvp-worn-first] " << said());
@@ -7131,7 +7133,7 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     // One's own put down from its cell, the other is put on.
     DragFromTo(setup, mine(), OffPage(setup));
     CHECK_MESSAGE((FramesUntil(setup, [&] { return match.Get<PW::OnGround>(first) != nullptr; }) && whole(first, 25)), "[pvp-wear-cell] one's own to the ground, whole");
-    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pocket").ends_with("[バックパック|]"); }, 400));
+    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pocket").ends_with("[バックパック|][クイック|]"); }, 400));
     setup.Frames(3);
     DragFromTo(setup, theirs(), mine());
     CHECK_MESSAGE((FramesUntil(setup, [&] { return wornBy(second, own); }) && whole(second, 7)), "[pvp-wear-cell] then the corpse's put on");
@@ -7143,7 +7145,7 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     DragFromTo(setup, theirs(), OffPage(setup));
     CHECK_MESSAGE((FramesUntil(setup, [&] { return match.Get<PW::OnGround>(third) != nullptr; }) && whole(third, 9) && wornBy(second, own)), "[pvp-corpse-pack-ground] whole");
     // One's own onto the corpse's back, free now.
-    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pocket").ends_with("[バックパック|バックパック]"); }, 400));
+    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pocket").ends_with("[バックパック|バックパック][クイック|]"); }, 400));
     setup.Frames(3);
     DragFromTo(setup, mine(), theirs());
     CHECK_MESSAGE((FramesUntil(setup, [&] { return wornBy(second, corpse); }) && whole(second, 7)), "[pvp-wear-cell] back onto the corpse");
@@ -14850,7 +14852,7 @@ TEST_CASE("client: stash: a carried item dragged to another slot of the worn pac
 TEST_CASE("client: stash: with no pack worn, the pockets put away and take out; the page shows nothing of a pack") {
     StashPageStage stage(StashStart());
     Setup& setup = *stage.setup;
-    CHECK_MESSAGE(OwnRowsOf(setup) == CarriedRows("ネイラー（12）", "釘 ×40"), "[pvp-stash-pockets] " << OwnRowsOf(setup));
+    CHECK_MESSAGE(OwnRowsOf(setup) == CarriedRows("ネイラー（12）", "釘 ×40") + kQuickFree, "[pvp-stash-pockets] " << OwnRowsOf(setup));
     CHECK_MESSAGE((PageBinding<bool>(setup, "inv_no_pack") == false && PageBinding<bool>(setup, "inv_pack_shown") == false), "[pvp-stash-no-pack]");
     PC::PlayerSave expected = StashStart();
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), ElementCentre(setup, "inv_opened_list"));
@@ -14983,7 +14985,7 @@ TEST_CASE("client: stash: a save that does not read: the lists empty, the page s
     REQUIRE(FramesUntil(*stage.setup, [&] { return StashShown(*stage.setup); }, 400));
     CHECK_MESSAGE(FileText(stage.path) == "{ not a save", "[st-page-unreadable] not written");
     CHECK_MESSAGE(!PageBinding<std::string>(*stage.setup, "inv_result").value_or("").empty(), "[st-page-unreadable] the result says why");
-    CHECK_MESSAGE(OwnRowsOf(*stage.setup) == CarriedRows("", ""), "[st-page-unreadable] " << OwnRowsOf(*stage.setup));
+    CHECK_MESSAGE(OwnRowsOf(*stage.setup) == CarriedRows("", "") + kQuickFree, "[st-page-unreadable] " << OwnRowsOf(*stage.setup));
     CHECK_MESSAGE(RowsOf(*stage.setup, "inv_opened").empty(), "[st-page-unreadable] " << RowsOf(*stage.setup, "inv_opened"));
 }
 
@@ -15321,7 +15323,7 @@ TEST_CASE("client: stash: what the merchant gives with no pack worn is in sight 
     turnDown(0.7F);
     stage.World().GetMut<PW::PlayerBody>(stage.own)->feet = kSoloAtStash;
     stage.OpenStash();
-    CHECK_MESSAGE(OwnRowsOf(setup) == CarriedRows("ネイラー（12）", "釘 ×60", "釘 ×60"), "[pvp-stash-merchant] " << OwnRowsOf(setup));
+    CHECK_MESSAGE(OwnRowsOf(setup) == CarriedRows("ネイラー（12）", "釘 ×60", "釘 ×60") + kQuickFree, "[pvp-stash-merchant] " << OwnRowsOf(setup));
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_placed") == true, "[pvp-stash-merchant] the pockets show");
 }
 

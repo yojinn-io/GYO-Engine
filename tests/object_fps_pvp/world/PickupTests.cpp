@@ -356,12 +356,12 @@ TEST_CASE("world: pickups: PlanPickup through a tree: the character's slots firs
     const PW::Item pack{Definition("pack_basic")};
     constexpr std::uint32_t kBackpack = 7;
     constexpr K::EntityId kPack = 200;
-    // The places: the character's nine slots, then the pack's eighteen (one deeper).
+    // The places: the character's ten slots, then the pack's eighteen (one deeper).
     const std::vector<PW::HeldEntry> worn{{kPack, kBackpack, pack, std::nullopt, kWearer}};
     const std::vector<PW::HeldPlace> places = Worn(rules, worn).Places();
-    REQUIRE_MESSAGE(places.size() == 27, "[i4m-places] nine slots, then the pack's eighteen: " << places.size());
-    CHECK_MESSAGE((places[8].holder == kWearer && places[8].slot == 9 && places[8].depth == 0), "[i4m-places] the character's slots first");
-    CHECK_MESSAGE((places[9].holder == kPack && places[9].slot == 1 && places[9].kind == "pack" && places[9].depth == 1),
+    REQUIRE_MESSAGE(places.size() == 28, "[i4m-places] ten slots, then the pack's eighteen: " << places.size());
+    CHECK_MESSAGE((places[9].holder == kWearer && places[9].slot == 10 && places[9].kind == "quick" && places[9].depth == 0), "[i4m-places] the character's slots first");
+    CHECK_MESSAGE((places[10].holder == kPack && places[10].slot == 1 && places[10].kind == "pack" && places[10].depth == 1),
                   "[i4m-places] then the pack's slots, one deeper");
     // Pockets full of other things: the nails go into the pack's first slot.
     std::vector<PW::HeldEntry> held = worn;
