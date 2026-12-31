@@ -248,7 +248,7 @@ TEST_CASE("PvP sound settings leave out a cue or a section the file does not wri
 
 TEST_CASE("PvP sound settings: a character's file says what its monsters sound like, each cue by its place, and what is misspelt is refused") {
     std::string error;
-    const auto settings = ParseSoundSettings(R"({"version": 7, "groups": {"effects": 1}})", error);
+    const auto settings = ParseSoundSettings(R"({"version": 8, "groups": {"effects": 1}})", error);
     REQUIRE_MESSAGE(settings, error);
     // (Of its other members this reader takes its attacks' names, and whether they expose.)
     const auto text = [](const std::string& sounds) {
@@ -293,7 +293,7 @@ TEST_CASE("PvP sound settings: a character's file says what its monsters sound l
 
 TEST_CASE("PvP sound settings: a character whose attacks are no array has no sounds of them") {
     std::string error;
-    const auto settings = ParseSoundSettings(R"({"version": 7, "groups": {"effects": 1}})", error);
+    const auto settings = ParseSoundSettings(R"({"version": 8, "groups": {"effects": 1}})", error);
     REQUIRE_MESSAGE(settings, error);
     CHECK_FALSE_MESSAGE(ParseMonsterCues(R"({"attacks": {"name": "slam"}, "sounds": {"attacks": {"slam": {}}}})", *settings, error), "[boss-sound-attacks]");
     CHECK_MESSAGE(error == "attacks is no array", "[boss-sound-attacks] " << error);
@@ -355,7 +355,7 @@ TEST_CASE("PvP spatial gains are ones the mixer takes, from whichever side a sou
 
 TEST_CASE("PvP sound settings: a character's file says what its moods and its steps sound like, and what is misspelt or out of range is refused") {
     std::string error;
-    const auto settings = ParseSoundSettings(R"({"version": 7, "groups": {"effects": 1}})", error);
+    const auto settings = ParseSoundSettings(R"({"version": 8, "groups": {"effects": 1}})", error);
     REQUIRE_MESSAGE(settings, error);
     const auto text = [](const std::string& sounds) { return R"({"version": 1, "moods": ["calm", "hunt", "wary", "dull"], "sounds": {)" + sounds + "}}"; };
     const std::string cue = R"("clip": "a.clip", "volume": 2, "maximum_distance": 45, "group": "effects")";
