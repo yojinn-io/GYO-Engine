@@ -387,7 +387,7 @@ TEST_CASE("world: check: a monster's spawn whose loot table is wrong waits for i
 TEST_CASE("world: check: a monster's spawn that is wrong says in words what to change, at its field; one that is new is read") {
     const Checked content;
     const auto kind = [](const std::string& more) {
-        return R"({"version": 16, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]},
+        return CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]},
             "remains_seconds": 1, "blocks": {"body": [1, 1, 1]})" + more + "}";
     };
     const std::string hits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
@@ -396,12 +396,13 @@ TEST_CASE("world: check: a monster's spawn that is wrong says in words what to c
     content.folder.Kind("walker", kind(R"(, "movement": {"mode": "walk", "movement_speed": 2, "step_height": 0.5, "turn_degrees_per_second": 240}, "corpse_slots": 1,
         "corpse_name": {"line": "character.walker.corpse_name", "text": "walker"})"), hits);
     content.folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "post", "walker"]})");
-    const auto brain = [](const std::string& id, const std::string& action) {
-        return R"({"version": 1, "id": ")" + id + R"(", "think_seconds": 0.1, "sight": {"metres": 8, "degrees": 120}, "hearing": 0, "states": [{"name": "only", "do": )" + action + "}]}";
+    const auto brain = [](const std::string& id, const std::string& action, const std::string& more = "") {
+        return R"({"version": 2, "id": ")" + id + R"(", "think_seconds": 0.1, "sight": {"metres": 8, "degrees": 120}, "hearing": 0, "states": [{"name": "only", "do": )" + action + more + "}]}";
     };
     content.folder.Write("brains/goes.json", brain("goes", R"({"action": "go", "to": "home"})"));
     content.folder.Write("brains/bites.json", brain("bites", R"({"action": "attack", "attack": "bite"})"));
-    content.folder.Write("brains/brains.json", R"({"version": 1, "brains": ["goes.json", "bites.json"]})");
+    content.folder.Write("brains/sulks.json", brain("sulks", R"({"action": "stand"})", R"(, "mood": "gloomy")"));
+    content.folder.Write("brains/brains.json", R"({"version": 1, "brains": ["goes.json", "bites.json", "sulks.json"]})");
     content.folder.Write("spawns/old.json", R"({"version": 3, "id": "old", "character": "post"})");
     content.folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["old.json"]})");
 
@@ -438,6 +439,7 @@ TEST_CASE("world: check: a monster's spawn that is wrong says in words what to c
     says(fresh("player", ""), "character", "プレイヤー");
     says(fresh("post", R"(, "brain": "goes")"), "brain", "動けない");
     says(fresh("walker", R"(, "brain": "bites")"), "brain", "「bite」");
+    says(fresh("walker", R"(, "brain": "sulks")"), "brain", "「gloomy」");
     says(fresh("post", R"(, "loot": {"table": "gun_kit"})"), "loot", "足もとの地面");
     says(fresh("walker", R"(, "loot": {"table": "gun_kit"})"), "loot.table", "2個出ることがありますが、死体の枠は1個");
     says(fresh("walker", "", "old"), "id", "同じID", {std::string(kScene) + " 702 spawn"});
