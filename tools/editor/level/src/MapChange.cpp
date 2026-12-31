@@ -86,6 +86,8 @@ Result<std::vector<FileStep>> StepsOf(const MapChange& change, const Project& pr
     if (!without) return NotRegistered(without.error());
     const auto with = asset_builder::PlanCatalogEdits(without->planned, change.registrations);
     if (!with) return NotRegistered(with.error());
+    const auto after = asset_builder::PlanCatalogEdits(with->planned, {}, change.outdated);
+    if (!after) return NotRegistered(after.error());
     for (std::size_t at = 0; at < with->registrations.size(); ++at) {
         const auto& before = with->registrations[at].previousPath;
         if (before) return Base::Err(Error::Make(ErrorCode::ChangedOutside, "the id is of another file by now", change.registrations[at].id + " " + *before));
@@ -118,6 +120,8 @@ Result<std::vector<FileStep>> StepsOf(const MapChange& change, const Project& pr
     write(change.files);
     registered(*with);
     write(change.lists);
+    registered(*after);
+    write(change.last);
     return steps;
 }
 

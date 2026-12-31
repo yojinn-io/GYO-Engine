@@ -52,7 +52,9 @@ add_library(gyo_editor_level STATIC
     level/src/Placing.cpp
     level/src/Routes.cpp
     level/src/Scene.cpp
+    level/src/Spawns.cpp
     level/src/Terrain.cpp
+    level/src/TerrainImport.cpp
 )
 target_include_directories(gyo_editor_level
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/include"
@@ -113,6 +115,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
         level/gui/src/Picture.cpp
         level/gui/src/Route.cpp
         level/gui/src/RoutePanel.cpp
+        level/gui/src/TerrainPanel.cpp
         level/gui/src/Wires.cpp)
     target_include_directories(gyo_editor_level_gui
         PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/gui/include"

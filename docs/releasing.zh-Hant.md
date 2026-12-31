@@ -459,7 +459,14 @@ python3 tools/pack_editor.py --tools snapshot/gyo-toolchain-windows-x64.tar.gz \
 
    已經有面的地圖，照 [assets.zh-Hant.md](object_fps_pvp/assets.zh-Hant.md) 第 3.0 節的三步：改 `<地圖>.nav.json` 的 `solids`、`bake-nav`、重新登記。還沒有面的，先在 `maps-src/` 寫一份 `<地圖>.nav.json`，烘好登記後，在地圖檔加上 `nav`。
    不確定有沒有漏時跑 `world: navigation` 的測試：少一塊或多一塊 `solids` 時，它會印出要加或要拿掉的那一行。它只比對已經有面的地圖，所以新的要先烘一次，照它說的補完再烘一次。
-8. 跑遊戲的檢查與測試，照第 10.1 節開 PR。
+8. **`.gox` 每次推之前，先列圖層清單給使用者看，他同意才推。** repo 是公開的，沒勾的圖層也在檔裡，推了就留在歷史裡拿不掉。`maps-src/<地圖>/terrain.gox` 有新增或改過的每一張地圖都跑一次，把印出來的整份給他：
+
+   ```sh
+   gyo_editor level.terrain_layers games/object_fps_pvp <地圖>
+   ```
+
+   清單有每一層的名字、有沒有用、幾個方塊，還有檔裡其他的東西的種類（例：`PREV` 是預覽圖）。它不認得的只印出種類，所以預覽圖與檔裡的文字（本機路徑、帳號）要另外打開看，一起列給他。更新已有的地圖時，只列有變的也可以，但要寫明其他層沒變。
+9. 跑遊戲的檢查與測試，照第 10.1 節開 PR。
 
 ## 11. 產品組裝與驗收（細節）
 

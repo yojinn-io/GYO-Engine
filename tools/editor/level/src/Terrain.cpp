@@ -2,6 +2,8 @@
 
 #include "editor/foundation/Values.hpp"
 
+#include "BakeTerrain.hpp"
+
 #include "engine/voxel_map/VoxelMapLoaders.hpp"
 
 #include "voxel_map_editor/ChunkedMap.hpp"
@@ -25,10 +27,12 @@ std::string NameOf(const std::string& file) {
     return file.substr(from, file.rfind('.') - from);
 }
 
-Result<Terrain> Baked(const NewMap::Terrain& how, const std::string_view map, const Grids::GridDocument& grid) {
+} // namespace
+
+Result<Terrain> BakeTerrain(const NewMap::Terrain& how, const std::string_view map, const Grids::GridDocument& grid) {
     const auto refused = [&](const Grids::Error& error) { return Base::Err(Error::Make(ErrorCode::InvalidFormat, "the ground cannot be baked", Base::CauseDetail(error, map))); };
     std::string source = Grids::WriteGrid(grid);
-    const auto baked = Grids::BakeMap(grid);
+    auto baked = Grids::BakeMap(grid);
     if (!baked) return refused(baked.error());
     auto text = Grids::WriteMap(*baked, Grids::AsBytes(source));
     if (!text) return refused(text.error());
@@ -36,7 +40,8 @@ Result<Terrain> Baked(const NewMap::Terrain& how, const std::string_view map, co
     const std::string folder = WithId(how.folder, map) + "/";
     std::string region = WithId(how.region, map);
     const std::size_t place = region.find(kFilePlace); // there, or the description is not read
-    Terrain terrain{{SourceOf(how, map), std::move(source)}, {}, {}};
+    Terrain terrain{{SourceOf(how, map), std::move(source)}, {}, {}, {std::move(baked->index), {}, {}}};
+    for (auto& [at, chunk] : baked->chunks) terrain.shape.chunks.push_back(std::move(chunk));
     for (Grids::MapRegionText& part : text->regions) {
         std::string id = region;
         id.replace(place, kFilePlace.size(), NameOf(part.file));
@@ -48,8 +53,6 @@ Result<Terrain> Baked(const NewMap::Terrain& how, const std::string_view map, co
     terrain.baked.push_back({index, std::move(text->index)});
     return terrain;
 }
-
-} // namespace
 
 std::string SourceOf(const NewMap::Terrain& how, const std::string_view map) { return WithId(how.source, map) + "/terrain.voxel_grid.json"; }
 
@@ -63,7 +66,7 @@ Result<Terrain> FlatTerrain(const NewMap::Terrain& how, const std::string_view m
     for (std::int32_t z = 0; z < cells(depth); ++z) {
         for (std::int32_t x = 0; x < cells(width); ++x) grid.Set({x, -1, z}, {1, 0});
     }
-    return Baked(how, map, grid);
+    return BakeTerrain(how, map, grid);
 }
 
 } // namespace editor::level

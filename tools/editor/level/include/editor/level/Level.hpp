@@ -92,7 +92,7 @@ public:
     void LinkCopies(std::span<const std::pair<std::uint64_t, std::uint64_t>> copies);
 
     // What the editor itself finds: values the description does not allow (errors), things and points of routes in
-    // walls, over nothing or off the map (warnings).
+    // walls, over nothing or off the map, and places to start at which nobody can stand (warnings).
     [[nodiscard]] Problems Check() const { return Check(Objects()); }
 
     // The last step as it would be written, an open drag left out.

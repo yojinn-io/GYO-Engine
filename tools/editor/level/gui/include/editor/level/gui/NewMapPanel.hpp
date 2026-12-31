@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 // The buttons that change which maps the game has, and what each asks first.
 namespace editor::level::gui {
@@ -13,9 +14,12 @@ class ChangePanel {
 public:
     // How it ended. Why it was not done is said where it was asked for, which opens again if it was closed meanwhile.
     void Refused(Problems why);
-    void Done(Phrase what);
+    void Done(Phrase what, std::vector<Phrase> notes = {});
     // Something else is asked for by now.
-    void Forget() { done_.reset(); }
+    void Forget() {
+        done_.reset();
+        notes_.clear();
+    }
 
 protected:
     // The button, and whether what it asks is open: then what is asked goes between this and End. isAsking: the last is
@@ -25,6 +29,8 @@ protected:
     [[nodiscard]] bool End(const editor::gui::Speech& speech, const char* word, bool isAsking);
     // Below the button, also while nothing is asked.
     void DrawDone(const editor::gui::Speech& speech);
+    // Again, if it was closed meanwhile.
+    void Reopen() { opens_ = true; }
     // This frame: its button was pressed; and what it asked for is done.
     [[nodiscard]] bool IsAfresh() const noexcept { return isAfresh_; }
     [[nodiscard]] bool IsDone() const noexcept { return closes_; }
@@ -32,6 +38,7 @@ protected:
 private:
     Problems wrong_;
     std::optional<Phrase> done_; // until the next is asked for
+    std::vector<Phrase> notes_;  // with it
     bool isAfresh_ = false;
     bool opens_ = false;
     bool closes_ = false;

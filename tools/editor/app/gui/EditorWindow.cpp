@@ -121,7 +121,7 @@ void EditorWindow::ReadWanted(level::gui::Picture& picture) {
     const auto at = std::move(wanted_->at);
     wanted_.reset();
     if (byItself && !(map_ && map_->IsToReopen())) return; // changed since
-    if (const auto dropped = byItself ? std::nullopt : std::exchange(changing_, std::nullopt)) PanelOf(dropped->removes).Refused({{.message = Phrase{"maps.left", {}}}});
+    if (const auto dropped = byItself ? std::nullopt : std::exchange(changing_, std::nullopt)) PanelOf(dropped->of).Refused({{.message = Phrase{"maps.left", {}}}});
     Remember();
     Closed();
     auto map = level::gui::LevelWindow::Open(project_, *workspace_, id);
@@ -194,6 +194,7 @@ void EditorWindow::CloseMap() {
     changing_.reset();
     newMap_ = {};
     removeMap_ = {};
+    terrain_ = {};
     written_.clear();
     save_.reset();
     wantsSave_ = false;
@@ -429,6 +430,14 @@ void EditorWindow::AskFile(const gui::Speech& speech, Frame& frame, assets::gui:
     frame.dialogs.Send(dialogs_.Ask(frame.tags, {Purpose::Of::Asset, std::move(wish)}, std::move(request)));
 }
 
+void EditorWindow::AskTerrainFile(const gui::Speech& speech, Frame& frame) {
+    W::ShowFileDialog request;
+    request.kind = W::FileDialogKind::OpenFile;
+    request.filters = {{speech("terrain.files"), {"gox"}}};
+    dialogError_.reset();
+    frame.dialogs.Send(dialogs_.Ask(frame.tags, {Purpose::Of::Terrain}, std::move(request)));
+}
+
 void EditorWindow::Answer(const W::FileDialogResult& result) {
     const auto answer = dialogs_.Take(result);
     if (!answer) return;
@@ -438,6 +447,8 @@ void EditorWindow::Answer(const W::FileDialogResult& result) {
         leaving_ = Leaving{Leaving::To::Game, answer->path};
     } else if (answer->purpose.of == Purpose::Of::BuildFolder) {
         ChooseBuild(OneSpelling(answer->path));
+    } else if (answer->purpose.of == Purpose::Of::Terrain) {
+        terrain_.Give(answer->path);
     } else if (assets_) {
         assets_->Give(*answer->purpose.wish, answer->path);
         showsProperties_ = true; // who made it is asked there
@@ -453,27 +464,42 @@ std::vector<Candidate> EditorWindow::OpenTexts() const {
     return open;
 }
 
-level::gui::ChangePanel& EditorWindow::PanelOf(const bool removes) {
-    if (removes) return removeMap_;
+level::gui::ChangePanel& EditorWindow::PanelOf(const Of of) {
+    if (of == Of::RemoveMap) return removeMap_;
+    if (of == Of::Terrain) return terrain_;
     return newMap_;
 }
 
-void EditorWindow::Change(const std::string& map, const bool removes, PlanChange plan) {
-    PanelOf(!removes).Forget();
-    std::vector<std::string> lists = level::ListsOfMaps(*project_->description.newMap);
-    if (const auto open = NotInGame(lists); !open.empty()) return PanelOf(removes).Refused({level::SaveFirst(open)});
+void EditorWindow::Change(const std::string& map, const Of of, std::vector<std::string> files, PlanChange plan) {
+    for (const Of any : {Of::NewMap, Of::RemoveMap, Of::Terrain}) PanelOf(any).Forget();
+    if (const auto open = NotInGame(files); !open.empty()) return PanelOf(of).Refused({level::SaveFirst(open)});
     auto work = [plan = std::move(plan), ask = EachInItsTime(editor::AskGame(project_, *workspace_))] { return plan(ask); };
     using Work = Background<level::MapPlan>;
-    changing_.emplace(Changing{map, removes, std::move(lists), Work(std::move(work), kChangeLimit, Work::Clock::now())});
+    changing_.emplace(Changing{map, of, std::move(files), Work(std::move(work), kChangeLimit, Work::Clock::now())});
 }
 
 void EditorWindow::AskNewMap(const level::NewMapRequest& asked) {
-    Change(asked.id, false, [project = project_, workspace = *workspace_, asked](const PendingSave::Ask& ask) { return level::PlanNewMap(*project, workspace, asked, ask); });
+    Change(asked.id, Of::NewMap, level::ListsOfMaps(*project_->description.newMap), [project = project_, workspace = *workspace_, asked](const PendingSave::Ask& ask) { return level::PlanNewMap(*project, workspace, asked, ask); });
 }
 
 void EditorWindow::AskRemoveMap(const std::string& map) {
-    Change(map, true, [project = project_, workspace = *workspace_, map, open = OpenTexts()](const PendingSave::Ask& ask) {
+    Change(map, Of::RemoveMap, level::ListsOfMaps(*project_->description.newMap), [project = project_, workspace = *workspace_, map, open = OpenTexts()](const PendingSave::Ask& ask) {
         return level::PlanRemoveMap(*project, workspace, map, open, ask);
+    });
+}
+
+void EditorWindow::AskTerrain(const level::TerrainRequest& asked) {
+    LastView last = ReadLastView(*workspace_).value_or(LastView{});
+    last.terrains.insert_or_assign(asked.map, asked.file);
+    static_cast<void>(WriteLastView(*workspace_, last)); // not kept, it is chosen again the next time
+    std::vector<std::string> files;
+    const auto map = std::ranges::find(project_->maps, asked.map, &MapEntry::id);
+    if (map != project_->maps.end()) {
+        files.push_back(map->file);
+        if (map->scene) files.push_back(*map->scene);
+    }
+    Change(asked.map, Of::Terrain, std::move(files), [project = project_, workspace = *workspace_, asked](const PendingSave::Ask& ask) {
+        return level::PlanTerrain(*project, workspace, asked, ask);
     });
 }
 
@@ -484,7 +510,7 @@ void EditorWindow::WriteChange(const Background<level::MapPlan>::Clock::time_poi
     const bool goesOn = wanted_ && !wanted_->byItself;
     if (!changing_->plan || goesOn || Saving() || leaving_ || (map_ && map_->IsBusy()) || (data_ && data_->Document().IsDragged())) return;
     const Changing ended = *std::exchange(changing_, std::nullopt);
-    level::gui::ChangePanel& panel = PanelOf(ended.removes);
+    level::gui::ChangePanel& panel = PanelOf(ended.of);
     const auto failed = [&](const char* const word, const Error& error) { panel.Refused({{.message = Phrase{word, {}}, .detail = Base::Describe(error)}}); };
     if (!*ended.plan) return failed("maps.failed", ended.plan->error());
     const level::MapPlan& plan = **ended.plan;
@@ -499,11 +525,13 @@ void EditorWindow::WriteChange(const Background<level::MapPlan>::Clock::time_poi
     // Whatever became of it: what is open would be of files that are others by now.
     for (const auto& [path, version] : plan.change->there) written_.push_back(path);
     rereads_ = true;
+    // With no steps back: they would lead to places of the ground before.
+    if (ended.of == Of::Terrain && IsShown(ended.map)) OpenMap(ended.map);
     if (!done) return failed("maps.stopped", done.error());
-    panel.Done(plan.change->done);
+    panel.Done(plan.change->done, plan.change->notes);
     // A new one, too, may be over what is left of one that is still open.
     const bool isClosed = !plan.change->gone.empty() && CloseGone(ended.map);
-    if (!ended.removes) {
+    if (ended.of == Of::NewMap) {
         if (!map_ || map_->Document().Map().id != ended.map) leaving_ = Leaving{Leaving::To::Map, ended.map};
     } else if (isClosed) {
         const auto next = std::ranges::find_if(project_->maps, [&](const MapEntry& any) { return any.scene.has_value() && any.id != ended.map; });
@@ -511,9 +539,10 @@ void EditorWindow::WriteChange(const Background<level::MapPlan>::Clock::time_poi
     }
 }
 
+bool EditorWindow::IsShown(const std::string& map) const { return map_ ? map_->Document().Map().id == map : notOpened_ && notOpened_->map == map; }
+
 bool EditorWindow::CloseGone(const std::string& map) {
-    const bool isShown = map_ ? map_->Document().Map().id == map : notOpened_ && notOpened_->map == map;
-    if (!isShown) return false;
+    if (!IsShown(map)) return false;
     // Its files were moved in this very frame. From here on it would write a backup and save into the game again.
     Closed();
     map_.reset();
@@ -1051,10 +1080,17 @@ void EditorWindow::DrawMaps(const gui::Speech& speech) {
     ImGui::EndCombo();
 }
 
-void EditorWindow::DrawMapChanges(const gui::Speech& speech) {
+void EditorWindow::DrawMapChanges(const gui::Speech& speech, Frame& frame) {
     if (!project_->description.newMap) return;
     if (const auto asked = newMap_.Draw(speech, changing_.has_value())) AskNewMap(*asked);
     const std::string shown = map_ ? map_->Document().Map().id : notOpened_ ? notOpened_->map : std::string();
+    const auto lastFile = [&](const std::string& map) {
+        const auto last = ReadLastView(*workspace_);
+        return last && last->terrains.contains(map) ? last->terrains.at(map) : std::string();
+    };
+    const auto wish = terrain_.Draw(speech, project_, shown, lastFile, changing_.has_value());
+    if (wish.isForFile) AskTerrainFile(speech, frame);
+    if (wish.request) AskTerrain(*wish.request);
     if (const auto gone = removeMap_.Draw(speech, shown, changing_.has_value())) AskRemoveMap(*gone);
 }
 
@@ -1093,7 +1129,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
                 ImGui::EndDisabled();
             } else {
                 DrawMaps(speech);
-                DrawMapChanges(speech);
+                DrawMapChanges(speech, frame);
                 if (map_) map_->DrawList(speech);
             }
             ImGui::EndChild();

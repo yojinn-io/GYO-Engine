@@ -92,9 +92,12 @@ struct GoxContent final {
 [[nodiscard]] Result<GoxContent> ReadGoxContent(std::span<const std::byte> bytes);
 
 // InvalidGox: not a .gox of version 2, a chunk that does not fit, a BL16 that is not a 64 x 64 PNG, a layer naming a
-// block that is not there, a chosen layer that is not there or has no blocks, a shape name DefaultShapes has not, a cell beyond the grid's range, no voxel at all, or more
-// than 256 colours. The grid read back with ParseGrid(WriteGrid(grid)) (InvalidGox with its message otherwise).
+// block that is not there, a chosen layer that is not there or has no blocks, a shape name DefaultShapes has not, a cell
+// beyond the grid's range, no voxel at all, or more than 256 colours. The grid read back with ParseGrid(WriteGrid(grid))
+// (InvalidGox with its message otherwise).
 [[nodiscard]] Result<GoxImport> ImportGox(std::span<const std::byte> bytes, const GoxImportOptions& options);
+// How many colours that geometry has, also when they are too many: one who chose the layers is told by how far.
+[[nodiscard]] Result<std::size_t> CountGoxColours(std::span<const std::byte> bytes, const GoxImportOptions& options);
 
 // Whether a layer name matches a pattern ('*' any run, '?' one character).
 [[nodiscard]] bool MatchesPattern(std::string_view pattern, std::string_view name) noexcept;

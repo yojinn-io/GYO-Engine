@@ -16,6 +16,8 @@ namespace editor::level {
 namespace op {
 inline constexpr std::string_view kNewMap = "level.new_map";
 inline constexpr std::string_view kRemoveMap = "level.remove_map";
+inline constexpr std::string_view kTerrainLayers = "level.terrain_layers";
+inline constexpr std::string_view kImportTerrain = "level.import_terrain";
 } // namespace op
 
 struct Maps final {

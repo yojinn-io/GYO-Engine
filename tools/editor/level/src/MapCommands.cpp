@@ -4,12 +4,15 @@
 #include "editor/foundation/Settings.hpp"
 #include "editor/level/Level.hpp"
 #include "editor/level/NewMap.hpp"
+#include "editor/level/TerrainImport.hpp"
 
 #include "engine/shell/CommandLine.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <ostream>
 #include <utility>
+#include <vector>
 
 namespace editor::level {
 namespace {
@@ -25,6 +28,8 @@ constexpr std::string_view kId = "id";
 constexpr std::string_view kName = "name";
 constexpr std::string_view kWidth = "width";
 constexpr std::string_view kDepth = "depth";
+constexpr std::string_view kFile = "file";
+constexpr std::string_view kLayers = "layers";
 
 Reply Done(Maps& maps, Result<MapPlan> plan) {
     if (!plan) return Base::Err(std::move(plan).error());
@@ -38,7 +43,9 @@ Reply Done(Maps& maps, Result<MapPlan> plan) {
         maps.refused.problems = {{.message = Phrase{"maps.stopped", {}}}};
         return Base::Err(std::move(done).error());
     }
-    return Shell::Reply{AllWords().Text(plan->change->done, Language::English) + "\n", {}};
+    std::string text = AllWords().Text(plan->change->done, Language::English) + "\n";
+    for (const Phrase& note : plan->change->notes) text += AllWords().Text(note, Language::English) + "\n";
+    return Shell::Reply{std::move(text), {}};
 }
 
 Reply NotSaid() { return Base::Err(Error::Make(ErrorCode::Unknown, "the game does not say what a new map is made of")); }
@@ -56,6 +63,51 @@ Reply Remove(Maps& maps, const Arguments& arguments) {
     return Done(maps, PlanRemoveMap(*maps.project, maps.workspace, std::string(arguments.String(kId)), {}, maps.ask));
 }
 
+// Whoever has the game gets the whole file, and the game's files are public: what is not used is in it as well.
+Reply Layers(Maps& maps, const Arguments& arguments) {
+    if (!maps.project->description.newMap) return NotSaid();
+    const std::string map(arguments.String(kId));
+    const std::string file = arguments.Has(kFile) ? std::string(arguments.String(kFile)) : ImportedFile(*maps.project, map);
+    const auto layers = ReadLayers(*maps.project, map, file);
+    if (!layers) return Base::Err(layers.error());
+    const auto listed = [](const std::vector<std::string>& names) {
+        std::string text;
+        for (const std::string& name : names) text += (text.empty() ? "" : ", ") + name;
+        return text;
+    };
+    std::string text = "All of these are in the file, also those that are not used.\n";
+    if (layers->isOther) text += AllWords().Text({"terrain.other_layers", {}}, Language::English) + "\n";
+    for (std::size_t at = 0; at < layers->all.size(); ++at) {
+        const TerrainLayer& layer = layers->all[at];
+        text += std::to_string(at + 1) + (layer.isUsed ? "  used      " : "  not used  ") + "\"" + layer.name + "\"  ";
+        text += layer.hasBlocks ? std::to_string(layer.blocks) + " blocks" : "no blocks of its own";
+        if (!layer.isShown) text += ", hidden in Goxel";
+        if (!layer.unread.empty()) text += ", also has: " + listed(layer.unread);
+        text += "\n";
+    }
+    if (!layers->unread.empty()) text += "The file also has: " + listed(layers->unread) + "\n";
+    return Shell::Reply{std::move(text), {}};
+}
+
+Reply Import(Maps& maps, const Arguments& arguments) {
+    if (!maps.project->description.newMap) return NotSaid();
+    TerrainRequest asked{std::string(arguments.String(kId)), std::string(arguments.String(kFile)), {}};
+    if (arguments.Has(kLayers)) {
+        for (const auto number : arguments.Array(kLayers)) asked.layers.push_back(static_cast<std::size_t>(Shell::IntegerOf(number) - 1));
+    } else {
+        const auto layers = ReadLayers(*maps.project, asked.map, asked.file);
+        if (!layers) return Base::Err(layers.error());
+        if (layers->isOther) {
+            maps.refused.problems = {{.message = Phrase{"terrain.other_layers", {}}}};
+            return Base::Err(Error::Make(ErrorCode::CannotPlace, "nothing was done"));
+        }
+        for (std::size_t at = 0; at < layers->all.size(); ++at) {
+            if (layers->all[at].isUsed) asked.layers.push_back(at);
+        }
+    }
+    return Done(maps, PlanTerrain(*maps.project, maps.workspace, asked, maps.ask));
+}
+
 MapOperationTable MakeOperations() {
     const auto size = ValueShape::Integer(kLeastSize, kMostSize);
     MapOperationTable table;
@@ -65,6 +117,14 @@ MapOperationTable MakeOperations() {
                Shell::Effect::WritesOutside}, &New);
     table.Add({std::string(op::kRemoveMap), "Take a map that was opened with this editor out of the game, at once. Its files are moved, not deleted.",
                {Positional(std::string(kId), "What its files are called")}, Shell::Effect::WritesOutside}, &Remove);
+    table.Add({std::string(op::kTerrainLayers), "List every layer of the .gox file a map's ground is from, and whether it is used.",
+               {Positional(std::string(kId), "The map"), Shell::Optional(std::string(kFile), ValueShape::String(), "Another .gox file, as it would be used for the map")},
+               Shell::Effect::ReadOnly}, &Layers);
+    table.Add({std::string(op::kImportTerrain), "Make the ground of a map that was opened with this editor from a .gox file. It goes into the game's files at once.",
+               {Positional(std::string(kId), "The map"), Positional(std::string(kFile), "The .gox file"),
+                Shell::Optional(std::string(kLayers), ValueShape::ArrayOf(ValueShape::Integer(1), 1),
+                                "A layer that is used, by its number, given once for each. Without any: those used the last time, or else those Goxel shows")},
+               Shell::Effect::WritesOutside}, &Import);
     return table;
 }
 

@@ -2,6 +2,7 @@
 
 #include "editor/foundation/Description.hpp"
 #include "editor/foundation/Saving.hpp"
+#include "editor/level/MapShape.hpp"
 
 #include "asset_builder/Registration.hpp"
 
@@ -18,6 +19,7 @@ struct Terrain final {
     SavePlan::Write source;
     std::vector<SavePlan::Write> baked; // the parts, then the index that names them
     std::vector<asset_builder::RegistrationRequest> registrations;
+    MapShape shape;
 };
 
 // How a map's own is written where there is one for each; {id} is the map's.

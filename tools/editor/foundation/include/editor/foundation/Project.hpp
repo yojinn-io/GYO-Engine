@@ -24,6 +24,8 @@ struct MapEntry final {
     std::optional<double> floor;      // the ground's height; none: the ground is the map's own
     std::optional<double> width;      // along x from 0, in metres
     std::optional<double> depth;      // along z
+    std::vector<Placement> spawns{};  // where players start; none when one of them is not written so, which the game says
+    std::optional<double> killHeight{}; // who is below it is dead
 
     [[nodiscard]] friend bool operator==(const MapEntry&, const MapEntry&) = default;
 };

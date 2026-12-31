@@ -336,6 +336,12 @@ TEST_CASE("gox: more than 256 colours is refused, 256 are a palette") {
     CHECK(full->grid.blocks.size() == 256);
     file.layers[0].voxels.push_back({0, 0, 1, {0, 0, 0, 255}});
     CHECK(Contains(Refused(file), "257 colours"));
+    file.layers.push_back({"notes", {{0, 0, 2, {9, 9, 9, 255}}}, false});
+    const auto bytes = file.Bytes();
+    CHECK(CountGoxColours(AsBytes(bytes), {}) == 257U);
+    GoxImportOptions notes;
+    notes.layers = {1};
+    CHECK(CountGoxColours(AsBytes(bytes), notes) == 1U);
 }
 
 TEST_CASE("gox: what is not a .gox of version 2 is refused") {

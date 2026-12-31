@@ -52,6 +52,8 @@ public:
     Solid(std::vector<GYO::Engine::Math::Aabb> boxes, std::optional<float> floor) : boxes_(std::move(boxes)), floor_(floor) {}
 
     [[nodiscard]] const std::vector<GYO::Engine::Math::Aabb>& Boxes() const noexcept { return boxes_; }
+    // The ground everywhere at one height; none where the ground is boxes.
+    [[nodiscard]] const std::optional<float>& Floor() const noexcept { return floor_; }
 
     // Whether the box is free of the walls and the ground. Touching them is.
     [[nodiscard]] bool Fits(const ObjectBox& box) const;

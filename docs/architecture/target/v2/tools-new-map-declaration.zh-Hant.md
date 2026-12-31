@@ -233,12 +233,12 @@
 |---|---|---|---|
 | (a) | 匯入、位移、圖層、出生點落地、拿掉走路面、寫的順序、匯入後重讀 | `Terrain.cpp`、`Level.cpp`、`EditorWindow.cpp` | 260 |
 | (b) | 畫面：選檔、圖層表、更新；出生點的問題 | `tools/editor/level/gui/src/TerrainPanel.cpp`（新）、`Level.cpp`、`words.json` | 110 |
-| (c) | 命令列：`level.import_terrain` | `Operations.cpp` | 20 |
+| (c) | 命令列：`level.import_terrain`、`level.terrain_layers`（第 12 節的圖層清單） | `MapCommands.cpp` | 60 |
 | (d) | 只列圖層的讀法、照第幾層選 | `tools/voxel_map_editor` 的 `GoxImport.hpp`、`GoxImport.cpp` | 60 |
 | (e) | 測試 | `tests/editor/`、`tests/voxel_map_editor/GoxImportTests.cpp` | 280 |
 | (f) | 記住上次選的檔；`GoxImport` 與圖片解碼放進 1a 的那個連結單位 | `Settings`、`tools/voxel_map_editor/terrain/CMakeLists.txt` | 15 |
 
-低 745、停止線 1,035。(a) 估得偏緊，動工前重估。（第 2 版是 550／825；多的是只列圖層的讀法、出生點彼此隔開、匯入後重讀，和它們的測試。）
+低 745、停止線 1,035；動工前重估，停止線改成 1,520（主會話 2027-01-01 同意，功能沒變）。（第 2 版是 550／825；多的是只列圖層的讀法、出生點彼此隔開、匯入後重讀，和它們的測試。）
 
 ### 5.3 第 3 個：出生點（分支 `claude/gyo2-tools-spawns`）
 

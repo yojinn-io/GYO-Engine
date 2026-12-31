@@ -122,6 +122,12 @@ std::optional<LastView> ReadLastView(const Workspace& workspace) {
     if (const auto asset = root.Find("asset")) {
         if (const auto id = asset->AsString()) view.asset = std::string(*id);
     }
+    const auto terrains = root.Find("terrains");
+    if (!terrains || !terrains->AsObject()) return view;
+    const Json::ObjectView files = *terrains->AsObject();
+    for (const Json::Member one : files) {
+        if (const auto file = one.value.AsString()) view.terrains.emplace(one.key, *file);
+    }
     return view;
 }
 
@@ -149,6 +155,14 @@ Result<void> WriteLastView(const Workspace& workspace, const LastView& view) {
             writer.Key("asset");
             writer.String(*view.asset);
         }
+        if (view.terrains.empty()) return;
+        writer.Key("terrains");
+        writer.BeginObject();
+        for (const auto& [map, file] : view.terrains) {
+            writer.Key(map);
+            writer.String(file);
+        }
+        writer.EndObject();
     });
 }
 

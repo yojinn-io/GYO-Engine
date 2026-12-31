@@ -45,7 +45,7 @@ bool ChangePanel::End(const Gui::Speech& speech, const char* const word, const b
     const bool isWanted = ImGui::Button((speech(word) + "###now").c_str());
     if (isWanted) {
         wrong_.clear();
-        done_.reset();
+        Forget();
     }
     ImGui::EndDisabled();
     if (isAsking) Gui::Colored(color::kMuted, speech("maps.asking"));
@@ -58,6 +58,7 @@ bool ChangePanel::End(const Gui::Speech& speech, const char* const word, const b
 void ChangePanel::DrawDone(const Gui::Speech& speech) {
     closes_ = false;
     if (done_) Gui::ColoredWrapped(color::kGreen, speech.words.Text(*done_, speech.language));
+    for (const Phrase& note : notes_) Gui::ColoredWrapped(color::kWarning, speech.words.Text(note, speech.language));
 }
 
 void ChangePanel::Refused(Problems why) {
@@ -65,8 +66,9 @@ void ChangePanel::Refused(Problems why) {
     opens_ = true;
 }
 
-void ChangePanel::Done(Phrase what) {
+void ChangePanel::Done(Phrase what, std::vector<Phrase> notes) {
     done_ = std::move(what);
+    notes_ = std::move(notes);
     wrong_.clear();
     closes_ = true;
 }

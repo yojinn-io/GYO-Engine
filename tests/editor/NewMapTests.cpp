@@ -1,11 +1,21 @@
-// Opening a new map: what is written, what is left wherever that stops, and what is refused (declaration, N-2 to N-5).
+// Opening a new map: what is written, what is left wherever that stops, and what is refused (declaration, N-2 to N-5);
+// and making its ground from a file of Goxel's (N-3, N-8 to N-13).
 #include "editor/level/Level.hpp"
 #include "editor/level/MapCommands.hpp"
 #include "editor/level/NewMap.hpp"
+#include "editor/level/Spawns.hpp"
+#include "editor/level/TerrainImport.hpp"
 
+#include "engine/asset/Catalog.hpp"
+
+#include "voxel_map_editor/Grid.hpp"
+
+#include "GoxExample.hpp"
 #include "NewMapExample.hpp"
 #include "TownMap.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <span>
@@ -31,6 +41,12 @@ Result<CheckAnswer> Taken(const std::vector<Candidate>& candidates) {
     return answer;
 }
 
+std::string WordsOf(const Problems& problems) {
+    std::string words;
+    for (const Problem& one : problems) words += (words.empty() ? "" : " ") + (std::holds_alternative<Phrase>(one.message) ? std::get<Phrase>(one.message).word : one.detail);
+    return words;
+}
+
 struct Town final {
     explicit Town(const std::string& name) : root(MakeTown(name)), content(ContentFolder(root)) { AddNewMap(root); }
 
@@ -49,6 +65,24 @@ struct Town final {
         const MapPlan plan = Removal("inn", open);
         REQUIRE(plan.change.has_value());
         return Need(StepsOf(*plan.change, Read(), Kept(), open));
+    }
+    // Of inn, from such a file. layers: none are those that are shown, or that were chosen the last time.
+    [[nodiscard]] MapPlan Terrain(const std::string& gox, const std::vector<std::size_t>& layers = {}, const PendingSave::Ask& ask = Taken) const {
+        const std::string file = Utf8(root / "made.gox");
+        WriteFile(root / "made.gox", gox);
+        TerrainRequest asked{"inn", file, layers};
+        if (layers.empty()) {
+            const TerrainLayers all = Need(ReadLayers(Read(), "inn", file));
+            for (std::size_t at = 0; at < all.all.size(); ++at) {
+                if (all.all[at].isUsed) asked.layers.push_back(at);
+            }
+        }
+        return Need(PlanTerrain(Read(), Kept(), asked, ask));
+    }
+    [[nodiscard]] std::vector<FileStep> TerrainSteps(const std::string& gox) const {
+        const MapPlan plan = Terrain(gox);
+        REQUIRE_MESSAGE(plan.change.has_value(), WordsOf(plan.problems));
+        return Need(StepsOf(*plan.change, Read(), Kept()));
     }
     // The game's, without what the editor keeps beside them.
     [[nodiscard]] Files All() const {
@@ -379,4 +413,256 @@ TEST_CASE("the command line opens one and removes it, or says why not, also by h
     CHECK(ends({std::string(op::kRemoveMap), game, "town"}) == 4);
     CHECK(ends({std::string(op::kRemoveMap), game, "inn"}) == 0);
     CHECK(town.Read().maps.size() == 2);
+}
+
+namespace {
+
+// 12 m by 8 m of ground whose top is at 1 m, which begins away from 0, and a wall over its middle.
+const std::string kYard = Gox({{"Ground", {{{-6, 0, 10}, {18, 2, 26}}}}, {"Walls", {{{2, 2, 10}, {10, 8, 26}, 0x803020}}}});
+
+std::vector<std::string> WordsOf(const std::vector<Phrase>& phrases) {
+    std::vector<std::string> words;
+    for (const Phrase& one : phrases) words.push_back(one.word);
+    return words;
+}
+
+// What the map is made of is what the game loads, no more is registered or there, and one can start wherever it says.
+void CheckWhole(const Town& town) {
+    const auto project = std::make_shared<const Project>(town.Read());
+    const Level level = Need(Level::Open(project, town.Kept(), "inn"));
+    CHECK_MESSAGE(level.Check().empty(), WordsOf(level.Check()));
+    const auto& spawns = level.Map().spawns;
+    REQUIRE(spawns.size() == 4);
+    for (std::size_t one = 0; one < spawns.size(); ++one) {
+        for (std::size_t other = one + 1; other < spawns.size(); ++other) {
+            CHECK(std::hypot(spawns[one].at[0] - spawns[other].at[0], spawns[one].at[2] - spawns[other].at[2]) >= 2 * project->player->radius);
+        }
+    }
+    std::vector<std::string> registered;
+    for (const auto& catalog : Need(GYO::Engine::Asset::ReadContent(project->content)).catalogs) {
+        for (const auto& entry : catalog.assets) {
+            if (entry.path.starts_with("maps/inn/")) registered.push_back(entry.path.substr(9));
+        }
+    }
+    std::ranges::sort(registered);
+    CHECK(registered == FilesUnder(Utf8(town.content / "maps/inn")));
+    for (const std::string& path : registered) CHECK_MESSAGE((path == "map.json" || town.Text("maps/inn/map.json").find(path) != std::string::npos), path);
+}
+
+voxel_map_editor::GridDocument GridOf(const Town& town) { return Need(voxel_map_editor::ParseGrid(town.Text("maps-src/inn/terrain.voxel_grid.json"))); }
+
+} // namespace
+
+TEST_CASE("the first ground from a file begins at 0 and the map is as large as it; the next stays where it was and the map only grows") {
+    const Town town("terrain-first");
+    REQUIRE(Do(town.Steps(kInn)).has_value());
+    CHECK(HasOwnTerrain(town.Read(), "inn"));
+    CHECK_FALSE(IsImported(town.Read(), "inn"));
+    const Files before = town.All();
+    const MapPlan plan = town.Terrain(kYard);
+    REQUIRE(plan.change.has_value());
+    CHECK(town.All() == before);
+    CHECK(WordsOf(plan.change->notes) == std::vector<std::string>{"terrain.spawns_moved"});
+    // Registered by another while it was worked out.
+    const std::string note = R"({"id": "sample.note", "type": "text", "path": "note.txt"}, )";
+    std::string catalog = town.Text("asset_catalog.json");
+    WriteFile(town.content / "asset_catalog.json", catalog.insert(catalog.find('[') + 1, note));
+    REQUIRE(Do(Need(StepsOf(*plan.change, town.Read(), town.Kept()))).has_value());
+    CheckWhole(town);
+    CHECK(town.Read().PathOfId("sample.note") == "note.txt");
+    CHECK(IsImported(town.Read(), "inn"));
+    CHECK(ReadFile(ImportedFile(town.Read(), "inn")) == kYard);
+    const auto sizeOf = [&] { return std::pair{town.Read().maps.back().width, town.Read().maps.back().depth}; };
+    CHECK(sizeOf() == std::pair<std::optional<double>, std::optional<double>>{12.0, 8.0});
+    const auto first = GridOf(town);
+    CHECK(first.origin == voxel_map_editor::Vec3i{6, 0, -10});
+
+    // More of it to the west and the east, and none in the north: what is on it stands where it stood.
+    const MapPlan next = town.Terrain(Gox({{"Ground", {{{-10, 0, 14}, {24, 2, 26}}}}, {"Walls", {{{2, 2, 14}, {10, 8, 26}, 0x803020}}}}));
+    REQUIRE(next.change.has_value());
+    CHECK(WordsOf(next.change->notes).back() == "terrain.outside");
+    REQUIRE(Do(Need(StepsOf(*next.change, town.Read(), town.Kept()))).has_value());
+    CheckWhole(town);
+    CHECK(GridOf(town).origin == first.origin);
+    CHECK(sizeOf() == std::pair<std::optional<double>, std::optional<double>>{15.0, 8.0});
+
+    // The same again changes nothing.
+    const Files after = town.All();
+    REQUIRE(Do(town.TerrainSteps(town.Text("maps-src/inn/terrain.gox"))).has_value());
+    CHECK(town.All() == after);
+}
+
+TEST_CASE("wherever a ground from a file stops, every map opens, and once more, also with another file, makes it as if it had never stopped") {
+    const std::string other = Gox({{"Ground", {{{-6, 0, 10}, {34, 2, 26}}}}, {"Walls", {{{4, 2, 10}, {8, 8, 26}, 0x803020}}}});
+    // With surfaces to walk on, which are of the ground before.
+    const auto opened = [](const std::string& name, const bool isImported) {
+        Town town(name);
+        REQUIRE(Do(town.Steps(kInn)).has_value());
+        if (isImported) REQUIRE(Do(town.TerrainSteps(kYard)).has_value());
+        std::string map = town.Text("maps/inn.json");
+        WriteFile(town.content / "maps/inn.json", map.insert(map.find('{') + 1, R"("nav": {"medium": "sample.nav.inn"},)"));
+        WriteFile(town.content / "maps/inn/nav/medium/nav.json", "{}");
+        std::string catalog = town.Text("asset_catalog.json");
+        WriteFile(town.content / "asset_catalog.json", catalog.insert(catalog.find('[') + 1, R"({"id": "sample.nav.inn", "type": "text", "path": "maps/inn/nav/medium/nav.json"}, )"));
+        return town;
+    };
+    for (const bool isImported : {false, true}) {
+        CAPTURE(isImported);
+        const Files whole = [&] {
+            const Town town = opened("terrain-whole", isImported);
+            const MapPlan plan = town.Terrain(other);
+            REQUIRE(plan.change.has_value());
+            CHECK(std::ranges::count(plan.change->notes, "terrain.no_surfaces", &Phrase::word) == 1);
+            REQUIRE(Do(Need(StepsOf(*plan.change, town.Read(), town.Kept()))).has_value());
+            CheckWhole(town);
+            CHECK(town.Text("maps/inn.json").find("nav") == std::string::npos);
+            return town.All();
+        }();
+        const std::size_t count = opened("terrain-count", isImported).TerrainSteps(other).size();
+        for (const std::string& started : {other, Gox({{"Ground", {{{-6, 0, 10}, {30, 3, 26}}}}, {"Walls", {}}})}) {
+            for (std::size_t done = 0; done < count; ++done) {
+                CAPTURE(done);
+                const Town town = opened("terrain-stopped", isImported);
+                const auto steps = town.TerrainSteps(started);
+                if (done >= steps.size()) break;
+                REQUIRE(Do(std::span(steps).first(done)).has_value());
+                const auto project = std::make_shared<const Project>(town.Read());
+                for (const char* const map : {"town", "inn"}) CHECK_MESSAGE(Level::Open(project, town.Kept(), map).has_value(), map);
+                REQUIRE(Do(town.TerrainSteps(other)).has_value());
+                // Who was moved for the one that stopped may stand elsewhere by now, and stands.
+                if (started == other) CHECK(town.All() == whole);
+                else CheckWhole(town);
+            }
+        }
+    }
+}
+
+TEST_CASE("a layer is used as it was the last time, or else when it is shown; others than those are asked about") {
+    const Town town("terrain-layers");
+    REQUIRE(Do(town.Steps(kInn)).has_value());
+    const std::vector<GoxLayer> made{{"Rock", {{{0, 0, 0}, {24, 2, 16}}}}, {"Rock", {{{0, 2, 0}, {2, 4, 16}, 0x102030}}, false}, {"Notes", {{{4, 2, 0}, {6, 4, 16}, 0x405060}}}, {"Copy", {}, true, true}};
+    const auto used = [&](const std::vector<GoxLayer>& layers) {
+        WriteFile(town.root / "made.gox", Gox(layers));
+        const TerrainLayers read = Need(ReadLayers(town.Read(), "inn", Utf8(town.root / "made.gox")));
+        std::string text = read.isOther ? "other " : "";
+        for (const TerrainLayer& one : read.all) text += one.isUsed ? '1' : '0';
+        return text;
+    };
+    CHECK(used(made) == "1010");
+    const MapPlan plan = town.Terrain(Gox(made), {0, 1});
+    REQUIRE(plan.change.has_value());
+    REQUIRE(Do(Need(StepsOf(*plan.change, town.Read(), town.Kept()))).has_value());
+    const auto grid = GridOf(town);
+    CHECK(grid.At({0, 3, 0}).block != 0);
+    CHECK(grid.At({4, 3, 0}).block == 0);
+    CHECK(town.Text("maps-src/inn/import.json").find("made.gox") == std::string::npos); // where it was is nobody else's
+
+    CHECK(used(made) == "1100");
+    std::vector<GoxLayer> next = made;
+    next[2].isShown = false;
+    CHECK(used(next) == "1100");
+    next[1].name = "Walls";
+    CHECK(used(next) == "other 1000");
+    next.pop_back();
+    CHECK(used(next) == "other 1000");
+}
+
+TEST_CASE("one starts on the ground that is nearest: under a roof and not on it, beside the wall that is there now, and not in another") {
+    constexpr float kEnd = 10;
+    const auto box = [](const float x, const float y, const float z, const float toX, const float toY, const float toZ) {
+        return GYO::Engine::Math::Aabb{{x, y, z}, {toX, toY, toZ}};
+    };
+    const PlayerSize player{.height = 1.8, .radius = 0.3};
+    const auto moved = [&](std::vector<GYO::Engine::Math::Aabb> boxes, const std::vector<Three>& from) {
+        const Solid walls(std::move(boxes), std::nullopt);
+        const Grounds grounds{.walls = walls, .width = kEnd, .depth = kEnd, .killHeight = -5, .player = player};
+        const auto found = OnGround(grounds, from);
+        if (found) {
+            for (const Three& one : *found) CHECK(WhyNoStart(grounds, one) == nullptr);
+        }
+        return found;
+    };
+    const auto ground = box(0, -1, 0, kEnd, 0, kEnd);
+    // The ground is a metre higher.
+    CHECK(moved({box(0, 0, 0, kEnd, 1, kEnd)}, {{2, 0, 2}, {4, 1, 4}}) == std::vector<Three>{{2, 1, 2}, {4, 1, 4}});
+    // The floor of a house is; its roof is at 3.
+    CHECK(moved({ground, box(2, 0, 2, 8, 0.5F, 8), box(2, 3, 2, 8, 3.5F, 8)}, {{5, 0, 5}}) == std::vector<Three>{{5, 0.5, 5}});
+    // A wall over both: each on its side of the other.
+    const auto beside = moved({ground, box(4, 0, 0, 6, 9, kEnd)}, {{4.5, 0, 5}, {4.5, 0, 5}});
+    REQUIRE(beside.has_value());
+    CHECK((*beside)[0][0] == doctest::Approx(3.5));
+    CHECK(std::hypot((*beside)[0][0] - (*beside)[1][0], (*beside)[0][2] - (*beside)[1][2]) >= 0.6);
+    // Out of the map, and where one dies.
+    CHECK(moved({ground}, {{-3, 0, 5}}) == std::vector<Three>{{0.3, 0, 5}});
+    CHECK_FALSE(moved({box(0, -7, 0, kEnd, -6, kEnd)}, {{5, 0, 5}}).has_value());
+    CHECK_FALSE(moved({box(5, 0, 5, 5.5F, 1, 5.5F)}, {{1, 0, 1}, {2, 0, 2}, {3, 0, 3}}).has_value()); // room for one
+}
+
+TEST_CASE("no ground is made of another map's, of no layers, of too many colours, too large or where nobody can stand; nor while one of its files is not saved") {
+    const Town town("terrain-refused");
+    REQUIRE(Do(town.Steps(kInn)).has_value());
+    const Files before = town.All();
+    const auto why = [&](const MapPlan& plan) {
+        CHECK_FALSE(plan.change.has_value());
+        return WordsOf(plan.problems);
+    };
+    CHECK(why(Need(PlanTerrain(town.Read(), town.Kept(), {"town", Utf8(town.root / "made.gox"), {0}}, Taken))) == "terrain.not_from_here");
+    CHECK(why(town.Terrain(Gox({{"Hidden", {{{0, 0, 0}, {24, 2, 16}}}, false}}))) == "terrain.no_layer");
+    CHECK(why(town.Terrain("no such file", {0})) == "terrain.not_read");
+    std::vector<GoxBox> many;
+    for (int at = 0; at < 257; ++at) many.push_back({{at % 24, 0, at / 24}, {at % 24 + 1, 1, at / 24 + 1}, static_cast<std::uint32_t>(at)});
+    const MapPlan colours = town.Terrain(Gox({{"Many", many}}));
+    CHECK(why(colours) == "terrain.colours");
+    CHECK(std::get<Phrase>(colours.problems.front().message).values.front().second == "257");
+    CHECK(why(town.Terrain(Gox({{"Far", {{{0, 0, 0}, {24, 2, 16}}, {{501, 0, 0}, {502, 2, 16}}}}}))) == "terrain.too_large");
+    CHECK(why(town.Terrain(Gox({{"Post", {{{0, 0, 0}, {1, 9, 1}}}}}))) == "terrain.no_ground");
+    const MapPlan games = town.Terrain(kYard, {}, [](const std::vector<Candidate>& candidates) {
+        CheckAnswer answer = Need(Taken(candidates));
+        answer.problems.push_back({.path = "maps/inn.json", .detail = "wrong"});
+        return Result<CheckAnswer>(std::move(answer));
+    });
+    CHECK(games.isGames);
+    CHECK(why(games) == "wrong");
+    for (const char* const file : {"maps/inn.json", "scenes/inn.json"}) {
+        REQUIRE(town.Kept().Keep(KeptKind::Draft, file, {"a draft", {}}).has_value());
+        CHECK(why(town.Terrain(kYard)) == "maps.save_first");
+        REQUIRE(town.Kept().Drop(KeptKind::Draft, file).has_value());
+    }
+    // A file of it that changed while it was worked out.
+    const MapPlan late = town.Terrain(kYard);
+    REQUIRE(late.change.has_value());
+    WriteFile(town.content / "maps/inn.json", town.Text("maps/inn.json") + "\n");
+    CHECK(StepsOf(*late.change, town.Read(), town.Kept()).error().code == ErrorCode::ChangedOutside);
+    WriteFile(town.content / "maps/inn.json", before.at("maps/inn.json"));
+    CHECK(town.All() == before);
+}
+
+TEST_CASE("the command line lists the layers of a file and makes the ground of those that are named, or of those of the last time") {
+    const Town town("terrain-command");
+    REQUIRE(Do(town.Steps(kInn)).has_value());
+    WriteFile(town.root / "build/target/_build/core/content/object_fps_pvp/bake.json",
+              std::string(R"({"version": 1, "programs": {"inspect": ")") + GYO_EDITOR_INSPECT_PROBE + "\"}}");
+    AnswerInn(town.Kept().Folder(), "");
+    std::ostringstream said;
+    const std::string game = ProjectFolder(town.root);
+    const std::string file = Utf8(town.root / "made.gox");
+    const auto ends = [&](const std::string_view name, std::vector<std::string> more) {
+        said.str("");
+        more.insert(more.begin(), {std::string(name), game, "inn"});
+        return RunMapCommand(more, Utf8(town.root / "user"), said, said);
+    };
+    WriteFile(town.root / "made.gox", Gox({{"Ground", {{{0, 0, 0}, {24, 2, 16}}}}, {"Draft of a tower", {{{0, 2, 0}, {2, 4, 16}}}, false}}));
+    CHECK(ends(op::kTerrainLayers, {"--file", file}) == 0);
+    CHECK(said.str().find("1  used      \"Ground\"  768 blocks") != std::string::npos);
+    CHECK(said.str().find("2  not used  \"Draft of a tower\"  64 blocks, hidden in Goxel") != std::string::npos);
+    CHECK(ends(op::kImportTerrain, {file, "--layers", "3"}) == 4);
+    CHECK(ends(op::kImportTerrain, {file, "--layers", "1", "--layers", "2"}) == 0);
+    CHECK(said.str().find("were moved to the ground nearby") != std::string::npos);
+    CHECK(ends(op::kTerrainLayers, {}) == 0);
+    CHECK(said.str().find("2  used ") != std::string::npos);
+    CHECK(ends(op::kImportTerrain, {file}) == 0);
+    CHECK(GridOf(town).At({0, 3, 0}).block != 0);
+    WriteFile(town.root / "made.gox", Gox({{"Other", {{{0, 0, 0}, {24, 2, 16}}}}}));
+    CHECK(ends(op::kImportTerrain, {file}) == 4);
+    CHECK(said.str().find("not those of the last time") != std::string::npos);
 }

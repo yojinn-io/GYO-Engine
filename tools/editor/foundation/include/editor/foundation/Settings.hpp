@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -48,6 +49,8 @@ struct LastView final {
     std::optional<std::string> data{};
     // The asset that was shown in theirs, as data.
     std::optional<std::string> asset{};
+    // The file a map's ground was last made from, by the map.
+    std::map<std::string, std::string> terrains{};
 };
 
 // None when there is none, or it is not one: opening a project does not fail for it.

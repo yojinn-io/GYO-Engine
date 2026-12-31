@@ -88,6 +88,23 @@ Result<std::vector<std::string>> IdsOfIndex(Reading& content, const ListSource& 
     return ids;
 }
 
+std::vector<Placement> SpawnsIn(const Json::ObjectView& map) {
+    std::vector<Placement> spawns;
+    const auto list = map.Find("spawns");
+    if (!list) return spawns;
+    const auto places = list->AsArray();
+    if (!places) return spawns;
+    for (const Json::Value one : *places) {
+        const auto spawn = one.AsObject();
+        const auto at = spawn ? spawn->Find("position") : std::nullopt;
+        const auto place = at ? detail::ThreeNumbers(*at) : std::nullopt;
+        std::optional<double> yaw;
+        if (!place || !detail::Optional(*spawn, "yaw", "", yaw)) return {};
+        spawns.push_back({*place, yaw});
+    }
+    return spawns;
+}
+
 Result<MapEntry> ReadMap(Reading& content, const std::string& file) {
     const auto document = ReadObject(content, file);
     if (!document) return Base::Err(document.error());
@@ -102,9 +119,10 @@ Result<MapEntry> ReadMap(Reading& content, const std::string& file) {
         return Base::Err(detail::Invalid("not a path under the content root", detail::Join(file, "scene")));
     }
     MapEntry entry{std::move(*id), file, std::move(*map), std::move(scene), {}, {}, {}};
-    for (const auto& [key, into] : {std::pair{"floor", &entry.floor}, {"width", &entry.width}, {"depth", &entry.depth}}) {
+    for (const auto& [key, into] : {std::pair{"floor", &entry.floor}, {"width", &entry.width}, {"depth", &entry.depth}, {"kill_height", &entry.killHeight}}) {
         if (auto read = detail::Optional(object, key, file, *into); !read) return Base::Err(std::move(read).error());
     }
+    entry.spawns = SpawnsIn(object);
     return entry;
 }
 

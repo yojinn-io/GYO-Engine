@@ -3,6 +3,7 @@
 #include "editor/foundation/Files.hpp"
 #include "editor/foundation/JsonRead.hpp"
 #include "editor/level/MapShape.hpp"
+#include "editor/level/Spawns.hpp"
 
 #include "LevelWordsText.hpp"
 
@@ -347,7 +348,7 @@ std::optional<Math::Vec3> Level::StandingBy(const Math::Vec3 point) const {
         const auto foot = solid_.GroundAt({point + by + Math::Vec3{0, kOver, 0}, {0, -1, 0}});
         if (!foot || !IsOnMap(*foot - half) || !IsOnMap(*foot + half)) continue;
         if (Math::Length(*foot - point) >= farthest) continue;
-        const ObjectBox body{*foot + Math::Vec3{0, half.y, 0}, half + Math::Vec3{kApart, 0, kApart}, 0};
+        const ObjectBox body = BodyAt(player, *foot, kApart);
         const Solid person({{body.center - body.half, body.center + body.half}}, std::nullopt);
         if (!solid_.Fits(body) || !std::ranges::all_of(things, [&](const ObjectBox& thing) { return person.Fits(thing); })) continue;
         nearest = foot;
@@ -379,6 +380,15 @@ Problems Level::Check(const Scene& scene) const {
             problem.object = object->Id();
             problems.push_back(std::move(problem));
         }
+    }
+    Grounds grounds{.walls = solid_, .player = project_->player.value_or(PlayerSize{})};
+    if (map_.width) grounds.width = static_cast<float>(*map_.width);
+    if (map_.depth) grounds.depth = static_cast<float>(*map_.depth);
+    if (map_.killHeight) grounds.killHeight = static_cast<float>(*map_.killHeight);
+    for (std::size_t i = 0; i < map_.spawns.size(); ++i) {
+        const char* const why = WhyNoStart(grounds, map_.spawns[i].at);
+        if (why == nullptr) continue;
+        problems.push_back({.severity = Severity::Warning, .path = map_.file, .member = detail::JoinPlace("spawns", i), .message = Phrase{why, {{"number", std::to_string(i + 1)}}}});
     }
     return problems;
 }

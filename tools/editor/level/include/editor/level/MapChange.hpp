@@ -39,10 +39,14 @@ struct MapChange final {
     std::vector<SavePlan::Write> files;
     std::vector<asset_builder::RegistrationRequest> registrations;
     std::vector<SavePlan::Write> lists;
+    // Last what these are no longer made of, out of the catalogs and then the files, and what is only the editor's.
+    std::vector<std::string> outdated; // ids
+    std::vector<SavePlan::Write> last;
     // Every one of them as it was when this was worked out.
     std::map<std::string, FileVersion, std::less<>> there;
     // For the author, once it is done.
     Phrase done;
+    std::vector<Phrase> notes; // and what there is to look at
 };
 
 // A change, or why there is none.

@@ -215,7 +215,9 @@ std::size_t SolidVoxels(const Layer& layer, const std::vector<Image::ImageData>&
     return solid;
 }
 
-Check Import(const std::span<const std::byte> bytes, const GoxImportOptions& options, GoxImport& result) {
+// The geometry's voxels, and the colours they have.
+Check Merge(const std::span<const std::byte> bytes, const GoxImportOptions& options, std::map<Vec3i, ColourChunk>& voxels,
+            std::set<std::uint32_t>& colours, std::vector<GoxLayerReport>& reports) {
     GoxFile file;
     if (Check broken = ReadFile(bytes, file)) return broken;
     const auto& [blocks, layers, unread] = file;
@@ -224,7 +226,6 @@ Check Import(const std::span<const std::byte> bytes, const GoxImportOptions& opt
         if (number >= layers.size() || !layers[number].ownBlocks)
             return Broken("a chosen layer is not there or has no blocks of its own", "layer " + std::to_string(number));
 
-    std::map<Vec3i, ColourChunk> voxels;
     for (std::size_t number = 0; number < layers.size(); ++number) {
         const auto& layer = layers[number];
         GoxLayerReport report{layer.name, GoxLayerUse::Geometry, 0};
@@ -235,13 +236,19 @@ Check Import(const std::span<const std::byte> bytes, const GoxImportOptions& opt
         else if (excluded) report.use = GoxLayerUse::Excluded;
         if (report.use == GoxLayerUse::Geometry)
             if (Check broken = Paint(layer, blocks, voxels, report)) return broken;
-        result.layers.push_back(std::move(report));
+        reports.push_back(std::move(report));
     }
 
-    std::set<std::uint32_t> colours;
     for (const auto& [key, cells] : voxels)
         for (const auto value : cells)
             if (value != 0) colours.insert(value - 1);
+    return std::nullopt;
+}
+
+Check Import(const std::span<const std::byte> bytes, const GoxImportOptions& options, GoxImport& result) {
+    std::map<Vec3i, ColourChunk> voxels;
+    std::set<std::uint32_t> colours;
+    if (Check broken = Merge(bytes, options, voxels, colours, result.layers)) return broken;
     if (colours.empty()) return Broken("no geometry layer has a voxel");
     if (colours.size() > kMaxColours)
         return Broken("the geometry has " + std::to_string(colours.size()) + " colours; a palette holds 256");
@@ -296,6 +303,15 @@ Result<GoxImport> ImportGox(const std::span<const std::byte> bytes, const GoxImp
         return Base::Err(Error::Make(ErrorCode::InvalidGox, ".gox import: " + std::move(broken->message),
                                      std::move(broken->detail)));
     return result;
+}
+
+Result<std::size_t> CountGoxColours(const std::span<const std::byte> bytes, const GoxImportOptions& options) {
+    std::map<Vec3i, ColourChunk> voxels;
+    std::set<std::uint32_t> colours;
+    std::vector<GoxLayerReport> layers;
+    if (Check broken = Merge(bytes, options, voxels, colours, layers))
+        return Base::Err(Error::Make(ErrorCode::InvalidGox, ".gox: " + std::move(broken->message), std::move(broken->detail)));
+    return colours.size();
 }
 
 Result<GoxContent> ReadGoxContent(const std::span<const std::byte> bytes) {
