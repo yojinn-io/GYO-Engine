@@ -6653,6 +6653,24 @@ TEST_CASE("a sound is put where the time is, moved, made louder, put on the shot
     }
 }
 
+TEST_CASE("when the process is to end, what sounds at a clip and is not saved is kept as drafts, and is there the next time") {
+    const auto root = MakeTownWithClips("window-sounding-shut-down");
+    {
+        OnAsset on(root, "example.clip.bow.load", true);
+        const std::string before = on.At(kHeldFolder + "/sounds.json");
+        on.user.Tap(KeyCode::S);
+        PressAsked(on.user, "###example.audio.click");
+        on.user.Settle();
+        REQUIRE(on.Assets().WhereKept() == KeptIn::Nowhere);
+        on.user.EndProcess();
+        CHECK(on.user.World().ResourceMut<W::WindowRequest>()->close);
+        CHECK(on.At(kHeldFolder + "/sounds.json") == before);
+    }
+    OnAsset on(root, "example.clip.bow.load", true);
+    CHECK(on.Assets().Time().Strips().size() == 3);
+    CHECK(on.Assets().WhereKept() == KeptIn::Draft);
+}
+
 TEST_CASE("a sound from outside comes in and is put on the clip that is looked at") {
     const auto root = MakeTownWithClips("window-sounding-import");
     OnAsset on(root, "example.clip.bow.load", true);

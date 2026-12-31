@@ -179,6 +179,10 @@ void EditorWindow::ShutDown() {
         Savable& part = data_->SaveBegins();
         if (!data_->Document().Unkept().empty()) static_cast<void>(keep(part));
     }
+    if (assets_) {
+        Savable& part = assets_->SaveBegins();
+        if (assets_->WhereKept() == KeptIn::Nowhere) static_cast<void>(keep(part));
+    }
 }
 
 void EditorWindow::CloseMap() {
