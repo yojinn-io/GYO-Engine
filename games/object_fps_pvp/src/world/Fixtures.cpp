@@ -170,6 +170,16 @@ std::optional<SceneData> ReadStash(const Json::ObjectView& data, const SceneTabl
                       [](const FixtureFields& read) { return FixtureObject("gyo.object_fps_pvp.stash/1", read, StashChest{}); });
 }
 
+const FieldTable<FixtureFields>& QuestBoardTable() {
+    static const FieldTable<FixtureFields> table = FixtureTable({1.8, 1.2, 0.1}, {0.55, 0.42, 0.27});
+    return table;
+}
+
+std::optional<SceneData> ReadQuestBoard(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(QuestBoardTable(), data, tables, "a quest board", problem,
+                      [](const FixtureFields& read) { return FixtureObject("gyo.object_fps_pvp.quest_board/1", read, QuestBoard{}); });
+}
+
 const FieldTable<FixtureFields>& ExtractTable() {
     static const FieldTable<FixtureFields> table = FixtureTable({1.2, 2.4, 1.2}, {0.2, 0.8, 0.9});
     return table;
@@ -347,6 +357,7 @@ K::SystemResult CountDepartures(K::MessageReader<Act> acts, K::Query<K::Read<Dep
 
 Placeable PlaceableMerchant() { return PlaceableFixture({"商人", "Merchant"}, "merchant", 301, true, MerchantTable().Notes()); }
 Placeable PlaceableStash() { return PlaceableFixture({"倉庫", "Stash"}, "stash", 401, true, StashTable().Notes()); }
+Placeable PlaceableQuestBoard() { return PlaceableFixture({"依頼ボード", "Quest board"}, "quest_board", 1201, true, QuestBoardTable().Notes()); }
 Placeable PlaceableDeploy() { return PlaceableFixture({"出発口", "Departure point"}, "deploy", 501, false, DeployTable().Notes()); }
 Placeable PlaceableExtract() { return PlaceableFixture({"撤離地点", "Extraction point"}, "extract", 601, false, ExtractTable().Notes()); }
 Placeable PlaceableChest() { return PlaceableFixture({"宝箱", "Chest"}, "chest", 801, true, ChestTable().Notes()); }
@@ -373,6 +384,18 @@ SceneKind StashKind() {
         setup.Registrar().Component<StashChest>({.name = "StashChest"});
     };
     kind.readScene = &ReadStash;
+    return kind;
+}
+
+SceneKind QuestBoardsKind() {
+    SceneKind kind;
+    kind.name = kQuestBoardsKind;
+    kind.usable = true;
+    kind.actions = {{"open_quests", {"依頼を見る", "Look at the quests"}, true}};
+    kind.build = [](O::WorldSetup& setup) {
+        setup.Registrar().Component<QuestBoard>({.name = "QuestBoard"});
+    };
+    kind.readScene = &ReadQuestBoard;
     return kind;
 }
 

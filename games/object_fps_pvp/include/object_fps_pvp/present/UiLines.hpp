@@ -49,6 +49,7 @@ enum class UiLine : std::uint8_t {
     NoRounds,        // prompt.no_rounds (in the weapon nor on the player)
     Merchant,        // prompt.merchant
     Stash,           // prompt.stash
+    QuestBoard,      // prompt.quest_board
     Deploy,          // prompt.deploy
     DeployTogether,  // prompt.deploy.together: {ready}, {needed}
     DeployAlone,     // prompt.deploy.alone (a single player come from a multiplayer game)

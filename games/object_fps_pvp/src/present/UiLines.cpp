@@ -40,6 +40,7 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {UiLine::NoRounds, "prompt.no_rounds"},
     {UiLine::Merchant, "prompt.merchant"},
     {UiLine::Stash, "prompt.stash"},
+    {UiLine::QuestBoard, "prompt.quest_board"},
     {UiLine::Deploy, "prompt.deploy"},
     {UiLine::DeployTogether, "prompt.deploy.together", {"ready", "needed"}},
     {UiLine::DeployAlone, "prompt.deploy.alone"},

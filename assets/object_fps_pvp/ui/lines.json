@@ -14,6 +14,7 @@
     { "line": "prompt.hold.failed", "text": "拾えなかった" },
     { "line": "prompt.merchant", "text": "話しかける" },
     { "line": "prompt.stash", "text": "倉庫を開く" },
+    { "line": "prompt.quest_board", "text": "依頼を見る" },
     { "line": "prompt.deploy", "text": "出発する" },
     { "line": "prompt.deploy.together", "text": "出発する（{ready}/{needed} 人）" },
     { "line": "prompt.deploy.alone", "text": "一人で出発する" },

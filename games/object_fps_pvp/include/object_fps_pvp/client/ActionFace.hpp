@@ -34,8 +34,9 @@ struct OpensTalk final {
     std::string merchant;  // its id in the merchants' data
 };
 struct OpensStash final {};
+struct OpensQuests final {};
 struct OpensWayOut final {};  // no page of its own: Tab opens none until the authority has answered
-using Opens = std::variant<OpensNothing, OpensContainer, OpensTalk, OpensStash, OpensWayOut>;
+using Opens = std::variant<OpensNothing, OpensContainer, OpensTalk, OpensStash, OpensQuests, OpensWayOut>;
 
 // The key held picks the thing up, tapped it does what Opens says (present::InteractHold tells the two apart).
 struct HoldToPickUp final {

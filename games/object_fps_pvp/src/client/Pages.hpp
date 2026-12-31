@@ -21,19 +21,20 @@ enum class MenuPage : std::uint8_t { Main, Settings };
 // The game screen's overlay: the loading screen until ready and started, then nothing (the game), or the pause while the
 // pointer is the player's; Leaving: a multiplayer game's leave, confirmed and under way (disconnect-keep-seat
 // declaration 4.11); Talk and Shop: a merchant's talk and its shop (merchant declaration 4.1); Stash: the stash page
-// (safehouse phase 1 declaration section 4); Inventory: the own player's inventory, opened by Tab while playing
+// (safehouse phase 1 declaration section 4); Quests: the player's quests, opened at a board (client/QuestScreen.hpp); Inventory: the own player's inventory, opened by Tab while playing
 // (inventory-i4-ui declaration 4.1); Round: the box of the round a single player came back from, between the loading
 // screen and the game (client/RoundPage.hpp); Waiting: the player's round is settled and the others' are not
 // (client/WaitingPage.hpp), WaitingLeave: its leave, being confirmed; Console: the developer mode's, opened by its key while playing
 // (client/DeveloperConsole.hpp); Settings: the settings page, opened from the pause and back to it
 // (client/SettingsPage.hpp); TimeUp: the time limit reached under a sky that shows it (client/TimeUpPage.hpp).
-enum class GamePage : std::uint8_t { Loading, Playing, Paused, Leaving, Talk, Shop, Stash, Inventory, Round, Waiting, WaitingLeave, Console, Settings, TimeUp };
+enum class GamePage : std::uint8_t { Loading, Playing, Paused, Leaving, Talk, Shop, Stash, Quests, Inventory, Round, Waiting, WaitingLeave, Console, Settings, TimeUp };
 
-// The pages the own player's departure closes (a visit opened from the game: the merchant's talk and shop, the stash;
+// The pages the own player's departure closes (a visit opened from the game: the merchant's talk and shop, the stash, the
+// quests;
 // cutscene product-deploy-shot; the inventory and the console): the game goes back to Playing (DeparturePhase::pageToClose).
 [[nodiscard]] constexpr bool ClosesOnDeparture(const GamePage page) noexcept {
-    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory ||
-           page == GamePage::Console;
+    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Quests ||
+           page == GamePage::Inventory || page == GamePage::Console;
 }
 
 // The pages that ask whether to leave a multiplayer game: the screen is the player's until it is answered.
@@ -69,6 +70,7 @@ struct GYO::Engine::StateMachine::StateMachineTraits<object_fps_pvp::client::Gam
                                        ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Talk, "Talk"},
                                        ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Shop, "Shop"},
                                        ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Stash, "Stash"},
+                                       ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Quests, "Quests"},
                                        ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Inventory, "Inventory"},
                                        ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Round, "Round"},
                                        ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Waiting, "Waiting"},

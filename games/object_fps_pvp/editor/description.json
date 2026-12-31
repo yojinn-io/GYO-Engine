@@ -436,6 +436,36 @@
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
         {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [10.0, 5.0, 10.0]}
       ]
+    },
+    {
+      "kind": "quest_boards",
+      "label": {
+        "ja": "依頼ボード",
+        "en": "Quest board"
+      },
+      "icon": "quest_board",
+      "first_id": 1201,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": "size",
+        "pivot": [0.5, 0.0, 0.5],
+        "color": "color"
+      },
+      "against_wall": true,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [1.8, 1.2, 0.1]},
+        {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.55, 0.42, 0.27]},
+        {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0}
+      ],
+      "events": [
+        {"name": "used", "label": {"ja": "使われた", "en": "Used"}}
+      ],
+      "actions": [
+        {"name": "open_quests", "label": {"ja": "依頼を見る", "en": "Look at the quests"}, "used_only": true}
+      ]
     }
   ],
   "records": [
