@@ -381,7 +381,9 @@ std::vector<Tried> GroupsOf(const FieldList& fields, const std::map<std::string,
             const std::string greatest = GreatestIsTheGames(name) ? Number(Bound(field, "max").value(), true) : "";
             for (const Tried& value : ValuesOf(field, raw)) {
                 if (value.taken && !greatest.empty() && value.value.find(greatest) != std::string::npos) continue;
-                tried.push_back({Written(With(with, name, value.value)), value.taken, value.unlistedIn});
+                const Data other = With(with, name, value.value);
+                // With what must be there once this is.
+                tried.push_back({Written(value.taken ? NewData(fields, raw, other) : other), value.taken, value.unlistedIn});
             }
         }
     }
@@ -542,7 +544,17 @@ OwnTables ListedTables() {
         tables.loot.back().maxItems = 1;
     }
     tables.monsterSpawns.clear();
-    for (const std::string& id : ReadList("monster_spawns")) tables.monsterSpawns.push_back({.id = id, .character = 1});
+    // The brains as their files have them, and each spawn with its own: what a point may say of its monster goes by it.
+    for (const std::string& file : ReadList("brains", true)) tables.brains.push_back(PS::ParseBrain(text("brains", file), error).value());
+    for (const std::string& file : ReadList("monster_spawns", true)) {
+        const auto document = Json::Parse(text("monster_spawns", file));
+        REQUIRE(document.has_value());
+        const Json::ObjectView spawn = Object(document.value().Root());
+        PW::MonsterSpawn& made = tables.monsterSpawns.emplace_back(PW::MonsterSpawn{.id = Text(spawn, "id"), .character = 1});
+        if (!spawn.Find("brain")) continue;
+        made.brain = static_cast<std::uint32_t>(std::ranges::find(tables.brains, Text(spawn, "brain"), &PS::Brain::id) - tables.brains.begin());
+        REQUIRE(*made.brain < tables.brains.size());
+    }
     return tables;
 }
 
@@ -550,6 +562,7 @@ OwnTables ListedTables() {
 
 TEST_CASE("world: description: what it says a field may be is what the game takes") {
     const OwnTables tables = ListedTables();
+    REQUIRE_MESSAGE(std::ranges::any_of(tables.brains, [](const object_fps_pvp::sim::Brain& brain) { return brain.behaviours.any(); }), "no brain has a behaviour: a point's are not tried");
     for (const Json::ObjectView& kind : Kinds()) {
         const std::string name = Text(kind, "kind");
         const auto firstId = static_cast<std::uint32_t>(The(kind, "first_id").AsUint64().value());
@@ -557,6 +570,8 @@ TEST_CASE("world: description: what it says a field may be is what the game take
         for (const Tried& tried : GroupsOf(Fields(kind), {})) {
             std::string error;
             const bool taken = PW::ParseScene(SceneOf(ObjectOf(firstId, name, tried.value)), PW::SceneKinds(), tables.Named(), error).has_value();
+            // A rule between two fields, which no range of one tells (MonsterPatrolTests has it).
+            if (!taken && tried.taken && error.ends_with("rest_to_seconds is under rest_seconds")) continue;
             CHECK_MESSAGE(taken == tried.taken, "[pvp-description-range] " << name << " " << tried.value << ": the description says "
                                                                           << std::string(tried.taken ? "taken" : "refused") << "; the game: " << (taken ? std::string("taken") : error));
         }
@@ -607,6 +622,10 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         {"quests", {1, {}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseQuest(text, tables.Named().items, error).has_value();
          }, "' twice"}},
+        // What it says it has and what it asks for, and a wander's numbers, are rules between fields (BrainTests).
+        {"brains", {4, {{"think_seconds", "0.1"}, {"hearing", "1"}, {"states", R"([{"name": "a", "do": {"action": "stand"}}])"}}, {}, [](const std::string& text, std::string& error) {
+             return PS::ParseBrain(text, error).has_value();
+         }, ": they do not go together"}},
         {"monster_spawns", {3, {{"character", "\"monster\""}}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseMonsterSpawn(text, characters, brains, tables.loot, error).has_value();
          }}},
@@ -803,6 +822,39 @@ TEST_CASE("world: description: the fields a kind is placed and drawn by are ther
             }
         }
         if (The(box, "color").AsString()) names("box.color", The(box, "color"), "color");
+    }
+}
+
+TEST_CASE("world: description: the ways of a monster point's route lead to fields of the types the editor asks for, and a brain has no page") {
+    // Of a way (data-contract 2.2), the field at its end.
+    const auto at = [](FieldList fields, std::string way) {
+        while (true) {
+            const std::size_t dot = way.find('.');
+            const Json::ObjectView field = Field(fields, way.substr(0, dot));
+            if (dot == std::string::npos) return field;
+            way = way.substr(dot + 1);
+            fields = Text(field, "type") == "reference" ? FieldsOfRecord(Text(field, "list")) : Fields(field);
+        }
+    };
+    std::vector<std::string> with;
+    for (const Json::ObjectView& kind : Kinds()) {
+        if (!kind.Find("route")) continue;
+        with.push_back(Text(kind, "kind"));
+        const Json::ObjectView route = Object(The(kind, "route"));
+        const Json::ObjectView points = at(Fields(kind), Text(route, "points"));
+        CHECK_MESSAGE(Text(points, "type") == "list", "[mp2-description]");
+        CHECK_MESSAGE(Text(Fields(Object(The(points, "of"))).front(), "type") == "position", "[mp2-description]");
+        const Json::ObjectView loop = at(Fields(kind), Text(route, "loop"));
+        const std::vector<Json::ObjectView> choices = Objects(The(loop, "choices"));
+        CHECK_MESSAGE(std::ranges::any_of(choices, [&](const Json::ObjectView& one) { return Text(one, "value") == Text(route, "loop_value"); }), "[mp2-description]");
+        const Json::ObjectView on = at(Fields(kind), Text(route, "on"));
+        CHECK_MESSAGE((Text(on, "type") == "boolean" && Says(on, "unwritten")), "[mp2-description]");
+        CHECK_MESSAGE(Text(at(Fields(kind), Text(route, "radius")), "type") == "number", "[mp2-description]");
+    }
+    CHECK_MESSAGE(with == std::vector<std::string>{"monsters"}, "[mp2-description]");
+    for (const Json::ObjectView& record : Records()) {
+        const auto page = record.Find("page");
+        CHECK_MESSAGE((page && !page->AsBool().value()) == (Text(record, "name") == "brains"), "[mp2-description] the page of " << Text(record, "name"));
     }
 }
 

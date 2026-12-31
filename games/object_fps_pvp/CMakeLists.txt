@@ -142,6 +142,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/MonsterCrowd.cpp
     src/world/MonsterLoot.cpp
     src/world/MonsterMind.cpp
+    src/world/MonsterPatrol.cpp
     src/world/MonsterRoute.cpp
     src/world/MonsterSpawns.cpp
     src/world/MonsterStrike.cpp
@@ -163,6 +164,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/PortalRooms.cpp
     src/world/PortalScene.cpp
     src/world/RoundEnd.cpp
+    src/world/RouteCheck.cpp
     src/world/RoundReport.cpp
     src/world/PvpWorld.cpp
     src/world/Scene.cpp
