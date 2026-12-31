@@ -214,6 +214,7 @@ TEST_CASE("Focus card: the one thing it says, the first of what there is: a pick
         return CardSaysOf(moment);
     };
     CHECK_MESSAGE(says([](CardMoment& m) { m.failed = true; }) == CardSays::Notice, "[pvp-hud-card-failed]");
+    CHECK_MESSAGE(CardSaysOf({}) == CardSays::Nothing, "[pvp-hud-card-nothing] a moment nothing is said of");
     CHECK_MESSAGE(says([](CardMoment&) {}) == CardSays::Thing, "[pvp-hud-card-order] [pvp-hud-card-stopped]");
     CHECK_MESSAGE(says([](CardMoment& m) { m.thing = false; }) == CardSays::Notice, "[pvp-hud-card-order]");
     CHECK_MESSAGE(says([](CardMoment& m) { m.thing = m.notice = false; }) == CardSays::Effect, "[pvp-hud-card-effect]");
