@@ -63,8 +63,9 @@ TEST_CASE("world: a player walks at the rules' speed and stops at the wall, at i
     const K::EntityId walker = match.AddPlayer({5, 0, 5});
     match.Steer(walker, Input(1, 0, 0));
     match.Run(64);
-    // One second at 3 units a second along +Z.
-    CHECK(match.Body(walker).feet.z == doctest::Approx(8.0).epsilon(1e-3));
+    // One second at the shipped speed along +Z.
+    const float speed = ShippedContent()->characters.Player().movementAbility->movementSpeed;
+    CHECK(match.Body(walker).feet.z == doctest::Approx(5.0F + speed).epsilon(1e-3));
     CHECK(match.Body(walker).feet.x == doctest::Approx(5.0));
     CHECK(match.Body(walker).feet.y == 0.0F);
     CHECK(match.Body(walker).grounded == 1);
@@ -251,8 +252,8 @@ TEST_CASE("world: a crouched player under a low roof cannot stand up until it le
     PW::PlayerInput crouch = Input(0, 1, 0);
     crouch.Hold(PW::kHoldCrouch, true);
     match.Steer(player, crouch);
-    match.Run(64);  // 1.5 units a second: from x 6 to 7.5
-    match.Run(64);  // under the roof: x 9
+    match.Run(64);  // 1.89 units a second: from x 6 to 7.9
+    match.Run(64);  // under the roof: x 9.8
     REQUIRE(match.Body(player).crouched == 1);
     REQUIRE(match.Body(player).feet.x > 8.5F);
     // Let go of crouch under the roof: still crouched, still at the crouched speed.
