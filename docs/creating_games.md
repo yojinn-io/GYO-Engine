@@ -137,6 +137,7 @@ cmake --build --preset private
   another place, give it at every configuration with the preset. Let it be a clone, not its files unpacked: on a branch of
   before that line of `.gitignore`, `git add -A` takes files in, and of a clone only its commit's name.
 - Another output or folder inside this checkout must be one that Git ignores.
+- After putting another folder in its place, configure again: only what comes into a folder or leaves it is noticed.
 - The products are in `build/target-private/`, so that the other builds do not take the animations away.
 - Every entry is a `model` with `"meshes": false` and `"textures": false`. No id or path may be one of the game's.
 - Tests and packages never have them: the configuration stops when they are asked for together, `cmake --install` leaves

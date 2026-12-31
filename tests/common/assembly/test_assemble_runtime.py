@@ -164,7 +164,8 @@ class AssemblyTests(unittest.TestCase):
             "the descriptor's path": ([clip(path="Content.json")], {}, "Content.json"),
             "the marker's path": ([clip(path="private_assets.json")], {}, "private_assets.json"),
             "nothing": ([], {}, "pack"),
-            "an absent file": ([clip()], {"files": []}, "clips/idle.fbx"),
+            # Said as where it was looked for, not as the catalog has it.
+            "an absent file": ([clip()], {"files": []}, str(Path("pack/clips/idle.fbx"))),
             "a catalog the public content has not": ([clip()], {"catalogs": ("clips.json",)}, "clips.json"),
         }
         for what, (entries, options, named) in cases.items():
