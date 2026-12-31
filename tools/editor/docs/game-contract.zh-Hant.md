@@ -12,7 +12,7 @@
 ```
 
 出處：[tools-level-objects-declaration.zh-Hant.md](../../../docs/architecture/target/v2/tools-level-objects-declaration.zh-Hant.md) 第 3～6 節。
-範例檔：`tests/editor/contract/`。`cases.json` 列出每一份讀不讀得進、為什麼；工具與遊戲的測試用同一組。`links.json` 是工具接出來的線（場景檔的 `state` 與 `on`）：工具的測試查它接得出這些，遊戲的測試查遊戲都收。
+範例檔：`tests/editor/contract/`。`cases.json` 列出每一份讀不讀得進、為什麼；工具與遊戲的測試用同一組。`links.json` 是工具接出來的線（場景檔的 `state` 與 `on`），`routes.json` 是工具會寫出來的怪物出現點，每一種畫法與勾法各一個：工具的測試查它寫得出這些，遊戲的測試查遊戲都收。
 
 ## 1. 每一種檔都一樣的規則
 
@@ -69,6 +69,16 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `actions` | 選填：這一種會做的動作，每一筆有 `name`（`on` 裡的 `action`）與 `label`；`used_only` 是 `true` 時，只能接在 `used` 上，而且一個 `used` 至多一個。沒寫＝沒有。第一個是 `on` 沒寫 `used` 時做的 |
 | `state` | 選填，只寫 `true`：這一種有「開和關」，場景檔的物件可以用 `state` 和另一個有開和關的物件共用同一個狀態。`events` 的頭兩個（不算 `used`）是變開、變關；`actions` 的頭三個是切換、開、關，順序固定。沒寫＝沒有 |
 | `starts` | 選填：`fields` 裡一個是非欄位的名稱，寫的是一開始是開還是關。這一欄沒寫時，和共用狀態的那一個相同；沒有共用時是關。工具只用它來顯示，不替作者改值。沒寫這個成員＝工具不知道是哪一欄，照一般欄位顯示 |
+| `route` | 選填：這一種有一條可以在地圖上畫的路線，見下面。沒寫＝沒有 |
+
+`route` 的成員都是路：從這一種的欄位開始，用 `.` 走，走法同 `data-contract` 第 2.2 節的 `when`。走不到時（例：那個東西沒有這個欄位），那個東西沒有這一項。
+
+| 成員 | 意思 |
+|---|---|
+| `points` | 路線的點，一個 `list`；每一個是 `group`，裡面的 `position` 是那一點的位置。起點是這個東西自己的 `at`，不在裡面 |
+| `loop`、`loop_value` | 一個 `choice`，和它的哪一個值表示最後一點接回起點；別的值是原路折返 |
+| `on` | 一個 `boolean`：沒開時路線留著，但不走。在地圖上開始畫線時，工具把它一起打開（寫成 `true`） |
+| `radius` | 一個 `number`：開著而沒有路線時，在起點周圍多遠內走動 |
 
 ### 2.3 欄位
 
@@ -79,7 +89,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `number` | 數 | `min`、`max`（含）、`above`（不含）、`nonzero` |
 | `integer` | 整數，**不寫小數點**：`150.0` 遊戲不收 | 同上 |
 | `angle` | 弧度；畫面上是度 | 同上 |
-| `boolean` | `true`／`false` | |
+| `boolean` | `true`／`false` | `unwritten`：選填，檔裡沒寫這一欄時等於 `true` 還是 `false`；只和 `optional` 一起出現。沒有時，沒寫就是沒寫 |
 | `text` | 字串 | `min_bytes`、`max_bytes` |
 | `id` | 字串，只有 a～z、0～9、`_`，至少一個字 | `max_bytes` |
 | `choice` | 字串 | `choices`：`[{"value", "label"}]` |
@@ -155,6 +165,7 @@ gyo_<product>-inspect check <問的檔> <答的檔>
 | `problems[].member` | 選填：哪一欄。`group` 裡面用 `.`，例 `respawn.seconds`。可以是說明檔沒有的名字：遊戲說「不收這個成員」時，指的就是它 |
 | `problems[].message` | 選填：給作者看的一句。沒有時由工具說一句通用的 |
 | `problems[].detail` | 遊戲原本的英文訊息，不含檔名 |
+| `warnings` | 選填：遊戲照樣讀得進、但結果大概不是作者要的，例：路線有一段走不到。每一筆的成員和 `problems` 相同，一個物件可以有好幾筆。路線的提醒指到那一段的終點：`route.points[N].at` 是走到那一點的那一段，`route.at_end` 是繞圈時從最後一點回到起點的那一段。不擋存檔。沒有提醒時不寫；有任何一個檔讀不進時也沒有，因為要整份內容讀得進才查得到 |
 
 - 列出**每一個**讀不進的物件，但一個物件最多一條：讀到它的第一個錯就換下一個。修好之後再檢查，才看得到它的下一個錯。
 - 物件之間的檢查（例：傳送門通往的房間在不在），要等場景的每個物件都讀得進才做，一次只說第一個。

@@ -154,7 +154,7 @@ struct GameContent final {
     // The private animations this build carries (GameRules::privateAssets).
     std::optional<character::PrivateAssets> privateAssets;
     character::CharacterTable characters;
-    // What the monsters think with (brains/brains.json, in its order; world/Brains.hpp).
+    // What the monsters think with (brains/brains.json, in its order).
     std::vector<sim::Brain> brains;
     std::vector<MonsterSpawn> monsterSpawns;
     // The players' default weapon (its default_weapon resolved): an index into weapons.
@@ -207,7 +207,7 @@ struct ContentMismatch final {
 // Reads the content under root (the game's asset directory), with the scene kinds' table (by default the game's).
 // nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a rule layer,
 // a team rule, a rule table, the weapon table or a weapon, the item table or an item, a character), a default weapon
-// not in the weapon table or with a magazine, the brains (world::LoadBrains), the monster spawns
+// not in the weapon table or with a magazine, the brains (sim::ParseBrain; their list, or two of one id), the monster spawns
 // (world::ParseMonsterSpawn; their list, or two of one id), rules that do not compose (world::LoadRules), an item
 // whose weapon is not in the weapon table, an item of a slot kind the players' character has no slot of, two items of
 // one id, an arena spawn that leaves no room for the players' radius to the bounds, or an expedition that does not
@@ -243,6 +243,10 @@ public:
     void Unhold(std::uint64_t userId);
     // The user left the match: a connection of theirs is refused from now on.
     void Leave(std::uint64_t userId);
+    // The user closed its last connection by itself (it was not cut off), and whether it has not come back since. It may
+    // come back still; who goes on without it (LeaveAllBut) reads this.
+    void Quit(std::uint64_t userId);
+    [[nodiscard]] bool HasQuit(std::uint64_t userId) const;
     // Everyone else left the match, also a user never seen: the match goes on with users only. One of settled has a
     // settlement kept that may not have come to it: its connection is taken all the same, to ask for it (TakeHandIns).
     void LeaveAllBut(const std::vector<std::uint64_t>& users, std::set<std::uint64_t> settled);
@@ -264,6 +268,7 @@ private:
     std::map<std::uint64_t, std::uint32_t> connections_;
     std::set<std::uint64_t> held_;
     std::set<std::uint64_t> left_;
+    std::set<std::uint64_t> quit_;
     // Set (LeaveAllBut): the users the match goes on with.
     std::optional<std::set<std::uint64_t>> stayed_;
     std::set<std::uint64_t> settled_;
