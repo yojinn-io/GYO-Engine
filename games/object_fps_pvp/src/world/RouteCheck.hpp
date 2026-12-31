@@ -25,8 +25,8 @@ struct PatrolOf final {
 [[nodiscard]] std::vector<PatrolOf> PatrolsOf(const SceneContent& scene);
 
 // Of every scene of the content, in the arenas' order: each stretch of a route that cannot be walked, at the point it goes
-// to; and once of a scene, that its map has no surface for a monster of it that patrols. None of a map whose surfaces do
-// not read: the maps are not what is checked. reading: what the surfaces are read through.
+// to, none of a map whose surfaces do not read; and before them, what NavWarnings says of the surfaces themselves
+// (world/NavCheck.hpp). reading: what the surfaces are read through.
 [[nodiscard]] std::vector<ContentProblem> RouteWarnings(ContentReading reading, const GameContent& content);
 
 } // namespace object_fps_pvp::world
