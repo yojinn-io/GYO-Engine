@@ -89,7 +89,8 @@ enum class UiLine : std::uint8_t {
     // refusal.stash.*: why the stash page moved nothing, where no item's refusal says it.
     StashNoEntry,       // refusal.stash.no_entry
     StashCarriedStage,  // refusal.stash.carried_stage (a stage the player carries nothing of the save's on)
-    StashUnsettled,     // refusal.stash.unsettled (the carried items are in a Match still open)
+    StashUnsettled,     // refusal.stash.unsettled (the Match's receipt of the carried items is not in the save yet: it comes)
+    StashUnread,        // refusal.stash.unread (the game began without the save read: only another start reads it)
     // stash.*: what a move of the stash page says, and how many items the stash has.
     StashPutAway,  // stash.put_away: {item}
     StashMoved,    // stash.moved: {item}, {slot}

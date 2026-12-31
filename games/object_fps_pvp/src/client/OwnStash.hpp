@@ -51,6 +51,9 @@ struct OwnStash final {
 [[nodiscard]] GYO::Engine::Base::Result<void, SaveFailure> ChangeOwn(OwnStash& own, const std::function<bool(PlayerSave&)>& change);
 // The file read again (in memory: nothing to read).
 [[nodiscard]] GYO::Engine::Base::Result<void, SaveFailure> ReadOwn(OwnStash& own);
+// Why nothing goes into the stash or out of what is carried now, as own.save is (nullopt: it can). One that was never read is not
+// written, for good; until the Match's receipt is in the save (Unsettled), a moment, the save has what is carried as well.
+[[nodiscard]] std::optional<present::UiLine> WhyShut(const OwnStash& own);
 
 // The player's own part of the save as a single player's game has it in memory, into the save about to be written with what
 // is carried (WriteOwnSave, EndSoloGame): what else the game changes only in memory goes in here.

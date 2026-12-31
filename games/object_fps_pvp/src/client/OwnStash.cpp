@@ -93,6 +93,12 @@ Base::Result<void, SaveFailure> ReadOwn(OwnStash& own) {
     return ChangeOwn(own, [](PlayerSave&) { return false; });
 }
 
+std::optional<UiLine> WhyShut(const OwnStash& own) {
+    if (!own.read) return UiLine::StashUnread;
+    if (Unsettled(own.save)) return UiLine::StashUnsettled;
+    return std::nullopt;
+}
+
 void PutOwnInto(const OwnStash& own, PlayerSave& save) {
     if (!own.read) return;
     save.stash = own.save.stash;
@@ -145,8 +151,7 @@ std::string AskPutAway(OwnStash& own, const ClientView& view, const present::UiL
 std::string AskPutAway(OwnStash& own, const ClientView& view, const present::UiLines& lines, std::vector<PW::ItemPart> parts,
                        std::optional<AskedDelivery> delivery) {
     if (const auto now = ReadOwn(own); !now) return SaveText(lines, now.error());
-    // Until the Match's receipt is in the save, the save has the item as well; a stash that was never read is not written.
-    if (!own.read || Unsettled(own.save)) return present::Tell(lines, UiLine::StashUnsettled);
+    if (const auto shut = WhyShut(own)) return present::Tell(lines, *shut);
     StashAsked asked = AskedOf(view, {.kind = PW::ItemOpKind::PutAway});
     asked.request.parts = std::move(parts);
     asked.delivery = std::move(delivery);

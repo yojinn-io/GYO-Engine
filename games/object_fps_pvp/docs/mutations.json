@@ -1801,8 +1801,8 @@
     "quest-core declaration 5.1 C12"
    ],
    "file": "games/object_fps_pvp/src/client/OwnQuests.cpp",
-   "find": "if (!own.read || Unsettled(own.save))",
-   "replace": "if (!own.read)",
+   "find": "if (const auto shut = WhyShut(own))",
+   "replace": "if (const auto shut = WhyShut(own); shut == UiLine::StashUnread)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: own quests: a save that does not read*",
    "expect": "qb\\-unsettled"

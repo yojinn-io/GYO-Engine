@@ -97,7 +97,7 @@ QuestPage PageNow(const Around& around, const QuestScreen& screen) {
     const InventorySnapshot inventory = screen.held ? *screen.held : OwnInventory(around.inventory, asked);
     QuestMoment moment{.quests = own.quests ? *own.quests : kNone, .save = own.save, .tables = tables, .inventory = inventory, .handSlot = around.handSlot,
                        .unread = screen.unread, .busy = !asked.empty()};
-    if (moment.unread.empty() && !own.read) moment.unread = Tell(around.lines, UiLine::StashUnsettled);
+    if (moment.unread.empty() && !own.read) moment.unread = Tell(around.lines, UiLine::StashUnread);
     if (!around.origin.takesCarried) {
         moment.held = Tell(around.lines, UiLine::QuestNotHere);
     } else if (Unsettled(own.save)) {

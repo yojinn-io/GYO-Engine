@@ -79,6 +79,7 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {UiLine::StashNoEntry, "refusal.stash.no_entry"},
     {UiLine::StashCarriedStage, "refusal.stash.carried_stage"},
     {UiLine::StashUnsettled, "refusal.stash.unsettled"},
+    {UiLine::StashUnread, "refusal.stash.unread"},
     {UiLine::StashPutAway, "stash.put_away", {"item"}},
     {UiLine::StashMoved, "stash.moved", {"item", "slot"}},
     {UiLine::StashCount, "stash.count", {"count"}},

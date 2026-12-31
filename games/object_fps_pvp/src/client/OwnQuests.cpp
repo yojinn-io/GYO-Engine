@@ -14,7 +14,7 @@ using present::UiLine;
 
 std::string AcceptOwnQuest(OwnStash& own, const present::UiLines& lines, const Quest& quest) {
     // A save that was never read is not written over with what is in memory: accepted there, it would be lost unsaid.
-    if (own.inMemory && !own.read) return present::Tell(lines, UiLine::StashUnsettled);
+    if (own.inMemory && !own.read) return present::Tell(lines, UiLine::StashUnread);
     const auto changed = ChangeOwn(own, [&](PlayerSave& save) { return !AcceptQuest(save, quest); });
     return changed ? std::string() : SaveText(lines, changed.error());
 }
@@ -24,7 +24,7 @@ DeliveryAsked AskDelivery(OwnStash& own, const ClientView& view, const present::
     if (own.requests->Waiting()) return {};
     if (const auto now = ReadOwn(own); !now) return {.refused = SaveText(lines, now.error())};
     // As for a put-away (AskPutAway), also when all of it is in the stash: a delivery is one thing to the player.
-    if (!own.read || Unsettled(own.save)) return {.refused = present::Tell(lines, UiLine::StashUnsettled)};
+    if (const auto shut = WhyShut(own)) return {.refused = present::Tell(lines, *shut)};
     QuestStatus status = StatusOf(quest, own.save, carried, tables);
     if (status.state != QuestState::Ready) return {};
     if (status.takesCarried.size() > PW::kMaxItemParts) return {.refused = present::Tell(lines, UiLine::RefusalBadCount)};

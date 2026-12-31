@@ -66,7 +66,8 @@ TEST_CASE("UI lines: the stash's refusals without a placeholder are said as the 
     const UiLines lines = Read(Shipped("ui/lines.json"));
     CHECK_MESSAGE(Say(lines, UiLine::StashNoEntry, {}) == std::optional<std::string>{"選んだ物がありません"}, "[pvp-stash-refusal-lines]");
     CHECK_MESSAGE(Say(lines, UiLine::StashCarriedStage, {}) == std::optional<std::string>{"ここでは使えません"}, "[pvp-stash-refusal-lines]");
-    CHECK_MESSAGE(Say(lines, UiLine::StashUnsettled, {}) == std::optional<std::string>{"前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください"},
+    CHECK_MESSAGE(Say(lines, UiLine::StashUnsettled, {}) == std::optional<std::string>{"持ち物を確認しています。少し待ってください"}, "[pvp-stash-refusal-lines]");
+    CHECK_MESSAGE(Say(lines, UiLine::StashUnread, {}) == std::optional<std::string>{"前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください"},
                   "[pvp-stash-refusal-lines]");
 }
 

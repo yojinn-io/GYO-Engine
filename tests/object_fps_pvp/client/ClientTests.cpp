@@ -19326,7 +19326,7 @@ TEST_CASE("client: pack window: at the stash: until the Match's receipt is in th
         ClickAt(setup, pocket(1));
         REQUIRE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused").value_or("").empty(); }, 30));
         DragFromTo(setup, from, to);
-        CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください"; }, 30),
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "持ち物を確認しています。少し待ってください"; }, 30),
                       "[pvp-window-unsettled] " << what << ": " << PageBinding<std::string>(setup, "inv_refused").value_or("(none)"));
         CHECK_MESSAGE((stage.Now() == held && ReadBack(stage.directory) == unsettled), "[pvp-window-unsettled] [pvp-stash-unsettled] nothing moved, not written: " << what);
     };
@@ -22642,7 +22642,7 @@ TEST_CASE("client: stash: in a Match, the screen changed before what was asked i
     const std::string unsettled = stage.game.File();
     const std::string away = PC::AskPutAway(OwnStashOf(setup), ViewOf(setup), linesOf(), PW::ItemInSlot(stage.game.Match(), stage.Own(), 1));
     const std::string taken = PC::AskTakeOut(OwnStashOf(setup), ViewOf(setup), linesOf(), 1, "nailer_v2", stage.Own(), 2);
-    CHECK_MESSAGE((away.starts_with("前の対戦の持ち物がまだ確定していません") && taken == away), "[pvp-stash-unsettled] " << away << " / " << taken);
+    CHECK_MESSAGE((away == "持ち物を確認しています。少し待ってください" && taken == away), "[pvp-stash-unsettled] " << away << " / " << taken);
     CHECK_MESSAGE((!StashWaits(setup) && stage.game.File() == unsettled), "[pvp-stash-unsettled] nothing asked, nothing written");
     save.body.match->received = true;
     REQUIRE(PC::WriteSave(path, save).has_value());
@@ -23397,8 +23397,12 @@ TEST_CASE("client: own quests: a save that does not read, or not settled yet, ta
         PC::OwnStash& own = OwnStashOf(setup);
         own.read = false;
         own.save = {};
-        CHECK_MESSAGE(!PC::AcceptOwnQuest(own, LinesOf(setup), TheQuest(setup)).empty(), "[qb-unread]");
-        CHECK_MESSAGE(!AskQuest(setup).refused.empty(), "[qb-unread]");
+        // Waiting does not help here: it is not the words of a save not settled yet.
+        const std::string unread = Tell(LinesOf(setup), object_fps_pvp::present::UiLine::StashUnread);
+        CHECK_MESSAGE(unread != Tell(LinesOf(setup), object_fps_pvp::present::UiLine::StashUnsettled), "[qb-unread]");
+        CHECK_MESSAGE(PC::AcceptOwnQuest(own, LinesOf(setup), TheQuest(setup)) == unread, "[qb-unread]");
+        CHECK_MESSAGE(AskQuest(setup).refused == unread, "[qb-unread]");
+        CHECK_MESSAGE(PC::AskPutAway(own, ViewOf(setup), LinesOf(setup), PW::ItemInSlot(stage.World(), stage.own, kPocket1)) == unread, "[qb-unread]");
         CHECK_MESSAGE((own.save.quests.empty() && !StashWaits(setup)), "[qb-unread] nothing asked or changed");
         PC::PlayerSave file = start;
         PC::PutOwnInto(own, file);
@@ -23419,7 +23423,7 @@ TEST_CASE("client: own quests: a save that does not read, or not settled yet, ta
         Accept(setup);
         CHECK_MESSAGE((ReadBack(stage.directory).quests == std::vector<PC::SaveQuest>{{kSupplies, false}}), "[qb-unsettled] a quest can be accepted: no item moves");
         const std::string unsettled = FileText(stage.path);
-        CHECK_MESSAGE(AskQuest(setup).refused.starts_with("前の対戦の持ち物がまだ確定していません"), "[qb-unsettled] " << AskQuest(setup).refused);
+        CHECK_MESSAGE(AskQuest(setup).refused == Tell(LinesOf(setup), object_fps_pvp::present::UiLine::StashUnsettled), "[qb-unsettled] " << AskQuest(setup).refused);
         CHECK_MESSAGE((FileText(stage.path) == unsettled && !StashWaits(setup)), "[qb-unsettled] nothing written");
         std::ofstream(stage.path, std::ios::binary) << "{ not a save";
         CHECK_MESSAGE(!PC::AcceptOwnQuest(OwnStashOf(setup), LinesOf(setup), TheQuest(setup)).empty(), "[qb-unread]");
@@ -23697,7 +23701,7 @@ TEST_CASE("client: quest board: every sentence of the page fits its box in the f
     for (std::uint32_t i = 0; i < 26; ++i) name += "書";
     name += "…";
     for (const std::string& words :
-         {Line(setup, UiLine::QuestTaken), Line(setup, UiLine::QuestDelivered), Line(setup, UiLine::QuestPutAway), Line(setup, UiLine::QuestNotHere), Line(setup, UiLine::StashUnsettled),
+         {Line(setup, UiLine::QuestTaken), Line(setup, UiLine::QuestDelivered), Line(setup, UiLine::QuestPutAway), Line(setup, UiLine::QuestNotHere), Line(setup, UiLine::StashUnsettled), Line(setup, UiLine::StashUnread),
           Line(setup, UiLine::QuestAfter, {{"quest", name}}), Line(setup, UiLine::QuestShort, {{"count", many}}), Line(setup, UiLine::QuestGivesCarried, {{"carried", many}}),
           Line(setup, UiLine::QuestGivesStashed, {{"stashed", many}}), Line(setup, UiLine::QuestGivesBoth, {{"carried", many}, {"stashed", many}})}) {
         fits(words, 20.0F, 416.0F, 2);
