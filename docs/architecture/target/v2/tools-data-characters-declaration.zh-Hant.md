@@ -123,7 +123,7 @@
 
 | # | 現在 | 改成 | 為什麼 |
 |---|---|---|---|
-| F1 | 清單寫資料夾的名字 | 寫檔名 `hooded_spirit/character.json`，角色檔加 `id`。清單自己的 `player` 照舊寫代號 | 其他種類都是這樣。改完「モンスター」的「キャラクター」就能選 |
+| F1 | 清單寫資料夾的名字 | 寫檔名 `hooded_spirit/character.json`，角色檔加 `id`。清單自己的 `player` 照舊寫代號 | 其他種類都是這樣。改完「モンスター」的「キャラクター」就能選。清單寫的東西換了意思，所以清單也換版本（1 → 2），舊的不收 |
 | F2 | 命中形狀固定讀同資料夾的 `hitbox.json` | 角色檔寫明是哪一份：`"hitbox": "hooded_spirit/hitbox.json"`，畫面上只給看 | 複製角色只要一個檔。**`hitbox.json` 的內容一個字不動**，所以不用等怪物模型 |
 | F3 | 部位的顏色、招式與情緒的聲音，用名字當鍵，另外放一塊 | 顏色放進那個部位；聲音放進那一招、那個情緒 | 加一招只改一處；刪掉一招，它的聲音跟著走 |
 | F4 | 招式的 `shape` 用一個值說是哪一種 | 拿掉 `shape`，看有沒有 `arc_degrees`（扇形）、`radius_metres`（圓）、`width_metres`（直線） | 說明檔現有的 `one_of` 就是「看有沒有哪一格」。**總宣告第 10.5 節的 C1（教工具看值，600 行）因此不用做** |
@@ -297,8 +297,16 @@ B 不擋 A：以後要做流程的編輯，名字照用。
 | `tests/audio_editor` 的 `PreviewTests`、`EditorTests`、`OperationsTests` 用到 `PreviewPlayer` 的地方，和它的突變清單 | 型別、路徑、CMake | E2。判的東西不變 |
 | 「聲音指到沒有的招式、情緒」兩條 | 刪掉 | F3 之後寫不出這種檔 |
 | `DescriptionTests`、`ContentCheckTests` 逐種的清單 | 加新的種類 | 多了資料 |
+| **補列（角色-1）**：`RulesTests` 4 處、`MonsterVoiceTests` 3 處、`world/InventoryTests` 7 處、`world/MonsterAreaTests` 1 處，比對英文句子的 | 改成欄位表的句子，每一種不收的原因仍各自對自己的那一句 | 一樣不收，只有給 log 的字不同。玩家的角色把 `step_height`、`turn_degrees_per_second` 寫成 0 時，先說「不是正數」，不是先說「玩家不能寫」 |
+| **補列（聲音）**：`SoundCuesTests` 的「每個聲音都載得進」 | 仍讀出貨檔，不再要求每一種聲音都要有 | C-11。作者清掉一種聲音是允許的操作 |
+| **補列（聲音）**：`ClientTests` 的「presentation reads without a cue」 | 「沒有少放」改成看測試自己的那份聲音設定 | 同上 |
+| **補列（聲音）**：`tests/asset_builder/AlignmentTests.cpp` 的 `Settings()` | 不拿出貨的 `sfx.json` 當「有哪些音量の組」，改用測試自己的一小段 | 同上 |
 
 前四列只改測試自己寫的資料，判的東西不變。
+
+補列的四個角色檔（15 處）與聲音三處，使用者 2026-12-31 在主會話同意，原話：「可以，角色頁和聲音頁的舊測試都照這樣改」。聲音三處有放寬：以後不小心把出貨的某一種聲音刪掉，測試不會紅，只有編輯器會在那一格說明。
+
+檔案升版時，「不支援的版本」的例子直接跟著改成前一版與後一版，事後說一聲（使用者 2026-12-31 同意常設）。
 
 ## 7. 等什麼、會撞到誰
 
