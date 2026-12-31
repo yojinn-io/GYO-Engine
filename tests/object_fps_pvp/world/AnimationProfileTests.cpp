@@ -194,12 +194,12 @@ TEST_CASE("world: a body's fades move with its own Resolve only; a copy resolved
 
 namespace {
 
-// The largest distance any node moves in the world (model space times the character's scale) between two poses.
-double LargestMove(const C::CharacterRig& rig, const std::vector<Math::Matrix4>& a, const std::vector<Math::Matrix4>& b) {
+// The largest distance any node moves between two poses, in metres.
+double LargestMove(const std::vector<Math::Matrix4>& a, const std::vector<Math::Matrix4>& b) {
     double largest = 0;
     for (std::size_t n = 0; n < a.size(); ++n) {
         const Math::Vec3 d{a[n].values[12] - b[n].values[12], a[n].values[13] - b[n].values[13], a[n].values[14] - b[n].values[14]};
-        largest = std::max(largest, static_cast<double>(Math::Length(d)) * rig.scale);
+        largest = std::max(largest, static_cast<double>(Math::Length(d)));
     }
     return largest;
 }
@@ -373,7 +373,7 @@ std::vector<std::vector<C::HitShape>> ShapesAcross(const C::CharacterRig& rig, c
         C::AnimateBody(rig, locomotion, fades, input, poser);
         std::vector<Math::Matrix4> modelSpace;
         C::PoseBody(rig, poser, modelSpace);
-        shapes.push_back(ShapesOn(rig, modelSpace));
+        shapes.push_back(ShapesOn(modelSpace));
     }
     return shapes;
 }
@@ -486,9 +486,9 @@ TEST_CASE("world: a clip two rules name is retargeted once; two bodies play it e
     const std::vector<Math::Matrix4> turnA = posed(a, fadesA, shared);
     const std::vector<Math::Matrix4> turnB = posed(b, fadesB, shared);
     C::BodyPoser own = C::MakeBodyPoser(rig);
-    CHECK(LargestMove(rig, turnA, posed(a, aloneA, own)) == 0.0);
-    CHECK(LargestMove(rig, turnB, posed(b, aloneB, own)) == 0.0);
-    CHECK(LargestMove(rig, turnA, turnB) > 1e-3);
+    CHECK(LargestMove(turnA, posed(a, aloneA, own)) == 0.0);
+    CHECK(LargestMove(turnB, posed(b, aloneB, own)) == 0.0);
+    CHECK(LargestMove(turnA, turnB) > 1e-3);
     CHECK_MESSAGE(PW::CharacterDigest(ShippedContent()->characters) == digest, "posing leaves the clips, the profile and the masks as they were");
 }
 

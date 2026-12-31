@@ -59,11 +59,13 @@ Math::Matrix4 ToMatrix4(const ufbx_matrix& m) noexcept {
 
 ufbx_load_opts LoadOptions(const ImportOptions& options) {
     ufbx_load_opts opts{};
-    // The engine's model space: metres, +Y up, +Z forward, left-handed. The
-    // mirror is explicit (Z), and the conversion goes into the geometry and the
-    // transforms, so the root carries none of it.
-    opts.target_axes = ufbx_axes_left_handed_y_up;
-    opts.handedness_conversion_axis = UFBX_MIRROR_AXIS_Z;
+    // The engine's model space: metres, +Y up, +Z forward, left-handed. What the
+    // file calls its front looks along +Z, so a model exported the usual way
+    // walks forward; its right is then -X. The mirror is explicit (X), and the
+    // conversion goes into the geometry and the transforms, so the root carries
+    // none of it.
+    opts.target_axes = {UFBX_COORDINATE_AXIS_NEGATIVE_X, UFBX_COORDINATE_AXIS_POSITIVE_Y, UFBX_COORDINATE_AXIS_POSITIVE_Z};
+    opts.handedness_conversion_axis = UFBX_MIRROR_AXIS_X;
     // The mirrored file on a mirrored screen looks the same: its front faces, counter-clockwise, stay so. ufbx would
     // turn every face round.
     opts.handedness_conversion_retain_winding = true;

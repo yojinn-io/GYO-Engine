@@ -74,7 +74,7 @@ struct HitShapes final {
     std::optional<std::size_t> label;
 };
 
-// Reads a hitbox.json (version 2) for a kind of these parts: { shapes: [...], label_part? }. A shape: { part, kind } and
+// Reads a hitbox.json (version 3) for a kind of these parts: { shapes: [...], label_part? }. A shape: { part, kind } and
 // for a "sphere" { offset, radius, bone? }, for a "capsule" { from, to, offset?, offset_to?, radius } on bones (an offset
 // in its bone's space; left out: at the bone) or { offset, offset_to, radius } on the entity, for a "box" { offset, half }
 // on the entity. label_part: the part whose first shape the name hangs from. node: the node of a bone's name (nullopt:
@@ -149,11 +149,11 @@ struct CharacterDefinition final {
 // (monster-body declaration 4.4).
 inline constexpr double kLeastRemainsSeconds = 0.5;
 
-// Reads a character.json (version 17) but for its model and its sounds (present::ParseMonsterCues'): all of a
+// Reads a character.json (version 18) but for its model and its sounds (present::ParseMonsterCues'): all of a
 // CharacterDefinition save its name, its hit shapes and its rig. player: whether it is the kind the players play. nullopt with refusal: another version; the body, the movement
 // (absent: it does not move), the attacks (absent: it has none) or the health not read (sim::ParseBodySize,
 // ParseMovementAbility, ParseAttacks, ParseHealth), nor its moods (sim::ParseMoods); some of the members of a model (model_asset_id,
-// animation_profile_asset_id, bone_masks_asset_id, animation_binding) without the others; blocks with a model, or neither
+// animation_profile_asset_id, bone_masks_asset_id) without the others; blocks with a model, or neither
 // (sim::ParseBlockColors); for the players' kind, blocks, remains_seconds, attacks or moods, no equipment slots or no default
 // weapon; for another, no remains_seconds or one under kLeastRemainsSeconds; corpse_slots not of 1 to
 // sim::kMaxNumberedSlots, or of a kind with equipment slots (which are its corpse's); a corpse_name that is no line and

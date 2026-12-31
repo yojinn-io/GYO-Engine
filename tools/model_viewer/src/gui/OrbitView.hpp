@@ -6,13 +6,15 @@
 
 #include "engine/camera/Camera.hpp"
 #include "engine/math/linear/Vec3.hpp"
+#include "engine/math/scalar/Constants.hpp"
 #include "engine/transform/Transform.hpp"
 
 namespace model_viewer::gui {
 
 struct OrbitView final {
     GYO::Engine::Math::Vec3 target{};
-    float yaw = 0.6F;
+    // From before the model: its front looks along +Z.
+    float yaw = 0.6F + GYO::Engine::Math::Pi;
     float pitch = 0.4F;
     float distance = 3.0F;
     float verticalFov = 0.9F;

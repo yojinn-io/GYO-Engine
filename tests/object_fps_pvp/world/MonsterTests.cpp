@@ -40,14 +40,14 @@ constexpr PW::CharacterKindId kBlock{1}, kTotem{2};
 const std::string kBlockCharacter = CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
     "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
     "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]}})";
-const std::string kBlockHits = R"({"version": 2, "shapes": [
+const std::string kBlockHits = HitboxHead() + R"("shapes": [
     {"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.5, 0.75, 0.5]},
     {"part": "core", "kind": "box", "offset": [0, 1.1, 0.5], "half": [0.15, 0.15, 0.1]}]})";
 const std::string kTotemCharacter = CharacterHead() + R"("body": {"height": 2.4, "radius": 0.3, "eye_height": 1.5},
     "health": {"maximum_hp": 90, "parts": [{"name": "base", "permille": 500},
         {"name": "mask", "permille": 1500, "maximum_hp": 50, "lethal": true}, {"name": "crown", "permille": 0}]},
     "remains_seconds": 0.5, "blocks": {"base": [0, 1, 0], "mask": [1, 1, 1], "crown": [1, 1, 0]}})";
-const std::string kTotemHits = R"({"version": 2, "shapes": [
+const std::string kTotemHits = HitboxHead() + R"("shapes": [
     {"part": "base", "kind": "box", "offset": [0, 0.6, 0], "half": [0.3, 0.6, 0.3]},
     {"part": "mask", "kind": "box", "offset": [0, 1.5, 0], "half": [0.3, 0.3, 0.3]},
     {"part": "crown", "kind": "box", "offset": [0, 2.1, 0], "half": [0.2, 0.3, 0.2]}]})";
