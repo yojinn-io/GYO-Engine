@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -87,8 +88,9 @@ private:
     std::optional<Playing> playing_;
     // The place's sound until it plays: the mixer holds what plays.
     GYO::Engine::Asset::Handle<GYO::Engine::Audio::Clip> loading_;
-    // The place's sound did not load: told, and not asked for again while the player is there.
+    // The place's sound did not load: not asked for again while the player is there.
     bool unheard_ = false;
+    std::set<std::string> told_;  // the clips the log has told of
 
     std::optional<std::string> map_;
     std::optional<std::uint32_t> area_;

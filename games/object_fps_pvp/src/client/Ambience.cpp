@@ -88,7 +88,10 @@ void Ambience::Update(const WA::AssetRequests& requests, const WA::AssetView& vi
 void Ambience::Start(const WA::AssetRequests& requests, const WA::AssetView& view, const TM::TimePoint now) {
     if (view.State(loading_) == A::AssetState::NotRequested) loading_ = requests.Load<AU::Clip>(A::AssetId(place_->clip));
     if (const A::AssetLoadFailure* failure = view.Failure(loading_)) {
-        Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the ambience " + place_->clip + " did not load (" + Base::Describe(*failure) + "): it is silent here");
+        // (once: an area's may be come back to again and again)
+        if (told_.insert(place_->clip).second) {
+            Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the ambience " + place_->clip + " did not load (" + Base::Describe(*failure) + "): it is silent here");
+        }
         unheard_ = true;
         loading_ = {};
         return;
