@@ -59,6 +59,8 @@ character::PoseMoment PoseMomentOf(const character::CharacterDefinition& kind, c
     const bool own = ActsInOwnStep(kind, seen.now.act);
     const MonsterAct& act = own ? seen.now.act : seen.act;
     if (act.since == 0) return moment;
+    // One that is seen in the own step is over there once another has begun: it is not played again in the body's time.
+    if (!own && ActsInOwnStep(kind, act)) return moment;
     moment.act = character::PoseMoment::Act{act.attack, act.since};
     if (own) moment.act->step = static_cast<double>(seen.now.stopped ? std::min(seen.now.tick, *seen.now.stopped) : seen.now.tick);
     return moment;

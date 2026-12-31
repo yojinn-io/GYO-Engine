@@ -194,6 +194,7 @@ TEST_CASE("world: monster poses: the body kept of a time has its gait of that ti
     add(10, 0, 3, 0);
     add(11, 1000, 3, 10);
     add(12, 2000, 12, 10);
+    add(13, 3000, 12, 12);
     const auto at = [&](const double time) {
         const auto body = history.At(9, time);
         REQUIRE(body.has_value());
@@ -203,6 +204,8 @@ TEST_CASE("world: monster poses: the body kept of a time has its gait of that ti
     CHECK_MESSAGE(at(10.5).hurtTick == 10U, "[mp-kept-hurt] of the step the time is in");
     CHECK_MESSAGE(at(11.5).act.since == 3U, "[mp-kept] the next has not begun");
     CHECK_MESSAGE(at(12.0).act.since == 12U, "[mp-kept]");
+    CHECK_MESSAGE(at(12.0).hurtTick == 12U, "[mp-kept-hurt]");
+    CHECK_MESSAGE(at(11.9).hurtTick == 10U, "[mp-kept-hurt]");
     // A Client's states have the hurt of their own step: what comes later is not yet.
     CHECK_MESSAGE(PW::HurtAt(4, 11, 10.5) == 4U, "[mp-hurt-at]");
     CHECK_MESSAGE(PW::HurtAt(4, 11, 11.0) == 11U, "[mp-hurt-at]");
@@ -289,8 +292,8 @@ Math::Vec3 HandAt(const float degrees) {
 
 TEST_CASE("world: monster poses: a shot meets the hand where the swipe has it, where the shooter saw it, and not where it hung") {
     PoseMatch match("swipes");
-    // Beside it, so that a shot at the hand passes the body.
-    match.Put(match.shooter, {1.0F, 0.0F, 6.0F});
+    // Before it, for it to strike at, and so far aside that a shot at the hand passes the body.
+    match.Put(match.shooter, {2.0F, 0.0F, 8.0F});
     const sim::AttackSteps steps = sim::StepsOf(Kind(Small()).attacks[kSwipe], kNanos);
     // It turns to nobody: it stands and looks along +Z.
     const auto meets = [&](const Math::Vec3& at, const std::uint64_t tick, const std::uint64_t back) {
@@ -359,6 +362,10 @@ TEST_CASE("world: monster poses: the moment is the seen one's to a part of a ste
     PW::SeenMonster stopped = seen(120.0, 140);
     stopped.now.stopped = 130;
     CHECK_MESSAGE(PW::PoseMomentOf(kind, stopped).act->step == 130.0, "[mp-own-step] its death ends it");
+    // It has begun another since, which is the body's: the one with the landing is not played on in the body's time.
+    PW::SeenMonster next = seen(120.0, 130);
+    next.now.act = {.attack = 0, .since = 128};
+    CHECK_FALSE_MESSAGE(PW::PoseMomentOf(kind, next).act.has_value(), "[mp-own-step] it is over");
     PW::SeenMonster never = seen(120.0, 130);
     never.now.act = never.act = {};
     CHECK_FALSE_MESSAGE(PW::PoseMomentOf(kind, never).act.has_value(), "[mp-moment] it has begun none");
@@ -432,6 +439,12 @@ TEST_CASE("world: monster poses: what is left out saves time and nothing else: a
     C::CharacterDefinition reaches = blocks;
     reaches.attacks[kSwipe].landings = 1;
     reaches.attacks[kSwipe].moves.push_back({.part = Hand(blocks), .landing = 0, .offset = {0.0F, 1.0F, 0.0F}, .aboveMetres = 0.0F, .dropSeconds = 0.25F, .returnSeconds = 0.25F});
+    // Its shapes hang on it, whatever its pose: no bone of it is posed.
+    SmallMonster boxed;
+    boxed.hits = SmallMonster::Hits("");
+    const PW::GameContent boxes = With(boxed);
+    const C::CharacterDefinition& onBoxes = Kind(boxes);
+    CHECK_MESSAGE(onBoxes.monster->struck.model.body->nodes.empty(), "[mp-struck-body]");
     // No more to pose than the shapes hang from: hips, chest, head and the arm's three.
     CHECK_MESSAGE(onModel.monster->model->body->nodes.size() == 9U, "[mp-struck-body]");
     CHECK_MESSAGE(onModel.monster->struck.model.body->nodes.size() == 6U, "[mp-struck-body]");
@@ -440,10 +453,10 @@ TEST_CASE("world: monster poses: what is left out saves time and nothing else: a
     std::size_t bodies = 0, walls = 0, tried = 0, posed = 0, ahead = 0;
     C::MonsterPoser poser;
     for (int shot = 0; shot < 1000; ++shot) {
-        const Crowd crowd = CrowdOf({&onModel, &blocks, &onModel, &reaches}, random, 24, 5.0F);
+        const Crowd crowd = CrowdOf({&onModel, &blocks, &onBoxes, &onModel, &reaches}, random, 25, 5.0F);
         const Math::Vec3 from{place(random), up(random), place(random)};
         // At something, and past much: at a hand's height, or a body's middle.
-        const Math::Vec3 at = crowd.bodies[static_cast<std::size_t>(shot) % 24].body.feet + Math::Vec3{chance(random) - 0.5F, up(random), chance(random) - 0.5F};
+        const Math::Vec3 at = crowd.bodies[static_cast<std::size_t>(shot) % 25].body.feet + Math::Vec3{chance(random) - 0.5F, up(random), chance(random) - 0.5F};
         if (Math::Length(at - from) < 0.01F) continue;
         const Math::Ray ray{from, Math::Normalize(at - from)};
         const std::optional<float> wall = shot % 4 == 0 ? std::optional(4.0F + 6.0F * chance(random)) : std::nullopt;
@@ -481,12 +494,24 @@ TEST_CASE("world: monster poses: one grazed at the very edge is met, two at one 
             CHECK_MESSAGE(Same(expected, Nearest(one, ray, std::nullopt, posed, poser)), "[mp-graze]");
         }
     }
+    // Past a ball as far out as what is around them all, which hangs on the monster.
+    SmallMonster wide;
+    wide.hits = SmallMonster::Hits(R"("model_shapes": [{"part": "body", "kind": "sphere", "offset": [1.5, 1, 0], "radius": 0.2}, {"part": "hand", "kind": "sphere", "offset": [0, 1, 0], "radius": 0.1}], )");
+    const PW::GameContent widely = With(wide);
+    const Crowd wideOne{{&Kind(widely)}, {swiping(7)}};
+    for (const float at : {1.6999F, 1.7001F}) {
+        const Math::Ray ray{{at, 1.0F, 5.0F}, {0, 0, -1}};
+        const sim::ShotOutcome expected = All(wideOne, ray, std::nullopt);
+        CHECK_MESSAGE((expected.kind == sim::ShotHitKind::Body) == (at < 1.7F), "[mp-graze] the premise");
+        CHECK_MESSAGE(Same(expected, Nearest(wideOne, ray, std::nullopt, posed, poser)), "[mp-graze] as far out as any");
+    }
     // From in it.
     const Math::Ray inside{{0.0F, 1.3F, 0.0F}, {0, 0, 1}};
     CHECK_MESSAGE(Nearest(one, inside, std::nullopt, posed, poser).distance == 0.0F, "[mp-within]");
     // Two at one place, the higher number first.
     const Crowd two{{&kind, &kind}, {swiping(9), swiping(8)}};
     CHECK_MESSAGE(Nearest(two, {{0.0F, 1.3F, 5.0F}, {0, 0, -1}}, std::nullopt, posed, poser).target == 8U, "[mp-one-place]");
+    CHECK_MESSAGE(Nearest(two, inside, std::nullopt, posed, poser).target == 8U, "[mp-one-place] from within both");
     // One behind the wall, and one behind the one struck, are not posed.
     Crowd row{{&kind, &kind}, {swiping(8), swiping(9)}};
     row.bodies[1].body.feet.z = -8.0F;

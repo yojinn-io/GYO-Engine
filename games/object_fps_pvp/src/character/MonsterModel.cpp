@@ -329,9 +329,9 @@ std::vector<HitShape> PlaceStruck(const CharacterDefinition& kind, const PoseMom
 std::vector<HitShape> PlaceFallen(const CharacterDefinition& kind) {
     if (!kind.monster || !kind.monster->model->fall) return {};
     if (std::ranges::none_of(kind.monster->shapes, [](const HitShapeDefinition& shape) { return shape.bones.has_value(); })) return {};
-    // In steps of a second: dead at the first, and looked at when both the fall and what mixes it in are over.
+    // In steps of a second: looked at when both the fall and what mixes it in are over.
     const MonsterModel& model = *kind.monster->model;
-    const PoseMoment over{.step = 1.0 + model.clips[*model.fall].duration + model.fadeSeconds, .stepNanoseconds = 1'000'000'000, .died = 0};
+    const PoseMoment over{.step = model.clips[*model.fall].duration + model.fadeSeconds, .stepNanoseconds = 1'000'000'000, .died = 0};
     MonsterPoser poser;
     return PlaceStruck(kind, over, {}, 0.0F, poser);
 }
