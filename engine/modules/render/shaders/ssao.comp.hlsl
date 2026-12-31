@@ -1,3 +1,6 @@
+// Ported from Bevy (bevy_pbr/src/ssao/ssao.wesl, mod.rs; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt. Bevy's is after Intel's XeGTAO (MIT: licenses/XeGTAO-LICENSE.txt) and CDRIN's SSRT3
+// (MIT: licenses/SSRT3-LICENSE.txt).
 // SSAO's second pass (Bevy's ssao.wesl): for each pixel of the viewport, the share of the hemisphere over it that the
 // depth around it does not hide (Visibility Bitmask AO), in slices around the view direction with samples on each side,
 // the noise of each pixel fixed (no TAA: Bevy's TEMPORAL_JITTER off); and the differences of its depth from its four

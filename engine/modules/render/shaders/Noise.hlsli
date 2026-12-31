@@ -1,3 +1,4 @@
+// Ported from Bevy (bevy_pbr/src/render/utils.wesl; 6a911653f), modified. MIT License: licenses/Bevy-LICENSE-MIT.txt.
 // Noise for the Engine's shaders.
 #ifndef GYO_RENDER_NOISE_INCLUDED
 #define GYO_RENDER_NOISE_INCLUDED

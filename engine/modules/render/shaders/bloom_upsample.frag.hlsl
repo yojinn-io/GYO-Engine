@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_post_process/src/bloom/bloom.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 // The bloom's upsample, fragment stage (render-pipeline D declaration 1.3 point 2; ShaderAbi.hpp's kBloomUpsample*):
 // Bevy's upsample (bevy_post_process/src/bloom/bloom.wesl at 6a911653f, :142-160, :187-190), its 3x3 tent times the blend
 // factor and the alpha its parameters give, for the Premultiplied blend: colour = tent * c + dst * (1 - alpha), which is

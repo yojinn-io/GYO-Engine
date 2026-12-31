@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_pbr/src/ssao/spatial_denoise.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt. Bevy's is after Intel's XeGTAO (MIT: licenses/XeGTAO-LICENSE.txt).
 // SSAO's third pass (Bevy's spatial_denoise.wesl): a 3 x 3 edge-preserving blur of the noisy occlusion, each neighbour
 // weighed by the depth differences between it and the pixel, written to the camera's occlusion at the viewport's place.
 // Input 0: the noisy occlusion; input 1: the depth differences. Output 0: the camera's occlusion (R16Float, its target's

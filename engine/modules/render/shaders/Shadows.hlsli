@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_pbr/src/render/shadows.wesl, shadow_sampling.wesl; bevy_render/src/maths.wesl; 6a911653f),
+// modified. MIT License: licenses/Bevy-LICENSE-MIT.txt.
 #ifndef GYO_RENDER_SHADOWS_INCLUDED
 #define GYO_RENDER_SHADOWS_INCLUDED
 // What the view's textures give a lit surface (C declaration 2.3 point 7, 3.3 point 7; Design Invariant RD-21;

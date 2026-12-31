@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_pbr/src/render/fog.wesl, pbr_functions.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 #ifndef GYO_RENDER_FOG_INCLUDED
 #define GYO_RENDER_FOG_INCLUDED
 // The camera's distance fog on a surface's light (render-pipeline D declaration 1.3 point 3; Bevy's apply_fog,

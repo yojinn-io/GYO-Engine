@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_pbr/src/render/pbr_lighting.wesl, pbr_functions.wesl, pbr_ambient.wesl; 6a911653f), modified.
+// MIT License: engine/modules/render/licenses/Bevy-LICENSE-MIT.txt.
 #pragma once
 
 // The tests' CPU reference of StandardMaterial's lighting (render-pipeline declaration 19.3 point 4; Design Invariant

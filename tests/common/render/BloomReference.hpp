@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_post_process/src/bloom/bloom.wesl, mod.rs; 6a911653f), modified. MIT License:
+// engine/modules/render/licenses/Bevy-LICENSE-MIT.txt.
 #pragma once
 
 // The tests' CPU reference of the bloom (render-pipeline D declaration 1.4, D1-1 and D1-4): Bevy's bloom at 6a911653f in

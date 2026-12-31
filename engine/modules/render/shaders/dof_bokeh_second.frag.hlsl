@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_post_process/src/dof/dof.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 // A depth of field Bokeh second pass, fragment stage (render-pipeline G declaration 1.2 point 4; ShaderAbi.hpp's
 // kDepthOfFieldBokehSecond*): Bevy's bokeh_pass_b (dof.wesl), the first pass's vertical blur along the first diagonal
 // mixed half with its auxiliary target along the second. Inputs: t0 the first pass's destination, t1 its auxiliary

@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_post_process/src/dof/dof.wesl, gaussian_blur.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 #ifndef GYO_RENDER_DEPTH_OF_FIELD_INCLUDED
 #define GYO_RENDER_DEPTH_OF_FIELD_INCLUDED
 // The depth of field passes' shared ABI and kernels (render-pipeline G declaration 1.2 point 4; ShaderAbi.hpp's

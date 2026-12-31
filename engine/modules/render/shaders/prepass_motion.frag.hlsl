@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_pbr/src/render/pbr_prepass_functions.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 // A TAA camera's prepass, fragment stage (render-pipeline D declaration 3.3 point 8): each pixel's motion, where it is
 // this frame less where it was the frame before in uv units (Bevy's prepass motion vector, pbr_prepass.wesl's
 // calculate_motion_vector: (clip.xy / clip.w - previous.xy / previous.w) * (0.5, -0.5)), both by the camera's
