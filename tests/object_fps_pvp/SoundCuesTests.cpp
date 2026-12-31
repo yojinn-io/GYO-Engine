@@ -39,6 +39,7 @@ std::string FileText(const std::string& path) {
     return text.str();
 }
 
+// The tests' own: the shipped values are their author's to change.
 std::string ProductText() { return FileText(PVP_SOUND_SETTINGS_PATH); }
 
 // The Nailer's event sounds as shipped.
@@ -276,7 +277,7 @@ TEST_CASE("PvP sound settings: a character's file says what its monsters sound l
                                      falls(R"("clip": "a", "volume": 1, "group": "music")"), falls(R"("clip": "a", "volume": 1, "group": "effects", "pan": 1)")}) {
         CHECK_MESSAGE(!wrong.empty(), "[boss-sound-refused]");
     }
-    CHECK_MESSAGE(falls(R"("clip": "a", "volume": 1, "group": "music")") == "sounds.falls.group 'music' is not one of the sound settings' groups", "[boss-sound-refused] " << error);
+    CHECK_MESSAGE(falls(R"("clip": "a", "volume": 1, "group": "music")") == "sounds.falls.group is not 'effects'", "[boss-sound-refused] " << error);
     CHECK_MESSAGE(refused(text(R"(, "strikes": {"clip": "a", "volume": 9, "group": "effects"})", "")) == "attacks[0].strikes.volume is not from 0 to 4",
                   "[boss-sound-which] " << error);
     CHECK_MESSAGE(refused(text("", R"(, "covers": )" + cue)) == "attacks[1]: covers is of an attack that exposes nothing", "[boss-sound-names] " << error);
@@ -374,7 +375,7 @@ TEST_CASE("PvP sound settings: a character's file says what its moods and its st
         {mood(R"("enter": {"volume": 1, "group": "effects"})"), "missing member clip"},
         {mood(R"("enter": {)" + cue + R"(, "seconds": 1})"), "moods[0].enter takes no 'seconds'"},
         {mood(R"("enter": {)" + cue + R"(, "quiet_seconds": 0})"), "moods[0].enter.quiet_seconds"},
-        {mood(R"("enter": {"clip": "a", "volume": 1, "group": "music"})"), "moods[0].enter.group 'music' is not one of the sound settings' groups"},
+        {mood(R"("enter": {"clip": "a", "volume": 1, "group": "music"})"), "moods[0].enter.group is not 'effects'"},
         {mood(R"("again": {)" + cue + "}"), "missing member seconds"},
         {mood(R"("again": {)" + cue + R"(, "seconds": 0})"), "moods[0].again.seconds"},
         {mood(R"("again": {)" + cue + R"(, "seconds": 2, "to_seconds": 1.9})"), "to_seconds is under its seconds"},
@@ -757,12 +758,14 @@ TEST_CASE("sound: every sound in the catalog loads with the Engine's WavLoader a
         CHECK_MESSAGE(clip.has_value(), "[sound-assets-load] " << path);
         if (clip) CHECK(clip->View().frames > 0U);
     }
-    // The cues (the shot cues have no clip: their sound is the weapon's) and each weapon's reload and shot sounds name
-    // clips of the catalog (the five placeholders among them).
+    // The cues of the shipped settings (those its author leaves in; the shot cues have no clip: their sound is the
+    // weapon's) and each weapon's reload and shot sounds name clips of the catalog.
     std::set<std::string> named;
-    for (const auto& cue : ProductSettings().cues) {
-        REQUIRE(cue);
-        if (!cue->clip.empty()) named.insert(cue->clip);
+    std::string unread;
+    const auto shipped = ParseSoundSettings(FileText(root + "/audio/sfx.json"), unread);
+    REQUIRE_MESSAGE(shipped, unread);
+    for (const auto& cue : shipped->cues) {
+        if (cue && !cue->clip.empty()) named.insert(cue->clip);
     }
     for (const char* weapon : {"nailer_v2", "patchwood_ak"}) {
         for (const char* event : {"magazine_in", "shoot"}) {

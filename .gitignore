@@ -36,6 +36,10 @@
 /install_manifest.txt
 /CMakeUserPresets.json
 
+# The private animations (docs/creating_games.md, Private animations): a clone of their own repository, so that a branch
+# without this line does not take its files in either. Without a slash at the end: a link to the clone is not a folder.
+/assets/private
+
 # Compiler and linker outputs
 *.o
 *.obj

@@ -145,6 +145,13 @@ void WriteField(Json::Writer& writer, const FieldNote& field) {
     }
     if (field.list) WriteText(writer, "list", field.list->name);
     if (field.byFile) WriteText(writer, "written", "file");
+    if (field.listen) {
+        writer.Key("listen");
+        writer.BeginObject();
+        WriteText(writer, "volume", field.listen->volume);
+        WriteText(writer, "group", field.listen->group);
+        writer.EndObject();
+    }
     WriteInitial(writer, field.initial);
     if (field.type == FieldType::Group || field.type == FieldType::OneOf) WriteFields(writer, field.fields);
     if (field.type == FieldType::OneOf) {
@@ -211,6 +218,7 @@ void WriteLists(Json::Writer& writer) {
                                   WriteText(writer, "index", files.index);
                                   WriteText(writer, "member", files.member);
                               },
+                              [](const data::OneFile&) { GYO_ASSERT(false && "no field names a file that is all of its kind"); },
                               [&](const CatalogAssets& assets) { WriteText(writer, "catalog_type", assets.type); }},
                    list.source);
         writer.EndObject();
@@ -267,14 +275,18 @@ void WriteConnections(Json::Writer& writer, const SceneKind& kind) {
 }
 
 void WriteRecord(Json::Writer& writer, const RecordNote& record) {
-    const auto& listed = std::get<ListedFiles>(record.files.source);
     writer.BeginObject();
     WriteText(writer, "name", record.files.name);
     WriteWords(writer, "label", record.files.label);
     writer.Key("files");
     writer.BeginObject();
-    WriteText(writer, "index", listed.index);
-    WriteText(writer, "member", listed.member);
+    if (const auto* const one = std::get_if<data::OneFile>(&record.files.source)) {
+        WriteText(writer, "file", one->file);
+    } else {
+        const auto& listed = std::get<ListedFiles>(record.files.source);
+        WriteText(writer, "index", listed.index);
+        WriteText(writer, "member", listed.member);
+    }
     if (record.added) WriteText(writer, "new", record.added->file);
     writer.EndObject();
     WriteSaid(writer, "id", record.id);
@@ -348,6 +360,12 @@ std::string DescribeGame() {
     writer.BeginArray();
     for (const RecordNote& record : ContentRecords()) WriteRecord(writer, record);
     writer.EndArray();
+    // Where a field that is listened to finds how loud its group is.
+    writer.Key("sound_groups");
+    writer.BeginObject();
+    WriteText(writer, "record", present::SoundRecord().files.name);
+    WriteText(writer, "field", present::kSoundGroupsField);
+    writer.EndObject();
     writer.EndObject();
     const bool written = writer.Finish().has_value();
     GYO_ASSERT(written && "the game's own words and numbers are JSON");

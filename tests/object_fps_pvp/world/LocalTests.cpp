@@ -163,7 +163,8 @@ TEST_CASE("world: a Local World brings out its scene's monsters, and its player 
 }
 
 TEST_CASE("world: a Local World's monster hunts its player and strikes it") {
-    auto content = std::make_shared<PW::GameContent>(*ContentAsShipped());
+    // Not the shipped one's numbers: how fast it is and how far it reaches are its author's to change.
+    auto content = std::make_shared<PW::GameContent>(*ContentWithBrain());
     std::string error;
     auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [{"id": 701, "set": "monsters",
         "data": {"at": [5, 0, 10], "yaw": 3.14159265, "spawn": "hooded_spirit"}}]})",

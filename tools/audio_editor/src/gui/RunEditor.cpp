@@ -1,7 +1,7 @@
 // The editor's window on the backends: sdl_window and sdl_gpu draw it, sdl_audio plays the preview. Only the gui
 // variant's executable compiles this file; the Product's units are the executable's (gyo_product_units).
 #include "audio_editor/Gui.hpp"
-#include "audio_editor/PreviewPlayer.hpp"
+#include "audio_preview/PreviewPlayer.hpp"
 
 #include "engine/base/Error.hpp"
 #include "engine/base/Log.hpp"
@@ -27,7 +27,7 @@ int RunEditorWindow(const std::string& file) {
     O::ProductDescription description = DescribeEditor(file, true);
     // The preview's mixer: one sound at a time, no game around it.
     GYO::Plugins::SDLAudio::AudioOutputOptions audio;
-    audio.mixer = PreviewMixerConfig();
+    audio.mixer = audio_preview::PreviewMixerConfig();
     description.options.Set(audio);
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     if (!built) {

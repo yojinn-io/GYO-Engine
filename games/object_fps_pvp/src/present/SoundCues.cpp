@@ -25,7 +25,6 @@ constexpr auto CueNames = std::to_array<const char*>({"local_shot", "remote_shot
                                                        "dry_fire", "player_death", "item_pickup"});
 static_assert(CueNames.size() == SoundCueCount, "a name for every cue");
 
-constexpr std::int64_t kSettingsVersion = 7;
 constexpr std::int64_t kEventSoundsVersion = 2;
 
 float Bounded(const Json::Value& value, const float low, const float high, const char* what) {
@@ -39,30 +38,6 @@ std::size_t GroupNamed(const Json::ObjectView& entry, const SoundSettings& setti
     const auto group = FindGroup(settings, data::String(data::Member(entry, "group"), "group"));
     if (!group) throw std::runtime_error("a group is one of the sound settings' groups");
     return *group;
-}
-
-// How loud a cue is, and how far it is heard.
-SoundSettings::Cue ReadLoudness(const Json::ObjectView& entry) {
-    SoundSettings::Cue cue;
-    cue.volume = Bounded(data::Member(entry, "volume"), 0, 4, "volumes are in [0, 4]");
-    if (data::HasMember(entry, "maximum_distance")) {
-        cue.maximumDistance = Bounded(data::Member(entry, "maximum_distance"), 0.01F, 100000, "the maximum distance is positive");
-    }
-    return cue;
-}
-
-// A cue with its clip (none: read whole, then left out, for without the groups no grouped sound is played).
-std::optional<SoundSettings::Cue> ReadClipCue(const Json::ObjectView& entry, const std::string_view what, const SoundSettings& settings) {
-    data::OnlyMembers(entry, {"clip", "volume", "maximum_distance", "group"}, what);
-    SoundSettings::Cue cue = ReadLoudness(entry);
-    cue.clip = data::String(data::Member(entry, "clip"), "clip");
-    if (cue.clip.empty()) throw std::runtime_error("a cue names its clip");
-    if (!settings.groups) {
-        static_cast<void>(data::String(data::Member(entry, "group"), "group"));
-        return std::nullopt;
-    }
-    cue.group = GroupNamed(entry, settings);
-    return cue;
 }
 
 // A cue of a character's file. nullopt: the settings have no groups, and without them no grouped sound is played.
@@ -125,68 +100,6 @@ bool IsShotCue(const SoundCue cue) noexcept { return cue == SoundCue::LocalShot 
 const char* SoundCueName(const SoundCue cue) noexcept {
     const auto index = static_cast<std::size_t>(cue);
     return index < SoundCueCount ? CueNames[index] : "unknown";
-}
-
-std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::string& error) {
-    error.clear();
-    try {
-        const auto document = data::ParseDocument(text);
-        const auto json = data::AsObject(document.Root(), "the settings");
-        if (data::Integer(data::Member(json, "version"), "version") != kSettingsVersion) throw std::runtime_error("unsupported version");
-        // Version 2's section, moved to the weapon's event sounds: a file
-        // still carrying it would sound nothing it names.
-        if (data::HasMember(json, "animation_events"))
-            throw std::runtime_error("animation event sounds are the weapon's event sounds, not animation_events");
-        data::OnlyMembers(json, {"version", "groups", "cues", "spatial", "footsteps"}, "the settings");
-        SoundSettings settings;
-        // What is not written is left out (not played); what is written is read whole.
-        const auto section = [&](const char* name) -> std::optional<Json::ObjectView> {
-            if (data::HasMember(json, name)) return data::AsObject(data::Member(json, name), name);
-            return std::nullopt;
-        };
-        if (const auto groups = section("groups")) {
-            settings.groups.emplace();
-            for (const auto group : *groups) {
-                if (group.key.empty()) throw std::runtime_error("a group has a name");
-                settings.groups->push_back({std::string(group.key), Bounded(group.value, 0, 1, "group coefficients are in [0, 1]")});
-            }
-        }
-        const auto cues = section("cues");
-        if (cues) {
-            for (const auto entry : *cues) {
-                if (std::find(CueNames.begin(), CueNames.end(), entry.key) == CueNames.end())
-                    throw std::runtime_error("cues: unknown cue " + std::string(entry.key));
-            }
-        }
-        for (std::size_t i = 0; i < SoundCueCount; ++i) {
-            if (!cues || !data::HasMember(*cues, CueNames[i])) continue;
-            const auto entry = data::AsObject(data::Member(*cues, CueNames[i]), CueNames[i]);
-            // A shot sounds its weapon's shot sound (the weapon's event sounds): its cue is only how loud and how far.
-            if (!IsShotCue(static_cast<SoundCue>(i))) {
-                settings.cues[i] = ReadClipCue(entry, CueNames[i], settings);
-                continue;
-            }
-            if (data::HasMember(entry, "clip") || data::HasMember(entry, "group"))
-                throw std::runtime_error("a shot cue's clip and group are its weapon's shot sound's");
-            data::OnlyMembers(entry, {"volume", "maximum_distance"}, CueNames[i]);
-            settings.cues[i] = ReadLoudness(entry);
-        }
-        if (const auto spatial = section("spatial")) {
-            settings.spatial = SoundSettings::Spatial{
-                .referenceDistance = Bounded(data::Member(*spatial, "reference_distance"), 0.01F, 1000, "the reference distance is positive"),
-                .minimumGain = Bounded(data::Member(*spatial, "minimum_gain"), 0, 1, "the minimum gain is in [0, 1]"),
-                .occludedGain = Bounded(data::Member(*spatial, "occluded_gain"), 0, 1, "the occluded gain is in [0, 1]")};
-        }
-        if (const auto footsteps = section("footsteps")) {
-            settings.footsteps = SoundSettings::Footsteps{
-                .strideDistance = Bounded(data::Member(*footsteps, "stride_distance"), 0.01F, 100, "the stride is positive"),
-                .teleportDistance = Bounded(data::Member(*footsteps, "teleport_distance"), 0.01F, 1000, "the teleport distance is positive")};
-        }
-        return settings;
-    } catch (const std::exception& failure) {
-        error = std::string("sound settings: ") + failure.what();
-        return std::nullopt;
-    }
 }
 
 std::optional<MonsterCues> ParseMonsterCues(const std::string& text, const SoundSettings& settings, std::string& error) {

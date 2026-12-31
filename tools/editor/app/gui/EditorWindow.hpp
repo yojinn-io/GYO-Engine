@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio_preview/PreviewPlayer.hpp"
 #include "editor/data/gui/DataWindow.hpp"
 #include "editor/foundation/Play.hpp"
 #include "editor/foundation/Project.hpp"
@@ -41,7 +42,7 @@ public:
         GYO::Plugins::ImguiToolWindow::CloseGuard& guard;
     };
 
-    explicit EditorWindow(EditorPaths paths);
+    EditorWindow(EditorPaths paths, audio_preview::PreviewPlayer preview);
     EditorWindow(const EditorWindow&) = delete;
     EditorWindow& operator=(const EditorWindow&) = delete;
     ~EditorWindow() { Remember(); }
@@ -57,6 +58,8 @@ public:
     // time.
     void Closed();
     void Speak(Language language);
+    // Nothing comes out of the mixer: the sounds cannot be asked for.
+    void HasNoSoundDevice() { preview_ = audio_preview::PreviewPlayer(std::nullopt, nullptr); }
 
     [[nodiscard]] Language Spoken() const noexcept { return settings_.language; }
     [[nodiscard]] const Project* Game() const noexcept { return project_.get(); }
@@ -128,6 +131,7 @@ private:
     void ShareRecords();
     // Where all that is open is kept; of the map alone when one leaves only that.
     [[nodiscard]] KeptIn WhereKept(bool ofMapAlone = false) const;
+    void Listen(const data::gui::DataWindow::Sound& sound);
     // Shows what the problem is about, in the workspace that has it.
     void GoTo(const Problem& problem);
 
@@ -225,6 +229,7 @@ private:
     float besideGame_ = 0;  // what the bar has beside the name of the game, which gives way to it
     bool saidBelow_ = false; // what the bar says of trouble has a line of its own: there was no room beside the state
     bool looks_ = false; // the look is on
+    audio_preview::PreviewPlayer preview_;
 };
 
 struct EditorState final {

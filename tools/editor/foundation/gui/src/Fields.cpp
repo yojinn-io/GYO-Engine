@@ -430,15 +430,25 @@ private:
         const bool isThere = std::ranges::any_of(cells, [](const Cell& one) { return one.now.has_value(); });
         if (head.isRow) buttons.push_back({"field.remove", "close", Everyones("null"), FieldEdits::Act::RemoveRow});
         else if (head.canGo && field.type != FieldType::Raw && isThere) buttons.push_back({"field.take_out", "close", Everyones("null")});
-        const bool goes = shown_.goes && field.type == FieldType::Reference && isUsable && !mixed_ && IsListed(field, *value->AsString());
+        const bool names = field.type == FieldType::Reference && isUsable && !mixed_ && IsListed(field, *value->AsString());
+        const bool goes = names && shown_.goes && !field.listen;
+        const bool isSound = names && shown_.notHeard && field.listen;
         const float each = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
-        const float wide = each * static_cast<float>(buttons.size() + (goes ? 1 : 0));
+        const float wide = each * static_cast<float>(buttons.size() + (goes || isSound ? 1 : 0));
         if (isOpen ? shown_.reveal == path : IsWithin(shown_.reveal, path)) ImGui::SetScrollHereY();
         const auto drawButtons = [&] {
             float at = right - wide + ImGui::GetStyle().ItemInnerSpacing.x;
             if (goes) {
                 ImGui::SameLine(at);
                 if (IconButton("forward", speech_("field.go"), "###field.go")) edits.goesTo = FieldEdits::Reference{field.list, field.byFile, std::string(*value->AsString())};
+                at += each;
+            }
+            if (isSound) {
+                const std::string why = shown_.notHeard(path, field);
+                ImGui::SameLine(at);
+                ImGui::BeginDisabled(!why.empty());
+                if (IconButton("play", speech_(why.empty() ? "field.listen" : why), "###field.listen")) edits.listensTo = path;
+                ImGui::EndDisabled();
                 at += each;
             }
             for (const Button& button : buttons) {

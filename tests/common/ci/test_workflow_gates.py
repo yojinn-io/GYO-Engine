@@ -509,6 +509,33 @@ xvfb-run() {
                 self.assertEqual(result.returncode == 0, product == 0, result.stderr)
                 self.assertEqual((root / "calls").read_text().splitlines(), ["product"])
 
+    def test_git_does_not_take_the_private_animations_in(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def git(*arguments, at=folder):
+                return subprocess.run(["git", "-c", "core.excludesFile=", *arguments], cwd=at, capture_output=True, text=True,
+                                      encoding="utf-8", timeout=60, check=True).stdout.splitlines()
+            git("init", "--quiet")
+            shutil.copy2(ROOT / ".gitignore", folder)
+            for name in ("assets/private/sample/walk.fbx", "assets/sample/walk.fbx", "assets/sample/private/walk.fbx",
+                         "build/target-private/sample/bin/assets/sample/walk.fbx"):
+                path = Path(folder, name)
+                path.parent.mkdir(parents=True)
+                path.write_text("walk", encoding="utf-8")
+            self.assertEqual(git("status", "--porcelain", "--untracked-files=all", "build"), [])
+            public = ["assets/sample/private/walk.fbx", "assets/sample/walk.fbx"]
+            for kind in ("a folder", "a clone", "a link"):
+                with self.subTest(kind):
+                    self.assertEqual(git("status", "--porcelain", "--untracked-files=all", "assets"), [f"?? {name}" for name in public])
+                    git("add", "assets")
+                    self.assertEqual(git("ls-files", "assets"), public)
+                    git("rm", "--quiet", "--cached", "-r", "assets")
+                    private = Path(folder, "assets/private")
+                    if kind == "a folder":
+                        git("init", "--quiet", at=private)
+                    elif kind == "a clone" and os.name != "nt":  # there a link needs a right of its own
+                        private.rename(Path(folder, ".git/elsewhere"))
+                        private.symlink_to(Path(folder, ".git/elsewhere"), target_is_directory=True)
+
     def test_presets_separate_products_quality_and_engineering(self):
         document = json.loads((ROOT / "CMakePresets.json").read_text(encoding="utf-8"))
         presets = {preset["name"]: preset for preset in document["configurePresets"]}
@@ -522,13 +549,26 @@ xvfb-run() {
                 values.update(cache(parent))
             values.update(preset.get("cacheVariables", {}))
             return values
-        for name, expected in (("dev", ("OFF", "OFF")), ("test", ("ON", "OFF")),
+        for name, expected in (("dev", ("OFF", "OFF")), ("private", ("OFF", "OFF")), ("test", ("ON", "OFF")),
                                ("core", ("ON", "OFF")), ("ci-windows", ("ON", "ON")),
                                ("ci-linux", ("ON", "ON")), ("ci-macos", ("ON", "ON")),
                                ("ci-macos-x64", ("ON", "ON"))):
             with self.subTest(preset=name):
                 values = cache(name)
                 self.assertEqual((values["BUILD_TESTING"], values["GYO_ENABLE_PACKAGING"]), expected)
+        # Only what is played on the author's machine has the private animations, in an output no other build writes to.
+        self.assertEqual([name for name in presets if "GYO_PRIVATE_ASSETS" in cache(name)], ["private"])
+        self.assertEqual([name for name in presets if "GYO_OUTPUT_ROOT" in cache(name)], ["private"])
+        # The folders that .gitignore has.
+        self.assertEqual(cache("private")["GYO_PRIVATE_ASSETS"], "${sourceDir}/assets/private")
+        self.assertEqual(cache("private")["GYO_OUTPUT_ROOT"], "${sourceDir}/build/target-private")
+        for folder in (".github", "build/ci", "tests/common/mutation"):
+            for path in (ROOT / folder).rglob("*"):
+                if path.suffix in (".yml", ".yaml", ".py", ".sh", ".ps1", ".cmake", ".json"):
+                    text = path.read_text(encoding="utf-8")
+                    for name in ("GYO_PRIVATE_ASSETS", "target-private"):
+                        self.assertNotIn(name, text, path)
+                    self.assertNotRegex(text, r"""(?i)preset['"]?[\s:=,]+['"]?private\b""", path)
         # File watching (render-pipeline declaration 20, Q-B3-2): built for development (dev and what inherits it),
         # not in the core preset, which L1's OFF build uses.
         for name, expected in (("dev", "ON"), ("test", "ON"), ("ci-windows", "ON"), ("ci-linux", "ON"),

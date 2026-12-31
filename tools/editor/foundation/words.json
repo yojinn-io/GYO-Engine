@@ -86,6 +86,7 @@
     {"word": "field.fold", "ja": "たたむ", "en": "Collapse"},
     {"word": "field.unfold", "ja": "ひらく", "en": "Expand"},
     {"word": "field.go", "ja": "開く", "en": "Open"},
+    {"word": "field.listen", "ja": "聞く", "en": "Listen"},
     {"word": "field.fill", "ja": "設定する", "en": "Set"},
     {"word": "field.wide", "ja": "幅", "en": "W"},
     {"word": "field.high", "ja": "高さ", "en": "H"},
