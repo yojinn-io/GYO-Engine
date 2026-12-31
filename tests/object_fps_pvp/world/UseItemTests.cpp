@@ -771,8 +771,10 @@ TEST_CASE("world: use: the shipped game: the training ground's monster strikes, 
     };
     for (std::uint64_t step = 0; step < Ticks(10.0) && !bleeds(); ++step) match.Run(1);
     REQUIRE_MESSAGE(bleeds(), "[pvp-shipped-bleeds] struck: " << match.Combat(player).hp);
-    // No second blow.
-    world.Despawn(world.Get<PW::MonsterSlot>(PW::SceneEntity(701))->monster);
+    // No second blow: with its point, which would bring another at once.
+    const K::EntityId point = PW::SceneEntity(701);
+    world.Despawn(world.Get<PW::MonsterSlot>(point)->monster);
+    world.Despawn(point);
     const std::uint32_t struck = match.Combat(player).hp;
     match.Run(static_cast<int>(Ticks(2.5)));
     CHECK_MESSAGE(match.Combat(player).hp < struck, "[pvp-shipped-bleeds] it costs HP: " << match.Combat(player).hp);
