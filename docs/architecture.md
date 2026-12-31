@@ -81,6 +81,22 @@ The repository root is the one entry of the build (`CMakeLists.txt`, `build/cmak
 
 Tools have more to declare (variants, required games): [tool registration](tool_projects.md).
 
+### Linux packages
+
+SDL is built from source and needs the development files of the systems it talks to. CI installs these on Ubuntu 24.04
+(`.github/actions/native-setup/action.yml`) and compiles with GCC 14; other distributions and compilers are not checked:
+
+```sh
+sudo apt-get install -y git python3 gcc-14 g++-14 ninja-build pkg-config \
+    libasound2-dev libpulse-dev libudev-dev libx11-dev libxext-dev \
+    libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+    libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev \
+    libdrm-dev libgbm-dev libegl1-mesa-dev libgl1-mesa-dev libdbus-1-dev
+export CC=gcc-14 CXX=g++-14
+```
+
+CMake must be 3.30 or later, which is newer than the package of Ubuntu 24.04. Running a game also needs a Vulkan driver.
+
 ## Content assembly
 
 ```text
