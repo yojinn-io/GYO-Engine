@@ -160,7 +160,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 }
 ```
 
-- `files`：要寫的檔，照寫的順序，被指到的在前。`register` 是它在 catalog 的登記。`index` 選填：它的檔名加在哪張清單的最後面；`path` 要在那張清單的資料夾裡。**第一個 `index` 是地圖的清單**（和 `maps` 同一個檔）：不在那裡面的，工具當作還沒有這張地圖。
+- `files`：要寫的檔，照寫的順序，被指到的在前。`register` 是它在 catalog 的登記。`index` 選填：它的檔名加在哪張清單的最後面；`path` 要在那張清單的資料夾裡。**其中一個 `index` 就是 `maps` 那個檔**：不在那裡面的，工具當作還沒有這張地圖。
 - `content` 是檔的內容。字串裡的 `{id}`、`{name}` 換成代號與名字，換進去的字不再換。整個字串就是 `"{width}"`、`"{depth}"`、`"{spawns}"` 時，換成數字（公尺）與一串出生點 `{"position": [x, y, z], "yaw"}`。
 - `terrain`：`map` 是烘好的地形的登記 id；`region` 是其中一塊的，`{file}` 是那一塊的檔名（不含 `.json`，帶內容的 hash），換了內容就是另一個 id。`folder` 放烘好的，`source` 放烘之前的，`cell` 是一格幾公尺。
 - 路徑與登記 id 都要有 `{id}`，`region` 還要有 `{file}`。少了就整份說明檔不收：第二張地圖會蓋掉第一張。
