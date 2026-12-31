@@ -127,7 +127,7 @@ endif()
 # In three entries, cut as the Client's below: as one it took 290 s of its 300 on the Windows runner (802 cases, #739,
 # 2026-12-30). By the cases' time on a macOS machine (813 cases, 74, 78 and 73 s) each is about a third, so under 105 s
 # there. Each starts with a file's first case. A case marked skip is not counted by --first and --last.
-gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:142" "143:504" "505:")
+gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:142" "143:510" "511:")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
 gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)
@@ -200,7 +200,8 @@ gyo_product_units(gyo_object_fps_pvp_client_tests MODULES physics_3d render_worl
 add_dependencies(gyo_object_fps_pvp_client_tests gyo_object_fps_pvp_tested_content)
 target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE
     PVP_CONTENT_ROOT="${object_fps_pvp_tested}"
-    PVP_SHIPPED_ROOT="${object_fps_pvp_shipped}")
+    PVP_SHIPPED_ROOT="${object_fps_pvp_shipped}"
+    PVP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 if(MSVC)
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE /W4 /permissive- /utf-8 /bigobj)
     # The tests call the C library's getenv, which MSVC deprecates (C4996) for its own *_s functions.
