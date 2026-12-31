@@ -16,15 +16,12 @@ namespace {
 
 namespace Math = GYO::Engine::Math;
 
-// What Solid::Fits lets pass, and the game may not.
-constexpr float kApart = 0.002F;
-
 // The walls by the part of the map they are in: a map of 250 m has tens of thousands, and every place is asked about.
 class Parts final {
 public:
     explicit Parts(const Grounds& grounds) : floor_(grounds.walls.Floor()) {
         // A body in a part may reach out of it.
-        const float reach = static_cast<float>(grounds.player.radius) + 2 * kApart;
+        const float reach = static_cast<float>(grounds.player.radius) + 2 * kTouch;
         std::map<Key, std::vector<Math::Aabb>> boxes;
         for (const Math::Aabb& box : grounds.walls.Boxes()) {
             const Key least = KeyOf(box.minimum.x - reach, box.minimum.z - reach);
@@ -104,7 +101,7 @@ public:
 private:
     [[nodiscard]] bool IsRoomAt(const Solid& walls, const Three& foot) const {
         const Grounds here{walls, grounds_.width, grounds_.depth, grounds_.killHeight, grounds_.player};
-        return WhyNoStart(here, foot) == nullptr && walls.Fits(BodyAt(grounds_.player, ToVec3(foot), kApart));
+        return WhyNoStart(here, foot) == nullptr && walls.Fits(BodyAt(grounds_.player, ToVec3(foot), kTouch));
     }
 
     // On another floor it is not.

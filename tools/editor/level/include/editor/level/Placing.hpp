@@ -46,6 +46,9 @@ struct ObjectBox final {
 // and is. The height of a map shown whole.
 inline constexpr float kNoCut = std::numeric_limits<float>::infinity();
 
+// In metres: what is in another by less only touches it. Not all of that is so for the game.
+inline constexpr float kTouch = 0.002F;
+
 // What a map stops bodies with.
 class Solid final {
 public:

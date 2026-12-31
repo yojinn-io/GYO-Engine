@@ -338,10 +338,14 @@ TEST_CASE("gox: more than 256 colours is refused, 256 are a palette") {
     CHECK(Contains(Refused(file), "257 colours"));
     file.layers.push_back({"notes", {{0, 0, 2, {9, 9, 9, 255}}}, false});
     const auto bytes = file.Bytes();
-    CHECK(CountGoxColours(AsBytes(bytes), {}) == 257U);
+    const auto all = CountGoxColours(AsBytes(bytes), {});
+    REQUIRE(all);
+    CHECK(*all == 257);
     GoxImportOptions notes;
     notes.layers = {1};
-    CHECK(CountGoxColours(AsBytes(bytes), notes) == 1U);
+    const auto one = CountGoxColours(AsBytes(bytes), notes);
+    REQUIRE(one);
+    CHECK(*one == 1);
 }
 
 TEST_CASE("gox: what is not a .gox of version 2 is refused") {

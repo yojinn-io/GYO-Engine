@@ -41,6 +41,7 @@ private:
     std::string file_;
     std::optional<Background<TerrainLayers>> reading_;
     std::optional<Result<TerrainLayers>> layers_; // of the file
+    bool wasAsking_ = false;
 };
 
 } // namespace editor::level::gui

@@ -51,7 +51,7 @@ struct Choice final {
     bool isUsed = false;
 };
 
-// None when there is none, or it cannot be read: then it is asked again.
+// None when there is none or it cannot be read.
 std::optional<std::vector<Choice>> ReadChoice(const Project& project, const std::string_view map) {
     const std::string path = ChoiceOf(project, map);
     const auto text = ReadTextIfPresent(project.PathOf(path));
@@ -149,6 +149,12 @@ public:
         if (!bytes) return No({"terrain.not_read", {}}, Base::Describe(bytes.error()));
         const auto content = Grids::ReadGoxContent(Grids::AsBytes(*bytes));
         if (!content) return No({"terrain.not_read", {}}, Base::Describe(content.error()));
+        if (asked_.version && *asked_.version != VersionOf(*bytes)) return No({"terrain.other_file", {}});
+        std::size_t blocks = 0;
+        for (const std::size_t at : asked_.layers) {
+            if (at < content->layers.size() && content->layers[at].hasBlocks) blocks += content->layers[at].voxels;
+        }
+        if (blocks == 0) return No({"terrain.no_layer", {}});
         Grids::GoxImportOptions options;
         options.layers = asked_.layers;
         options.cellSize = static_cast<float>(how_.cell);
@@ -191,7 +197,7 @@ public:
         auto changed = Changed(*map, entry->file, isFirst, size, SolidOf(MapShape{terrain->shape.index, std::move(terrain->shape.chunks), FloorOf(*entry)}));
         if (!changed) return Base::Err(std::move(changed).error());
         if (!*changed) return No({"terrain.no_ground", {}});
-        if (extent.lowestTop * how_.cell <= killHeight_) change_.notes.push_back({"terrain.too_low", {{"height", TextOf(killHeight_)}}});
+        if ((std::int64_t{extent.lowestTop} + grid.origin[1]) * how_.cell <= killHeight_) change_.notes.push_back({"terrain.too_low", {{"height", TextOf(killHeight_)}}});
         if (isOutside_) change_.notes.push_back({"terrain.outside", {}});
 
         auto choice = WriteChoice(content->layers, asked_.layers);
@@ -325,14 +331,24 @@ private:
 
 bool HasOwnTerrain(const Project& project, const std::string_view map) {
     if (!project.description.newMap || map.empty()) return false;
-    const auto files = FilesUnder(project.PathOf(FolderOf(project, map)));
-    const std::string source = SourceOf(project.description.newMap->terrain, map);
-    return std::ranges::find(files, source.substr(FolderOf(project, map).size() + 1)) != files.end();
+    const auto source = VersionOfFile(project.PathOf(SourceOf(project.description.newMap->terrain, map)));
+    return source && *source;
 }
 
 std::string ImportedFile(const Project& project, const std::string_view map) { return project.PathOf(GoxOf(project, map)); }
 
-bool IsImported(const Project& project, const std::string_view map) { return HasOwnTerrain(project, map) && ReadChoice(project, map).has_value(); }
+bool IsImported(const Project& project, const std::string_view map) {
+    const auto choice = VersionOfFile(project.PathOf(ChoiceOf(project, map)));
+    return !choice || *choice;
+}
+
+std::vector<std::size_t> TerrainLayers::Used() const {
+    std::vector<std::size_t> used;
+    for (std::size_t at = 0; at < all.size(); ++at) {
+        if (all[at].isUsed) used.push_back(at);
+    }
+    return used;
+}
 
 Result<TerrainLayers> ReadLayers(const Project& project, const std::string_view map, const std::string& file) {
     const auto bytes = ReadText(file);
@@ -342,7 +358,8 @@ Result<TerrainLayers> ReadLayers(const Project& project, const std::string_view 
     const auto choice = ReadChoice(project, map);
     TerrainLayers layers;
     layers.unread = std::move(content->unread);
-    layers.isOther = choice && !std::ranges::equal(*choice, content->layers, {}, &Choice::name, &Grids::GoxContent::Layer::name);
+    layers.version = VersionOf(*bytes);
+    layers.isOther = IsImported(project, map) && !(choice && std::ranges::equal(*choice, content->layers, {}, &Choice::name, &Grids::GoxContent::Layer::name));
     for (std::size_t at = 0; at < content->layers.size(); ++at) {
         Grids::GoxContent::Layer& one = content->layers[at];
         const bool isUsed = one.hasBlocks && (choice && !layers.isOther ? (*choice)[at].isUsed : one.isVisible);

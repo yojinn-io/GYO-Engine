@@ -3,6 +3,7 @@
 #include "editor/level/MapChange.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,7 +17,7 @@ struct TerrainLayer final {
     std::string name;
     std::size_t blocks = 0;
     bool isShown = true;    // in Goxel
-    bool hasBlocks = true;  // false for a copy of another and for a figure: Goxel keeps none of theirs
+    bool hasBlocks = true;  // it may have 0; false for a copy of another and for a figure: Goxel keeps none of theirs
     bool isUsed = false;
     std::vector<std::string> unread; // what else the file says of it
 };
@@ -26,17 +27,22 @@ struct TerrainLayers final {
     std::vector<std::string> unread; // what else is in the file, by its kinds: a picture of it, cameras
     // Others than the ones that were chosen from the last time: isUsed is what is shown then, and not what was chosen.
     bool isOther = false;
+    FileVersion version{}; // of the file that has them
+
+    [[nodiscard]] std::vector<std::size_t> Used() const;
 };
 
 struct TerrainRequest final {
     std::string map;
     std::string file;                // native
     std::vector<std::size_t> layers; // those that are used, from 0
+    // The file they were chosen in: in another, which has been drawn on since, the numbers are of other layers.
+    std::optional<FileVersion> version{};
 };
 
 // Whether the map's ground is one of the editor's own: only that of a map that was opened here.
 [[nodiscard]] bool HasOwnTerrain(const Project& project, std::string_view map);
-// Whether it is from such a file by now.
+// Whether it is from such a file by now, also when it cannot be read which of the layers were used.
 [[nodiscard]] bool IsImported(const Project& project, std::string_view map);
 // The copy that goes with the game, a native path.
 [[nodiscard]] std::string ImportedFile(const Project& project, std::string_view map);

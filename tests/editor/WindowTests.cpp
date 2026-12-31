@@ -7265,6 +7265,22 @@ TEST_CASE("the map that is open is removed with what is not saved; another opens
     CHECK_FALSE(user.Map().Document().HasLeft());
 }
 
+namespace {
+
+// tag: how many files were asked for by now.
+void ChooseGox(User& user, const std::uint64_t tag, const fs::path& file, const char* const until) {
+    user.Activate({OpenPopup(), "###file"});
+    W::FileDialogResult result;
+    result.tag = tag;
+    result.outcome = W::FileDialogOutcome::Chosen;
+    result.path = Utf8(file);
+    user.Window().Answer(result);
+    user.Until([&] { return Says(until); });
+    user.Settle();
+}
+
+} // namespace
+
 TEST_CASE("the ground of a map that was made here is one of Goxel's: a file, its layers and what is to be looked at after it; what is on the map stays") {
     const auto root = MakeTown("window-terrain");
     AddNewMap(root);
@@ -7279,17 +7295,6 @@ TEST_CASE("the ground of a map that was made here is one of Goxel's: a file, its
     user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().id == "inn"; });
     user.Settle();
     CHECK_FALSE(Says("の地形は変えられません"));
-    std::uint64_t tag = 0;
-    const auto choose = [&](const std::string& file, const char* const until) {
-        user.Activate({OpenPopup(), "###file"});
-        W::FileDialogResult result;
-        result.tag = ++tag;
-        result.outcome = W::FileDialogOutcome::Chosen;
-        result.path = Utf8(root / file);
-        user.Window().Answer(result);
-        user.Until([&] { return Says(until); });
-        user.Settle();
-    };
     const auto press = [&](const std::string& name) {
         user.Activate({OpenPopup(), name});
         user.Settle();
@@ -7306,8 +7311,8 @@ TEST_CASE("the ground of a map that was made here is one of Goxel's: a file, its
     user.Settle();
     press("###now");
     CHECK(Says("先にファイルを選んでください"));
-    choose("none.gox", "このファイルは読み込めません");
-    choose("yard.gox", "Tower");
+    ChooseGox(user, 1, root / "none.gox", "このファイルは読み込めません");
+    ChooseGox(user, 2, root / "yard.gox", "Tower");
     CHECK(Says("Goxel で非表示"));
     press("###now");
     CHECK(Says("先に保存してください"));
@@ -7322,16 +7327,45 @@ TEST_CASE("the ground of a map that was made here is one of Goxel's: a file, its
     user.Settle();
     user.Activate({"layers", "###layer1"});
     user.Settle();
-    WriteFile(WaitOf(root), "");
-    user.Activate({OpenPopup(), "###now"});
-    user.Settle();
     const fs::path map = ContentFolder(root) / "maps/inn.json";
     const std::string before = ReadFile(map);
-    WriteFile(map, before + "\n");
-    fs::remove(WaitOf(root));
-    user.Until([] { return Says("ファイルが変更されました"); });
-    CHECK(ReadFile(map) == before + "\n");
-    CHECK_FALSE(fs::exists(ContentFolder(root) / "maps-src/inn/terrain.gox"));
+    // The game keeps what it is asked before it waits: by then the files have been read.
+    const auto meanwhile = [&](const char* const why, const auto& happens) {
+        const auto timesAsked = [&] {
+            std::error_code none;
+            int times = 0;
+            for (const auto& one : fs::directory_iterator(GivenOf(root) / "asked_paths", none)) times += ReadFile(one.path()).find("maps/inn.json") != std::string::npos ? 1 : 0;
+            return times;
+        };
+        WriteFile(WaitOf(root), "");
+        const int asked = timesAsked();
+        user.Activate({OpenPopup(), "###now"});
+        user.Until([&] { return timesAsked() > asked; });
+        happens();
+        user.Settle();
+        fs::remove(WaitOf(root));
+        user.Until([&] { return Says(why); });
+        user.Settle();
+        CHECK(ReadFile(map) == before + "\n");
+        CHECK_FALSE(fs::exists(ContentFolder(root) / "maps-src/inn/terrain.gox"));
+    };
+    meanwhile("ファイルが変更されました", [&] { WriteFile(map, before + "\n"); });
+    meanwhile("確認している間に別のマップを開いた", [&] { user.Window().OpenMap("town"); });
+    user.Window().OpenMap("inn");
+    user.Settle();
+    // What was chosen is chosen still, but not of a file that was drawn on since.
+    WriteFile(root / "yard.gox", ReadFile(root / "yard.gox") + std::string(12, '\0'));
+    const auto notChosen = [] {
+        std::size_t count = 0;
+        for (std::size_t at = said.find("[ ]"); at != std::string::npos; at = said.find("[ ]", at + 1)) ++count;
+        return count;
+    };
+    const std::size_t others = notChosen();
+    user.Activate({OpenPopup(), "###now"});
+    user.Until([&] { return Says("ファイルが変更されています") && notChosen() > others; });
+    user.Settle();
+    user.Activate({"layers", "###layer1"});
+    user.Settle();
 
     user.Activate({OpenPopup(), "###now"});
     user.Until([] { return Says("マップ「inn」の地形を読み込みました"); });
@@ -7345,6 +7379,59 @@ TEST_CASE("the ground of a map that was made here is one of Goxel's: a file, its
     user.Activate({"list", "###terrain"});
     user.Settle();
     CHECK(Says("地形を Goxel から更新"));
+}
+
+TEST_CASE("what the data says of a map is saved before its ground is another, stays with it, and is changed and saved after it") {
+    const auto root = MakeTownWithAssets("window-terrain-data");
+    AddMapSettings(root, "");
+    AddNewMap(root);
+    std::string description = ReadFile(DescriptionPath(ProjectFolder(root)));
+    WriteFile(DescriptionPath(ProjectFolder(root)), description.insert(description.find(R"("width": "{width}")"), R"("lit": false, )"));
+    BuildGame(root);
+    AnswerInn(GivenOf(root), "");
+    WriteFile(root / "yard.gox", Gox({{"Ground", {{{0, 0, 0}, {40, 2, 24}}}}}));
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    AskNewMap(user, "inn");
+    user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().id == "inn"; });
+    user.Settle();
+    const fs::path map = ContentFolder(root) / "maps/inn.json";
+    const auto turnLight = [&] {
+        user.Window().Show(app::EditorWindow::Part::Data);
+        REQUIRE(DataOf(user).GoTo("maps/inn.json"));
+        user.Settle();
+        user.Activate({"page", "maps/inn.json", "lit", "###value"});
+        user.Settle();
+        user.Window().Show(app::EditorWindow::Part::Maps);
+        user.Settle();
+    };
+    const auto save = [&] {
+        user.Command(KeyCode::S);
+        user.Until([&] { return !user.Window().Saving(); });
+        user.Settle();
+    };
+    turnLight();
+    user.Activate({"list", "###terrain"});
+    user.Settle();
+    ChooseGox(user, 1, root / "yard.gox", "Ground");
+    user.Activate({OpenPopup(), "###now"});
+    user.Settle();
+    CHECK(Says("先に保存してください"));
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "maps-src/inn/terrain.gox"));
+    user.Tap(KeyCode::Escape);
+    user.Settle();
+    save();
+    user.Activate({"list", "###terrain"});
+    user.Until([] { return Says("Ground"); });
+    user.Settle();
+    user.Activate({OpenPopup(), "###now"});
+    user.Until([] { return Says("マップ「inn」の地形を読み込みました"); });
+    user.Settle();
+    CHECK(ReadFile(map).find("\"lit\": true") != std::string::npos);
+    turnLight();
+    save();
+    CHECK(ReadFile(map).find("\"lit\": false") != std::string::npos);
+    CHECK(user.Map().Document().Map().width == 20.0);
 }
 
 TEST_CASE("a sound that a map is given and not saved is in use there") {

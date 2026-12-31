@@ -19,7 +19,6 @@ constexpr std::int32_t kBlockEdge = 16;          // a BL16 block is 16^3 voxels
 constexpr std::uint32_t kBlockImageEdge = 64;     // stored as a 64 x 64 image
 constexpr std::uint8_t kSolidAlpha = 127;         // alpha below this is empty
 constexpr std::size_t kLayerBlockBytes = 20;      // index, x, y, z, 0
-constexpr std::size_t kMaxColours = 256;          // a palette's entries
 
 struct Problem final {
     std::string message;
@@ -250,7 +249,7 @@ Check Import(const std::span<const std::byte> bytes, const GoxImportOptions& opt
     std::set<std::uint32_t> colours;
     if (Check broken = Merge(bytes, options, voxels, colours, result.layers)) return broken;
     if (colours.empty()) return Broken("no geometry layer has a voxel");
-    if (colours.size() > kMaxColours)
+    if (colours.size() > kMaxBlocks)
         return Broken("the geometry has " + std::to_string(colours.size()) + " colours; a palette holds 256");
 
     const auto shapes = DefaultShapes();

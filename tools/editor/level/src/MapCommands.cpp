@@ -101,9 +101,8 @@ Reply Import(Maps& maps, const Arguments& arguments) {
             maps.refused.problems = {{.message = Phrase{"terrain.other_layers", {}}}};
             return Base::Err(Error::Make(ErrorCode::CannotPlace, "nothing was done"));
         }
-        for (std::size_t at = 0; at < layers->all.size(); ++at) {
-            if (layers->all[at].isUsed) asked.layers.push_back(at);
-        }
+        asked.layers = layers->Used();
+        asked.version = layers->version;
     }
     return Done(maps, PlanTerrain(*maps.project, maps.workspace, asked, maps.ask));
 }

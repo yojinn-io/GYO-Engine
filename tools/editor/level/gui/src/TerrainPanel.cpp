@@ -22,12 +22,12 @@ constexpr std::size_t kLayersShown = 12; // the others are scrolled to
 void TerrainPanel::Give(std::string file) {
     if (map_.empty()) return; // the game is another by now
     file_ = std::move(file);
+    layers_.reset();
     Read();
     Reopen();
 }
 
 void TerrainPanel::Read() {
-    layers_.reset();
     reading_.reset();
     if (file_.empty()) return;
     reading_.emplace([project = project_, map = map_, file = file_] { return ReadLayers(*project, map, file); }, kReadLimit, Background<TerrainLayers>::Clock::now());
@@ -41,9 +41,13 @@ TerrainPanel::Wish TerrainPanel::Draw(const Gui::Speech& speech, const std::shar
         isImported_ = isOwn_ && IsImported(*project, open);
     }
     if (auto read = reading_ ? reading_->Poll(Background<TerrainLayers>::Clock::now()) : std::nullopt) {
-        layers_ = std::move(read);
+        // What was chosen stays while the file does.
+        const bool isSame = layers_ && *layers_ && *read && (*layers_)->version == (*read)->version;
+        if (!isSame) layers_ = std::move(read);
         reading_.reset();
     }
+    // It may have been drawn on since it was read, and be refused for that.
+    if (std::exchange(wasAsking_, isAsking) && !isAsking) Read();
 
     Wish wish;
     ImGui::BeginDisabled(!isOwn_ && !ImGui::IsPopupOpen("terrain")); // whichever map is shown by now
@@ -51,7 +55,8 @@ TerrainPanel::Wish TerrainPanel::Draw(const Gui::Speech& speech, const std::shar
     if (IsAfresh()) {
         map_ = open;
         file_ = lastFile(open);
-        Read(); // it may be another by now
+        layers_.reset();
+        Read();
     }
     if (isShown) {
         ImGui::TextUnformatted(speech("terrain.of", {{"map", map_}}).c_str());
@@ -59,15 +64,8 @@ TerrainPanel::Wish TerrainPanel::Draw(const Gui::Speech& speech, const std::shar
         DrawLayers(speech);
         Gui::ColoredWrapped(color::kWarning, speech("terrain.no_steps"));
         if (End(speech, "terrain.now", isAsking)) {
-            if (!layers_ || !*layers_) {
-                Refused({{.message = Phrase{"terrain.no_file", {}}}});
-            } else {
-                wish.request = TerrainRequest{map_, file_, {}};
-                const auto& all = (*layers_)->all;
-                for (std::size_t at = 0; at < all.size(); ++at) {
-                    if (all[at].isUsed) wish.request->layers.push_back(at);
-                }
-            }
+            if (layers_ && *layers_) wish.request = TerrainRequest{map_, file_, (*layers_)->Used(), (*layers_)->version};
+            else Refused({{.message = Phrase{file_.empty() ? "terrain.no_file" : reading_ ? "terrain.reading" : "terrain.not_read", {}}}});
         }
     }
     ImGui::EndDisabled();

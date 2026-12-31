@@ -465,8 +465,11 @@ std::vector<Candidate> EditorWindow::OpenTexts() const {
 }
 
 level::gui::ChangePanel& EditorWindow::PanelOf(const Of of) {
-    if (of == Of::RemoveMap) return removeMap_;
-    if (of == Of::Terrain) return terrain_;
+    switch (of) {
+    case Of::NewMap: break;
+    case Of::RemoveMap: return removeMap_;
+    case Of::Terrain: return terrain_;
+    }
     return newMap_;
 }
 
@@ -527,7 +530,12 @@ void EditorWindow::WriteChange(const Background<level::MapPlan>::Clock::time_poi
     rereads_ = true;
     // With no steps back: they would lead to places of the ground before.
     if (ended.of == Of::Terrain && IsShown(ended.map)) OpenMap(ended.map);
-    if (!done) return failed("maps.stopped", done.error());
+    if (!done) {
+        // Once more would not find any of it to be done, and would not say it.
+        Problems why{{.message = Phrase{"maps.stopped", {}}, .detail = Base::Describe(done.error())}};
+        for (const Phrase& note : plan.change->notes) why.push_back({.severity = Severity::Warning, .message = note});
+        return panel.Refused(std::move(why));
+    }
     panel.Done(plan.change->done, plan.change->notes);
     // A new one, too, may be over what is left of one that is still open.
     const bool isClosed = !plan.change->gone.empty() && CloseGone(ended.map);

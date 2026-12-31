@@ -65,6 +65,7 @@
     {"word": "terrain.files", "ja": "Goxel のファイル（.gox）", "en": "Goxel files (.gox)"},
     {"word": "terrain.reading", "ja": "読み込んでいます…", "en": "Reading…"},
     {"word": "terrain.not_read", "ja": "このファイルは読み込めません。ファイルを選び直してください", "en": "This file cannot be read. Choose another"},
+    {"word": "terrain.other_file", "ja": "ファイルが変更されています。レイヤーを確かめて、もう一度押してください", "en": "The file has changed. Look at the layers and press again"},
     {"word": "terrain.no_file", "ja": "先にファイルを選んでください", "en": "Choose a file first"},
     {"word": "terrain.layers", "ja": "使うレイヤー（使わないものも、ファイルごと公開されます）", "en": "Layers to use (the others are published too, with the file)"},
     {"word": "terrain.other_layers", "ja": "レイヤーが前回と違います。使うものを選び直してください", "en": "The layers are not those of the last time. Choose again which are used"},

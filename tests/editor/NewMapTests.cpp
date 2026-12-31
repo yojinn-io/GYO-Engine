@@ -43,7 +43,10 @@ Result<CheckAnswer> Taken(const std::vector<Candidate>& candidates) {
 
 std::string WordsOf(const Problems& problems) {
     std::string words;
-    for (const Problem& one : problems) words += (words.empty() ? "" : " ") + (std::holds_alternative<Phrase>(one.message) ? std::get<Phrase>(one.message).word : one.detail);
+    for (const Problem& one : problems) {
+        const Phrase* const own = std::get_if<Phrase>(&one.message);
+        words += (words.empty() ? "" : " ") + (own != nullptr && !own->word.empty() ? own->word : one.detail);
+    }
     return words;
 }
 
@@ -70,13 +73,7 @@ struct Town final {
     [[nodiscard]] MapPlan Terrain(const std::string& gox, const std::vector<std::size_t>& layers = {}, const PendingSave::Ask& ask = Taken) const {
         const std::string file = Utf8(root / "made.gox");
         WriteFile(root / "made.gox", gox);
-        TerrainRequest asked{"inn", file, layers};
-        if (layers.empty()) {
-            const TerrainLayers all = Need(ReadLayers(Read(), "inn", file));
-            for (std::size_t at = 0; at < all.all.size(); ++at) {
-                if (all.all[at].isUsed) asked.layers.push_back(at);
-            }
-        }
+        const TerrainRequest asked{"inn", file, layers.empty() ? Need(ReadLayers(Read(), "inn", file)).Used() : layers, {}};
         return Need(PlanTerrain(Read(), Kept(), asked, ask));
     }
     [[nodiscard]] std::vector<FileStep> TerrainSteps(const std::string& gox) const {
@@ -563,8 +560,12 @@ TEST_CASE("a layer is used as it was the last time, or else when it is shown; ot
     CHECK(used(next) == "1100");
     next[1].name = "Walls";
     CHECK(used(next) == "other 1000");
+    next[1].name = "Rock";
     next.pop_back();
-    CHECK(used(next) == "other 1000");
+    CHECK(used(next) == "other 100");
+    WriteFile(town.content / "maps-src/inn/import.json", "{");
+    CHECK(used(made) == "other 1010");
+    CHECK(IsImported(town.Read(), "inn"));
 }
 
 TEST_CASE("one starts on the ground that is nearest: under a roof and not on it, beside the wall that is there now, and not in another") {
@@ -595,7 +596,7 @@ TEST_CASE("one starts on the ground that is nearest: under a roof and not on it,
     // Out of the map, and where one dies.
     CHECK(moved({ground}, {{-3, 0, 5}}) == std::vector<Three>{{0.3, 0, 5}});
     CHECK_FALSE(moved({box(0, -7, 0, kEnd, -6, kEnd)}, {{5, 0, 5}}).has_value());
-    CHECK_FALSE(moved({box(5, 0, 5, 5.5F, 1, 5.5F)}, {{1, 0, 1}, {2, 0, 2}, {3, 0, 3}}).has_value()); // room for one
+    CHECK_FALSE(moved({box(5, 0, 5, 5.5F, 1, 5.5F)}, {{1, 0, 1}, {2, 0, 2}, {3, 0, 3}}).has_value()); // no room for three
 }
 
 TEST_CASE("no ground is made of another map's, of no layers, of too many colours, too large or where nobody can stand; nor while one of its files is not saved") {
@@ -606,8 +607,10 @@ TEST_CASE("no ground is made of another map's, of no layers, of too many colours
         CHECK_FALSE(plan.change.has_value());
         return WordsOf(plan.problems);
     };
-    CHECK(why(Need(PlanTerrain(town.Read(), town.Kept(), {"town", Utf8(town.root / "made.gox"), {0}}, Taken))) == "terrain.not_from_here");
+    CHECK(why(Need(PlanTerrain(town.Read(), town.Kept(), {"town", Utf8(town.root / "made.gox"), {0}, {}}, Taken))) == "terrain.not_from_here");
     CHECK(why(town.Terrain(Gox({{"Hidden", {{{0, 0, 0}, {24, 2, 16}}}, false}}))) == "terrain.no_layer");
+    CHECK(why(town.Terrain(Gox({{"Nothing yet", {}}}))) == "terrain.no_layer");
+    CHECK(why(Need(PlanTerrain(town.Read(), town.Kept(), {"inn", Utf8(town.root / "made.gox"), {0}, VersionOf("as it was")}, Taken))) == "terrain.other_file");
     CHECK(why(town.Terrain("no such file", {0})) == "terrain.not_read");
     std::vector<GoxBox> many;
     for (int at = 0; at < 257; ++at) many.push_back({{at % 24, 0, at / 24}, {at % 24 + 1, 1, at / 24 + 1}, static_cast<std::uint32_t>(at)});
