@@ -58,7 +58,8 @@ struct Speech final {
 [[nodiscard]] ImU32 ColorOf(Severity severity) noexcept;
 void Colored(ImU32 color, std::string_view text);
 void ColoredWrapped(ImU32 color, std::string_view text);
-void Title(std::string_view text);
+// Shortened to the width.
+void Title(std::string_view text, float width = FLT_MAX);
 // The files a save did not put into the game's, each with why.
 void DrawLeftOut(const Speech& speech, const PendingSave::Outcomes& outcomes);
 [[nodiscard]] float ButtonWidth(const std::string& text);

@@ -6011,6 +6011,7 @@ fs::path MakeTownWithAssets(const std::string& name) {
     const std::string first = "\"assets\": [";
     WriteFile(content / "asset_catalog.json", catalog.insert(catalog.find(first) + first.size(), R"(
         {"id": "example.audio.click", "type": "sound", "path": "audio/click.wav"},
+        {"id": "example.played", "type": "text", "path": "audio/played.json"},
         {"id": "example.model.bow", "type": "model", "path": "weapons/bow/held/models/Held.fbx"},
         {"id": "example.model.axe", "type": "model", "path": "weapons/axe/held/models/Held.fbx"},
         {"id": "example.picture.bow.sheet", "type": "image", "path": "weapons/bow/held/pictures/Sheet.png"},
@@ -6120,7 +6121,7 @@ TEST_CASE("a picture is exchanged after a look at the model with both, the same 
     on.Press({"properties", kSheet, "###replace"});
     on.Choose("new.png", Png(8, 4, 'b'));
     CHECK(PicturesShown() == std::vector<char>{'a', 'b'});
-    for (const char* const word : {"「Sheet」を入れ替える", "大きさが変わります：4 × 2 → 8 × 4", "同じ中身のものがあります", "入れ替えた後"}) CHECK(Says(word));
+    for (const char* const word : {"「Sheet」を入れ替える", "大きさが変わります：4 × 2 → 8 × 4", "同じ中身のものがあります", "入れ替えた後"}) CHECK_MESSAGE(Says(word), word);
     CHECK(on.At(kSheet) == Png(4, 2, 'a')); // only looked at
     // Who made it is not said yet.
     on.Press({"replacing", "###replace_now"});

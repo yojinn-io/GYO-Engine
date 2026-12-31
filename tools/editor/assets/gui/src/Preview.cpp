@@ -239,7 +239,7 @@ void Preview::DrawMeasures(const Gui::Speech& speech, const Side& side, const Gu
         Gui::Plate({corner.x + pixel->x / scale, corner.y + pixel->y / scale}, text).Draw(back);
     };
     const Math::Aabb& box = side.subject.model->bounds;
-    plate({box.minimum.x - 0.15F, box.maximum.y, 0}, Gui::Metres(box.maximum.y - box.minimum.y), color::kLabel);
+    plate({box.minimum.x - 0.15F, (box.minimum.y + box.maximum.y) / 2, 0}, Gui::Metres(box.maximum.y - box.minimum.y), color::kLabel);
     plate({0, 0, box.maximum.z + 0.7F}, speech("asset.front"), color::kChosen);
     if (!showsPlayer_ || !player_) return;
     const Math::Vec3 foot = BesideOf(box, *player_);

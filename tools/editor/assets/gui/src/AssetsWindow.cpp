@@ -295,7 +295,7 @@ void AssetsWindow::DrawList(const Gui::Speech& speech) {
             Gui::Colored(color::kMuted, Number(group.size()));
             if (!open) continue;
             for (const Asset* const one : group) {
-                if (ImGui::Selectable((StemOf(one->path) + "###" + one->id).c_str(), one->id == shown_)) wanted = one->id;
+                if (ImGui::Selectable((Gui::Shortened(StemOf(one->path), ImGui::GetContentRegionAvail().x) + "###" + one->id).c_str(), one->id == shown_)) wanted = one->id;
                 if (reveal_ && one->id == shown_) ImGui::SetScrollHereY();
                 if (one->owner.empty()) continue;
                 ImGui::SameLine();
@@ -342,7 +342,7 @@ void AssetsWindow::DrawImported(const Gui::Speech& speech) {
     for (std::size_t at = 0; at < importing.rows.size(); ++at) {
         const Problems wrong = WrongWith(importing, at);
         good += IsWrong(wrong) ? 0 : 1;
-        const bool pressed = ImGui::Selectable((FileNameOf(importing.rows[at].file) + "###row" + Number(at)).c_str(), at == importing.shown);
+        const bool pressed = ImGui::Selectable((Gui::Shortened(FileNameOf(importing.rows[at].file), ImGui::GetContentRegionAvail().x) + "###row" + Number(at)).c_str(), at == importing.shown);
         Gui::Colored(wrong.empty() ? color::kGreen : IsWrong(wrong) ? color::kError : color::kWarning,
                      speech(wrong.empty() ? "asset.row_good" : IsWrong(wrong) ? "asset.row_wrong" : "asset.row_warned"));
         if (!pressed || importing.shown == at) continue;
@@ -401,7 +401,7 @@ void AssetsWindow::DrawReplacing(const Gui::Speech& speech, const ImVec2 low, co
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8);
     ImGui::Begin("replacing", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
     ImGui::PopStyleVar(2);
-    Gui::Title(speech("asset.replace_title", {{"name", StemOf(replacing.asset.path)}}));
+    Gui::Title(speech("asset.replace_title", {{"name", StemOf(replacing.asset.path)}}), ImGui::GetContentRegionAvail().x);
     Gui::ColoredWrapped(color::kMuted, replacing.file);
     const Problems& problems = replacing.incoming.checked.problems;
     DrawSaid(speech, problems);
@@ -470,7 +470,7 @@ void AssetsWindow::DrawNotDone(const Gui::Speech& speech) const {
 void AssetsWindow::DrawRow(const Gui::Speech& speech) {
     Importing& importing = *importing_;
     Row& row = importing.rows[importing.shown];
-    Gui::Title(FileNameOf(row.file));
+    Gui::Title(FileNameOf(row.file), ImGui::GetContentRegionAvail().x);
     DrawSaid(speech, WrongWith(importing, importing.shown));
     ImGui::Separator();
     Gui::Colored(color::kMuted, speech("asset.kind"));
@@ -499,7 +499,7 @@ void AssetsWindow::DrawRow(const Gui::Speech& speech) {
 
 void AssetsWindow::DrawAsset(const Gui::Speech& speech, const Asset& asset, Pictures& pictures) {
     const bool isLocked = replacing_.has_value();
-    Gui::Title(StemOf(asset.path));
+    Gui::Title(StemOf(asset.path), ImGui::GetContentRegionAvail().x);
     Gui::ColoredWrapped(color::kMuted, (asset.isPicture ? speech("asset.picture_of", {{"kind", speech(asset.kind->label)}}) : speech(asset.kind->label)) +
                                            (asset.owner.empty() ? "" : "  " + asset.owner));
     if (!asset.isPicture && !asset.kind->help.Empty()) Gui::ColoredWrapped(color::kWarning, speech(asset.kind->help));
@@ -578,7 +578,7 @@ void AssetsWindow::DrawUses(const Gui::Speech& speech, const Asset& asset) {
     Gui::Colored(color::kMuted, count == 0 ? speech("asset.no_uses") : speech("asset.uses", {{"count", Number(count)}}));
     std::string wanted;
     for (const Asset& one : models_) {
-        if (ImGui::Selectable((StemOf(one.path) + "  " + speech(one.kind->label) + "###" + one.id).c_str())) wanted = one.id;
+        if (ImGui::Selectable((Gui::Shortened(StemOf(one.path) + "  " + speech(one.kind->label), ImGui::GetContentRegionAvail().x) + "###" + one.id).c_str())) wanted = one.id;
     }
     for (std::size_t at = 0; at < uses_.size(); ++at) {
         const std::string name = elsewhere_.nameOf(speech, uses_[at]);
