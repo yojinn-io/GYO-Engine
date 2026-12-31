@@ -208,7 +208,7 @@ Record Pose(const C::CharacterRig& rig, const PoseCase& c) {
         const Math::Quaternion q = RotationOf(m);
         record.rotations.insert(record.rotations.end(), {q.x, q.y, q.z, q.w});
     }
-    for (const C::HitShape& shape : ShapesOn(rig, modelSpace)) {
+    for (const C::HitShape& shape : ShapesOn(modelSpace)) {
         record.shapes.insert(record.shapes.end(), {shape.a.x, shape.a.y, shape.a.z, shape.b.x, shape.b.y, shape.b.z});
     }
     return record;
@@ -350,7 +350,7 @@ void CheckAgainstBaseline(const C::CharacterRig& rig) {
             if (f.additive && m.additive) CHECK(std::abs(f.referenceSeconds - m.referenceSeconds) <= kSampleTolerance);
         }
 
-        // The poses: within the tolerances, measured in the world (model space times the character's scale).
+        // The poses: within the tolerances, in metres (the model is as large as the body).
         const std::vector<double> positions = AsNumbers(Field(*object, "positions"));
         const std::vector<double> rotations = AsNumbers(Field(*object, "rotations"));
         const std::vector<double> shapes = AsNumbers(Field(*object, "shapes"));
@@ -360,7 +360,7 @@ void CheckAgainstBaseline(const C::CharacterRig& rig) {
         for (std::size_t n = 0; n < positions.size() / 3; ++n) {
             const double dx = positions[n * 3] - now.positions[n * 3], dy = positions[n * 3 + 1] - now.positions[n * 3 + 1],
                          dz = positions[n * 3 + 2] - now.positions[n * 3 + 2];
-            const double distance = std::sqrt(dx * dx + dy * dy + dz * dz) * rig.scale;
+            const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
             worstPosition = std::max(worstPosition, distance);
             CHECK_MESSAGE(distance <= kPositionTolerance, "node " << rig.body->nodes[n].name << " moved " << distance);
             const double angle = Angle(&rotations[n * 4], &now.rotations[n * 4]);
