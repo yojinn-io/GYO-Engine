@@ -924,3 +924,80 @@ TEST_CASE("client: inventory: the page's lists by their binding") {
     }
     CHECK(!PC::InventoryListOf("carried"));
 }
+
+// pvp-effects-screen declaration 3.2, 3.3.
+TEST_CASE("client: inventory: the quick slot: beside the weapons, and among what is carried whatever is opened, where the layout has a place for it") {
+    const present::UiLines lines = ShippedLines();
+    const PW::GameRules rules = ShippedRules();
+    const std::vector<object_fps_pvp::sim::ItemLook> looks{{.id = "nail_ammo", .icon = "a.picture"}};
+    PC::InventorySnapshot inventory;
+    inventory.own = ShippedOwn();
+    const auto slot = std::ranges::find(inventory.own->slots, "quick", &PC::InventorySlotSnapshot::name);
+    REQUIRE(slot != inventory.own->slots.end());
+    slot->item = Shipped(rules, 41, "nail_ammo", 20U);
+    present::InventoryLayout layout = ShippedLayout();
+    const auto place = std::ranges::find(layout.places, "quick", &present::SlotPlace::slot);
+    REQUIRE((place != layout.places.end() && place->atSearched && place->atStash));
+    const auto cells = [&] { return PC::CellsOf(inventory, lines, layout, {}, looks); };
+    const auto among = [&] {
+        const auto& rows = cells().Of(PC::InventoryList::Pocket).rows;
+        return std::ranges::count(rows, slot->slot, &PC::InventoryRow::slot);
+    };
+    const auto& own = cells().Of(PC::InventoryList::Quick);
+    REQUIRE(own.rows.size() == 1U);
+    CHECK_MESSAGE((own.rows[0].slot == slot->slot && Field(own.list.items[0], "label") == "クイック" && Field(own.list.items[0], "key") == "Q"), "[pvp-invui-quick]");
+    CHECK_MESSAGE((Field(own.list.items[0], "picture") == "a.picture" && Flag(own.list.items[0], "pictured") && !Flag(own.list.items[0], "plain")), "[pvp-invui-picture]");
+    slot->item = Shipped(rules, 41, "pack_basic");
+    const auto& unpictured = cells().Of(PC::InventoryList::Quick);
+    CHECK_MESSAGE((!Flag(unpictured.list.items[0], "pictured") && Flag(unpictured.list.items[0], "plain")), "[pvp-invui-picture] of no picture: its name");
+    CHECK_MESSAGE((among() == 0 && !cells().quick), "[pvp-invui-quick] nothing opened: in its own place alone");
+    inventory.searched = {Filled(5, 3)};
+    CHECK_MESSAGE((among() == 1 && cells().quick), "[pvp-invui-quick-opened]");
+    place->atSearched.reset();
+    CHECK_MESSAGE((among() == 0 && !cells().quick), "[pvp-invui-quick-opened] no place: none");
+    inventory.stash = true;
+    CHECK_MESSAGE((among() == 1 && cells().quick && !cells().wear), "[pvp-invui-quick-stash] without the pack's");
+    place->atStash.reset();
+    CHECK_MESSAGE((among() == 0 && !cells().quick), "[pvp-invui-quick-stash] no place: none");
+}
+
+TEST_CASE("client: inventory: 使う is offered for one's own item that is used, where the rules let it be: not of what is searched, nor at the stash") {
+    PW::GameRules rules = ShippedRules();
+    rules.items[*PW::FindItem(rules, "nail_ammo")].take = object_fps_pvp::sim::ItemTake{.seconds = 1.0, .hp = 5};
+    PC::InventorySnapshot inventory;
+    inventory.own = ShippedOwn();
+    const PC::InventoryRow nails{1, 3, Shipped(rules, 41, "nail_ammo", 20U)};
+    const auto offered = [&](const std::optional<PC::InventoryRow>& row, const bool playing = true) { return PC::UseOffered(rules, inventory, row, playing); };
+    CHECK_MESSAGE(offered(nails), "[pvp-invui-use]");
+    CHECK_MESSAGE(!offered(std::nullopt), "[pvp-invui-use] none selected");
+    CHECK_MESSAGE(!offered(PC::InventoryRow{1, 1, Shipped(rules, 42, "nailer_v2")}), "[pvp-invui-use] one that is not used");
+    CHECK_MESSAGE(!offered(nails, false), "[pvp-invui-use] before the game begins");
+    inventory.searched = {Filled(5, 3)};
+    CHECK_MESSAGE(offered(nails), "[pvp-invui-use] one's own, something opened");
+    CHECK_MESSAGE(!offered(PC::InventoryRow{5, 1, nails.item}), "[pvp-invui-use-where] what is searched");
+    inventory.searched.clear();
+    inventory.stash = true;
+    CHECK_MESSAGE(!offered(nails), "[pvp-invui-use-where] at the stash");
+    inventory.stash = false;
+    rules.tables.playerActions.useItems = false;
+    CHECK_MESSAGE(!offered(nails), "[pvp-invui-use-where] where nothing is used");
+}
+
+TEST_CASE("client: inventory: what an item that is used says is its own numbers: they change, it changes; one that is not used says none") {
+    namespace sim = object_fps_pvp::sim;
+    const present::UiLines lines = ShippedLines();
+    const auto game = object_fps_pvp::test::ContentAsShipped();
+    const auto item = [&](const std::string& id) { return *std::ranges::find(game->items, id, &sim::ItemDefinition::id); };
+    const auto says = [&](const sim::ItemDefinition& of) { return present::TooltipOf(lines, of, 0, 1, {}, game->effects).use.value_or("(none)"); };
+    sim::ItemDefinition bandage = item("bandage");
+    REQUIRE((bandage.take && bandage.take->cures.size() == 1U));
+    bandage.take->hp = 35;
+    bandage.take->seconds = 1.5;
+    CHECK_MESSAGE(says(bandage) == "体力 +35、出血を治す\n使うのに 1.5 秒", "[pvp-use-text] " << says(bandage));
+    sim::ItemDefinition tonic = item("swift_tonic");
+    REQUIRE((tonic.take && tonic.take->gives.size() == 1U));
+    tonic.take->seconds = 4.0;
+    tonic.take->gives[0].seconds = 12.0;
+    CHECK_MESSAGE(says(tonic) == "移動が速い（12 秒）\n使うのに 4 秒", "[pvp-use-text] " << says(tonic));
+    CHECK_MESSAGE(says(item("nail_ammo")) == "(none)", "[pvp-use-text] " << says(item("nail_ammo")));
+}
