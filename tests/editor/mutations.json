@@ -44,7 +44,7 @@
   },
   {
    "id": "editor-workspace-apart",
-   "what": "two checkouts of a game share their drafts",
+   "what": "two checkouts of a game share their backups and settings",
    "guards": [
     "tools-level-objects-declaration 第 8.3 節"
    ],
@@ -54,6 +54,19 @@
    "target": "gyo_editor_tests",
    "cases": "two checkouts*",
    "expect": "one\\.Folder\\(\\) != other\\.Folder\\(\\)"
+  },
+  {
+   "id": "editor-draft-with-content",
+   "what": "a draft is kept in the user's folder, and is not handed over with the content",
+   "guards": [
+    "tools-handoff-declaration 第 4 節"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "(kind == KeptKind::Backup ? folder_ : inContent_)",
+   "replace": "(kind != KeptKind::SetAside ? folder_ : inContent_)",
+   "target": "gyo_editor_tests",
+   "cases": "what someone made*",
+   "expect": "PathOf\\(KeptKind::Draft, kScene\\)"
   },
   {
    "id": "editor-history-saved",

@@ -68,6 +68,9 @@
 *.vcxproj.filters
 *.vcxproj.user
 
+# The editor's drafts beside a game's content: someone's unfinished work, not the game's
+/assets/*/_editor/
+
 # Test, profiling, and coverage output
 *.log
 *.profraw

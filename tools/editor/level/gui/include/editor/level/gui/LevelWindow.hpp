@@ -102,6 +102,7 @@ public:
     void ChooseLink(const Link& link);
     // The window closes, or another map opens: what is not saved was given up.
     void GiveUp() { session_.level.DropBackup(); }
+    [[nodiscard]] Result<void> BackUpNow() { return session_.level.BackUpNow(); }
     // From the ground in the middle of the view, or beside it, the way one looks. None where nobody can stand there.
     [[nodiscard]] std::optional<PlayRequest> PlayFrom() const;
     // Brings the chosen things to the middle of the view.

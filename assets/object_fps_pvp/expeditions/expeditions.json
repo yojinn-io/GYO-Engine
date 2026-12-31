@@ -8,7 +8,6 @@
     "kiriyu_extraction_250m.json",
     "kiriyu_town_graybox.json",
     "kiriyu_incident_250m.json",
-    "portal_trial.json",
-    "safehouse_carry.json"
+    "portal_trial.json"
   ]
 }
