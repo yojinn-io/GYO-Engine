@@ -458,7 +458,7 @@ python3 tools/pack_editor.py --tools snapshot/gyo-toolchain-windows-x64.tar.gz \
 
    已經有面的地圖，照 [assets.zh-Hant.md](object_fps_pvp/assets.zh-Hant.md) 第 3.0 節的三步：改 `<地圖>.nav.json` 的 `solids`、`bake-nav`、重新登記。還沒有面的，先在 `maps-src/` 寫一份 `<地圖>.nav.json`，烘好登記後，在地圖檔加上 `nav`。
    不確定有沒有漏時跑 `world: navigation` 的測試：少一塊或多一塊 `solids` 時，它會印出要加或要拿掉的那一行。它只比對已經有面的地圖，所以新的要先烘一次，照它說的補完再烘一次。
-   **擺設先留著**：烘焙還不認得擺設，怪物不會繞開。交回的 `scenes/kiriyu_extraction_250m.json` 與 `scenes/pvp_arena.json` 裡有 `props` 時，這兩個檔的擺設先不收（留在交回的那一份），同一份的其他改動照收；烘焙認得擺設之後再補上並重烘。沒有怪物的地圖，擺設照收。
+   **擺設先留著**：烘焙還不認得擺設，怪物不會繞開。交回的 `scenes/kiriyu_extraction_250m.json` 與 `scenes/pvp_arena.json` 裡有 `props` 時，這兩個檔的擺設先不收（留在交回的那一份），同一份的其他改動照收；之後新開的、有會走的怪物的地圖也一樣；烘焙認得擺設之後再補上並重烘。沒有怪物的地圖，擺設照收。
 8. 跑遊戲的檢查與測試，照第 10.1 節開 PR。
 
 ## 11. 產品組裝與驗收（細節）

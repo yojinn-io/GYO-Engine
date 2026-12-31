@@ -61,9 +61,9 @@ void PrepareProps(K::World& world, const std::vector<PW::PlacedProp>& props) {
     const WA::AssetRequests& requests = *world.Resource<WA::AssetRequests>();
     PropsToShow toShow;
     for (const PW::PlacedProp& prop : props) {
-        PropsToShow::Of& of = toShow.byModel[prop.model];
-        if (of.props.empty()) of.model = requests.Load<GYO::Engine::Model::ModelData>(A::AssetId(prop.model));
-        of.props.push_back(prop);
+        const auto [of, isNew] = toShow.byModel.try_emplace(prop.model);
+        if (isNew) of->second.model = requests.Load<GYO::Engine::Model::ModelData>(A::AssetId(prop.model));
+        of->second.props.push_back(prop);
     }
     world.SetResource(std::move(toShow));
 }

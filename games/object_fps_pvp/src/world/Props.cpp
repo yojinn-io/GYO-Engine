@@ -179,7 +179,9 @@ void JoinFaces(std::vector<WideBox>& boxes) {
         for (std::size_t box = 0; box < boxes.size(); ++box) {
             const double minimum = middle(2 * box), maximum = middle(2 * box + 1);
             // One so thin that both its faces are in a row would be left without a thickness.
-            if (minimum < maximum) boxes[box].minimum[axis] = minimum, boxes[box].maximum[axis] = maximum;
+            if (minimum >= maximum) continue;
+            boxes[box].minimum[axis] = minimum;
+            boxes[box].maximum[axis] = maximum;
         }
     }
 }
