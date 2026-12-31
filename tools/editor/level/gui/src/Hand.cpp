@@ -89,4 +89,15 @@ bool Hand::Fits() const {
     return std::ranges::all_of(things_, &Thing::fits);
 }
 
+std::vector<Hand::Thing> ThingsOf(const Level& level, const std::vector<std::uint64_t>& ids) {
+    std::vector<Hand::Thing> things;
+    for (const std::uint64_t id : ids) {
+        const auto object = level.Objects().Find(id);
+        const editor::Kind* const kind = object ? level.Game().description.FindKind(object->Kind()) : nullptr;
+        const auto place = kind != nullptr ? PlaceOf(*kind, object->Data()) : std::nullopt;
+        if (place) things.push_back({object, id, *place});
+    }
+    return things;
+}
+
 } // namespace editor::level::gui
