@@ -112,11 +112,16 @@ void AssetsWindow::Look(const std::string& id) {
     const bool isSame = shown_ == id;
     shown_ = asset ? id : std::string();
     replacing_.reset();
+    preview_.Show(asset ? Read(*asset) : Subject{}, isSame);
+    FindUses();
+}
+
+void AssetsWindow::FindUses() {
     models_.clear();
     uses_.clear();
-    if (!asset) return preview_.Show({});
-    preview_.Show(Read(*asset), isSame);
-    uses_ = assets_.UsesOf(id, elsewhere_.open());
+    const auto asset = assets_.Find(shown_);
+    if (!asset) return;
+    uses_ = assets_.UsesOf(shown_, elsewhere_.open());
     if (!asset->isPicture) return;
     for (const Asset& one : assets_.All()) {
         if (one.isPicture || one.kind != asset->kind || one.owner != asset->owner) continue;
@@ -134,7 +139,7 @@ void AssetsWindow::Changed() {
 
 void AssetsWindow::LookAgain() {
     problems_ = assets_.Check();
-    if (!shown_.empty()) uses_ = assets_.UsesOf(shown_, elsewhere_.open());
+    FindUses();
 }
 
 Result<void> AssetsWindow::Follow(std::shared_ptr<const Project> project) {

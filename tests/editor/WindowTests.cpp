@@ -6053,7 +6053,7 @@ struct OnAsset final {
     }
     // The game is read again, since its catalog has one more.
     void ReadAgain() {
-        const std::string id = "example.note" + std::to_string(asked) + "_" + std::to_string(ImGui::GetFrameCount());
+        const std::string id = "example.note" + std::to_string(++notes);
         std::string catalog = At("asset_catalog.json");
         const std::size_t first = catalog.find('[', catalog.find("\"assets\"")) + 1;
         WriteFile(content / "asset_catalog.json", catalog.insert(first, R"({"id": ")" + id + R"(", "type": "text", "path": "notes/)" + id + "\"}, "));
@@ -6072,6 +6072,7 @@ struct OnAsset final {
     fs::path content;
     fs::path outside;
     std::uint64_t asked = 0;
+    std::uint64_t notes = 0;
 };
 
 // The pictures on the models that stand there, as the first byte of each.

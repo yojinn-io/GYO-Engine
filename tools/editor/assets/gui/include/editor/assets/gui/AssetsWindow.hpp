@@ -107,6 +107,7 @@ private:
     [[nodiscard]] static std::optional<Holds> HeldBy(const Asset& asset);
     [[nodiscard]] Subject Read(const Asset& asset) const;
     void Look(const std::string& id);
+    void FindUses(); // of the one that is looked at
     // What there is may be another by now.
     void Changed();
     void Step(Result<void> (Assets::*step)(std::span<const Candidate>));
