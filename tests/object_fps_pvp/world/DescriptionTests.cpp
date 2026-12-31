@@ -987,7 +987,7 @@ TEST_CASE("world: description: a kind of one file says which, where the game rea
 }
 
 // An id is the exception: it is a code, whose label says so. A whole number is a count, or its label says what of. (What
-// is placed in a level is not among the files.)
+// is placed in a level is not among the files, and a kind without a page is shown to nobody.)
 TEST_CASE("world: description: each value of the files says what it does, and a number what it is counted in") {
     std::size_t values = 0;
     const std::function<void(const Json::ObjectView&, const std::string&)> each = [&](const Json::ObjectView& field, const std::string& at) {
@@ -1008,6 +1008,7 @@ TEST_CASE("world: description: each value of the files says what it does, and a 
         if (field.Find("of")) each(Object(The(field, "of")), where);
     };
     for (const Json::ObjectView& record : Records()) {
+        if (const auto page = record.Find("page"); page && !page->AsBool().value()) continue;
         for (const Json::ObjectView& field : Fields(record)) each(field, Text(record, "name"));
     }
     CHECK(values > 0U);
