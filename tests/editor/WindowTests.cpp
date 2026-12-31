@@ -3151,7 +3151,7 @@ TEST_CASE("a route goes with its thing: with a number that is typed, dragged and
 }
 
 TEST_CASE("how far one goes about that has no route is a ring on the ground, only while it goes at all") {
-    const auto root = MakeHarbor("window-route-ring", {Ferry(701, "[3, 1, 5]"), Ferry(702, "[3, 1, 8]", R"("sails": false)"), Ferry(703, "[3, 1, 11]", {}, "raft.json"),
+    const auto root = MakeHarbor("window-route-ring", {Ferry(701, "[3, 1, 5]"), Ferry(702, "[3, 1, 8]", R"("sails": false)"), Ferry(703, "[3, 1, 11]", {}, "raft"),
                                                        Ferry(704, "[1, 1, 8]", R"("trip": {"stops": [{"where": [4, 1, 8]}], "turns": "back"})")});
     User user(root, ProjectFolder(root));
     user.Settle();
