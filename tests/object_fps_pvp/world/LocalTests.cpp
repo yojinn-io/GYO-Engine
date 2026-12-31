@@ -143,7 +143,7 @@ TEST_CASE("world: a Local World asked for so much time left starts with that muc
     const auto isAbout = [](const std::uint64_t left, const std::uint64_t asked) { return left <= asked && left + 2 >= asked; };
     CHECK_MESSAGE((isAbout(whole.left, 640) && whole.gone <= 2), "[pvp-play-time-left] nothing asked: all of it: " << whole.left);
     REQUIRE_FALSE(whole.monsters.empty());
-    for (const auto& [asked, left] : std::vector<std::pair<double, std::uint64_t>>{{1.5, 96}, {10.0, 640}, {30.0, 640}}) {
+    for (const auto& [asked, left] : std::vector<std::pair<double, std::uint64_t>>{{1.5, 96}, {10.0, 640}, {1e300, 640}}) {
         CAPTURE(asked);
         const Began now = began(asked);
         CHECK_MESSAGE(isAbout(now.left, left), "[pvp-play-time-left] " << now.left);

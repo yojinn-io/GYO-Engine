@@ -3363,9 +3363,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         start.deadlineSeconds = end == WorldEnd::Local ? 0 : options.startDeadlineSeconds;
         if (const auto& limit = played.tables.timeLimit.seconds; end == WorldEnd::Local && options.timeLeft && limit) {
             const auto step = static_cast<std::uint64_t>(world.Resource<WT::FixedTime>()->accumulator.Step());
-            const std::uint64_t whole = sim::TicksFor(*limit, step);
-            start.over = whole - std::min(whole, sim::TicksFor(*options.timeLeft, step));
+            start.over = sim::TicksFor(*limit, step) - sim::TicksFor(std::min(*limit, *options.timeLeft), step);
             // A tick has no sign: the World's first is already that late, so that the start can be that much before it.
+            // Only the tick: nothing here reads the steps' elapsed time. (world_time's own prepare function ran before.)
             world.SetResource(WT::Tick{start.over});
         }
         world.SetResource(std::move(start));

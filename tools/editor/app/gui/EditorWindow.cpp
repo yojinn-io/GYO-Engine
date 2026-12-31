@@ -889,9 +889,8 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
         ImGui::PopStyleColor();
         ImGui::SetItemTooltip("%s", speech("play.what", {{"key", std::string(gui::kCommandKey) + "+P"}}).c_str());
         ImGui::SameLine();
-        const std::vector<std::pair<std::string, std::string>> nearEnd{{"seconds", std::to_string(kNearEndSeconds)}};
-        const bool playsNearEnd = gui::IconTextButton("play", speech("play.near_end", nearEnd) + "###play_near_end");
-        ImGui::SetItemTooltip("%s", speech("play.near_end_what", nearEnd).c_str());
+        // Without words: a narrow window has no room for them.
+        const bool playsNearEnd = gui::IconButton("near_end", speech("play.near_end", {{"seconds", std::to_string(kNearEndSeconds)}}), "###play_near_end");
         ImGui::EndDisabled();
         if (plays) Play();
         if (playsNearEnd) Play(kNearEndSeconds);
