@@ -3,6 +3,7 @@
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/sim/SplitMix64.hpp"
 
 #include "engine/base/Assert.hpp"
 
@@ -32,9 +33,12 @@ struct ConditionForm final {
     // The member that says its value (empty: it has none).
     std::string_view value;
     Asked asked;
+    // The member that says its upTo, which may be left out (empty: it has none).
+    std::string_view upTo{};
 };
 constexpr auto kConditions = std::to_array<ConditionForm>({
     {"sees_target", BrainConditionKind::SeesTarget, "", Asked::Anywhere},
+    {"suspects", BrainConditionKind::Suspects, "", Asked::Anywhere},
     {"target_unseen", BrainConditionKind::TargetUnseen, "seconds", Asked::Anywhere},
     {"no_target", BrainConditionKind::NoTarget, "", Asked::Anywhere},
     {"target_within", BrainConditionKind::TargetWithin, "metres", Asked::Anywhere},
@@ -43,7 +47,7 @@ constexpr auto kConditions = std::to_array<ConditionForm>({
     {"hurt", BrainConditionKind::Hurt, "", Asked::InTo},
     {"arrived", BrainConditionKind::Arrived, "", Asked::InToOfGo},
     {"stuck", BrainConditionKind::Stuck, "seconds", Asked::InToOfGo},
-    {"in_state", BrainConditionKind::InState, "seconds", Asked::InTo},
+    {"in_state", BrainConditionKind::InState, "seconds", Asked::InTo, "to_seconds"},
 });
 
 template <class Value>
@@ -78,22 +82,62 @@ BrainAction ReadAction(const Json::Value& json) {
         return Stand{};
     }
     if (name == "go") {
-        data::OnlyMembers(action, {"action", "to"}, "go");
-        return GoTo{OneOf(kPlaces, data::Member(action, "to"), "to")};
+        data::OnlyMembers(action, {"action", "to", "speed_scale"}, "go");
+        return GoTo{OneOf(kPlaces, data::Member(action, "to"), "to"), data::PositiveOr(action, "speed_scale", 1.0F)};
     }
     if (name == "face_target") {
         data::OnlyMembers(action, {"action"}, "face_target");
         return FaceTarget{};
     }
-    if (name == "look_around") {
-        data::OnlyMembers(action, {"action", "turns"}, "look_around");
-        return LookAround{data::Positive(data::Member(action, "turns"), "turns")};
+    if (name == "glance") {
+        data::OnlyMembers(action, {"action", "degrees", "hold_seconds"}, "glance");
+        Glance glance;
+        for (const auto one : Filled(data::Member(action, "degrees"), "degrees")) {
+            glance.degrees.push_back(data::Finite(one, "degrees"));
+            if (std::abs(glance.degrees.back()) > 180.0F) throw std::runtime_error("degrees has one over half a turn");
+        }
+        glance.holdSeconds = data::PositiveSeconds(data::Member(action, "hold_seconds"), "hold_seconds");
+        return glance;
     }
     if (name == "attack") {
         data::OnlyMembers(action, {"action", "attack"}, "attack");
         return Attack{data::String(data::Member(action, "attack"), "attack")};
     }
     throw std::runtime_error("action '" + name + "' is not known");
+}
+
+SightZone ReadZone(const Json::Value& json) {
+    const auto written = data::AsObject(json, "a zone");
+    data::OnlyMembers(written, {"degrees", "from_metres", "to_metres", "near_seconds", "far_seconds"}, "a zone");
+    SightZone zone{.degrees = data::Positive(data::Member(written, "degrees"), "degrees"),
+                   .fromMetres = data::NonNegative(data::Member(written, "from_metres"), "from_metres"),
+                   .toMetres = data::Positive(data::Member(written, "to_metres"), "to_metres")};
+    if (zone.degrees > 360.0F) throw std::runtime_error("a zone's degrees are over 360");
+    if (!(zone.fromMetres < zone.toMetres)) throw std::runtime_error("a zone's to_metres is not over its from_metres");
+    if (data::HasMember(written, "near_seconds") || data::HasMember(written, "far_seconds")) {
+        zone.nearSeconds = data::PositiveSeconds(data::Member(written, "near_seconds"), "near_seconds");
+        zone.farSeconds = data::PositiveSeconds(data::Member(written, "far_seconds"), "far_seconds");
+    }
+    return zone;
+}
+
+Sight ReadSight(const Json::Value& json) {
+    const auto written = data::AsObject(json, "sight");
+    data::OnlyMembers(written, {"zones", "crouch_scale", "wary_at", "forget_seconds", "lose_seconds"}, "sight");
+    Sight sight;
+    for (const auto item : Filled(data::Member(written, "zones"), "sight.zones")) sight.zones.push_back(ReadZone(item));
+    if (!TakesTime(sight)) {
+        // They would do nothing: who wrote them meant the zones to take time.
+        data::OnlyMembers(written, {"zones"}, "a sight none of whose zones takes time");
+        return sight;
+    }
+    sight.crouchScale = data::Positive(data::Member(written, "crouch_scale"), "sight.crouch_scale");
+    if (sight.crouchScale < 1.0F) throw std::runtime_error("sight.crouch_scale is under 1");
+    sight.waryAt = data::Positive(data::Member(written, "wary_at"), "sight.wary_at");
+    if (sight.waryAt > 1.0F) throw std::runtime_error("sight.wary_at is over 1");
+    sight.forgetSeconds = data::PositiveSeconds(data::Member(written, "forget_seconds"), "sight.forget_seconds");
+    sight.loseSeconds = data::PositiveSeconds(data::Member(written, "lose_seconds"), "sight.lose_seconds");
+    return sight;
 }
 
 // The conditions of a to (inTo) or of an option. goes: whether the state they are written in goes somewhere.
@@ -110,13 +154,22 @@ std::vector<BrainCondition> ReadConditions(const Json::Value& json, const bool i
         if (form->value.empty()) {
             data::OnlyMembers(condition, {"is"}, name);
         } else {
-            data::OnlyMembers(condition, {"is", form->value}, name);
+            if (form->upTo.empty()) {
+                data::OnlyMembers(condition, {"is", form->value}, name);
+            } else {
+                data::OnlyMembers(condition, {"is", form->value, form->upTo}, name);
+            }
             const auto value = data::Member(condition, form->value);
             const std::string what = name + "." + std::string{form->value};
             if (form->is == BrainConditionKind::AttackReady) {
                 read.attack = data::String(value, what);
             } else {
                 read.value = data::PositiveSeconds(value, what);
+            }
+            if (!form->upTo.empty() && data::HasMember(condition, form->upTo)) {
+                const std::string most = name + "." + std::string{form->upTo};
+                read.upTo = data::PositiveSeconds(data::Member(condition, form->upTo), most);
+                if (read.upTo < read.value) throw std::runtime_error(most + " is under its " + std::string{form->value});
             }
         }
         conditions.push_back(read);
@@ -306,12 +359,22 @@ float MeasureOf(const BrainMeasure measure, const BrainFacts& facts) {
     return 0.0F;
 }
 
+// How long after it was entered at entered a state has been in for in_state. Drawn from whose brain it is and from the step, not
+// by a generator: nothing is to be kept, and the same Match draws the same.
+double SecondsIn(const BrainCondition& condition, const std::uint64_t entered, const BrainFacts& facts) {
+    if (condition.upTo <= condition.value) return condition.value;
+    const double share = static_cast<double>(MixBits(MixBits(facts.self) + entered) >> 11U) * 0x1.0p-53;
+    return condition.value + (condition.upTo - condition.value) * share;
+}
+
 // Whether a condition written in state holds.
 bool Holds(const BrainCondition& condition, const BrainState& state, const BrainStanding& standing, const BrainFacts& facts) {
-    const auto passedSince = [&](const std::uint64_t tick) { return facts.tick >= tick + TicksFor(condition.value, facts.stepNanos); };
+    const auto passed = [&](const double seconds, const std::uint64_t tick) { return facts.tick >= tick + TicksFor(seconds, facts.stepNanos); };
+    const auto passedSince = [&](const std::uint64_t tick) { return passed(condition.value, tick); };
     const std::uint64_t entered = standing.entered[state.level];
     switch (condition.is) {
         case BrainConditionKind::SeesTarget: return facts.seesTarget;
+        case BrainConditionKind::Suspects: return facts.suspects;
         case BrainConditionKind::TargetUnseen: return facts.hasTarget && !facts.seesTarget && passedSince(facts.seenTick);
         case BrainConditionKind::NoTarget: return !facts.hasTarget;
         case BrainConditionKind::TargetWithin: return facts.seesTarget && static_cast<double>(facts.targetDistance) <= condition.value;
@@ -322,7 +385,7 @@ bool Holds(const BrainCondition& condition, const BrainState& state, const Brain
         case BrainConditionKind::Arrived: return At(std::get<GoTo>(state.action).place, facts);
         case BrainConditionKind::Stuck:
             return !At(std::get<GoTo>(state.action).place, facts) && passedSince(std::max(facts.progressTick, entered));
-        case BrainConditionKind::InState: return passedSince(entered);
+        case BrainConditionKind::InState: return passed(SecondsIn(condition, entered, facts), entered);
     }
     GYO_ASSERT(false && "every kind of condition is above");
     return false;
@@ -413,17 +476,14 @@ std::optional<Brain> ParseBrain(const std::string_view text, std::string& error)
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the brain");
         data::OnlyMembers(json, {"version", "id", "think_seconds", "sight", "hearing", "states"}, "the brain");
-        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported version");
         Brain brain;
         brain.id = data::String(data::Member(json, "id"), "id");
         if (brain.id.empty() || brain.id.size() > kMaxContentIdBytes) {
             throw std::runtime_error("id is not of 1 to " + std::to_string(kMaxContentIdBytes) + " bytes");
         }
         brain.thinkSeconds = data::PositiveSeconds(data::Member(json, "think_seconds"), "think_seconds");
-        const auto sight = data::AsObject(data::Member(json, "sight"), "sight");
-        data::OnlyMembers(sight, {"metres", "degrees"}, "sight");
-        brain.sightMetres = data::Positive(data::Member(sight, "metres"), "sight.metres");
-        brain.sightDegrees = data::Positive(data::Member(sight, "degrees"), "sight.degrees");
+        if (data::HasMember(json, "sight")) brain.sight = ReadSight(data::Member(json, "sight"));
         brain.hearing = data::NonNegative(data::Member(json, "hearing"), "hearing");
         brain.states = StatesReader{}.Read(data::Member(json, "states"));
         return brain;

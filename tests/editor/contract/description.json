@@ -34,7 +34,8 @@
       ],
       "events": [{"name": "used", "label": {"ja": "使われた", "en": "Used"}}, {"name": "opened", "label": {"ja": "開いた", "en": "Opened"}}, {"name": "closed", "label": {"ja": "閉まった", "en": "Shut"}}],
       "actions": [{"name": "toggle", "label": {"ja": "開け閉めする", "en": "Open or shut"}}, {"name": "open", "label": {"ja": "開ける", "en": "Open"}}, {"name": "close", "label": {"ja": "閉める", "en": "Shut"}}],
-      "state": true
+      "state": true,
+      "starts": "open"
     },
     {
       "kind": "targets",

@@ -47,11 +47,11 @@ std::string TrunkText(const std::string& more) {
 const std::string kTrunkHits = HitboxHead() + R"("shapes": [{"part": "trunk", "kind": "box", "offset": [0, 1.5, 0], "half": [0.75, 1.5, 0.75]},
     {"part": "arm", "kind": "box", "offset": [1.2, 1.5, 0], "half": [0.2, 0.2, 0.2]}]})";
 // Deals its one attack whenever it may.
-const std::string kDeals = R"({"version": 2, "id": "deals", "think_seconds": 0.1, "sight": {"metres": 20, "degrees": 360}, "hearing": 1, "states": [
+const std::string kDeals = R"({"version": 3, "id": "deals", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 20}]}, "hearing": 1, "states": [
     {"name": "guard", "choices": [{"name": "deal", "score": 1, "when": [{"is": "attack_ready", "attack": "tap"}], "do": {"action": "attack", "attack": "tap"}},
         {"name": "wait", "score": 0, "do": {"action": "stand"}}]}]})";
 // Says by its state what it perceived, and does nothing.
-const std::string kWatches = R"({"version": 2, "id": "watches", "think_seconds": 0.1, "sight": {"metres": 20, "degrees": 360}, "hearing": 1, "states": [
+const std::string kWatches = R"({"version": 3, "id": "watches", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 20}]}, "hearing": 1, "states": [
     {"name": "still", "do": {"action": "stand"},
      "to": [{"state": "struck", "when": [{"is": "hurt"}]}, {"state": "startled", "when": [{"is": "heard"}]}]},
     {"name": "startled", "do": {"action": "stand"}, "to": [{"state": "struck", "when": [{"is": "hurt"}]}]},
