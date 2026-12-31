@@ -21,7 +21,7 @@
 
 開卡：使用者 2026-12-22「照建議，開撤離與回程和部位傷害兩張任務卡」。
 
-依據：[安全屋研究](research/safehouse-prep-phase-research.zh-Hant.md)（#414，下稱「研究」）第 4.2、6.4.3、7.3、10.1、11.2 節；[GameFlow](../../../../games/object_fps_pvp/docs/game-flow.zh-Hant.md) 3.3、3.4；[第二期宣告](safehouse-phase2-declaration.zh-Hant.md) 第 3.3、5 節。
+依據：安全屋研究（冷庫 `docs/architecture/target/v2/research/safehouse-prep-phase-research.zh-Hant.md`）（#414，下稱「研究」）第 4.2、6.4.3、7.3、10.1、11.2 節；[GameFlow](../../../../games/object_fps_pvp/docs/game-flow.zh-Hant.md) 3.3、3.4；第二期宣告（冷庫 `docs/architecture/target/v2/safehouse-phase2-declaration.zh-Hant.md`） 第 3.3、5 節。
 
 ---
 

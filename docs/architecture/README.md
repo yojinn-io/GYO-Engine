@@ -66,7 +66,7 @@ copied game needs a new directory and one register row, no source change.
 
 ## Naming
 
-What a name in the Engine or a reusable layer may refer to: [`target/naming.zh-Hant.md`](target/naming.zh-Hant.md)
+What a name in the Engine or a reusable layer may refer to: 冷庫 `docs/architecture/target/naming.zh-Hant.md`
 (Design Invariant 4, "a name is the tag of a concept", is one of its rules).
 
 ## Current state and process

@@ -46,12 +46,12 @@ Owner：文件整理。本資料夾只放文件健檢；架構漂移健檢由另
 
 | 日期 | 基準 commit | 報告 |
 |---|---|---|
-| 2026-10-15 | `0f0bc91` | [文件健檢](2026_10_15_documentation.zh-Hant.md) |
-| 2026-10-21 | `5ee499a` | [文件健檢](2026_10_21_documentation.zh-Hant.md) |
-| 2026-11-12 | `74e0eb07` | [文件健檢](2026_11_12_documentation.zh-Hant.md) |
+| 2026-10-15 | `0f0bc91` | 文件健檢（冷庫 `docs/checkup/documentation/2026_10_15_documentation.zh-Hant.md`） |
+| 2026-10-21 | `5ee499a` | 文件健檢（冷庫 `docs/checkup/documentation/2026_10_21_documentation.zh-Hant.md`） |
+| 2026-11-12 | `74e0eb07` | 文件健檢（冷庫 `docs/checkup/documentation/2026_11_12_documentation.zh-Hant.md`） |
 
 ## 交接（其他會話交來的整理事項）
 
 | 日期 | 來源 | 檔 |
 |---|---|---|
-| 2026-11-12 | 架構師會話 | [交接](2026_11_12_handoff_from_architect.zh-Hant.md) |
+| 2026-11-12 | 架構師會話 | 交接（冷庫 `docs/checkup/documentation/2026_11_12_handoff_from_architect.zh-Hant.md`） |

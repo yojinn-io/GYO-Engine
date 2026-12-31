@@ -1,6 +1,6 @@
 # GYO：CI、發佈通道與發佈程序
 
-[日本語](releasing.ja.md) · [整體架構](architecture.md) · [渲染驗收](rendering_architecture.zh-Hant.md#r09)
+[日本語](releasing.ja.md) · [整體架構](architecture.md) · 渲染驗收（冷庫 `docs/rendering_architecture.zh-Hant.md`）
 
 本文說明目前的 CI 與發佈流程。內容依據 `.github/workflows/*.yml`、`.github/actions/native-setup`、`build/ci/common/*.py`、`CMakePresets.json`、`build/acceptance/*/checks.json`、`config/games.csv` 與 `config/tools.csv`。發現不一致時以程式為準，並修正本文。
 
