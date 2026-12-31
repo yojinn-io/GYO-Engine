@@ -75,10 +75,11 @@ add_test(NAME object_fps_pvp.logic COMMAND gyo_object_fps_pvp_logic_tests)
 set_tests_properties(object_fps_pvp.logic PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The content the game's World and Client tests play (PVP_CONTENT_ROOT): the shipped content with the files of data/content
-# in place of the shipped ones -- the weapons, the items, the loot tables, the sounds and the controls, whose values are
-# their authors' to change, not a test's to know, and the monster of the shipped scene, without the brain that would hunt every test's player. The
-# lists stay the shipped ones: a new weapon or item is there, as shipped. What is checked of the shipped data itself reads
-# it where it is (PVP_SHIPPED_ROOT). The list of the files is written to a file of its own: the content is laid out again
+# in place of the shipped ones -- the weapons, the items, the loot tables, the expeditions, the sounds and the controls,
+# whose values are their authors' to change, not a test's to know, and the monster of the shipped scene, without the
+# brain that would hunt every test's player. The lists stay the shipped ones, but for the expeditions': a new weapon or
+# item is there, as shipped, a new expedition is not. What is checked of the shipped data itself reads it where it is
+# (PVP_SHIPPED_ROOT). The list of the files is written to a file of its own: the content is laid out again
 # when one goes, too. The editor's drafts are no content: _editor is left out by the pattern, not from the list after it,
 # which would configure the build again for every draft.
 set(object_fps_pvp_shipped "${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp")
@@ -133,7 +134,7 @@ endif()
 # In three entries, cut as the Client's below: as one it took 290 s of its 300 on the Windows runner (802 cases, #739,
 # 2026-12-30). By the cases' time on a macOS machine (813 cases, 74, 78 and 73 s) each is about a third, so under 105 s
 # there. Each starts with a file's first case. A case marked skip is not counted by --first and --last.
-gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:154" "155:523" "524:")
+gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:155" "156:524" "525:")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
 gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)
@@ -275,10 +276,10 @@ else()
     message(STATUS "object_fps_pvp: no tests/editor/contract, the tests of the editor's examples are not built")
 endif()
 
-# The Match program: it reads the staged content, listens on a UDP port and
+# The Match program: it reads the content the tests play, for the expedition it is asked for, listens on a UDP port and
 # stops itself after 64 steps (one second). Label network: it opens a socket.
 gyo_get_game_target(object_fps_pvp match object_fps_pvp_match)
-add_test(NAME object_fps_pvp.match COMMAND ${object_fps_pvp_match} --port 0 --ticks 64 --expedition pvp_training_v1)
+add_test(NAME object_fps_pvp.match COMMAND ${object_fps_pvp_match} --port 0 --ticks 64 --expedition pvp_training_v1 --content "${object_fps_pvp_tested}")
 set_tests_properties(object_fps_pvp.match PROPERTIES LABELS "network" TIMEOUT 60)
 # --load-threads outside 1 to 8 (big-map declaration 17.8): the Match still plays, on the machine's choice, and says
 # that it ignored the count.
@@ -297,11 +298,12 @@ set_tests_properties(object_fps_pvp.match_saves_unknown PROPERTIES LABELS "cpu" 
     PASS_REGULAR_EXPRESSION "unknown argument '--saves'")
 
 # The Match executable as the matches service starts it (gateway declaration, segment 2): its key on the standard
-# input, listening on its port; a bad key refuses to start. Go on the host; label network (a real UDP port).
+# input, listening on its port; a bad key refuses to start. It is asked for expeditions by their ids: the tests' own
+# content. Go on the host; label network (a real UDP port).
 gyo_get_game_target(object_fps_pvp match object_fps_pvp_match_target)
 add_test(NAME object_fps_pvp.match_process
     COMMAND "${CMAKE_COMMAND}" -E env GOWORK=off "GYO_PVP_MATCH=$<TARGET_FILE:${object_fps_pvp_match_target}>"
-        "GYO_PVP_CONTENT=${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
+        "GYO_PVP_CONTENT=${object_fps_pvp_tested}"
         "${GYO_GO_EXECUTABLE}" test -count=1 -v -run "TestTheRealMatch" ./services/matches/
     WORKING_DIRECTORY "${GYO_REPOSITORY_ROOT}/games/object_fps_pvp")
 set_tests_properties(object_fps_pvp.match_process PROPERTIES LABELS "network" TIMEOUT 120)

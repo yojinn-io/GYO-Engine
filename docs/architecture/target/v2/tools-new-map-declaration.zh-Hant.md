@@ -184,7 +184,7 @@
 
 | PR | 核准時的停止線 | 重估 | 新的停止線 |
 |---|---|---|---|
-| 1a-1 `claude/gyo2-tools-new-map-format` | 1a 合計 1,450 | 寫完約 400 | 800（主會話定；加上測試自己的遠征時 950） |
+| 1a-1 `claude/gyo2-tools-new-map-format` | 1a 合計 1,450 | 寫完約 400 | 950（主會話定；含測試自己的遠征，原本 800） |
 | 1a-2 `claude/gyo2-tools-new-map` | 同上 | 1,450（寫完） | 1,600（主會話定，原本 1,450；多的 150 只給審查要求的修正與測試；不含宣告與約定文件） |
 | 1b | 500 | 555 | 700（主會話 2027-01-01 同意） |
 | 2 | 1,035 | 1,215 | 1,520（主會話 2027-01-01 同意） |
@@ -273,13 +273,18 @@
 - 同一件事還寫死在 `ClientTests.cpp`（用標記找；行號留不住）：`pvp-default-map`（預設顯示「セーフハウス」，房間與單人各一處）、`pvp-solo-map-next`、`pvp-solo-map-kept` 與房間那一處（下一條是 `arenas[0]`、`arenas[1]`）、`pvp-safe-client-solo-deploy`、`pvp-pause-map`、`pvp-solo-arrows`、`pvp-loading-map`（按 ▶ 找「セーフハウス」，最多 8 次）；還有 `SafehouseTests.cpp` 驗名字是「セーフハウス」的那一處，與 `services/cmd/services/main_test.go` 的 `TestTheRoomsOfferTheShippedTeamRulesAndExpeditions`（出貨的第一條是 `safehouse_team`；改成清單不是空的）。
 - 改後：對出貨的資料只驗「每一條都讀得進，走得到的圖都在」；作者可以刪、可以改順序。「新地圖有一條同代號的遠征、`--play` 找得到」只驗編輯器新建出來的那一張（N-2）。`ClientTests.cpp` 那幾處改成由出貨的清單推出來：預設是第一條，按 ▶ 是第二、第三條，名字從內容讀，找的時候最多按「遠征的條數」次。
 - **有四條遠征，作者刪掉時測試仍會紅**：`pvp_training_v1`、`pvp_corners_v1`、`kiriyu_extraction_250m`、`safehouse_team`。很多測試用代號直接玩這幾條，換成測試自己的資料是另一件事，這次不做；收件時碰到就逐一處理。編輯器不擋。遠征那張卡先合併時，這一條由它做。
-- **分兩步做**（主會話 2027-01-01）：`ExpeditionTests.cpp` 與 `main_test.go` 在 1a-1 照上面改。`ClientTests.cpp`、`SafehouseTests.cpp` 與判定四的 `ExtractionTests.cpp` 不逐處改：遠征卡第 6.2 節的「測試自己的一份遠征」由 1a-1 做，那些測試就改讀測試自己的，斷言不變。那一塊等使用者核准遠征卡才寫；沒有核准時，回到上面逐處改的做法。
+- **測試自己的一份遠征**（使用者 2027-01-01 核准遠征那張卡，原話「遠征那一頁動工」，含放寬這幾條測試；遠征宣告第 4 版第 6.2 節，由 1a-1 做）。`ClientTests.cpp`、`SafehouseTests.cpp` 與判定四的 `ExtractionTests.cpp` 都不改：它們本來就讀測試的內容（`ShippedContent()`、`PVP_CONTENT_ROOT`），遠征的總清單與 8 條放進 `tests/object_fps_pvp/data/content/expeditions/` 之後，讀到的就是測試自己的，斷言不變。只在本機跑的 `object_fps_pvp.match`、`object_fps_pvp.match_process` 也改用這一份。上面「有四條遠征，刪掉時仍會紅」因此不再成立。
+  1. 守的性質：出貨的遠征讀得進，走得到的圖與規則都在；`safehouse_team` 走「安全屋 → 霧生撤離圖（`raid`）→ 安全屋」，失敗回安全屋。
+  2. 放寬的面：後半句不再對出貨的資料要求。作者可以改 `safehouse_team` 的路線、去處，也可以刪掉它或任何一條。
+  3. 收緊的面：對作者沒有。測試自己的那一份裡，`pvp_training_v1` 與 `safehouse_team` 一定要在（原本是「在的話才查」）。
+  4. 由誰繼續守：路線與去處在遊戲裡走得通，由測試自己的那一份守（`ExpeditionTests.cpp` 同一段斷言）；出貨的「讀得進、圖都在」由讀 `ContentAsShipped()` 的案例守；測試自己的那一份真的有用到，由 `ContentTests.cpp` 守。**不再有人守的**，改由作者決定：出貨的遊戲真的有安全屋、從安全屋去霧生；出貨的 `raid` 圖上有撤離點與寶箱、從每個出生點走得到（沒有撤離點時，遠征那張卡的提醒會告訴作者；寶箱、走不走得到沒有人守）。
+  5. 證據：`[pvp-legs-shipped]`、`[pvp-res-failure-shipped]`、`[pvp-stage-shipped]`、`[pvp-own-content-played]`；遠征宣告 X-5 的實跑。
 
 **判定三**由 BGM 卡做（地圖檔變成認得的），從這份拿掉。`maps/<代號>/map.json` 照資料契約「不限層數」列在 `unlisted`，不另外收緊：工具不寫它，沒有人受影響。
 
 **判定四：只有撤離圖有撤離點**（`ExtractionTests.cpp`，標記 `pvp-extract-fields-same`）
 - 改前：全部 8 條遠征裡，只有 `kiriyu_extraction_250m` 有撤離點；其中走 `field` 的剛好 6 條。
-- 改後：現有的 8 條逐一列名，**在的話**照舊只有那一條有；清單以外的有沒有都可以。
+- 改後：斷言不變，讀的換成測試自己的 8 條（判定二的「測試自己的一份遠征」）；出貨的有沒有都可以。
 
 | | 一 | 二 | 四 |
 |---|---|---|---|
