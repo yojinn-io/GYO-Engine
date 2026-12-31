@@ -185,6 +185,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PRIVATE_LIBRARIES GYO::Json GYO::Picking GYO::PortalView GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline GYO::WorldLogging
     SOURCES
     src/client/ActionFace.cpp
+    src/client/Basket.cpp
     src/client/BoxModel.cpp
     src/client/ClientWorld.cpp
     src/client/Gateway.cpp
@@ -219,7 +220,6 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/ModelDraw.cpp
     src/client/CarriedPlacer.cpp
     src/client/Merchants.cpp
-    src/client/TakeOrder.cpp
     src/client/Overhead.cpp
     src/client/OverlayLines.cpp
     src/client/PlayRequest.cpp

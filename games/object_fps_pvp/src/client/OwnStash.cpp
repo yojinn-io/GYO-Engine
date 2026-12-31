@@ -27,11 +27,11 @@ void PutBack(PlayerSave& save, const StashAnswer& answer) {
     if (answer.asked.request.op.kind != PW::ItemOpKind::TakeOut || answer.asked.place >= end) return;
     std::rotate(save.stash.begin() + static_cast<std::ptrdiff_t>(answer.asked.place), save.stash.begin() + static_cast<std::ptrdiff_t>(end), save.stash.end());
 }
-// The items that came back for a quest delivered, or put away when it cannot be any more: what a delivery asks for is judged
-// anew, as the stash may have changed meanwhile.
+// The items that came back for a quest delivered, or put away when it cannot be any more: what was given is judged anew, as
+// the file may have been changed from outside meanwhile.
 DeliveryEnd TakeDelivery(PlayerSave& save, const PW::ItemTables& tables, const QuestContent* quests, const StashAnswer& answer) {
     const Quest* quest = quests != nullptr ? quests->Find(answer.asked.delivery->quest) : nullptr;
-    if (quest != nullptr && !DeliverQuest(save, tables, *quest, answer.result.back)) return DeliveryEnd::Delivered;
+    if (quest != nullptr && !DeliverQuest(save, tables, *quest, answer.result.back, answer.asked.delivery->stashed)) return DeliveryEnd::Delivered;
     PutBack(save, answer);
     return DeliveryEnd::PutAway;
 }
@@ -120,8 +120,16 @@ std::vector<StashRow> RowsOf(const OwnStash& own) {
     return rows;
 }
 
+std::optional<AskedDelivery> WaitingDelivery(const OwnStash& own) {
+    for (StashAsked& asked : own.requests->All()) {
+        if (asked.delivery) return std::move(asked.delivery);
+    }
+    return std::nullopt;
+}
+
 std::string AskTakeOut(OwnStash& own, const ClientView& view, const present::UiLines& lines, const std::size_t place, const std::string_view shown,
                        const K::EntityId holder, const std::uint32_t slot) {
+    if (WaitingDelivery(own)) return present::Tell(lines, UiLine::StashUnsettled);
     StashAsked asked = AskedOf(view, {.kind = PW::ItemOpKind::TakeOut, .holder = holder, .slot = slot});
     asked.place = place;
     std::optional<UiLine> refused;
@@ -199,7 +207,8 @@ void TakeStashAnswers(K::World& world) {
         if (!put) {
             LogSaveFailure("what came back into the stash", put.error());
             for (StashAnswer& answer : answers) {
-                if (!answer.end) continue;
+                // Also when the save did not even read: no end was decided then.
+                if (!answer.asked.delivery || answer.result.back.empty()) continue;
                 answer.end = DeliveryEnd::NotWritten;
                 answer.unwritten = put.error();
             }

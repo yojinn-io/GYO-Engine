@@ -8,11 +8,12 @@
 
 #include "client/ClientExchange.hpp"
 #include "client/OwnStash.hpp"
+#include "object_fps_pvp/client/Basket.hpp"
 #include "object_fps_pvp/client/Quests.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 
-#include <optional>
+#include <cstdint>
 #include <span>
 #include <string>
 
@@ -22,18 +23,22 @@ namespace object_fps_pvp::client {
 // StatusOf of own.save says).
 [[nodiscard]] std::string AcceptOwnQuest(OwnStash& own, const present::UiLines& lines, const Quest& quest);
 
-// refused: the player's words for why nothing was asked or changed. delivered: over at once. Neither: it is asked of the
-// World and answers will have it (OwnStash::answers), or it is not to be delivered now, as StatusOf says or as something asked waits: what
-// that brings back or takes would change what is delivered.
-struct DeliveryAsked final {
-    std::string refused;
-    bool delivered = false;
+enum class DeliveryStep : std::uint8_t {
+    // Not to be delivered now: the basket is not just what the quest asks for, the quest is not accepted or done, or something
+    // asked waits, which would change what the basket says of the stash.
+    Nothing = 1,
+    Refused,    // nothing asked or changed; why has the player's words for it
+    Changed,    // the same: something in the basket was not there as it was, and is out of it now
+    Asked,      // of the World; answers will have it (OwnStash::answers)
+    Delivered,  // over at once
 };
-// carried: what the player carries as the picture has it. Not for a stage that takes nothing of the save
-// (GameOrigin::takesCarried): what is carried there is not the save's to give.
+struct DeliveryAsked final {
+    DeliveryStep step = DeliveryStep::Nothing;
+    std::string why{};
+};
+// The basket given for the quest. carried: what the player carries as the picture has it. Not for a stage that takes nothing
+// of the save (GameOrigin::takesCarried): what is carried there is not the save's to give.
 [[nodiscard]] DeliveryAsked AskDelivery(OwnStash& own, const ClientView& view, const present::UiLines& lines, const world::ItemTables& tables,
-                                        const Quest& quest, std::span<const CarriedPieces> carried);
-// The delivery asked and not over (none: none is).
-[[nodiscard]] std::optional<AskedDelivery> WaitingDelivery(const OwnStash& own);
+                                        const Quest& quest, Basket& basket, std::span<const QuestPiece> carried);
 
 } // namespace object_fps_pvp::client
