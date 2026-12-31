@@ -6811,6 +6811,41 @@ TEST_CASE("a sound that is pulled is let go of when the game is read again or sa
     goesOn(second);
 }
 
+TEST_CASE("a volume that is pulled when a save is refused and the map is shown is let go of, and can be pulled again") {
+    const auto root = MakeTownWithClips("window-sounding-refused");
+    OnAsset on(root, "example.clip.bow.load", true);
+    on.user.Window().Show(app::EditorWindow::Part::Maps);
+    on.user.Settle();
+    on.user.Map().Choose({804});
+    on.user.Tap(KeyCode::Delete);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", on.user.Window().Game()->folder, Utf8(ContentFolder(root)));
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {WithSlots("7"), VersionOf(kScene)}).has_value());
+    on.user.Window().Show(app::EditorWindow::Part::Assets);
+    on.user.Settle();
+    const auto& strips = on.Assets().Time().Strips();
+    on.user.MoveOver({"timeline", strips[0].Id(), "sound"});
+    on.user.Click();
+    on.user.Settle();
+    const auto pull = [&](const float by) {
+        on.user.MoveOver({"properties", "###volume"});
+        on.user.Press(MouseButton::Left);
+        for (int time = 0; time < 3; ++time) on.user.MoveBy(by);
+    };
+    pull(10);
+    on.user.Command(KeyCode::S);
+    on.user.Settle();
+    CHECK(Says("別の下書きが保存されています"));
+    on.user.Release(MouseButton::Left);
+    on.user.Window().Show(app::EditorWindow::Part::Assets);
+    on.user.Settle();
+    const double first = strips[0].moment.sound->gain;
+    CHECK(first > 0.5);
+    pull(20);
+    on.user.Release(MouseButton::Left);
+    on.user.Settle();
+    CHECK(strips[0].moment.sound->gain > first);
+}
+
 TEST_CASE("a marker that two clips have has one sound, which is said, and taking it from one leaves the other's") {
     const auto root = MakeTownWithClips("window-sounding-shared");
     OnAsset on(root, "example.clip.bow.fire", true);
