@@ -2,7 +2,7 @@
 # 怪物會巡邏，每個出現點可以勾選行為：事前宣告
 
 2026-12-31，作者 Opus 5.6／high。上層：主會話（架構師）。設計：`research/monster-behaviour-design.zh-Hant.md`。
-**狀態：使用者 2026-12-31 核准動工（「可以，怪物巡邏照計畫動工」）。PR 1 寫好、審查中；PR 2 還沒開始。**
+**狀態：使用者 2026-12-31 核准動工（「可以，怪物巡邏照計畫動工」）。PR 1（遊戲端）寫好、審查過；PR 2（編輯器）由編輯器的卡接。**
 
 以怪物行為第 1 批（`pvp-monster-notice-declaration.zh-Hant.md`，以下稱「第 1 批」）合併後的樣子為準。行號照 `claude/pvp-monster-notice` `62055cec7`。編輯器有兩個基準，都還沒進 master：畫線照 `claude/gyo2-tools-wiring-window` `7218ed6b0`，出現設定（`monster_spawns`、`brains`）照 `claude/gyo2-tools-data-spawns` `da2c9a0b4`。動工時重新核對。路徑省略 `games/object_fps_pvp/`；資料在 `assets/object_fps_pvp/`。
 

@@ -504,7 +504,7 @@ TEST_CASE("PvP brains: a post is arrived at, a rest is over, when the caller say
     REQUIRE_MESSAGE(brain.has_value(), error);
     const auto next = [&](const std::uint32_t from, const bool atPost, const bool rested) {
         BrainFacts facts{.tick = 1000, .stepNanos = kNanos, .atHome = true, .atPost = atPost, .rested = rested};
-        return Decide(*brain, BrainStanding{.state = from}, facts).standing.state;
+        return Decide(*brain, BrainStanding{.state = from, .doing = std::nullopt}, facts).standing.state;
     };
     CHECK_MESSAGE((next(0, false, true) == 0U && next(0, true, false) == 1U), "[mp2-post]");
     CHECK_MESSAGE((next(1, true, false) == 1U && next(1, false, true) == 0U), "[mp2-rested]");
