@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2026-12-31（第 2 節加 `maps-src/` 與 `_editor/`：`v8-arch-gyo2-tools-handoff`）；2026-12-31（`character.json` version 18 不再有 `animation_binding`、`hitbox.json` version 3 骨頭上的位置是公尺：`v8-arch-gyo2-asset-real-size`）；2026-12-31（大腦 version 4，加第 3.11 節怪物巡邏與可以關掉的行為：`v8-product-pvp-monster-patrol`）；2026-12-31（大腦 version 3，加第 3.10 節怪物怎麼察覺：`v8-product-pvp-monster-notice`）；2026-12-31（`character.json` version 17、大腦 version 2，加第 3.9 節怪物的樣子 `moods` 與牠的聲音：`v8-product-pvp-monster-voice`）；2026-12-30（`character.json` version 16、`ui/block_bodies.json` version 2，加 `inn_keeper` 與第 3.8 節：`v8-product-pvp-boss-inn`）；2026-12-30（`character.json` version 15，第 3.6 節加招式給的效果 `gives`：`v8-product-pvp-effects-monster`）；2026-12-30（`character.json` version 14，第 3.7 節加屍體的名字 `corpse_name`：`v8-product-pvp-monster-loot`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2 節的規則樹加 `rules/lag_compensation_rules.json`：`v8-product-pvp-lag-compensation`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2027-01-01（`character.json` version 19，`body` 加選填的 `crouch_walk_eye_height`，加第 3.1a 節：`v8-product-pvp-player-anims`）；2026-12-31（第 2 節加 `maps-src/` 與 `_editor/`：`v8-arch-gyo2-tools-handoff`）；2026-12-31（`character.json` version 18 不再有 `animation_binding`、`hitbox.json` version 3 骨頭上的位置是公尺：`v8-arch-gyo2-asset-real-size`）；2026-12-31（大腦 version 4，加第 3.11 節怪物巡邏與可以關掉的行為：`v8-product-pvp-monster-patrol`）；2026-12-31（大腦 version 3，加第 3.10 節怪物怎麼察覺：`v8-product-pvp-monster-notice`）；2026-12-31（`character.json` version 17、大腦 version 2，加第 3.9 節怪物的樣子 `moods` 與牠的聲音：`v8-product-pvp-monster-voice`）；2026-12-30（`character.json` version 16、`ui/block_bodies.json` version 2，加 `inn_keeper` 與第 3.8 節：`v8-product-pvp-boss-inn`）；2026-12-30（`character.json` version 15，第 3.6 節加招式給的效果 `gives`：`v8-product-pvp-effects-monster`）；2026-12-30（`character.json` version 14，第 3.7 節加屍體的名字 `corpse_name`：`v8-product-pvp-monster-loot`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2 節的規則樹加 `rules/lag_compensation_rules.json`：`v8-product-pvp-lag-compensation`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -24,7 +24,7 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json（version 18：身體、移動能力、預設武器 default_weapon、裝備欄、health；3.2、3.3 節）、
+│   ├── player/                             character.json（version 19：身體、移動能力、預設武器 default_weapon、裝備欄、health；3.2、3.3 節）、
 │   │                                       presentation.json（version 3：步態的兩支片段等）、hitbox.json（version 3）、
 │   │                                       animation_profile.json、bone_masks.json（第三人稱的動畫，3.5 節）
 │   │   ├── models/                         Player_V20.fbx
@@ -174,6 +174,17 @@ arena 檔用選填的 `nav` 指名自己的面：
    - **第一人稱**：檔案的原點就是眼睛。後座力繞 `grip` 轉。
    - **身高**：畫出來的大小只看模型。`character.json` 的 `body.height` 是碰撞的高度，兩者差到兩倍以上時記一行 log。
    - 動作檔的骨架和人物一樣大時，照原樣播；不一樣大時，讀檔時由兩邊的骨頭高度算出倍率。
+
+### 3.1a 角色的身體（`character.json` 的 `body`）
+
+| 欄 | 是什麼 | 出貨的玩家 |
+|---|---|---|
+| `height`、`radius` | 站著時碰撞用的高度與半徑（公尺） | 1.8、0.25 |
+| `eye_height` | 站著時眼睛的高度：鏡頭、子彈的起點、怪物找你時看的地方 | 1.6 |
+| `crouch_height`、`crouch_eye_height` | 蹲著的同兩樣；要寫就一起寫，都不寫＝不會變矮 | 1.2、1.0 |
+| `crouch_walk_eye_height` | 蹲著走時眼睛的高度，選填；不寫＝和蹲著不動相同。只能在 `crouch_eye_height` 和 `eye_height` 之間，可以高過 `crouch_height` | 1.05 |
+
+眼睛跟著動作一起升降，快慢是 `presentation.json` 的 `transition_seconds`。蹲著走時碰撞的高度仍是 `crouch_height`，所以鑽得過的地方不變。
 
 ### 3.2 角色的移動能力（`character.json` 的 `movement`）
 

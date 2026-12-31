@@ -108,6 +108,7 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
     CHECK_MESSAGE(changed([](auto& kind) { kind.bodySize.eyeHeight += 0.01F; }) != base, "[pvp-character-digest-body] the eye's height");
     CHECK_MESSAGE(changed([](auto& kind) { kind.bodySize.crouchHeight += 0.01F; }) != base, "[pvp-character-digest-body] the crouched body");
     CHECK_MESSAGE(changed([](auto& kind) { kind.bodySize.crouchEyeHeight += 0.01F; }) != base, "[pvp-character-digest-body] the crouched eye");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.bodySize.crouchWalkEyeHeight += 0.01F; }) != base, "[pvp-character-digest-body] the crouched walk's eye");
     CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->movementSpeed += 0.5F; }) != base, "[pvp-character-digest-movement] the movement speed");
     CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->crouchSpeedScale -= 0.1F; }) != base, "[pvp-character-digest-movement] the crouch speed scale");
     CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->jumpSpeed += 0.5F; }) != base, "[pvp-character-digest-movement] the jump speed");
@@ -381,6 +382,10 @@ TEST_CASE("world: the character's body is read from its file and leaves the mode
     // Version 17 had animation_binding, its translation_scale among it: not read as version 18.
     folder.Character("17", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 17 loaded");
+    CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
+    // Version 18 had no crouch_walk_eye_height: not read as version 19.
+    folder.Character("18", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 18 loaded");
     CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
 }
 

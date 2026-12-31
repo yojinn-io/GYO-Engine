@@ -206,14 +206,15 @@ struct Looker final {
 };
 
 // How long it has a living player in view until it is certain of them (nullopt: it has not): in its area, in a zone of its
-// sight and with nothing between their eyes. A crouched player's are lower, so a low wall hides one.
+// sight and with nothing between their eyes. A crouched player's are lower, so a low wall hides one
+// (one that walks crouched less: its eyes are higher).
 Base::Result<std::optional<double>, P::Physics3dError> TimeToNotice(const Sightlines& walls, const Looker& looker, const PlayerBody& player,
                                                                     const sim::BodySize& size) {
     using Taken = std::optional<double>;
     if (looker.area != nullptr && !looker.area->Holds(player.feet)) return Taken{};
     const bool crouched = player.crouched != 0;
     const Math::Vec3 from = looker.body.feet + Math::Vec3{0.0F, looker.size.eyeHeight, 0.0F};
-    const Math::Vec3 to = player.feet + Math::Vec3{0.0F, sim::EyeHeight(size, crouched), 0.0F};
+    const Math::Vec3 to = EyeOf(size, player);
     const std::optional<float> yaw = YawTo(from, to);
     const float aside = yaw ? std::abs(Math::WrapRadians(*yaw - looker.body.yaw)) : 0.0F;
     const Taken seconds = sim::SecondsToNotice(looker.brain.sight, Math::Distance(from, to), aside, crouched);

@@ -149,6 +149,48 @@ TEST_CASE("world: minds: a monster sees a living player near enough before it, w
     CHECK_MESSAGE(high.Sees(high.Out(), high.shooter, Around(6.0F, 50.0F)), "[mm-see-wall] beside it");
 }
 
+TEST_CASE("world: minds: over a low wall a monster sees one that walks crouched, and is shot by it; once it is still, neither") {
+    auto content = Furnished(Point(701, "watch", kHome, 0.0F));
+    content->characters.kinds[content->characters.player].bodySize.crouchWalkEyeHeight = 1.25F;
+    // Three metres before it, 1.2 m high: over the crouched eye, under the one that walks.
+    MindMatch match(content, {{{0.0F, 0.0F, 7.0F}, {20.0F, 1.2F, 7.1F}}});
+    const K::EntityId monster = match.Out(), player = match.shooter;
+    // Along the wall or still, turned to the monster at the eye's own height.
+    float side = 1.0F;
+    const auto step = [&](const bool walks, const bool fires = false) {
+        const Math::Vec3 feet = match.Body(player).feet;
+        if (std::abs(feet.x - kHome.x) > 0.15F) side = feet.x > kHome.x ? 1.0F : -1.0F;
+        PW::PlayerInput input = LookFrom({feet.x, 0.0F, feet.z}, {kHome.x, 0.0F, kHome.z});
+        input.right = walks ? side : 0.0F;  // turned back along -Z its right is -X
+        input.Hold(PW::kHoldCrouch, true);
+        input.Press(PW::kPressFire, fires);
+        match.Steer(player, input);
+        match.Run(1);
+    };
+    const auto sees = [&](const bool walks) {
+        match.World().GetMut<PW::MonsterBrain>(monster)->target = 0;
+        match.World().GetMut<PW::MonsterBrain>(monster)->seesTarget = false;
+        for (std::uint64_t i = 0; i < Ticks(0.1); ++i) step(walks);
+        return match.Mind(monster).seesTarget;
+    };
+    const auto shoots = [&](const bool walks) {
+        step(walks, true);
+        const PW::ShotRecord shot = *match.World().Get<PW::ShotRecord>(player);
+        REQUIRE_MESSAGE(shot.tick == TickOf(match.World()), "the premise: it fired in that step");
+        return shot.target == monster;
+    };
+    match.Put(player, kHome + Math::Vec3{0.0F, 0.0F, 3.6F}, true);
+    for (int i = 0; i < 40; ++i) step(false);
+    CHECK_MESSAGE(!sees(false), "[mm-see-crouch-walk] still behind it");
+    CHECK_MESSAGE(!shoots(false), "[pvp-crouch-eye-shot] into the wall");
+    for (int i = 0; i < 40; ++i) step(true);
+    CHECK_MESSAGE(sees(true), "[mm-see-crouch-walk] as it walks");
+    CHECK_MESSAGE(shoots(true), "[pvp-crouch-eye-shot] over the wall");
+    for (int i = 0; i < 40; ++i) step(false);
+    CHECK_MESSAGE(!sees(false), "[mm-see-crouch-walk] still again");
+    CHECK_MESSAGE(!shoots(false), "[pvp-crouch-eye-shot] into the wall again");
+}
+
 TEST_CASE("world: minds: a shut door hides a player, an open one does not") {
     const std::string door = R"({"id": 1, "set": "doors", "data": {"hinge": [4.5, 0.0, 6.0], "yaw": 0.0, "width": 1.0, "height": 2.1, "thickness": 0.1,
         "swing": 1.5707963, "open": false, "color": [0.55, 0.35, 0.2]}}, )";

@@ -29,6 +29,7 @@ void HashValue(GYO::Kernel::Hasher& h, const BodySize& v) {
     HashValue(h, v.eyeHeight);
     HashValue(h, v.crouchHeight);
     HashValue(h, v.crouchEyeHeight);
+    HashValue(h, v.crouchWalkEyeHeight);
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const SpawnPoint& v) {

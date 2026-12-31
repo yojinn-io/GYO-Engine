@@ -72,7 +72,7 @@ K::EntityId PointItem(K::World& world, const K::EntityId point) {
 
 // The yaw and pitch that look from a body's eye at a point.
 std::pair<float, float> Aim(K::World& world, const PW::PlayerBody& body, const Math::Vec3& at) {
-    const float eye = sim::EyeHeight(world.Resource<PW::GameRules>()->characters.Player().bodySize, body.crouched != 0);
+    const float eye = sim::EyeHeight(world.Resource<PW::GameRules>()->characters.Player().bodySize, body.crouched != 0, body.walking);
     const Math::Vec3 d = at - (body.feet + Math::Vec3{0.0F, eye, 0.0F});
     return {std::atan2(d.x, d.z), std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z))};
 }

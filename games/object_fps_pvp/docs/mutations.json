@@ -1899,6 +1899,58 @@
    "expect": "\\[portal\\-ways"
   },
   {
+   "id": "pvp-crouch-eye-not-on-wire",
+   "what": "the walk is not sent: a corrected Client's eye is not the Match's",
+   "guards": [
+    "pvp-player-anims-declaration 3.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                w.Value(v.walking);\n",
+   "replace": "                w.Value(0.0F);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: crouch eye: the Client predicts*",
+   "expect": "pvp\\-crouch\\-eye\\-wire"
+  },
+  {
+   "id": "pvp-crouch-eye-after-doorway",
+   "what": "the way to the other side of a doorway is taken for the step's",
+   "guards": [
+    "pvp-player-anims-declaration 3.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (kind.rig) body.walking = WalkingAfter(kind.rig->rules, body.walking, body.feet - start, seconds);\n    GoThrough(rules, start, height, body);\n",
+   "replace": "    GoThrough(rules, start, height, body);\n    if (kind.rig) body.walking = WalkingAfter(kind.rig->rules, body.walking, body.feet - start, seconds);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: crouch eye: through a doorway*",
+   "expect": "pvp\\-crouch\\-eye\\-doorway"
+  },
+  {
+   "id": "pvp-crouch-eye-by-input",
+   "what": "who pushes against a wall is taken to walk",
+   "guards": [
+    "pvp-player-anims-declaration 3.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "body.feet - start, seconds);\n",
+   "replace": "Math::Vec3{walk.displacement.x, 0.0F, walk.displacement.z}, seconds);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: crouch eye: a player that pushes*",
+   "expect": "pvp\\-crouch\\-eye\\-(wall|pose)"
+  },
+  {
+   "id": "pvp-crouch-eye-monster",
+   "what": "a monster looks for the still eye of one that walks",
+   "guards": [
+    "pvp-player-anims-declaration 3.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/MonsterMind.cpp",
+   "find": "    const Math::Vec3 to = EyeOf(size, player);\n",
+   "replace": "    const Math::Vec3 to = player.feet + Math::Vec3{0.0F, sim::EyeHeight(size, crouched), 0.0F};\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: minds: over a low wall*",
+   "expect": "mm\\-see\\-crouch\\-walk"
+  },
+  {
    "id": "pvp-next-leg-counted-again",
    "what": "the leg an entry is on already is a game more",
    "guards": [
