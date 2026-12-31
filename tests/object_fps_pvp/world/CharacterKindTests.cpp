@@ -46,10 +46,10 @@ const std::string kCubeCharacter = CharacterHead() + R"(
     "remains_seconds": 3, "blocks": {"shell": [0.5, 0.5, 0.5], "core": [1, 0, 0]}})";
 const std::string kPostCharacter = CharacterHead() + R"("body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
     "health": {"maximum_hp": 10, "parts": [{"name": "wood", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"wood": [0, 1, 0]}})";
-const std::string kCubeHits = R"({"version": 2, "label_part": "core", "shapes": [
+const std::string kCubeHits = HitboxHead() + R"("label_part": "core", "shapes": [
     {"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
     {"part": "core", "kind": "box", "offset": [0, 0.6, 0], "half": [0.4, 0.2, 0.4]}]})";
-const std::string kPostHits = R"({"version": 2, "shapes": [{"part": "wood", "kind": "box", "offset": [0, 1, 0], "half": [0.3, 1, 0.3]}]})";
+const std::string kPostHits = HitboxHead() + R"("shapes": [{"part": "wood", "kind": "box", "offset": [0, 1, 0], "half": [0.3, 1, 0.3]}]})";
 
 void WriteKinds(const ContentFolder& folder) {
     folder.Kind("cube", kCubeCharacter, kCubeHits);
@@ -301,11 +301,11 @@ TEST_CASE("world: kinds: a kind that does not load stops the content, naming it 
             "characters/cube: hitbox.json: the character has no part 'wood'");
     // Without a model only boxes are drawn, and there is no bone to hang a shape on.
     refused([](const ContentFolder& f) {
-        f.Write("characters/cube/hitbox.json", R"({"version": 2, "shapes": [{"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
+        f.Write("characters/cube/hitbox.json", HitboxHead() + R"("shapes": [{"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
             {"part": "core", "kind": "sphere", "offset": [0, 0.6, 0], "radius": 0.2}]})");
     }, "characters/cube: hitbox.json: a shape that is not a box");
     refused([](const ContentFolder& f) {
-        f.Write("characters/cube/hitbox.json", R"({"version": 2, "shapes": [{"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
+        f.Write("characters/cube/hitbox.json", HitboxHead() + R"("shapes": [{"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
             {"part": "core", "kind": "sphere", "bone": "Head", "offset": [0, 0.6, 0], "radius": 0.2}]})");
     }, "characters/cube: hitbox.json: ");
 }

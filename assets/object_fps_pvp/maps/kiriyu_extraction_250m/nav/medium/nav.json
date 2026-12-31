@@ -1,0 +1,35 @@
+{
+ "schema": "gyo.nav_mesh",
+ "version": 3,
+ "map_sha256": "f3b2b842d4fa26b8a453f026eb5c9ffd7a34438851841a8b812371444a1901d4",
+ "settings_sha256": "03f59d2fb526f98bd0b0548259d8915e23fb6f5cdd6c648ab143d13492ac4754",
+ "build_version": "voxel_map_editor nav 3",
+ "body": {
+  "name": "medium",
+  "radius": 0.5,
+  "height": 2.0625,
+  "max_step": 0.5
+ },
+ "unit": {
+  "horizontal": 0.125,
+  "vertical": 0.0625
+ },
+ "tiles": [
+  {"at": [0, 0], "file": "tiles/t_0_0_cecbb759d0e36819.json", "sha256": "cecbb759d0e36819eae28127af59c2b61a32d2213dc474086ab73934a3566158", "method": "watershed"},
+  {"at": [0, 1], "file": "tiles/t_0_1_54972bc13374860e.json", "sha256": "54972bc13374860ecba880f4faca61c8ae30ed20af7283c977daaac2032c6407", "method": "watershed"},
+  {"at": [0, 2], "file": "tiles/t_0_2_4091fc1588fa3348.json", "sha256": "4091fc1588fa33483093a35693fd03506fa842eb54086da3c2d5ef48492ca3e5", "method": "watershed"},
+  {"at": [0, 3], "file": "tiles/t_0_3_8a67f8fb14614bce.json", "sha256": "8a67f8fb14614bceb7dffa5672a4fa3719678bc959cb2834aafba7c3387d843f", "method": "watershed"},
+  {"at": [1, 0], "file": "tiles/t_1_0_2755eafd41f39c8c.json", "sha256": "2755eafd41f39c8cc4fd71a5c7059dda430515c406d3fb1693d6f89c5120f29f", "method": "watershed"},
+  {"at": [1, 1], "file": "tiles/t_1_1_fea915ed44ac7817.json", "sha256": "fea915ed44ac781733d22772c48fd8f769f0d42238a38ea4d59d6c20586a75bf", "method": "watershed"},
+  {"at": [1, 2], "file": "tiles/t_1_2_71421ad96a5f40e7.json", "sha256": "71421ad96a5f40e793014cc89c4ca144349db9a85eb21dd1cd44cbb5ee4570cc", "method": "watershed"},
+  {"at": [1, 3], "file": "tiles/t_1_3_c5dc1f052b53f956.json", "sha256": "c5dc1f052b53f956cb6447baccfdea4b8e1944777c569412e889d0fdc6b8ddb4", "method": "watershed"},
+  {"at": [2, 0], "file": "tiles/t_2_0_d4da9b46d0cbf54c.json", "sha256": "d4da9b46d0cbf54c01241cb3e336129f9f2f8f98b35312958ef50665429e216d", "method": "watershed"},
+  {"at": [2, 1], "file": "tiles/t_2_1_4138999a6acaba69.json", "sha256": "4138999a6acaba696aadb8fb33c1226cc7e53f0ac59605e8dd5e61b915363090", "method": "watershed"},
+  {"at": [2, 2], "file": "tiles/t_2_2_cd9f6d4e72d77a7b.json", "sha256": "cd9f6d4e72d77a7b41f0b09e8a9b3c5484bca17b0327b9a7729eaf17765dbc38", "method": "watershed"},
+  {"at": [2, 3], "file": "tiles/t_2_3_e97030825e5b784a.json", "sha256": "e97030825e5b784a3282c66504ef2255f37edbc49726f714a0cb6a6b2b571c13", "method": "watershed"},
+  {"at": [3, 0], "file": "tiles/t_3_0_4cfbff022d37aec7.json", "sha256": "4cfbff022d37aec77a1c0cfc77d8cd9e648f8f7a1b76099e5750a79bd7c6074b", "method": "watershed"},
+  {"at": [3, 1], "file": "tiles/t_3_1_e30a69523bc2cdae.json", "sha256": "e30a69523bc2cdae1296ef0c5c1a85f52f8a5a2c59bba123390098a7fe76004a", "method": "watershed"},
+  {"at": [3, 2], "file": "tiles/t_3_2_90f4da1165eeea00.json", "sha256": "90f4da1165eeea00b1aa9c79bcd3151876847d51c0906b0aaa0c79530b9f3c89", "method": "watershed"},
+  {"at": [3, 3], "file": "tiles/t_3_3_c7154715651869ed.json", "sha256": "c7154715651869ede949cc15d1c7fc2eaa31261936f512a88701e56f17701d43", "method": "watershed"}
+ ]
+}

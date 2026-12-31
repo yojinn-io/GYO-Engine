@@ -1,14 +1,14 @@
 #pragma once
 
 // The model of a kind of character as the Match and the Client both use it (the players' is the only one yet, and the
-// states its animation knows are a player's): the body model's skeleton (Player_V20.fbx), its clips retargeted from the animation libraries (by node name, characters/player/character.json, which names the body
-// nodes no library animates) into one pool, the animation profile that picks and plays them
-// (characters/player/animation_profile.json: what each hold of a weapon plays is its equipment's rules, and a weapon may
-// join rules of its own) bound to the body and its bone masks (bone_masks.json), how the model stands in the world (scaled to its body's height, its
-// lowest point on the feet, turned by the yaw), its hit shapes on its bones (port inventory PV2) and the
-// third-person weapon's mount. The models are the catalog entries the character files name (asset_catalog.json, with
-// their settings: the library without meshes). Both ends read them before the World is built, without any renderer
-// (port inventory 4.5); a Client draws the same body.
+// states its animation knows are a player's): the body model's skeleton (Player_V20.fbx),
+// its clips retargeted from the animation libraries (by node name) into one pool, the animation profile that picks and
+// plays them (characters/player/animation_profile.json: what each hold of a weapon plays is its equipment's rules, and a
+// weapon may join rules of its own) bound to the body and its bone masks (bone_masks.json), how the model stands in the
+// world (as large as it is made, its origin at the feet, turned by the yaw), its hit shapes on its bones (port inventory
+// PV2) and the third-person weapon's mount. The models are the catalog entries the character files name
+// (asset_catalog.json, with their settings: the library without meshes). Both ends read them before the World is built,
+// without any renderer (port inventory 4.5); a Client draws the same body.
 //
 // The engine's animation modules pick the clips (animation: Resolve) and pose the body (animation_model: Evaluate);
 // the model library samples, retargets and makes the model-space matrices. What a player does, in the profile's words,
@@ -26,6 +26,7 @@
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/model/ModelData.hpp"
+#include "engine/model/Retarget.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -90,11 +91,10 @@ struct CharacterRig final {
     ProfileSlots slots;
     sim::AnimationRules rules;
     sim::PresentationFile presentation;
-    // Model to world: world = translate(feet) x rotateY(yaw) x scale(scale) x translate(-anchor).
-    float scale = 1.0F;
-    Math::Vec3 anchor{};
-    // The presentation's sockets: each name and the body node it is.
-    std::vector<std::pair<std::string, std::uint32_t>> sockets;
+    // The body model's own height at rest (what it is drawn at; the character's body.height is what it collides with).
+    float modelHeight = 0.0F;
+    // The body's node a weapon hangs from (sim::kWeaponNode). nullopt: it has none, and its hand is drawn empty.
+    std::optional<std::uint32_t> weaponNode;
 };
 
 // Reads the model of a kind under root (the game's asset directory) and what animates it, with how it holds each of the
@@ -103,12 +103,29 @@ struct CharacterRig final {
 // weapon's (what is wrong is that file's: its rules, its hold), its detail naming any other file:
 // presentation.json not read (sim::ParsePresentation), its gait's clips not in the models; a weapon's rules not in the
 // catalog or not read (Animation::ParseRules), its hold no value of the profile's equipment; a library the catalog does not name,
-// a clip or node the files name that the models do not have, a library that leaves a body node unanimated that
-// animation_binding's unanimated_nodes does not name (AnimationModel::CheckCoverage), a retarget refused; the profile or
-// the masks not read or refused (Animation::Compile, AnimationModel::BuildMasks, AnimationModel::Bind), or naming a
-// dimension, parameter, clock or variant the game does not give or leaving out one it gives.
+// a clip or node the files name that the models do not have, a scaled model (ScaleRefusal), a library that does not go with
+// the body (BindLibrary), a retarget refused; the profile or the masks not read or refused
+// (Animation::Compile, AnimationModel::BuildMasks, AnimationModel::Bind), or naming a dimension, parameter, clock or
+// variant the game does not give or leaving out one it gives.
 [[nodiscard]] std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const CharacterDefinition& kind, std::string_view characterText,
                                                            const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal);
+
+// Every node's model-space matrix in the pose the file gives the model.
+[[nodiscard]] std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model);
+
+// Why the game does not take a model: a node of it is scaled, or a clip scales one. nullopt: every scale is 1. A model is as
+// large in the game as it is made; a scaled node would carry its scale to what hangs from it.
+[[nodiscard]] std::optional<std::string> ScaleRefusal(const Model::ModelData& model);
+
+struct LibraryBinding final {
+    std::vector<Model::JointBinding> bindings;
+    Model::RetargetSettings settings;
+};
+// An animation library bound to a body, node by node of one name. Nodes that are no bones are bound too: a clip may move
+// what a hand holds; they may also stay still (every one that is no bone of a skin, nor between two). The clips'
+// translations are multiplied by how much larger the body is than the library's skeleton: 1 when both have the same rest
+// pose. nullopt with error: two nodes of one name, a bone the library does not move, how much larger not to be told.
+[[nodiscard]] std::optional<LibraryBinding> BindLibrary(const Model::ModelData& library, const Model::ModelData& body, std::string& error);
 
 // What posing a body takes besides the body's fades, sized for the character once (MakeBodyPoser) and reused: posing
 // then allocates nothing but the model-space matrices the first time.
@@ -155,31 +172,22 @@ void PoseBody(const CharacterRig& rig, BodyPoser& poser, std::vector<Math::Matri
 void ModelSpace(const CharacterRig& rig, const std::vector<Model::LocalTransform>& local, std::vector<Math::Matrix4>& out);
 
 // The model's placement in the world for a player standing at feet and looking at yaw.
-[[nodiscard]] Math::Matrix4 BodyToWorld(const CharacterRig& rig, const Math::Vec3& feet, float yaw);
+[[nodiscard]] Math::Matrix4 BodyToWorld(const Math::Vec3& feet, float yaw);
 
-// A posed body its shapes on the bones are placed from: the character and its pose (model-space matrices).
-struct PosedBody final {
-    const CharacterRig& rig;
-    const std::vector<Math::Matrix4>& modelSpace;
-};
-
-// A kind's hit shapes in the world, in their order, for a character standing at feet and looking at yaw. posed: the body
-// under them (nullptr: a kind without a skeleton, whose shapes all hang on the entity).
-[[nodiscard]] std::vector<HitShape> PlaceHitShapes(std::span<const HitShapeDefinition> shapes, const PosedBody* posed, const Math::Vec3& feet,
-                                                   float yaw);
+// A kind's hit shapes in the world, in their order, for a character standing at feet and looking at yaw. modelSpace: the
+// pose of the body under them (nullptr: a kind without a skeleton, whose shapes all hang on the entity).
+[[nodiscard]] std::vector<HitShape> PlaceHitShapes(std::span<const HitShapeDefinition> shapes, const std::vector<Math::Matrix4>* modelSpace,
+                                                   const Math::Vec3& feet, float yaw);
 // The hit shapes of a kind, of a pose (not read for a kind without a model: it has no skeleton to pose).
 [[nodiscard]] std::vector<HitShape> PlaceHitShapes(const CharacterDefinition& kind, const std::vector<Math::Matrix4>& modelSpace,
                                                    const Math::Vec3& feet, float yaw);
 
-// The body node of a socket (nullopt: the character has no socket of that name).
-[[nodiscard]] std::optional<std::uint32_t> SocketNode(const CharacterRig& rig, std::string_view socket);
-
-// A weapon's grip as a matrix on its socket's node.
+// What a third-person weapon's file moves it by, in the space of the hand's weapon node.
 [[nodiscard]] Math::Matrix4 GripMatrix(const sim::WeaponGrip& grip);
 
-// The third-person weapon's world matrix: its grip (GripMatrix) on the socket's node (SocketNode), times the body's
-// placement.
-[[nodiscard]] Math::Matrix4 WeaponToWorld(const CharacterRig& rig, const std::vector<Math::Matrix4>& modelSpace, const Math::Vec3& feet,
-                                          float yaw, std::uint32_t socketNode, const Math::Matrix4& grip);
+// The third-person weapon's world matrix: its grip on the body's weapon node (CharacterRig::weaponNode), in the body's placement. The
+// node is where the pose has it, not where the model's file has it: a clip may move the hand's hold.
+[[nodiscard]] Math::Matrix4 WeaponToWorld(const std::vector<Math::Matrix4>& modelSpace, const Math::Vec3& feet, float yaw,
+                                          std::uint32_t weaponNode, const Math::Matrix4& grip);
 
 } // namespace object_fps_pvp::character
