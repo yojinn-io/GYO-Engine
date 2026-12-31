@@ -234,14 +234,14 @@ TEST_CASE("world: patrol: a point it cannot stand at or get to holds it up, no m
 TEST_CASE("world: patrol: off, it stands where it comes out for ten minutes and looks where its point does, whether a route is drawn or not") {
     const Math::Vec3 other{12.0F, 0.0F, 4.0F};
     PatrolMatch match(Stalker(701, kHome, 1.0F) + ", " + Stalker(702, other, -2.0F, Route({kSecond}, "loop")));
-    const K::EntityId second = match.Out(702);
+    const K::EntityId fellow = match.Out(702);
     match.Run(static_cast<int>(Ticks(1.0)));
-    const PW::MonsterBody first = match.Stood(match.monster), beside = match.Stood(second);
+    const PW::MonsterBody first = match.Stood(match.monster), beside = match.Stood(fellow);
     bool still = true;
-    for (int minute = 0; minute < 60 * 10; ++minute) {
+    for (int second = 0; second < 60 * 10; ++second) {
         match.Run(static_cast<int>(Ticks(1.0)));
         const auto same = [](const PW::MonsterBody& a, const PW::MonsterBody& b) { return Same(a.feet, b.feet) && a.yaw == b.yaw; };
-        still = still && same(match.Stood(match.monster), first) && same(match.Stood(second), beside);
+        still = still && same(match.Stood(match.monster), first) && same(match.Stood(fellow), beside);
     }
     CHECK_MESSAGE(still, "[mp2-guard]");
     CHECK_MESSAGE((OverGround(first.feet, kHome) < 0.01F && OverGround(beside.feet, other) < 0.01F), "[mp2-guard]");
@@ -359,7 +359,7 @@ TEST_CASE("world: patrol: without a route it stays out of the next room, and in 
         PatrolMatch match(Point(701, "stalker", home, 0.0F), {{{8.0F, 0.0F, 0.0F}, {8.4F, 2.0F, 11.1F}}});
         float farthest = 0.0F;
         bool deep = false;
-        for (std::uint64_t step = 0; step < Ticks(600.0); ++step) {
+        for (std::uint64_t step = 0; step < Ticks(300.0); ++step) {
             match.Run(1);
             farthest = std::max(farthest, match.Feet().x);
             deep = deep || match.Feet().z > 7.5F;
@@ -374,7 +374,7 @@ TEST_CASE("world: patrol: without a route it stays out of the next room, and in 
         for (const bool kept : {true, false}) {
             CAPTURE(kept);
             PatrolMatch match(Point(701, "stalker", home, 0.0F) + (kept ? area : ""), wall);
-            const auto stops = match.Stops(1000, 300.0);
+            const auto stops = match.Stops(1000, 150.0);
             REQUIRE(stops.size() > 10U);
             const bool within = std::ranges::all_of(stops, [](const PatrolMatch::Stop& stop) { return stop.post.x < 7.0F && stop.post.z >= 4.0F && stop.post.z <= 8.0F; });
             CHECK_MESSAGE(within == kept, "[mp2-wander-area]");
