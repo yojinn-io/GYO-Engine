@@ -101,7 +101,7 @@ PW::ActMoment MomentTold(const RemoteView& remote, const ClientView& sim, const 
 
 PW::SeenMonster SeenAs(const RemoteView& remote, const ClientView& sim, const K::EntityId monster, const PW::MonsterBody& body,
                        const PW::MonsterAct& act, const PW::MonsterHealth& health) {
-    return {.id = monster, .time = ShownTick(remote, sim), .body = body, .act = act, .hurtTick = health.hurtTick,
+    return {.id = monster, .time = PosedTick(remote, sim), .body = body, .act = act, .hurtTick = health.hurtTick,
             .deathTick = health.Alive() ? 0 : health.deathTick, .now = MomentNow(remote, sim, monster)};
 }
 
@@ -226,13 +226,21 @@ MonsterPictures::Drawn DrawnShape(const character::CharacterDefinition& kind, co
     return drawn;
 }
 
+// The look of one on a model, or of its corpse (dead). What a clip of its model tells its colours do not: a blow it is about to
+// strike (windup: one with no clip), its fall.
+present::BlockLook LookOnModel(const character::CharacterDefinition& kind, const bool dead, const bool windup, const std::optional<double> hurtAt, const double now,
+                               const present::BlockBodySettings& settings) {
+    const bool falls = kind.monster->model->fall.has_value();
+    return present::BlockLookAt({.alive = !dead || falls, .windup = windup && !dead, .lastHurt = hurtAt}, now, settings);
+}
+
 // How a monster on a model is shown as its corpse. Of a model with a fall: it falls, from what it was in while the monster
 // that died is still there (shown) to tell it, and its corpse lies as it fell. Of one without: as one of blocks, on its back
 // and dark, whatever it was in.
 MonsterFigure FigureOf(const character::CharacterDefinition& kind, const PW::Corpse& corpse, const PW::SeenMonster& shown, const std::optional<double> hurtAt,
                        const double now, const present::BlockBodySettings& settings) {
     const bool falls = kind.monster->model->fall.has_value();
-    MonsterFigure figure{.kind = corpse.character, .seen = shown, .look = present::BlockLookAt({.alive = falls, .lastHurt = hurtAt}, now, settings)};
+    MonsterFigure figure{.kind = corpse.character, .seen = shown, .look = LookOnModel(kind, true, false, hurtAt, now, settings)};
     if (falls) {
         figure.seen.deathTick = corpse.tick;
         figure.at = FromSimilarity(character::BodyToWorld(corpse.at, corpse.yaw));
@@ -288,10 +296,10 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
         const bool there = monsters.Contains(corpse.of);
         if (there) kept.fallen.insert(corpse.of);
         if (kind.monster) {
-            const PW::SeenMonster shown = there ? SeenAs(*remote, *sim, corpse.of, *monsters.Get<PW::MonsterBody>(corpse.of), *monsters.Get<PW::MonsterAct>(corpse.of),
-                                                         *monsters.Get<PW::MonsterHealth>(corpse.of))
-                                                : PW::SeenMonster{.id = corpse.of, .time = shownTick, .now = {.stepNanoseconds = sim->stepNanoseconds}};
-            onModels.emplace(id, FigureOf(kind, corpse, shown, there ? kept.seen.at(corpse.of).hurtAt : std::nullopt, now, settings));
+            const PW::SeenMonster seen = there ? SeenAs(*remote, *sim, corpse.of, *monsters.Get<PW::MonsterBody>(corpse.of), *monsters.Get<PW::MonsterAct>(corpse.of),
+                                                        *monsters.Get<PW::MonsterHealth>(corpse.of))
+                                               : PW::SeenMonster{.id = corpse.of, .time = PosedTick(*remote, *sim), .now = {.stepNanoseconds = sim->stepNanoseconds}};
+            onModels.emplace(id, FigureOf(kind, corpse, seen, there ? kept.seen.at(corpse.of).hurtAt : std::nullopt, now, settings));
             return;
         }
         const std::vector<character::HitShape> lying = FallenShapes(kind, corpse);
@@ -306,11 +314,9 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
         // One with landings is told on the ground (MarkGround).
         const bool windup = PW::PhaseOf(kind, told.act, told.tick, told.stepNanoseconds) == PW::AttackPhase::Windup && kind.attacks[told.act.attack].landings == 0;
         if (kind.monster) {
-            // What a clip of its model tells its colours do not: the blow it is about to strike, its fall.
             const bool plays = told.act.attack < kind.monster->attacks.size() && kind.monster->attacks[told.act.attack].has_value();
-            const present::BlockState state{.alive = health.Alive() || kind.monster->model->fall.has_value(), .windup = windup && !plays, .lastHurt = hurtAt};
             onModels.emplace(id, MonsterFigure{kindId.value, SeenAs(*remote, *sim, id, body, act, health), FromSimilarity(character::BodyToWorld(body.feet, body.yaw)),
-                                               present::BlockLookAt(state, now, settings)});
+                                               LookOnModel(kind, !health.Alive(), windup && !plays, hurtAt, now, settings)});
             return;
         }
         const std::vector<PW::PlacedPart> placed = MonsterPartsNow(kind, body, MomentNow(*remote, *sim, id));

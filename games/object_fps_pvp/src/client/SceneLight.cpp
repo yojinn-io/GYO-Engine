@@ -294,9 +294,11 @@ R::MeshMaterial3d MaterialOf(const SceneLight& light, const R::Mesh3d& mesh, con
     const std::array<float, 3> toward{Math::DecodeSrgb(tint.toward.x), Math::DecodeSrgb(tint.toward.y), Math::DecodeSrgb(tint.toward.z)};
     const bool lit = !light.looks.empty();
     R::StandardMaterial material = lit ? LitAs(mesh, SurfaceOfMesh(light, mesh, model)) : PicturedAs(mesh);
+    // As dark as it makes a block, whose colours it multiplies as they are written.
+    const float shade = Math::DecodeSrgb(tint.shade);
     const float middle = Math::DecodeSrgb(0.5F);
     for (std::size_t i = 0; i < toward.size(); ++i) {
-        const float own = (1.0F - tint.share) * tint.shade, given = toward[i] * tint.share * tint.shade;
+        const float own = (1.0F - tint.share) * shade, given = toward[i] * tint.share * shade;
         material.baseColor[i] = lit ? own : own + given / middle;
         if (lit) material.emissive[i] = given;
     }

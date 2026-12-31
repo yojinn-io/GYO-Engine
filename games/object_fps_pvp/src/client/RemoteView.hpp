@@ -67,6 +67,10 @@ struct RemoteView final {
 // a shot judged there as far back as the rules let one.
 [[nodiscard]] std::optional<double> TimeShown(const present::InterpolationTimeline& timeline, std::optional<std::uint64_t> newest) noexcept;
 
+// ShownTick, but where the pictures are late no later than the newest: what is posed by the time waits with where it stands,
+// and is what the Match judges a shot at it by, which is told TimeShown.
+[[nodiscard]] double PosedTick(const RemoteView& remote, const ClientView& sim) noexcept;
+
 // The System that moves the timeline (ClientWorld.cpp); what is shown on it comes after.
 struct InterpolateRemotesSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.InterpolateRemotes";
