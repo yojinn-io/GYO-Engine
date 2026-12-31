@@ -11,14 +11,6 @@
     "radius": "body.radius"
   },
   "lists": {
-    "brains": {
-      "label": {
-        "ja": "行動",
-        "en": "Behaviours"
-      },
-      "index": "brains/brains.json",
-      "member": "brains"
-    },
     "loot_tables": {
       "label": {
         "ja": "ドロップ表",
@@ -324,8 +316,19 @@
         {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
         {"name": "spawn", "type": "reference", "label": {"ja": "モンスターの種類", "en": "Monster"}, "list": "monster_spawns"},
+        {"name": "patrol", "type": "boolean", "label": {"ja": "見回る", "en": "Patrol"}, "help": {"ja": "オンなら、経路があればそのとおりに歩き、なければ近くを歩き回ります。オフなら、出現した場所に立って見張ります", "en": "On, it walks its route, or about nearby when it has none. Off, it stands guard where it comes out"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.patrol", "initial": true},
+        {"name": "investigate", "type": "boolean", "label": {"ja": "音を聞きつける", "en": "Investigate sounds"}, "help": {"ja": "オンなら、銃声を聞くと警戒して見に行きます。オフなら、銃声には気づきません。撃たれれば反応します", "en": "On, it goes to look into a shot it hears. Off, it hears none; it still reacts when it is hit"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.investigate", "initial": true},
+        {"name": "search", "type": "boolean", "label": {"ja": "見失ったら探す", "en": "Search after losing you"}, "help": {"ja": "オンなら、見失うと最後に見た場所まで探しに行きます。オフなら、すぐにあきらめて戻ります", "en": "On, it searches where it last saw you. Off, it gives up at once and goes back"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.search", "initial": true},
+        {"name": "route", "type": "group", "label": {"ja": "経路", "en": "Route"}, "optional": true, "when": "spawn.brain.behaviours.patrol", "fields": [{"name": "points", "type": "list", "label": {"ja": "地点", "en": "Points"}, "min": 1, "max": 16, "of": {"type": "group", "label": {"ja": "地点", "en": "Point"}, "fields": [{"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"}]}}, {"name": "at_end", "type": "choice", "label": {"ja": "最後まで来たら", "en": "At the end"}, "choices": [{"value": "back", "label": {"ja": "来た道を戻る", "en": "Goes back the way it came"}}, {"value": "loop", "label": {"ja": "ぐるっと回る", "en": "Goes round again"}}], "initial": "back"}, {"name": "rest_seconds", "type": "number", "label": {"ja": "止まる時間（最短）", "en": "Rests at least"}, "unit": "s", "optional": true, "min": 0.5, "max": 60.0, "initial": 2.0}, {"name": "rest_to_seconds", "type": "number", "label": {"ja": "止まる時間（最長）", "en": "Rests at most"}, "unit": "s", "when": "rest_seconds", "min": 0.5, "max": 60.0, "initial": 5.0}]},
         {"name": "respawn", "type": "group", "label": {"ja": "再出現", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "再出現までの時間", "en": "Delay"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
-      ]
+      ],
+      "route": {
+        "points": "route.points",
+        "loop": "route.at_end",
+        "loop_value": "loop",
+        "on": "patrol",
+        "radius": "spawn.brain.wander.radius_metres"
+      }
     },
     {
       "kind": "portal_shells",
@@ -587,6 +590,29 @@
         {"name": "after", "type": "list", "label": {"ja": "先に終える依頼", "en": "Quests to finish first"}, "of": {"type": "reference", "label": {"ja": "依頼", "en": "Quest"}, "list": "quests"}},
         {"name": "objectives", "type": "list", "label": {"ja": "必要な物", "en": "What it asks for"}, "min": 1, "unique": "id", "of": {"type": "group", "label": {"ja": "必要な物", "en": "Objective"}, "fields": [{"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64, "initial": "objective_1"}, {"name": "deliver", "type": "group", "label": {"ja": "渡す", "en": "Hand over"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "min": 1, "max": 4294967295, "initial": 1}]}]}},
         {"name": "reward", "type": "group", "label": {"ja": "報酬", "en": "Reward"}, "fields": [{"name": "items", "type": "list", "label": {"ja": "アイテム", "en": "Items"}, "min": 1, "of": {"type": "group", "label": {"ja": "アイテム", "en": "Item"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "アイテム", "en": "Item"}, "list": "items"}, {"name": "rounds", "type": "integer", "label": {"ja": "弾", "en": "Rounds"}, "when": "item.weapon.rules.magazine", "min": 0, "max": 4294967295, "initial": 0}, {"name": "count", "type": "integer", "label": {"ja": "個数", "en": "Count"}, "when": "item.stack", "min": 1, "max": 4294967295, "initial": 1}]}}]}
+      ]
+    },
+    {
+      "name": "brains",
+      "label": {
+        "ja": "行動",
+        "en": "Behaviours"
+      },
+      "page": false,
+      "files": {
+        "index": "brains/brains.json",
+        "member": "brains"
+      },
+      "id": "id",
+      "fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "think_seconds", "type": "raw", "label": {"ja": "考える間隔", "en": "Thinks every"}},
+        {"name": "sight", "type": "raw", "label": {"ja": "視覚", "en": "Sight"}, "optional": true},
+        {"name": "hearing", "type": "raw", "label": {"ja": "聴覚", "en": "Hearing"}},
+        {"name": "hearing_behaviour", "type": "raw", "label": {"ja": "聴覚の切り替え", "en": "Hearing is off without"}, "optional": true},
+        {"name": "behaviours", "type": "group", "label": {"ja": "切り替えられる行動", "en": "May be off"}, "optional": true, "fields": [{"name": "patrol", "type": "mark", "label": {"ja": "見回る", "en": "Patrol"}, "optional": true}, {"name": "investigate", "type": "mark", "label": {"ja": "音を聞きつける", "en": "Investigate sounds"}, "optional": true}, {"name": "search", "type": "mark", "label": {"ja": "見失ったら探す", "en": "Search after losing you"}, "optional": true}]},
+        {"name": "wander", "type": "group", "label": {"ja": "近くを歩き回る", "en": "Wander"}, "optional": true, "fields": [{"name": "radius_metres", "type": "number", "label": {"ja": "歩き回る範囲", "en": "Radius"}, "unit": "m", "min": 1.0, "max": 20.0, "initial": 5.0}, {"name": "least_metres", "type": "number", "label": {"ja": "一度に歩く最短の距離", "en": "Least way"}, "unit": "m", "above": 0.0, "initial": 2.0}, {"name": "way_metres", "type": "number", "label": {"ja": "出現地点からの道のり", "en": "Way from where it comes out"}, "unit": "m", "max": 40.0, "above": 0.0, "initial": 10.0}]},
+        {"name": "states", "type": "raw", "label": {"ja": "状態", "en": "States"}}
       ]
     },
     {

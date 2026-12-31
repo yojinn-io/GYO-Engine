@@ -11,6 +11,7 @@
 #include "object_fps_pvp/world/ContentCheck.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
 
+#include "engine/base/Sha256.hpp"
 #include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
 
@@ -18,6 +19,7 @@
 #include <filesystem>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -93,6 +95,34 @@ std::string Table(const std::string& id, const std::string& entry) {
     return R"({"version": 1, "id": ")" + id + R"(", "pools": [{"rolls": [1, 1], "entries": [{"weight": 1, )" + entry + "}]}]}";
 }
 constexpr const char* kLootIndex = "loot/loot.json";
+
+std::string Spirit(const std::uint32_t id, const std::string& more, const std::string& spawn = "hooded_spirit") {
+    return ObjectOf(id, "monsters", R"({"at": [5, 0, 4], "yaw": 0, "spawn": ")" + spawn + "\"" + more + "}");
+}
+// The spirit with the brain it is shipped with: the tests' own has none (data/content/README.md), and goes no route.
+void Minded(const ContentFolder& folder) {
+    folder.Write("spawns/hooded_spirit.json", R"({"version": 3, "id": "hooded_spirit", "character": "hooded_spirit", "brain": "stalker"})");
+}
+std::string Route(const std::vector<std::string>& points, const std::string& atEnd) {
+    std::string all;
+    for (const std::string& point : points) all += (all.empty() ? "" : ", ") + std::string(R"({"at": )") + point + "}";
+    return R"(, "route": {"points": [)" + all + R"(], "at_end": ")" + atEnd + "\"}";
+}
+
+// The arena's surface as two rooms no way leads between: x 0.5 to 8 and 9 to 19.5.
+void TwoRooms(const ContentFolder& folder) {
+    const std::string tile = R"({"schema": "gyo.nav_tile", "version": 3, "at": [0, 0],
+        "vertices": [[4, 0, 4], [64, 0, 4], [64, 0, 156], [4, 0, 156], [72, 0, 4], [156, 0, 4], [156, 0, 156], [72, 0, 156]],
+        "polygons": [[0, 1, 2, 3], [4, 5, 6, 7]], "floors": [[0, 1, 2, 3], [4, 5, 6, 7]], "polygon_floors": [[0], [1]], "seams": []})";
+    const std::string none(64, '0');
+    const std::string directory = "maps/pvp_arena/nav/medium/";
+    std::filesystem::create_directories(folder.root / directory);
+    folder.Write(directory + "tile.json", tile);
+    folder.Write(directory + "nav.json", R"({"schema": "gyo.nav_mesh", "version": 3, "map_sha256": ")" + none + R"(", "settings_sha256": ")" + none +
+                                             R"(", "build_version": "test", "body": {"name": "medium", "radius": 0.5, "height": 2.0625, "max_step": 0.5},
+        "unit": {"horizontal": 0.125, "vertical": 0.0625}, "tiles": [{"at": [0, 0], "file": "tile.json", "sha256": ")" +
+                                             GYO::Engine::Base::Sha256(std::as_bytes(std::span(tile))) + R"(", "method": "test"}]})");
+}
 
 } // namespace
 
@@ -237,7 +267,7 @@ TEST_CASE("world: check: the shipped files are right, the merchants, the quests 
     const Checked content;
     Paths all;
     std::vector<PW::ReplacedFile> given;
-    for (const char* kind : {"weapons", "effects", "items", "loot", "merchants", "quests", "spawns", "audio", "controls"}) {
+    for (const char* kind : {"weapons", "effects", "items", "loot", "merchants", "quests", "brains", "spawns", "audio", "controls"}) {
         for (const auto& file : std::filesystem::recursive_directory_iterator(content.folder.root / kind)) {
             const std::string name = file.path().filename().string();
             if (name != "weapon.json" && name != "item.json" && name != "merchant.json" && name != "quest.json" && file.path().parent_path().filename() != kind) continue;
@@ -454,7 +484,7 @@ TEST_CASE("world: check: a monster's spawn that is wrong says in words what to c
         "corpse_name": {"line": "character.walker.corpse_name", "text": "walker"})"), hits);
     content.folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "post", "walker"]})");
     const auto brain = [](const std::string& id, const std::string& action, const std::string& more = "") {
-        return R"({"version": 3, "id": ")" + id + R"(", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [{"name": "only", "do": )" + action + more + "}]}";
+        return R"({"version": 4, "id": ")" + id + R"(", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [{"name": "only", "do": )" + action + more + "}]}";
     };
     content.folder.Write("brains/goes.json", brain("goes", R"({"action": "go", "to": "home"})"));
     content.folder.Write("brains/bites.json", brain("bites", R"({"action": "attack", "attack": "bite"})"));
@@ -758,6 +788,115 @@ TEST_CASE("world: check: a quest's line id with another text is said of the ques
     CHECK_MESSAGE(PW::LoadGameContent(quests.content.folder.root.string(), error).has_value(), "[pvp-check-data] a World without quests: " << error);
 }
 
+TEST_CASE("world: check: what a monster has not, a longest rest under the shortest and a route out of its area are said at their members") {
+    const Checked content;
+    Minded(content.folder);
+    const auto said = [&](const std::string& objects) { return Joined(Problems(content.Read({{kScene, SceneOf(objects)}}))); };
+    const std::string scene(kScene);
+    // The boss, in the area its bar asks for; what is off it need not have.
+    const std::string area = ObjectOf(1101, "areas", R"({"at": [5, 0, 4], "yaw": 0, "size": [8, 4, 8]})");
+    const auto boss = [&](const std::string& more) { return said(Spirit(701, more, "inn_keeper") + ", " + area); };
+    CHECK_MESSAGE(boss(R"(, "patrol": false, "investigate": false, "search": false)").empty(), "[mp2-has-not] off");
+    for (const std::string name : {"patrol", "investigate", "search"}) {
+        CHECK_MESSAGE(boss(", \"" + name + "\": true") == scene + " 701 " + name + "; ", "[mp2-has-not] " << name);
+    }
+    CHECK_MESSAGE(boss(Route({"[5, 0, 5]"}, "back")) == scene + " 701 route; ", "[mp2-has-not] a route");
+    const auto words = content.Read({{kScene, SceneOf(Spirit(701, R"(, "patrol": true)", "inn_keeper"))}});
+    REQUIRE((!words.problems.empty() && words.problems[0].what.message));
+    CHECK_MESSAGE(words.problems[0].what.message->ja == "この行動には「見回る」がありません", "[mp2-has-not] " << words.problems[0].what.message->ja);
+
+    const std::string rests = R"(, "route": {"points": [{"at": [5, 0, 5]}], "at_end": "back", "rest_seconds": 3, "rest_to_seconds": 2})";
+    CHECK_MESSAGE(said(Spirit(701, rests)) == scene + " 701 route.rest_to_seconds; ", "[mp2-route] " << said(Spirit(701, rests)));
+
+    // On or off, the third point is out of the area (z to 8); without the area there is nothing to be out of.
+    for (const std::string off : {"", R"(, "patrol": false)"}) {
+        const std::string out = Spirit(701, off + Route({"[5, 0, 5]", "[5, 0, 8]", "[5, 0, 9]"}, "back"));
+        CHECK_MESSAGE(said(out + ", " + area) == scene + " 701 route.points[2].at; ", "[mp2-area] " << said(out + ", " + area));
+        CHECK_MESSAGE(said(out).empty(), "[mp2-area] " << said(out));
+    }
+}
+
+TEST_CASE("world: check: a stretch of a route that cannot be walked is a warning at the point it goes to, and the content is read all the same") {
+    const Checked content;
+    Minded(content.folder);
+    TwoRooms(content.folder);
+    const std::string here = "[5, 0, 8]", there = "[12, 0, 8]", beside = "[12, 0, 12]";
+    const auto warned = [&](const std::string& objects) {
+        PW::ContentRead read = content.Read({{kScene, SceneOf(objects)}});
+        CHECK_MESSAGE((read.content.has_value() && read.problems.empty()), "[mp2-warning] it is read: " << Joined(Problems(read)));
+        read.problems = std::move(read.warnings);
+        return read.problems;
+    };
+    const auto at = [&](const std::string& more) {
+        std::string members;
+        for (const PW::ContentProblem& one : warned(Spirit(701, more))) {
+            CHECK_MESSAGE((one.path == kScene && one.what.object == 701 && one.what.message), "[mp2-warning] of the point");
+            members += one.what.member + "; ";
+        }
+        return members;
+    };
+    CHECK_MESSAGE(at("").empty(), "[mp2-warning] no route");
+    CHECK_MESSAGE(at(Route({here}, "loop")).empty(), "[mp2-warning] one it can walk");
+    CHECK_MESSAGE(at(Route({here, there, beside}, "back")) == "route.points[1].at; ", "[mp2-warning] into the next room");
+    CHECK_MESSAGE(at(Route({there, here}, "back")) == "route.points[0].at; route.points[1].at; ", "[mp2-warning] there and back: two");
+    CHECK_MESSAGE(at(Route({there, beside}, "loop")) == "route.points[0].at; route.at_end; ", "[mp2-warning] and home from there");
+    CHECK_MESSAGE(at(Route({"[5, 5, 8]", here}, "back")) == "route.points[0].at; route.points[1].at; ", "[mp2-warning] to and from where nobody can stand");
+    CHECK_MESSAGE(at(R"(, "patrol": false)" + Route({there}, "back")) == "route.points[0].at; ", "[mp2-warning] off");
+    const auto words = warned(Spirit(701, Route({here, there}, "back")));
+    REQUIRE(words.size() == 1U);
+    CHECK_MESSAGE(words[0].what.message->ja == "地点 1 から 2 へは歩いて行けません", "[mp2-warning] " << words[0].what.message->ja);
+    CHECK_MESSAGE(warned(Spirit(701, Route({there}, "back")) + ", " + Spirit(702, Route({there}, "back"))).size() == 2U, "[mp2-warning] each point's");
+
+    // Two maps of the scene: once. The second's own scene is looked at too.
+    const std::string map = "maps/pvp_arena.json", arena = ContentFolder::ReadText(content.folder.root / map);
+    std::string other = content.With(map, "\"pvp_training_v1\"", "\"other_arena\"").text;
+    content.folder.Arenas({{"pvp_arena.json", arena}, {"other.json", other}});
+    CHECK_MESSAGE(at(Route({there}, "back")) == "route.points[0].at; ", "[mp2-warning] for two maps once");
+    other.replace(other.find(kScene), std::string(kScene).size(), "scenes/other.json");
+    content.folder.Arenas({{"pvp_arena.json", arena}, {"other.json", other}});
+    const auto second = content.Read({{kScene, SceneOf("")}, {"scenes/other.json", SceneOf(Spirit(701, Route({there}, "back")))}}).warnings;
+    CHECK_MESSAGE((second.size() == 1U && second[0].path == "scenes/other.json"), "[mp2-warning] the second map's: " << second.size());
+}
+
+TEST_CASE("world: check: a map without a surface is said once, of no object, when a monster patrols it") {
+    const Checked content;
+    Minded(content.folder);
+    std::string arena = ContentFolder::ReadText(content.folder.root / "maps" / "pvp_arena.json");
+    const std::size_t nav = arena.find("\"nav\":");
+    REQUIRE(nav != std::string::npos);
+    content.folder.Write("maps/pvp_arena.json", arena.erase(nav, arena.find('\n', nav) - nav));
+    const auto warnings = [&](const std::string& objects) {
+        const PW::ContentRead read = content.Read({{kScene, SceneOf(objects)}});
+        CHECK_MESSAGE(read.content.has_value(), "[mp2-no-surface] it is read: " << Joined(Problems(read)));
+        return read.warnings;
+    };
+    const auto said = warnings(Spirit(701, "") + ", " + Spirit(702, Route({"[5, 0, 8]"}, "back")));
+    REQUIRE_MESSAGE(said.size() == 1U, "[mp2-no-surface] " << said.size());
+    CHECK_MESSAGE((said[0].path == kScene && !said[0].what.object && said[0].what.member.empty() && said[0].what.message), "[mp2-no-surface]");
+    CHECK_MESSAGE(warnings(Spirit(701, R"(, "patrol": false)")).empty(), "[mp2-no-surface] none patrols");
+    content.folder.Write("brains/stalker.json", R"({"version": 4, "id": "stalker", "think_seconds": 0.1, "hearing": 0,
+        "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "states": [{"name": "calm", "do": {"action": "stand"}}]})");
+    CHECK_MESSAGE(warnings(Spirit(701, "")).empty(), "[mp2-no-surface] its brain has no patrol");
+}
+
+TEST_CASE("world: check: of one without legs, whatever its brain says it has, no route is asked after") {
+    const Checked content;
+    Minded(content.folder);
+    // The route below leads into the next room.
+    TwoRooms(content.folder);
+    const std::string kind = "characters/hooded_spirit/character.json", text = ContentFolder::ReadText(content.folder.root / kind);
+    const std::size_t legs = text.find("\"movement\":");
+    REQUIRE(legs != std::string::npos);
+    content.folder.Write(kind, std::string(text).erase(legs, text.find('\n', legs) - legs));
+    content.folder.Write("brains/stalker.json", R"({"version": 4, "id": "stalker", "think_seconds": 0.1, "hearing": 0, "behaviours": {"patrol": true},
+        "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "states": [
+        {"name": "calm", "do": {"action": "stand"}, "to": [{"state": "still", "when": [{"is": "has", "behaviour": "patrol"}]}, {"state": "still", "when": [{"is": "hurt"}]}]},
+        {"name": "still", "do": {"action": "stand"}}]})");
+    const PW::ContentRead read = content.Read({{kScene, SceneOf(Spirit(701, "") + ", " + Spirit(702, Route({"[12, 0, 8]"}, "back")))}});
+    CHECK_MESSAGE(read.content.has_value(), "[mp2-no-legs] it is read: " << Joined(Problems(read)));
+    CHECK_MESSAGE(read.warnings.empty(), "[mp2-no-legs]");
+}
+
 TEST_CASE("world: check: a scene that is no scene file was checked; behind another file that does not read it was not") {
     const Checked content;
     const PW::ContentRead broken = content.Read({{kScene, "{"}});
@@ -846,6 +985,36 @@ TEST_CASE("world: check: the contract's requests are read as it says, and an ans
     read.checked.clear();
     read.problems = {{.path = "loot/loot.json", .what = {.object = {}, .member = {}, .message = {}, .detail = "tables is not an array"}, .error = {}}};
     same(read, "check_answer_not_checked.json");
+    read.checked = {scene};
+    read.problems.clear();
+    read.warnings = {{.path = scene,
+                      .what = {.object = 703,
+                               .member = "route.points[1].at",
+                               .message = PW::Words{"地点 1 から 2 へは歩いて行けません", "It cannot walk from point 1 to 2"},
+                               .detail = "route.points[1].at cannot be walked to from the stop before it"},
+                      .error = {}}};
+    same(read, "check_answer_warnings.json");
+}
+
+// D5: what the level editor writes of a monster point, each with every member it can have there (routes.json).
+TEST_CASE("world: check: every monster point the contract says the editor writes is read") {
+    const Checked content;
+    Minded(content.folder);
+    const auto examples = Json::Parse(ContentFolder::ReadText(std::filesystem::path(PVP_EDITOR_CONTRACT) / "routes.json"));
+    REQUIRE(examples.has_value());
+    std::size_t tried = 0;
+    const auto listed = examples.value().Root().AsObject().value().Find("cases")->AsArray();
+    for (const auto item : listed.value()) {
+        const auto one = item.AsObject().value();
+        std::string object;
+        Json::Writer writer(object);
+        Json::WriteValue(writer, *one.Find("object"));
+        REQUIRE(writer.Finish().has_value());
+        const PW::ContentRead read = content.Read({{kScene, SceneOf(object)}});
+        CHECK_MESSAGE((read.content.has_value() && read.problems.empty()), "[mp2-editor] " << one.Find("name")->AsString().value() << ": " << Joined(Problems(read)));
+        ++tried;
+    }
+    CHECK(tried >= 8);
 }
 
 TEST_CASE("world: check: each answer the data contract gives as one that reads is written as it says") {
