@@ -1,5 +1,7 @@
-// Ported from Bevy (bevy_post_process/src/bloom/bloom.wesl; 6a911653f), modified. MIT License:
-// licenses/Bevy-LICENSE-MIT.txt.
+// Ported from Bevy (bevy_post_process/src/bloom/bloom.wesl; 6a911653f), modified. Bevy publishes it under the MIT License
+// (licenses/Bevy-LICENSE-MIT.txt), but its comment says the first downsample matches LearnOpenGL's article
+// (learnopengl.com/Guest-Articles/2022/Phys.-Based-Bloom). That site's general terms put its code under CC BY-NC 4.0;
+// whether they apply here is not confirmed. SampleInput13Tap and KarisAverage are to be replaced by our own.
 // The bloom's downsample, fragment stage (render-pipeline D declaration 1.3 point 2; ShaderAbi.hpp's kBloomDownsample*):
 // Bevy's downsample_first and downsample (bevy_post_process/src/bloom/bloom.wesl at 6a911653f, :48-170), FIRST_DOWNSAMPLE
 // and USE_THRESHOLD read from the parameters. One way for the 13 taps: Bevy's UNIFORM_SCALE path takes them at constant

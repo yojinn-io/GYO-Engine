@@ -18,6 +18,9 @@ SamplerState normalsSampler : register(s1, space0);
 
 // The index of a cell of a 64 x 64 Hilbert curve (Bevy's hilbert_index, bevy_pbr/src/ssao/mod.rs:777-801, whose table
 // it reads at the pixel as hilbert_index(y, x)).
+// Bevy has it from XeGTAO (Source/Rendering/Shaders/XeGTAO.h, published under the MIT License), and both name
+// www.shadertoy.com/view/3tB3z3 as its origin. The licence of that original is not confirmed; this function is to be
+// replaced by our own.
 uint HilbertIndex(uint x, uint y)
 {
     uint index = 0u;

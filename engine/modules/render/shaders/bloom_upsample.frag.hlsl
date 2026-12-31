@@ -1,5 +1,7 @@
-// Ported from Bevy (bevy_post_process/src/bloom/bloom.wesl; 6a911653f), modified. MIT License:
-// licenses/Bevy-LICENSE-MIT.txt.
+// Ported from Bevy (bevy_post_process/src/bloom/bloom.wesl; 6a911653f), modified. Bevy publishes it under the MIT License
+// (licenses/Bevy-LICENSE-MIT.txt) and credits the tent to Call of Duty's slides, but its samples are named and ordered as
+// in LearnOpenGL's article (learnopengl.com/Guest-Articles/2022/Phys.-Based-Bloom). That site's general terms put its
+// code under CC BY-NC 4.0; whether they apply here is not confirmed. SampleInput3x3Tent is to be replaced by our own.
 // The bloom's upsample, fragment stage (render-pipeline D declaration 1.3 point 2; ShaderAbi.hpp's kBloomUpsample*):
 // Bevy's upsample (bevy_post_process/src/bloom/bloom.wesl at 6a911653f, :142-160, :187-190), its 3x3 tent times the blend
 // factor and the alpha its parameters give, for the Premultiplied blend: colour = tent * c + dst * (1 - alpha), which is
