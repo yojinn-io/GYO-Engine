@@ -463,8 +463,9 @@ void EditorWindow::AskNewMap(const level::NewMapRequest& asked) {
 void EditorWindow::WriteChange(const Background<level::MapPlan>::Clock::time_point now) {
     if (!changing_) return;
     if (auto plan = changing_->work.Poll(now)) changing_->plan.emplace(std::move(*plan));
-    // As when the game's files are read again, which follows.
-    if (!changing_->plan || Saving() || leaving_ || (map_ && map_->IsBusy()) || (data_ && data_->Document().IsDragged())) return;
+    // As when the game's files are read again, which follows; not when another map is about to open, which drops this.
+    const bool goesOn = wanted_ && !wanted_->byItself;
+    if (!changing_->plan || goesOn || Saving() || leaving_ || (map_ && map_->IsBusy()) || (data_ && data_->Document().IsDragged())) return;
     const Changing ended = *std::exchange(changing_, std::nullopt);
     const auto failed = [&](const char* const word, const Error& error) { newMap_.Refused({{.message = Phrase{word, {}}, .detail = Base::Describe(error)}}); };
     if (!*ended.plan) return failed("maps.failed", ended.plan->error());

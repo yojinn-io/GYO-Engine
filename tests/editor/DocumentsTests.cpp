@@ -579,6 +579,20 @@ TEST_CASE("an index that a save puts in another order is still the editor's own"
     }
 }
 
+TEST_CASE("a file that the editor wrote by another way than a save is read again, and no step leads back") {
+    const DataGame project("documents-written");
+    Session session = project.Open();
+    Documents& open = session.documents;
+    REQUIRE(Copied(session, "loot_tables", "crate", "inn") == kInn);
+    REQUIRE(open.Undo(kLoot));
+    project.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json"]})");
+    open.Follow(Need(OpenProject(Utf8(project.example.root))), Said{kLoot});
+    CHECK(Tables(open) == Said{"kit"});
+    CHECK_FALSE(open.CanRedo(kLoot));
+    REQUIRE(Copied(session, "loot_tables", "kit", "shed") == "loot/shed.json");
+    CHECK(Save(session).at(kLoot).state == SaveState::Saved);
+}
+
 TEST_CASE("a file that changed outside is not written over; a draft made from what it was is set aside when it opens again") {
     const DataGame project("documents-outside");
     Session session = project.Open();

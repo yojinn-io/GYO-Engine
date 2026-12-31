@@ -7134,6 +7134,30 @@ TEST_CASE("a new map opens once it is made, and is worked on as the others; what
     CHECK(Says("マップ  inn"));
 }
 
+TEST_CASE("no map is made while a list it goes into has changes that are not saved: one is asked to save them first") {
+    const auto root = MakeTownWithData("window-new-map-unsaved");
+    AddNewMap(root);
+    const fs::path file = DescriptionPath(ProjectFolder(root));
+    std::string description = ReadFile(file);
+    for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
+             {R"("trips/trips.json", "member": "trips")", R"("loot/loot.json", "member": "tables")"}, {"trips/{id}.json", "loot/{id}.json"}}) {
+        description.replace(description.find(from), from.size(), to);
+    }
+    WriteFile(file, description);
+    BuildGame(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Window().Show(app::EditorWindow::Part::Data);
+    CopyCrate(user, "barn");
+    user.Window().Show(app::EditorWindow::Part::Maps);
+    user.Settle();
+    AskNewMap(user, "inn");
+    user.Settle();
+    CHECK(Says("先に保存してください"));
+    CHECK(Says("loot/loot.json"));
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "maps/inn.json"));
+}
+
 TEST_CASE("no map is made when the game says no, a list changed meanwhile or another map was opened; why is said where it was asked") {
     const auto root = MakeTown("window-new-map-not");
     AddNewMap(root);
@@ -7146,9 +7170,18 @@ TEST_CASE("no map is made when the game says no, a list changed meanwhile or ano
     user.Until([] { return Says("too small"); });
     AnswerInn(GivenOf(root), "");
 
+    // The game keeps what it is asked before it waits: by then the lists have been read.
+    const auto timesAsked = [&] {
+        std::error_code none;
+        int times = 0;
+        for (const auto& one : fs::directory_iterator(GivenOf(root) / "asked_paths", none)) times += ReadFile(one.path()).find("maps/inn.json") != std::string::npos ? 1 : 0;
+        return times;
+    };
     const auto meanwhile = [&](const char* const why, const auto& happens) {
         WriteFile(WaitOf(root), "");
+        const int before = timesAsked();
         user.Activate({OpenPopup(), "###make"});
+        user.Until([&] { return timesAsked() > before; });
         happens();
         user.Settle();
         fs::remove(WaitOf(root));

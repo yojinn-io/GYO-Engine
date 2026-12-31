@@ -35,7 +35,7 @@ struct Town final {
     explicit Town(const std::string& name) : root(MakeTown(name)), content(ContentFolder(root)) { AddNewMap(root); }
 
     [[nodiscard]] Project Read() const { return Need(OpenProject(ProjectFolder(root))); }
-    [[nodiscard]] Workspace Kept() const { return {Utf8(root / "user"), "object_fps_pvp", Utf8(root), Utf8(content)}; }
+    [[nodiscard]] Workspace Kept() const { return {Utf8(root / "user"), "object_fps_pvp", Read().folder, Utf8(content)}; }
     [[nodiscard]] MapPlan Plan(const NewMapRequest& asked, const PendingSave::Ask& ask = Taken) const { return Need(PlanNewMap(Read(), Kept(), asked, ask)); }
     [[nodiscard]] std::vector<FileStep> Steps(const NewMapRequest& asked) const {
         const MapPlan plan = Plan(asked);
@@ -123,10 +123,24 @@ TEST_CASE("wherever opening one stops, the other maps are whole, and once more m
             CHECK(town.Text(kTrips) == whole.at(kTrips));
             CHECK(isDraftThere);
         } else {
+            CHECK(plan.change->done.word == (done > 0 ? "new_map.made_over" : "new_map.made"));
             CHECK(town.All() == whole);
             CHECK_FALSE(isDraftThere); // taken up, it would put what was there into this one
             CHECK(fs::exists(town.content / "_editor/removed_maps/inn/maps-src/inn/terrain.voxel_grid.json") == (done > 0));
         }
+    }
+
+    // So does making it over, when that stops.
+    for (std::size_t done = 0;; ++done) {
+        CAPTURE(done);
+        const Town town("new-map-stopped-twice");
+        const auto first = town.Steps(kInn);
+        REQUIRE(Do(std::span(first).first(count - 2)).has_value());
+        const auto second = town.Steps(again);
+        if (done + 1 == second.size()) break; // whole, as above
+        REQUIRE(Do(std::span(second).first(done)).has_value());
+        REQUIRE(Do(town.Steps(again)).has_value());
+        CHECK(town.All() == whole);
     }
 
     // A file that cannot be written stops it as well.

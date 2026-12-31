@@ -1,6 +1,7 @@
 #include "editor/level/MapCommands.hpp"
 
 #include "editor/foundation/GameProgram.hpp"
+#include "editor/foundation/Settings.hpp"
 #include "editor/level/Level.hpp"
 #include "editor/level/NewMap.hpp"
 
@@ -33,7 +34,10 @@ Reply Done(Maps& maps, Result<MapPlan> plan) {
     }
     const auto steps = StepsOf(*plan->change, *maps.project);
     if (!steps) return Base::Err(steps.error());
-    if (auto done = Do(*steps); !done) return Base::Err(std::move(done).error());
+    if (auto done = Do(*steps); !done) {
+        maps.refused.problems = {{.message = Phrase{"maps.stopped", {}}}};
+        return Base::Err(std::move(done).error());
+    }
     return Shell::Reply{AllWords().Text(plan->change->done, Language::English) + "\n", {}};
 }
 

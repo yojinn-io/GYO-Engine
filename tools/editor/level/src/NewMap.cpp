@@ -153,24 +153,25 @@ public:
         if (const auto drafts = DraftsOf(workspace_, ListsOfMaps(how_)); !drafts.empty()) return No({SaveFirst(drafts)});
         const auto sources = FilesUnder(project_.PathOf(source_));
         std::vector<const NewMap::File*> missing; // the lists that lack it, by their files
-        bool isListed = false; // in the first of them, which is the game's maps
-        std::size_t lists = 0;
+        bool isListed = false; // among the game's maps
         for (const NewMap::File& file : how_.files) {
             if (file.index.empty()) continue;
             if (auto read = See(file.index); !read) return Base::Err(std::move(read).error());
             auto list = ListWith(project_, file, PathOf(file));
             if (!list) return Base::Err(std::move(list).error());
-            if (lists++ == 0) isListed = list->names;
+            if (file.index == project_.description.maps) isListed = list->names;
             if (list->names) continue;
             missing.push_back(&file);
             change_.lists.push_back({file.index, std::move(list->with)});
         }
         const bool isBegun = !sources.empty();
         if (isListed && isBegun && !missing.empty()) {
+            std::vector<std::string> lists;
             for (const NewMap::File* const file : missing) {
                 if (auto written = Write(*file); !written) return Base::Err(std::move(written).error());
+                lists.push_back(file->index);
             }
-            change_.done = {"new_map.finished", {{"map", asked_.id}}};
+            change_.done = {"new_map.finished", {{"map", asked_.id}, {"files", Listed(lists)}}};
             return Asked(ask);
         }
         if (isBegun && !isListed) {
@@ -192,7 +193,7 @@ public:
         for (const NewMap::File& file : how_.files) {
             if (auto written = Write(file); !written) return Base::Err(std::move(written).error());
         }
-        change_.done = {"new_map.made", {{"map", asked_.id}}};
+        change_.done = {left_.empty() ? "new_map.made" : "new_map.made_over", {{"map", asked_.id}, {"folder", aside_}}};
         // The ground is none of the files the game is asked about; it was read back already.
         return Asked(ask, ofTerrain);
     }
@@ -228,7 +229,7 @@ private:
     }
 
     Result<void> SetAside(const std::vector<std::string>& sources) {
-        std::string to = workspace_.RemovedFolder() + "/" + asked_.id;
+        std::string& to = aside_ = workspace_.RemovedFolder() + "/" + asked_.id;
         for (int more = 2; !FilesUnder(to).empty(); ++more) to = workspace_.RemovedFolder() + "/" + asked_.id + "-" + std::to_string(more);
         const auto move = [&](const std::string& path) -> Result<void> {
             if (auto seen = See(path); !seen) return seen;
@@ -315,6 +316,7 @@ private:
     std::string source_; // the folders
     std::string baked_;
     std::set<std::string, std::less<>> left_; // content paths that are set aside
+    std::string aside_; // the folder they go to
     MapChange change_;
 };
 
