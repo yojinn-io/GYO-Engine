@@ -187,7 +187,8 @@ SceneKind DoorsKind() {
                      .turnedOff = {"closed", {"閉まった", "Shut"}},
                      .toggle = {"toggle", {"開け閉めする", "Open or shut"}},
                      .turnOn = {"open", {"開ける", "Open"}},
-                     .turnOff = {"close", {"閉める", "Shut"}}});
+                     .turnOff = {"close", {"閉める", "Shut"}},
+                     .starts = "open"});
     kind.build = [](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Component<DoorShape>({.name = "DoorShape"});
