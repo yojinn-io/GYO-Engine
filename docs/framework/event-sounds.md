@@ -1,3 +1,4 @@
+<!-- batch: old-framework -->
 # Event sounds (gyo.event_sounds)
 
 > **Legacy** (current-state record; `v8-arch-docs-legacy`, 2026-11-12). Design authority is [`docs/architecture/target/`](../architecture/target/README.md). This document takes only two kinds of updates: the current state of code that still exists, and Design Invariants that tests still guard. Existing code is bound by this document's Design Invariants; new code (from `engine/kernel` on) by target. The file is deleted together with the `framework/` code by the plugins migration batch.
