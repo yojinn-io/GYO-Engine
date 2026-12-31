@@ -24,7 +24,6 @@
 #include "object_fps_pvp/world/UseItems.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WalkableGround.hpp"
-#include "object_fps_pvp/world/WearItems.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
 #include "sim/Records.hpp"
 #include "world/ContentReading.hpp"
@@ -778,8 +777,7 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
                     timing.reloadEndTick = now + sim::TicksFor(magazine.reloadSeconds, step);
                 } else if (trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) {
                     if (rounds > 0) {
-                        // What is worn is a copy: only a change of the save changes its rounds.
-                        if (!rules->tables.entry.Wears()) --rounds;
+                        --rounds;
                         Fire(timing, combat, wielded->rules, now, step);
                     } else if (input.Pressed(kPressFire)) {
                         // The trigger pulled on an empty magazine: a click, once a press (held, an automatic does not
@@ -1504,18 +1502,6 @@ K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns
             continue;
         }
         state.pending[handIn->peer] = PendingHandIn{user, request, handIn->message.items};
-    }
-    return {};
-}
-
-// Match, Main/Update after SeatPlayers: the list a Client says its player wears (WearCarried), for the user of a connection
-// that controls a player; one of a connection that no longer does (a newer one of the user took over) is not taken.
-K::SystemResult TakeWornLists(K::MessageReader<N::FromPeer<WearCarried>> lists, K::Res<SeatedPlayers> seated, K::Res<O::WorldGeneration> generation,
-                              K::ResMut<WornLists> worn) {
-    // They wait, unread, with the connections SeatPlayers holds while the World generates.
-    if (generation->Generating()) return {};
-    for (const N::FromPeer<WearCarried>* list : lists.Read()) {
-        if (seated->byPeer.contains(list->peer)) worn->byUser[list->userId] = list->message.items;
     }
     return {};
 }
@@ -3249,14 +3235,6 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // so their authority numbers and wire ids stay.
     A::AuthorityEntry(setup).Component<PartHealth>("PartHealth", {.rollback = A::RollbackChoice::NoRollback});
     if (networked) N::NetEntry(setup).Replicate<PartHealth>("PartHealth", PartHealthCodec());
-    // What the players wear of the save (pvp-safehouse-body declaration 4.3), after all of the above: every authority number
-    // and wire id before it stays.
-    RegisterWearItems(setup);
-    if (networked) {
-        K::SystemOptions wear = FrameSystem("TakeWornLists", update, N::OnServer());
-        wear.mounts.front().after = {SeatPlayersSystem{}};
-        r.AddSystem<&TakeWornLists>(std::move(wear));
-    }
     // Which kind each character is, after every other registration, as the parts' own HP: written once, at its spawn, so
     // there is nothing to roll back.
     A::AuthorityEntry(setup).Component<CharacterKindId>("CharacterKindId", {.rollback = A::RollbackChoice::NoRollback});

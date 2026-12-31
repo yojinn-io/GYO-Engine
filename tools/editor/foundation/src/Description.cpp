@@ -442,6 +442,9 @@ private:
         auto label = Label(object, "label", where, true);
         if (!label) return Base::Err(std::move(label).error());
         kind.label = std::move(*label);
+        auto help = Label(object, "help", where, false);
+        if (!help) return Base::Err(std::move(help).error());
+        kind.help = std::move(*help);
         auto owner = Label(object, "owner", where, false);
         if (!owner) return Base::Err(std::move(owner).error());
         kind.owner = std::move(*owner);

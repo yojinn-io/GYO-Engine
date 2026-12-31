@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 合併前核准：移動後卡頓、VRAM 暴增——SDL 升到 3.4.22（`v8-arch-gyo2-move-stutter`）
 
 更新：2026-12-13。**狀態：修正、審查、使用者試玩、Linux 完整重跑都完成，交使用者核准。合併要使用者另外說「合併」。**

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # R0：帶過去清單（`v8-arch-rebuild`）
 
 更新：2026-11-14。Owner：架構（架構師會話）。**狀態：已核准（使用者 2026-11-14「1 到 9 照建議」）。使用者同時指示：master 不併進 gyo2，gyo2 做好後再搬到 master——第 7 節的 R0b-1 取消。v2 修訂後沒有再檢查。**

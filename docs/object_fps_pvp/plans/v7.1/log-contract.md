@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # log-contract：日誌 Data Contract v1 與 README 指名的紀錄（計畫，第 1 版）
 
 - 狀態：計畫第 1 版已核准（D142）。core 子批完成（第 11 節）；D143 之後 records 子批完成（第 12 節）。只記錄 L2 已跑（D144，第 14 節）；四平台 L1（run 39428630663）通過後結案。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：hook 的紀錄在 schedule 跑完時套用（`v8-arch-gyo2-hook-flush`）
 
 更新：2026-11-15（修訂 3）。Owner：架構（GYO2 重建會話開出的任務卡）。**狀態：草稿，待使用者核准。核准之前不改 `engine/` 與 `tests/`。**

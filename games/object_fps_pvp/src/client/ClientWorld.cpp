@@ -36,7 +36,6 @@
 #include "object_fps_pvp/client/HitMarks.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
-#include "object_fps_pvp/client/Stash.hpp"
 #include "client/Pages.hpp"
 #include "client/RemoteView.hpp"
 #include "client/RoomChoices.hpp"
@@ -53,7 +52,6 @@
 #include "client/SystemMounts.hpp"
 #include "client/TimeUpPage.hpp"
 #include "client/WorldReads.hpp"
-#include "client/WornSave.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
@@ -2122,8 +2120,8 @@ K::SystemResult LeaveSettings(K::Res<SettingsPage> settings, K::ResMut<GamePageR
 // ---- A merchant's pages (merchant declaration 4.1; canvases "talk" and "shop"): E at a merchant opens its talk, the
 // talk's 取引する its shop, whose 戻る goes back to the talk; さようなら and Esc go back to the game, which takes the pointer
 // (as 続ける). The world goes on meanwhile (a single player's too: only the pause holds the Solo World). Neither page goes
-// through the Match: opening one, and a merchant's giving, change no decision data (D5 A). The talk writes nothing; the
-// shop writes the save's carried list (GiveOffer: all of an offer or none; the stash is never touched).
+// through the Match: opening one changes no decision data (D5 A). The talk writes nothing; what the shop gives is asked of
+// the World (AskOffer: all of an offer or none; the stash is never touched).
 
 // The merchants (the game screen's content).
 struct MerchantShop final {
@@ -2217,15 +2215,6 @@ K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> 
     return {};
 }
 
-// What 受け取る says: where the offer went; the merchant's no_room when it does not fit (nothing written); why the save
-// was not read or written.
-std::string OfferText(const PW::GameRules& rules, const present::UiLines& lines, const Merchant& merchant, const MerchantOffer& offer,
-                      const Base::Result<GiveResult, SaveFailure>& given) {
-    if (!given) return SaveText(lines, given.error());
-    if (given->refused) return merchant.noRoom.text;
-    return GivenText(rules, lines, offer, *given);
-}
-
 // The offer asked into the World: what of the player's it goes to is judged on the last picture (where each item goes is
 // said once it is there), and not asked for when it does not fit.
 void AskOffer(const PW::GameRules& rules, const present::UiLines& lines, const Merchant& merchant, const MerchantOffer& offer, const ClientView& view,
@@ -2243,13 +2232,11 @@ void AskOffer(const PW::GameRules& rules, const present::UiLines& lines, const M
 }
 
 // Shop: a row clicked or focused (the arrows) picks its offer, ◀ / ▶ the first of another page, as in the lobby; 受け取る,
-// and Enter on a row, gives the picked one, all of it or none: where the player wears the save's items, to the save
-// (GiveOfferToSave); else to the player in the World (AskOffer), one at a time; 戻る goes back to the talk; Esc, and the own
-// player hurt, to the game.
-K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<GameOrigin> origin,
-                            K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::ResMut<OwnStash> own, K::ResMut<MerchantVisit> visit,
+// and Enter on a row, gives the picked one, all of it or none, to the player in the World (AskOffer), one at a time; 戻る
+// goes back to the talk; Esc, and the own player hurt, to the game.
+K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::ResMut<OwnStash> own, K::ResMut<MerchantVisit> visit,
                             K::Res<ClientControls> controls, K::Res<OwnHurt> hurt,
-                            K::ResMut<GamePageRequest> page, K::ResMut<WornSave> worn,
+                            K::ResMut<GamePageRequest> page,
                             K::Query<K::Write<Ui::UiBindings>, K::Read<Ui::UiRootState>> roots) {
     if (controls->escapePressed || hurt->now) {
         page->Request(GamePage::Playing);
@@ -2287,14 +2274,8 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
         if (id == "pvp.offer_prev" || id == "pvp.offer_next") {
             const std::size_t pages = PageCount(merchant->offers.size(), kOfferRows.size());
             v.picked = Turned(v.picked / kOfferRows.size(), pages, id == "pvp.offer_next") * kOfferRows.size();
-        } else if (take && !origin->wearsCarried) {
-            AskOffer(*rules, lines->lines, *merchant, merchant->offers[v.picked], *view, own.Get(), v);
         } else if (take) {
-            const MerchantOffer& offer = merchant->offers[v.picked];
-            const auto given = GiveOfferToSave(origin->savePath, *rules, offer);
-            if (!given) LogSaveFailure("a merchant's offer", given.error());
-            if (given && !given->refused) WearWritten(worn.Get(), given->carried);
-            v.result = OfferText(*rules, lines->lines, *merchant, offer, given);
+            AskOffer(*rules, lines->lines, *merchant, merchant->offers[v.picked], *view, own.Get(), v);
         } else {
             continue;
         }
@@ -2309,7 +2290,7 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
 }
 
 // ---- The stash page (safehouse phase 1 declaration section 4; inventory-i4-ui declaration 4.7): E at a stash chest
-// opens it; the page is the inventory's screen over the save (client/InventoryScreen.hpp).
+// opens it; the page is the inventory's screen with the stash beside it (client/InventoryScreen.hpp).
 
 // The client World's Systems that others order against.
 struct ShowOwnHitsSystem final {
@@ -2723,7 +2704,6 @@ void BuildSim(O::WorldSetup& setup) {
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     BuildItemRequests(setup);
-    BuildWornSends(setup);
     HandOverItemRequests(setup, *exchange);
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(SimControls{});
@@ -2736,7 +2716,6 @@ void BuildSim(O::WorldSetup& setup) {
         TakeItemOps(*exchange, world);
         TakeStashRequests(*exchange, world, true);
         WantInteractables(*exchange, world);
-        TakeWornSave(*exchange, world);
         const SimHandIn& now = *world.Resource<SimHandIn>();
         if (auto asked = exchange->TakeHandIn(now.askedSends)) {
             SimHandIn& handIn = *world.ResourceMut<SimHandIn>();
@@ -2771,7 +2750,6 @@ void BuildSolo(O::WorldSetup& setup, const ScreenChange& screen) {
     r.AddSystem<&WriteLocalInput>(std::move(write));
     BuildInteractionFocus(setup);
     BuildItemRequests(setup);
-    BuildWornSends(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     setup.Prepare([afterMulti = screen.afterMulti](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -2784,7 +2762,6 @@ void BuildSolo(O::WorldSetup& setup, const ScreenChange& screen) {
         TakeItemOps(*exchange, world);
         TakeStashRequests(*exchange, world, false);
         WantInteractables(*exchange, world);
-        TakeWornSave(*exchange, world);
         // The pause: virtual time stops (world_time's TimeControl), so do the steps.
         WT::TimeControl& time = *world.ResourceMut<WT::TimeControl>();
         const std::uint8_t paused = exchange->Paused() ? 1 : 0;
@@ -2979,7 +2956,6 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
     if (change.play) BuildPlayAnswer(setup, *change.play);
-    BuildWornSave(setup);
     BuildRoundPage(setup);
     BuildWaitingPage(setup);
     BuildTimeUpPage(setup);
@@ -2995,7 +2971,6 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     const std::uint64_t user = LocalUserOf(change, options);
     GameOrigin origin{.screen = change.screen, .room = change.room, .savePath = SavePath(dataDirectory), .takesCarried = tables.entry.Takes(),
                       .counts = PW::CountsInRecord(tables),
-                      .wearsCarried = tables.entry.Wears(),
                       .expedition = change.expedition, .connect = change.connect, .game = options.content->game,
                       .handIn = start->config.handIn, .user = user, .gateway = start->gateway.ToString(),
                       .holdSeconds = tables.seat.holdSeconds, .staysTogether = tables.afterExtract.Waits(), .reconnect = start->config.reconnect, .resume = change.resume,
@@ -3175,7 +3150,6 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         const RemoteView& remote = *world.Resource<RemoteView>();
         exchange->AddControls(step, remote.shownBefore);
         exchange->AskItemOps(TakeInventoryOps(world));
-        AskWornSave(*exchange, world);
         // Single player's pause: the Solo World stops on the pause page and the settings opened from it (a Match does not wait; the loading neither:
         // the start waits for the player's readiness in the steps). Once what was asked for the stash is answered: a World that
         // stands still answers nothing, and the file could not be written (AskOwnSave).

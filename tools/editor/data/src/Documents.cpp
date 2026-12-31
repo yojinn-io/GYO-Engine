@@ -51,6 +51,14 @@ Documents Documents::Open(std::shared_ptr<const Project> project, Workspace work
     return opened;
 }
 
+void Documents::Follow(const Project& again) {
+    Project now = *project_; // its description stays: the documents are of its kinds
+    now.catalogs = again.catalogs;
+    now.lists = again.lists;
+    project_ = std::make_shared<const Project>(std::move(now));
+    ReadDisk();
+}
+
 void Documents::ReadDisk() {
     disk_ = Records::Read(project_);
     catalogs_ = CatalogsOf(*project_);

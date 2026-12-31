@@ -239,6 +239,7 @@ struct AssetSounds final {
 struct AssetKind final {
     std::string name;
     LocalText label;
+    LocalText help; // said of each of the kind; may be empty
     AssetHolds holds = AssetHolds::Model;
     LocalText owner; // what a set is called; empty: the kind has no sets
     AssetPlace place;

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # PvP v6 交接
 
 更新：2026-10-15。Owner：`object_fps_pvp`。**v6 完成**：第 01～04、06～14、16、17 批完成並合併（最後是 LAN 結果 PR [#66](https://github.com/yojinn-io/GYO-Engine/pull/66)，`ff25ab4`），第 05 批不執行；**2026-10-08 升格**（[穩定基線](STABLE_BASELINE.md)，2026-10-14 標缺陷版，D69 見 v7）。現行 wire 是 pv6。後續：v7 於 2026-10-15 升格（[v7 穩定基線](../v7/STABLE_BASELINE.md)），v7 也停在 pv6。

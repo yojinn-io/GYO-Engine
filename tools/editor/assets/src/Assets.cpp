@@ -79,7 +79,7 @@ std::string FileNameOf(const std::string_view path) {
 }
 
 std::string SizeOf(const PictureFacts& facts) {
-    return std::to_string(facts.width) + "×" + std::to_string(facts.height);
+    return std::to_string(facts.width) + " × " + std::to_string(facts.height);
 }
 
 } // namespace
@@ -345,7 +345,7 @@ Result<void> Assets::Replace(const Asset& asset, const Incoming& incoming, const
     return Do(std::move(step), {});
 }
 
-Result<void> Assets::Export(const Asset& asset, const std::string& file) const {
+Result<void> Assets::Export(const Asset& asset, const std::string& file, const bool isOver) const {
     const auto bytes = BytesOf(asset);
     if (!bytes) return Base::Err(bytes.error());
     const auto absolute = Os::Files::MakeAbsolute(file);
@@ -354,7 +354,7 @@ Result<void> Assets::Export(const Asset& asset, const std::string& file) const {
     for (const std::string& own : {project_->content, project_->folder}) {
         if (folder.starts_with(OneSpelling(own) + "/")) return Base::Err(Cannot("a copy does not go into the game's own folders", file));
     }
-    if (const auto isThere = Os::Files::Exists(file); !isThere || *isThere) return Base::Err(Cannot("there is a file already", file));
+    if (const auto isThere = Os::Files::Exists(file); !isThere || (*isThere && !isOver)) return Base::Err(Cannot("there is a file already", file));
     return WriteTextReplacing(file, *bytes);
 }
 

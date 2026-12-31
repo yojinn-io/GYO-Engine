@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # PvP v7.1 交接
 
 更新：2026-10-29。Owner：`object_fps_pvp`。**狀態：v7.1 已發布為 `object_fps_pvp` v1.2.0（2026-10-29，master `62fd7ebf`；[release](https://github.com/yojinn-io/GYO-Engine/releases/tag/object_fps_pvp-v1.2.0)）。剩下的是排在 v7.1 之後的後續工作（見「現況」與「未結事項」）。** 以下是 2026-10-21 的狀態行，保留作紀錄：**v7.1 成為穩定基線（master `5ee499a`、CI #541 通過；[STABLE_BASELINE](STABLE_BASELINE.md)，D157）。**

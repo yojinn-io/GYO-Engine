@@ -145,6 +145,7 @@
     {"word": "play.broke", "ja": "テストプレイが異常終了しました", "en": "The playtest ended unexpectedly"},
     {"word": "window.map", "ja": "マップ", "en": "Map"},
     {"word": "window.data", "ja": "データ", "en": "Data"},
+    {"word": "window.assets", "ja": "素材", "en": "Assets"},
     {"word": "window.back", "ja": "前に見ていた所へ戻る", "en": "Back to what was shown before"},
     {"word": "window.on", "ja": "次へ進む", "en": "Forward"},
     {"word": "window.open_other", "ja": "ほかのゲームを開く…", "en": "Open another game…"},

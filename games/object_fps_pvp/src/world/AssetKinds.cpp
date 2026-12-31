@@ -60,7 +60,7 @@ const std::vector<AssetKind>& AssetKinds() {
                            .markersMember = "animation_events_asset_id",
                            .soundsMember = "event_sounds_asset_id"}});
         all.push_back({.name = "sound", .label = {"音", "Sound"}, .holds = "sound", .place = {"audio/{file}", "object_fps_pvp.audio.{name}"}});
-        all.push_back({.name = "music", .label = {"BGM", "Music"}, .holds = "sound", .place = {"audio/{file}", "object_fps_pvp.bgm.{name}"}});
+        all.push_back({.name = "music", .label = {"BGM", "Music"}, .help = data::Words{"ゲームではまだ流れません", "The game does not play it yet"}, .holds = "sound", .place = {"audio/{file}", "object_fps_pvp.bgm.{name}"}});
         // What stands in a map and is only there: no person and no weapon (world/Props.hpp).
         all.push_back({.name = std::string(kPropModel), .label = {"小道具のモデル", "Prop model"}, .holds = "model",
                        .place = {"props/models/{file}", "object_fps_pvp.model.prop.{name}"},

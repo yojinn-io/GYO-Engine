@@ -44,6 +44,7 @@ struct AssetKind final {
 
     std::string name;
     data::Words label;
+    std::optional<data::Words> help{}; // said of each of the kind
     std::string holds; // "model", "clips", "sound"
     std::optional<data::Words> owner{};
     AssetPlace place;
