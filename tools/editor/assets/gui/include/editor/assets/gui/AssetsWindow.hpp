@@ -70,7 +70,6 @@ public:
 
     [[nodiscard]] const Problems& Wrong() const noexcept { return problems_; }
     [[nodiscard]] const std::string& Author() const noexcept { return author_; }
-    [[nodiscard]] const Assets& All() const noexcept { return assets_; }
 
 private:
     enum class Holds : std::uint8_t { Model = 1, Picture, Sound };
@@ -106,7 +105,6 @@ private:
     AssetsWindow(Assets assets, std::shared_ptr<const Project> project, Elsewhere elsewhere, std::string author);
 
     [[nodiscard]] static std::optional<Holds> HeldBy(const Asset& asset);
-    [[nodiscard]] std::optional<Asset> Shown() const;
     [[nodiscard]] Subject Read(const Asset& asset) const;
     void Look(const std::string& id);
     // What there is may be another by now.
@@ -121,7 +119,7 @@ private:
     void ShowRow();
     // What is wrong with a row, with its name beside the others'.
     [[nodiscard]] Problems WrongWith(const Importing& importing, std::size_t row) const;
-    void BeginReplace(const Asset& asset, const std::string& file);
+    void BeginReplace(const Asset& asset, std::string file); // of its own: it may be the one of before
     void ShowReplaced();
 
     void DrawImported(const editor::gui::Speech& speech);

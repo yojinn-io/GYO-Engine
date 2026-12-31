@@ -39,7 +39,6 @@ constexpr R::Color8 kPlayerColor{70, 105, 165, 255};
 constexpr R::Color8 kHeadColor{225, 185, 155, 255};
 constexpr R::Color8 kLineColor{255, 255, 255, 255};
 constexpr R::Color8 kMeasureColor{40, 52, 66, 255};
-constexpr R::Color8 kFrontColor{255, 138, 31, 255};
 
 Standing Block(const Math::Vec3 center, const Math::Vec3 size, const R::Color8 rgba) {
     Standing block{.model = Gui::CubeModel(), .image = Gui::Shades(), .color = rgba};
@@ -72,6 +71,10 @@ std::string Seconds(const double seconds) {
 } // namespace
 
 void Preview::Show(Subject now, const bool isSame) {
+    const auto before = Now().sound.View();
+    const auto after = now.sound.View();
+    // It goes on being heard.
+    if (isSame && !compares_ && now.sound && before.channels == after.channels && std::ranges::equal(before.samples, after.samples)) return;
     sides_[0] = {.subject = std::move(now)};
     sides_[1] = {};
     looksAtAll_ |= !isSame || compares_;
@@ -122,10 +125,6 @@ std::vector<Standing> Preview::OnStage() const {
     }
     const float high = box.maximum.y - box.minimum.y;
     all.push_back(Block({box.minimum.x - 0.15F, box.minimum.y + high / 2, 0}, {kLineWide, high, kLineWide}, kMeasureColor));
-    Standing front{.model = Gui::ArrowModel(), .image = Gui::Shades(), .color = kFrontColor};
-    front.at.translation = {0, 0.02F, box.maximum.z + 0.1F};
-    front.at.scale = {0.5F, 0.5F, 0.5F};
-    all.push_back(std::move(front));
     return all;
 }
 
@@ -188,10 +187,7 @@ void Preview::DrawChoices(const Gui::Speech& speech) {
     const auto toggle = [&](const char* word, const bool isOn, const bool isFirst) {
         const std::string text = speech(word);
         if (!isFirst) Gui::BesideIfRoom(text);
-        ImGui::PushStyleColor(ImGuiCol_Text, isOn ? color::kOrange : color::kMuted);
-        const bool pressed = ImGui::Button((text + "###" + word).c_str());
-        ImGui::PopStyleColor();
-        return pressed;
+        return Gui::ChoiceButton(text + "###" + word, isOn, color::kOrange);
     };
     if (Now().model) {
         if (player_ && toggle("asset.player", showsPlayer_, true)) {
@@ -246,7 +242,6 @@ void Preview::DrawMeasures(const Gui::Speech& speech, const Side& side, const Gu
     };
     const Math::Aabb& box = side.subject.model->bounds;
     plate({box.minimum.x - 0.15F, (box.minimum.y + box.maximum.y) / 2, 0}, Gui::Metres(box.maximum.y - box.minimum.y), color::kLabel);
-    plate({0, 0, box.maximum.z + 0.7F}, speech("asset.front"), color::kChosen);
     if (!showsPlayer_ || !player_) return;
     const Math::Vec3 foot = BesideOf(box, *player_);
     plate({foot.x, static_cast<float>(player_->height) + 0.05F, 0}, speech("asset.player_is", {{"height", Gui::Metres(player_->height)}}), color::kLabel);

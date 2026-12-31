@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <map>
+#include <ranges>
 
 namespace editor::assets::gui {
 namespace {
@@ -41,6 +42,16 @@ void DrawSaid(const Gui::Speech& speech, const Problems& problems) {
     for (const Problem& one : problems) Gui::ColoredWrapped(Gui::ColorOf(one.severity), one.Message(speech.words, speech.language));
 }
 
+Subject PictureIn(const std::string_view bytes) {
+    auto picture = ReadPicture(bytes);
+    return picture ? Subject{.picture = std::move(*picture)} : Subject{.unread = Base::Describe(picture.error())};
+}
+
+Subject SoundIn(const std::string_view bytes) {
+    auto sound = ReadSound(bytes);
+    return sound ? Subject{.sound = std::move(*sound)} : Subject{.unread = Base::Describe(sound.error())};
+}
+
 } // namespace
 
 std::optional<Credit> AssetsWindow::Maker::Written() const {
@@ -56,6 +67,7 @@ AssetsWindow::AssetsWindow(Assets assets, std::shared_ptr<const Project> project
     for (const Holds holds : {Holds::Model, Holds::Picture, Holds::Sound}) {
         const auto first = std::ranges::find(assets_.All(), std::optional(holds), &HeldBy);
         if (first == assets_.All().end()) continue;
+        holds_ = holds;
         Look(first->id);
         return;
     }
@@ -74,24 +86,13 @@ std::optional<AssetsWindow::Holds> AssetsWindow::HeldBy(const Asset& asset) {
     return asset.kind->holds == AssetHolds::Sound ? std::optional(Holds::Sound) : std::nullopt; // clips are not looked at here yet
 }
 
-std::optional<Asset> AssetsWindow::Shown() const {
-    auto shown = assets_.Find(shown_);
-    return shown ? std::optional(std::move(*shown)) : std::nullopt;
-}
-
 // ---- what is looked at
 
 Subject AssetsWindow::Read(const Asset& asset) const {
     const auto bytes = assets_.BytesOf(asset);
     if (!bytes) return {.unread = Base::Describe(bytes.error())};
-    if (HeldBy(asset) == Holds::Picture) {
-        auto picture = ReadPicture(*bytes);
-        return picture ? Subject{.picture = std::move(*picture)} : Subject{.unread = Base::Describe(picture.error())};
-    }
-    if (HeldBy(asset) == Holds::Sound) {
-        auto sound = ReadSound(*bytes);
-        return sound ? Subject{.sound = std::move(*sound)} : Subject{.unread = Base::Describe(sound.error())};
-    }
+    if (HeldBy(asset) == Holds::Picture) return PictureIn(*bytes);
+    if (HeldBy(asset) == Holds::Sound) return SoundIn(*bytes);
     auto model = ReadModel(*bytes, asset.path);
     if (!model) return {.unread = Base::Describe(model.error())};
     Subject subject;
@@ -114,7 +115,6 @@ void AssetsWindow::Look(const std::string& id) {
     models_.clear();
     uses_.clear();
     if (!asset) return preview_.Show({});
-    holds_ = HeldBy(*asset).value_or(holds_);
     preview_.Show(Read(*asset), isSame);
     uses_ = assets_.UsesOf(id, elsewhere_.open());
     if (!asset->isPicture) return;
@@ -140,6 +140,7 @@ void AssetsWindow::LookAgain() {
 Result<void> AssetsWindow::Follow(std::shared_ptr<const Project> project) {
     if (auto followed = assets_.Follow(project); !followed) return followed;
     project_ = std::move(project);
+    if (importing_ && std::ranges::find(project_->description.assets, importing_->kind, &AssetKind::name) == project_->description.assets.end()) importing_.reset();
     if (replacing_ || importing_) LookAgain();
     else Changed();
     return {};
@@ -161,6 +162,7 @@ bool AssetsWindow::GoTo(const std::string_view idOrPath) {
         notDone_.clear();
         filter_.clear();
         reveal_ = true;
+        holds_ = *HeldBy(*found);
         Look(std::string(found->id));
         return true;
     }
@@ -182,7 +184,7 @@ void AssetsWindow::Give(const Wish& wish, const std::string& file) {
     if (!asset) {
         notDone_ = Base::Describe(asset.error());
     } else if (wish.to == Wish::To::Export) {
-        Done(assets_.Export(*asset, file));
+        Done(assets_.Export(*asset, file, true)); // the system's window has asked about one that is there
     } else {
         BeginReplace(*asset, file);
     }
@@ -208,9 +210,7 @@ void AssetsWindow::LookAgainAt(Row& row) {
 
 void AssetsWindow::ShowRow() {
     const std::string& bytes = importing_->rows[importing_->shown].incoming.checked.bytes;
-    if (bytes.empty()) return preview_.Show({}); // what is wrong with it is said beside it
-    auto sound = ReadSound(bytes);
-    preview_.Show(sound ? Subject{.sound = std::move(*sound)} : Subject{.unread = Base::Describe(sound.error())});
+    preview_.Show(bytes.empty() ? Subject{} : SoundIn(bytes)); // what is wrong with it is said beside it
 }
 
 Problems AssetsWindow::WrongWith(const Importing& importing, const std::size_t row) const {
@@ -225,7 +225,7 @@ Problems AssetsWindow::WrongWith(const Importing& importing, const std::size_t r
     return wrong;
 }
 
-void AssetsWindow::BeginReplace(const Asset& asset, const std::string& file) {
+void AssetsWindow::BeginReplace(const Asset& asset, std::string file) {
     auto incoming = assets_.LookAt(asset, file);
     if (!incoming) {
         notDone_ = Base::Describe(incoming.error());
@@ -239,26 +239,24 @@ void AssetsWindow::BeginReplace(const Asset& asset, const std::string& file) {
     // From a model its picture is exchanged while the model is seen.
     const auto& on = preview_.Now().model;
     if (shown_ != asset.id && !(on && std::ranges::find(on->pictures, asset.path) != on->pictures.end())) Look(asset.id);
-    replacing_ = Replacing{project_, asset, file, std::move(*incoming), std::move(*same), true, {}};
-    replacing_->maker = {.who = assets_.CreditOf(asset.id) ? Maker::Who::AsBefore : Maker::Who::Mine, .mine = author_};
+    // Another file for it leaves what was filled in.
+    const bool isAgain = replacing_ && replacing_->asset.id == asset.id;
+    const Maker maker = isAgain ? replacing_->maker : Maker{.who = assets_.CreditOf(asset.id) ? Maker::Who::AsBefore : Maker::Who::Mine, .mine = author_};
+    replacing_ = Replacing{project_, asset, std::move(file), std::move(*incoming), std::move(*same), !isAgain || replacing_->alsoSame, maker};
     ShowReplaced();
 }
 
 void AssetsWindow::ShowReplaced() {
     const std::string& bytes = replacing_->incoming.checked.bytes;
     if (bytes.empty()) return preview_.Compare(std::nullopt);
-    if (!replacing_->asset.isPicture) {
-        auto sound = ReadSound(bytes);
-        return preview_.Compare(sound ? Subject{.sound = std::move(*sound)} : Subject{.unread = Base::Describe(sound.error())});
-    }
-    const auto picture = ReadPicture(bytes);
-    if (!picture) return preview_.Compare(Subject{.unread = Base::Describe(picture.error())});
-    if (!preview_.Now().model) return preview_.Compare(Subject{.picture = *picture});
+    if (!replacing_->asset.isPicture) return preview_.Compare(SoundIn(bytes));
+    const Subject picture = PictureIn(bytes);
+    if (!picture.picture || !preview_.Now().model) return preview_.Compare(picture);
     Subject after = preview_.Now();
     for (std::size_t at = 0; at < after.images.size(); ++at) {
         const std::string& path = after.model->pictures[at];
         const bool isSame = replacing_->alsoSame && std::ranges::find(replacing_->same, path, &Asset::path) != replacing_->same.end();
-        if (path == replacing_->asset.path || isSame) after.images[at] = *picture;
+        if (path == replacing_->asset.path || isSame) after.images[at] = picture.picture;
     }
     preview_.Compare(std::move(after));
 }
@@ -300,6 +298,7 @@ void AssetsWindow::DrawList(const Gui::Speech& speech) {
                 if (one->owner.empty()) continue;
                 ImGui::SameLine();
                 Gui::Colored(color::kMuted, Gui::Shortened(speech(one->kind->label), ImGui::GetContentRegionAvail().x));
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s", speech(one->kind->label).c_str(), one->path.c_str());
             }
             ImGui::TreePop();
         }
@@ -329,19 +328,17 @@ void AssetsWindow::DrawKinds(const Gui::Speech& speech) {
         if (!isAny) continue;
         const std::string text = speech(word);
         if (!std::exchange(isFirst, false)) Gui::BesideIfRoom(text);
-        ImGui::PushStyleColor(ImGuiCol_Text, holds_ == holds ? color::kOrange : color::kMuted);
-        if (ImGui::Button((text + "###" + word).c_str())) holds_ = holds;
-        ImGui::PopStyleColor();
+        if (Gui::ChoiceButton(text + "###" + word, holds_ == holds, color::kOrange)) holds_ = holds;
     }
 }
 
 void AssetsWindow::DrawImported(const Gui::Speech& speech) {
     Importing& importing = *importing_;
     Gui::Title(speech("asset.import"));
-    std::size_t good = 0;
+    std::vector<std::size_t> good;
     for (std::size_t at = 0; at < importing.rows.size(); ++at) {
         const Problems wrong = WrongWith(importing, at);
-        good += IsWrong(wrong) ? 0 : 1;
+        if (!IsWrong(wrong)) good.push_back(at);
         const bool pressed = ImGui::Selectable((Gui::Shortened(FileNameOf(importing.rows[at].file), ImGui::GetContentRegionAvail().x) + "###row" + Number(at)).c_str(), at == importing.shown);
         Gui::Colored(wrong.empty() ? color::kGreen : IsWrong(wrong) ? color::kError : color::kWarning,
                      speech(wrong.empty() ? "asset.row_good" : IsWrong(wrong) ? "asset.row_wrong" : "asset.row_warned"));
@@ -363,20 +360,27 @@ void AssetsWindow::DrawImported(const Gui::Speech& speech) {
     ImGui::Separator();
     DrawNotDone(speech);
     const auto credit = importing.maker.Written();
-    if (!credit) Gui::ColoredWrapped(color::kMuted, speech("asset.maker_needed"));
-    ImGui::BeginDisabled(good < importing.rows.size() || !credit);
-    const bool brings = ImGui::Button((speech("asset.import_now", {{"count", Number(importing.rows.size())}}) + "###import_now").c_str());
+    if (!credit && !good.empty()) Gui::ColoredWrapped(color::kMuted, speech("asset.maker_needed"));
+    ImGui::BeginDisabled(good.empty() || !credit);
+    const bool brings = ImGui::Button((speech("asset.import_now", {{"count", Number(good.size())}}) + "###import_now").c_str());
     ImGui::EndDisabled();
     Gui::BesideIfRoom(speech("asset.stop_it"));
     const bool stops = ImGui::Button((speech("asset.stop_it") + "###stop").c_str());
     if (brings) {
         std::vector<Incoming> all;
-        for (const Row& row : importing.rows) all.push_back(row.incoming);
+        for (const std::size_t at : good) all.push_back(importing.rows[at].incoming);
         const std::string first = all.front().id;
         if (!Done(assets_.Import(importing.kind, std::move(all), *credit))) return;
         if (importing.maker.who == Maker::Who::Mine) author_ = importing.maker.mine;
         problems_ = assets_.Check();
-        GoTo(first);
+        if (good.size() == importing.rows.size()) {
+            GoTo(first);
+            return;
+        }
+        // The others are still to be put right.
+        for (const std::size_t at : good | std::views::reverse) importing.rows.erase(importing.rows.begin() + static_cast<std::ptrdiff_t>(at));
+        importing.shown = 0;
+        ShowRow();
     } else if (stops) {
         importing_.reset();
         Changed();
@@ -417,6 +421,8 @@ void AssetsWindow::DrawReplacing(const Gui::Speech& speech, const ImVec2 low, co
     const bool replaces = ImGui::Button((speech("asset.replace_now") + "###replace_now").c_str());
     ImGui::EndDisabled();
     const std::string another = speech("asset.another_file");
+    Gui::BesideIfRoom(speech("asset.check_again"));
+    const bool checks = ImGui::Button((speech("asset.check_again") + "###check").c_str());
     Gui::BesideIfRoom(another);
     if (ImGui::Button((another + "###another").c_str())) wish_ = Wish{Wish::To::Replace, replacing.asset.id, replacing.asset.isPicture ? "png" : "wav", {}};
     Gui::BesideIfRoom(speech("asset.stop_it"));
@@ -429,6 +435,7 @@ void AssetsWindow::DrawReplacing(const Gui::Speech& speech, const ImVec2 low, co
         if (replacing.maker.who == Maker::Who::Mine) author_ = replacing.maker.mine;
     }
     if (replaces || stops) Changed();
+    else if (checks) Give({Wish::To::Replace, replacing.asset.id, {}, {}}, replacing.file);
 }
 
 void AssetsWindow::DrawMaker(const Gui::Speech& speech, Maker& maker, const bool canStay) const {
@@ -458,7 +465,7 @@ void AssetsWindow::DrawMaker(const Gui::Speech& speech, Maker& maker, const bool
 
 void AssetsWindow::DrawProperties(const Gui::Speech& speech, Pictures& pictures) {
     if (importing_) return DrawRow(speech);
-    const auto shown = Shown();
+    const auto shown = assets_.Find(shown_);
     if (shown) DrawAsset(speech, *shown, pictures);
     else DrawNotDone(speech);
 }
@@ -474,6 +481,10 @@ void AssetsWindow::DrawRow(const Gui::Speech& speech) {
     Row& row = importing.rows[importing.shown];
     Gui::Title(FileNameOf(row.file), ImGui::GetContentRegionAvail().x);
     DrawSaid(speech, WrongWith(importing, importing.shown));
+    if (ImGui::Button((speech("asset.check_again") + "###check").c_str())) {
+        LookAgainAt(row);
+        ShowRow();
+    }
     ImGui::Separator();
     Gui::Colored(color::kMuted, speech("asset.kind"));
     const auto kind = std::ranges::find(project_->description.assets, importing.kind, &AssetKind::name);
@@ -585,7 +596,9 @@ void AssetsWindow::DrawUses(const Gui::Speech& speech, const Asset& asset) {
     for (std::size_t at = 0; at < uses_.size(); ++at) {
         const std::string name = elsewhere_.nameOf(speech, uses_[at]);
         ImGui::PushID(static_cast<int>(at));
-        if (Gui::WrappedChoice(name.empty() ? uses_[at].path + (uses_[at].member.empty() ? "" : "  " + uses_[at].member) : name)) use_ = uses_[at];
+        // There is nowhere to go to for one that nobody has a name for.
+        if (name.empty()) Gui::ColoredWrapped(color::kMuted, uses_[at].path + (uses_[at].member.empty() ? "" : "  " + uses_[at].member));
+        else if (Gui::WrappedChoice(name)) use_ = uses_[at];
         ImGui::PopID();
     }
     if (!wanted.empty() && wanted != asset.id) GoTo(wanted);

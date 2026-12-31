@@ -78,6 +78,7 @@ public:
     [[nodiscard]] bool CanGoOn() const { return Next(kOn).has_value(); }
 
     [[nodiscard]] const Documents& Document() const noexcept { return session_.documents; }
+    void Follow(const Project& again) { session_.documents.Follow(again); }
     // The records as they are here, for the fields that name them; good until the next change.
     [[nodiscard]] editor::gui::Referred Referred() const;
     // Where all of it is kept.

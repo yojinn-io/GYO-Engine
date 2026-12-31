@@ -42,7 +42,6 @@ public:
         standing_ = std::move(standing);
         isNew_ = true;
     }
-    [[nodiscard]] const std::vector<Standing>& Shown() const noexcept { return standing_; }
 
 private:
     friend struct StageSystems;

@@ -99,6 +99,13 @@ void Title(const std::string_view text, const float width) {
     ImGui::PopFont();
 }
 
+bool ChoiceButton(const std::string& label, const bool isChosen, const ImU32 color) {
+    ImGui::PushStyleColor(ImGuiCol_Text, isChosen ? color : color::kMuted);
+    const bool pressed = ImGui::Button(label.c_str());
+    ImGui::PopStyleColor();
+    return pressed;
+}
+
 bool WrappedChoice(const std::string& text) {
     const float width = ImGui::GetContentRegionAvail().x;
     const ImVec2 at = ImGui::GetCursorPos();

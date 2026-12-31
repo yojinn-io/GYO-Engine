@@ -63,14 +63,14 @@ Result<ShownModel> ReadModel(const std::string_view bytes, const std::string& pa
     ShownModel shown;
     std::vector<Model::LocalTransform> local(model->nodes.size());
     Model::RestPose(model->nodes, local);
-    shown.pose.resize(model->nodes.size());
-    Model::ComputeModelSpace(model->nodes, local, shown.pose);
+    std::vector<Math::Matrix4> pose(model->nodes.size());
+    Model::ComputeModelSpace(model->nodes, local, pose);
     bool isFirst = true;
     std::set<std::uint32_t> bones;
     for (const Model::Mesh& mesh : model->meshes) {
         shown.triangles += mesh.indices.size() / 3;
         if (mesh.skin != Model::kNoSkin) bones.insert(model->skins[mesh.skin].joints.begin(), model->skins[mesh.skin].joints.end());
-        EachCorner(*model, shown.pose, mesh, [&](const Math::Vec3 at) {
+        EachCorner(*model, pose, mesh, [&](const Math::Vec3 at) {
             if (std::exchange(isFirst, false)) shown.bounds = {at, at};
             Math::Vec3& low = shown.bounds.minimum;
             Math::Vec3& high = shown.bounds.maximum;

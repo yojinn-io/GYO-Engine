@@ -1,14 +1,13 @@
 #include "EditorWindow.hpp"
 
 #include "audio_preview/PreviewPort.hpp"
+#include "editor/assets/Shown.hpp"
 #include "editor/data/SaveAll.hpp"
 #include "editor/foundation/Files.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 #include "editor/foundation/gui/Look.hpp"
 
-#include "engine/asset/LoadContext.hpp"
 #include "engine/audio/AudioFormat.hpp"
-#include "engine/audio/WavLoader.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/orchestration/Orchestration.hpp"
@@ -21,13 +20,11 @@
 #include <iterator>
 #include <chrono>
 #include <functional>
-#include <span>
 #include <utility>
 
 namespace editor::app {
 namespace {
 
-namespace Asset = GYO::Engine::Asset;
 namespace Audio = GYO::Engine::Audio;
 namespace Base = GYO::Engine::Base;
 namespace K = GYO::Kernel;
@@ -96,7 +93,6 @@ void EditorWindow::OpenGame(const std::string& folder) {
     const auto last = ReadLastView(*workspace_);
     chosenBuild_ = last ? last->build : std::nullopt;
     ReadData();
-    assets_.reset();
     ReadAssets();
     if (data_ && last && last->data) {
         data_->GoTo(*last->data);
@@ -164,6 +160,7 @@ void EditorWindow::CloseMap() {
     map_.reset();
     data_.reset();
     assets_.reset();
+    preview_.Stop(GYO::Engine::Time::Now());
     shown_ = Part::Maps;
     // What goes on is about what was open.
     save_.reset();
@@ -237,6 +234,7 @@ void EditorWindow::Show(const Part part) {
     if (part == shown_ || (part == Part::Data && !data_) || (part == Part::Assets && !assets_)) return;
     if (map_ && shown_ == Part::Maps) map_->LookAway();
     if (part == Part::Assets) assets_->LookAgain();
+    if (ShowsAssets()) preview_.Stop(GYO::Engine::Time::Now()); // nothing there would stop it
     shown_ = part;
 }
 
@@ -261,9 +259,8 @@ void EditorWindow::Listen(const data::gui::DataWindow::Sound& sound) {
     if (!path) return data_->NotHeard(sound.id);
     const auto file = ReadText(project_->PathOf(*path));
     if (!file) return data_->NotHeard(Base::Describe(file.error()));
-    Asset::LoadContext context(Asset::AssetId(sound.id), *path, Audio::WavLoader::kDefaultMaxBytes);
-    auto clip = Audio::WavLoader{}.Load(std::as_bytes(std::span(*file)), Audio::WavSettings{}, context);
-    if (!clip) return data_->NotHeard(*path + ": " + Audio::ToString(clip.error().code) + " " + clip.error().detail);
+    auto clip = assets::ReadSound(*file);
+    if (!clip) return data_->NotHeard(*path + ": " + Base::Describe(clip.error()));
     preview_.Play(std::move(*clip), std::min(static_cast<float>(sound.gain), Audio::kMaxGain), GYO::Engine::Time::Now());
     if (preview_.Problem()) data_->NotHeard(*preview_.Problem());
 }
@@ -311,6 +308,7 @@ void EditorWindow::LookOutside(const Watch::Clock::time_point now) {
     workspace_ = WorkspaceOf(*project_);
     CompareDescription();
     if (!data_ || data_->Document().IsUntouched()) ReadData();
+    else data_->Follow(*project_);
     ReadAssets();
     if (map_) map_->Follow(project_);
     else if (notOpened_) OpenMap(notOpened_->map);
@@ -413,6 +411,7 @@ void EditorWindow::Answer(const W::FileDialogResult& result) {
         ChooseBuild(OneSpelling(answer->path));
     } else if (assets_) {
         assets_->Give(*answer->purpose.wish, answer->path);
+        showsProperties_ = true; // who made it is asked there
         Show(Part::Assets);
     }
 }
@@ -795,9 +794,7 @@ void EditorWindow::DrawWorkspaces(const gui::Speech& speech) {
     }
     const auto workspace = [&](const char* word, const ImU32 color, const Part part) {
         if (part != Part::Maps) ImGui::SameLine();
-        ImGui::PushStyleColor(ImGuiCol_Text, shown_ == part ? color : color::kMuted);
-        if (ImGui::Button((speech(word) + "###" + word).c_str())) Show(part);
-        ImGui::PopStyleColor();
+        if (gui::ChoiceButton(speech(word) + "###" + word, shown_ == part, color)) Show(part);
     };
     workspace("window.map", color::kGreen, Part::Maps);
     if (data_) workspace("window.data", color::kBlue, Part::Data);

@@ -81,8 +81,8 @@ public:
     [[nodiscard]] Result<void> Import(std::string_view kind, std::vector<Incoming> incoming, const Credit& credit);
     // also: others that SameAs has, which are to stay the same. No credit: who made it stays as it is.
     [[nodiscard]] Result<void> Replace(const Asset& asset, const Incoming& incoming, const std::vector<Asset>& also = {}, const std::optional<Credit>& credit = {});
-    // A copy to a file that is not there yet, outside of the game's folders.
-    [[nodiscard]] Result<void> Export(const Asset& asset, const std::string& file) const;
+    // A copy to a file outside of the game's folders. isOver: in place of one that is there.
+    [[nodiscard]] Result<void> Export(const Asset& asset, const std::string& file, bool isOver = false) const;
     // Of a kind that takes new ones, and nothing uses it.
     [[nodiscard]] Result<void> Remove(const Asset& asset, std::span<const Candidate> open = {});
 

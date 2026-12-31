@@ -19,8 +19,7 @@ namespace editor::assets {
 
 struct ShownModel final {
     std::shared_ptr<const GYO::Engine::Model::ModelData> model;
-    std::vector<GYO::Engine::Math::Matrix4> pose; // of each node, as the file has it
-    GYO::Engine::Math::Aabb bounds{};             // of what is seen in that pose, in metres
+    GYO::Engine::Math::Aabb bounds{};             // of what is seen as the file has it, in metres
     std::size_t triangles = 0;
     std::size_t bones = 0; // that move something seen
     // The content path each material's picture is looked for at; empty: it has none.

@@ -6051,6 +6051,15 @@ struct OnAsset final {
         user.Window().Answer(result);
         user.Settle();
     }
+    // The game is read again, since its catalog has one more.
+    void ReadAgain() {
+        const std::string id = "example.note" + std::to_string(asked) + "_" + std::to_string(ImGui::GetFrameCount());
+        std::string catalog = At("asset_catalog.json");
+        const std::size_t first = catalog.find('[', catalog.find("\"assets\"")) + 1;
+        WriteFile(content / "asset_catalog.json", catalog.insert(first, R"({"id": ")" + id + R"(", "type": "text", "path": "notes/)" + id + "\"}, "));
+        user.Until([&] { return user.Window().Game()->PathOfId(id).has_value(); });
+        user.Settle();
+    }
     void Import(const std::string& name, const std::string& bytes) {
         Press({"list", "###import"});
         Press({"##Combo_00", "###noise"});
@@ -6092,7 +6101,7 @@ TEST_CASE("a game with kinds of assets has their workspace: a model stands besid
         on.Press({"view", "###asset.player"});
         CHECK(piecesDrawn == all - 2);
         on.Press({"view", "###asset.lines"});
-        CHECK(piecesDrawn == 3); // the model, its height and its front
+        CHECK(piecesDrawn == 2); // the model and its height
         // Another thing in the map's picture is not in this one, nor this one in the map's.
         on.user.Window().Show(app::EditorWindow::Part::Maps);
         on.user.Settle();
@@ -6176,6 +6185,13 @@ TEST_CASE("a sound is heard before and after it is exchanged, and whatever names
     on.Press({"view", "now", "###play"});
     CHECK(on.user.Hear() == kLoud);
     on.user.Enter({"replacing", "###asset.maker_name"}, "Mika");
+    // What was filled in stays, with the game read again, another file chosen, and the same one put right meanwhile.
+    on.ReadAgain();
+    on.Press({"replacing", "###another"});
+    on.Choose("bad.wav", "no sound");
+    CHECK(Says("WAV として読めません"));
+    WriteFile(on.outside / "bad.wav", WavOf(3 * kLoud));
+    on.Press({"replacing", "###check"});
     on.Press({"replacing", "###replace_now"});
     CHECK(on.At("audio/click.wav") == WavOf(3 * kLoud));
     CHECK(on.At(kSounds) == played);
@@ -6201,6 +6217,13 @@ TEST_CASE("sounds come in together, two of one name are said by both files, and 
     on.user.Enter({"properties", "###asset.maker_name"}, "Mika");
     on.Press({"list", "###import_now"});
     CHECK_FALSE(on.Has("audio/Growl.wav"));
+    // A good one goes in without them.
+    on.Press({"list", "###more"});
+    on.Choose("roar.wav", WavOf(kLoud));
+    on.Press({"list", "###import_now"});
+    CHECK(on.Has("audio/roar.wav"));
+    CHECK_FALSE(on.Has("audio/Growl.wav"));
+    on.Press({"list", "###row1"});
     on.user.Enter({"properties", "###name"}, "growl_far");
     on.user.Tap(KeyCode::Enter);
     on.user.Settle();
@@ -6223,15 +6246,69 @@ TEST_CASE("sounds come in together, two of one name are said by both files, and 
     on.user.Command(KeyCode::Z);
     on.user.Settle();
     CHECK(on.At("audio/Growl.wav") == WavOf(kLoud));
-    // A copy goes out, and never over a file.
+    // A copy goes out, over another file too: the system's window has asked.
     on.Go("example.audio.growl");
     on.Press({"properties", "###export"});
     on.Answer("copy.wav");
     CHECK(ReadFile(on.outside / "copy.wav") == WavOf(kLoud));
     on.Press({"properties", "###export"});
     on.Choose("there.wav", "mine");
-    CHECK(ReadFile(on.outside / "there.wav") == "mine");
-    CHECK(Says("できませんでした"));
+    CHECK(ReadFile(on.outside / "there.wav") == WavOf(kLoud));
+}
+
+TEST_CASE("a sound that was brought in can be chosen for a record that is changed and not saved, and is in use there") {
+    const auto root = MakeTownWithAssets("window-assets-to-data");
+    OnAsset on(root, "example.audio.click", true);
+    const auto change = [&](const std::string& member, const std::function<void(const Widget&)>& by) {
+        on.user.Window().Show(app::EditorWindow::Part::Data);
+        REQUIRE(DataOf(on.user).GoTo(kSounds));
+        on.user.Settle();
+        by({"page", kSounds, "door", member, "##value"});
+        on.user.Settle();
+    };
+    change("volume", [&](const Widget& volume) {
+        on.user.Enter(volume, "3");
+        on.user.Tap(KeyCode::Enter);
+    });
+    on.user.Window().Show(app::EditorWindow::Part::Assets);
+    on.user.Settle();
+    on.Import("growl.wav", WavOf(kLoud));
+    on.user.Enter({"properties", "###asset.maker_name"}, "Mika");
+    on.Press({"list", "###import_now"});
+    on.user.Until([&] { return on.user.Window().Game()->PathOfId("example.audio.growl").has_value(); });
+    on.user.Settle();
+    change("clip", [&](const Widget& clip) {
+        on.user.Activate(clip);
+        on.user.Activate({"##Combo_00", "###example.audio.growl"});
+    });
+    const std::string text = DataOf(on.user).Document().All().EntryAt(kSounds)->content->Text();
+    CHECK(text.find("example.audio.growl") != std::string::npos);
+    CHECK(text.find("\"volume\":3") != std::string::npos);
+    CHECK(on.At(kSounds).find("growl") == std::string::npos);
+    on.user.Window().Show(app::EditorWindow::Part::Assets);
+    on.user.Settle();
+    CHECK(Says("使っている所があるので削除できません"));
+
+    // It is heard on while the game is read again, and not once one looks at something else.
+    const Widget play{"view", "now", "###play"};
+    on.Press(play);
+    on.ReadAgain();
+    CHECK(on.user.Hear() == kLoud);
+    on.Press(play); // stops
+    on.Press(play);
+    on.user.Window().Show(app::EditorWindow::Part::Maps);
+    on.user.Settle();
+    CHECK(on.user.Hear() == 0);
+    // A kind that is no more takes what was to be brought in with it.
+    on.user.Window().Show(app::EditorWindow::Part::Assets);
+    on.Import("late.wav", WavOf(kLoud));
+    std::string description = ReadFile(DescriptionPath(ProjectFolder(root)));
+    const std::string name = "\"name\": \"noise\"";
+    REQUIRE(description.find(name) != std::string::npos);
+    WriteFile(DescriptionPath(ProjectFolder(root)), description.replace(description.find(name), name.size(), "\"name\": \"din\""));
+    on.user.Until([&] { return std::ranges::find(on.user.Window().Game()->description.assets, "din", &AssetKind::name) != on.user.Window().Game()->description.assets.end(); });
+    on.user.Settle();
+    CHECK_FALSE(Says("late.wav"));
 }
 
 TEST_CASE("a file that is there and not registered is a problem that leads to its registration") {
