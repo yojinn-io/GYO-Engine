@@ -1,8 +1,9 @@
 #pragma once
 
 // When a monster sounds (pvp-boss declaration 6.1): as an attack begins, as it strikes, as the part it exposes is covered
-// again, and as the monster is dead. Told at the moment its look is (MomentTold), so it is heard as it is seen. What sounds then
-// is the character's own (present::MonsterCues).
+// again, and as the monster is dead. Told at the moment its look is (MomentTold), so it is heard as it is seen. And of itself,
+// by its mood and as it walks (present/MonsterVoice.hpp), as it is shown. What sounds then is the character's own
+// (present::MonsterCues).
 
 #include "object_fps_pvp/character/CharacterDefinition.hpp"
 #include "object_fps_pvp/present/SoundCues.hpp"
@@ -48,8 +49,6 @@ struct MonsterSounds final {
     std::vector<PlacedSound> now;
 };
 
-// The clips they name.
-[[nodiscard]] std::vector<std::string> MonsterClips(const present::MonsterCues& cues);
 struct HearMonstersSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.HearMonsters";
 };

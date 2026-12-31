@@ -13,6 +13,7 @@
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/FixtureShape.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/OnOff.hpp"
@@ -139,13 +140,14 @@ struct InteractableSnapshot final {
     GYO::Engine::Physics3d::Pose pose;
 };
 // A monster as the Sim World has it (monster-body declaration 4.6): what it is, where it stands, what
-// it has left and the last attack it began.
+// it has left, the last attack it began and its mood.
 struct MonsterSnapshot final {
     K::EntityId id = 0;
     PW::CharacterKindId kind;
     PW::MonsterBody body;
     PW::MonsterHealth health;
     PW::MonsterAct act;
+    PW::MonsterMood mood;
     // Whether the own player is in the area it is of (world::Area; false: of none, or there is no own player).
     bool here = false;
 };

@@ -542,7 +542,7 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
         if (cue && !cue->clip.empty() && a.clips.count(cue->clip) == 0) a.clips[cue->clip] = requests->Load<AU::Clip>(A::AssetId(cue->clip));
     }
     for (const auto& [name, cues] : screen->presentation->monsterCues) {
-        for (const std::string& clip : MonsterClips(cues)) {
+        for (const std::string& clip : present::ClipsOf(cues)) {
             if (a.clips.count(clip) == 0) a.clips[clip] = requests->Load<AU::Clip>(A::AssetId(clip));
         }
     }
@@ -1431,7 +1431,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
             }
         };
         // Every player's steps.
-        const auto step = s.steps[id].Observe(body.feet, body.grounded != 0, body.crouched != 0, combat.lives, settings);
+        const auto step = s.steps[id].Observe(body.feet, body.grounded != 0, body.crouched != 0, combat.lives, settings.footsteps);
         if (step != present::FootstepTracker::Step::None) {
             sounded(step == present::FootstepTracker::Step::Footstep ? present::SoundCue::Footstep : present::SoundCue::Landing);
         }

@@ -36,6 +36,7 @@ struct MonsterSample final {
     PW::MonsterBody body;
     PW::MonsterHealth health;
     PW::MonsterAct act;
+    PW::MonsterMood mood;
 };
 
 template <typename Sample>

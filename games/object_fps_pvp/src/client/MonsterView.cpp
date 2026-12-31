@@ -41,13 +41,15 @@ std::vector<MonsterSnapshot> MonstersOf(K::World& world) {
         const PW::CharacterKindId* kind = world.Get<PW::CharacterKindId>(id);
         const PW::MonsterHealth* health = world.Get<PW::MonsterHealth>(id);
         if (kind == nullptr || health == nullptr) continue;
-        // One without a brain has none, and never attacks.
+        // One without a brain has neither: it never attacks, and is in no mood.
         const PW::MonsterAct* act = world.Get<PW::MonsterAct>(id);
+        const PW::MonsterMood* mood = world.Get<PW::MonsterMood>(id);
         const PW::MonsterBody& body = *world.Get<PW::MonsterBody>(id);
         // Of the area it stands in. The Match asks which its point is in: the same, but while one that walks is led or
         // pushed out of it (pvp-boss declaration 6.1).
         const bool here = ownArea != nullptr && ownArea->Holds(body.feet);
-        monsters.push_back(MonsterSnapshot{id, *kind, body, *health, act != nullptr ? *act : PW::MonsterAct{}, here});
+        monsters.push_back(MonsterSnapshot{id, *kind, body, *health, act != nullptr ? *act : PW::MonsterAct{},
+                                           mood != nullptr ? *mood : PW::MonsterMood{}, here});
     }
     std::sort(monsters.begin(), monsters.end(), [](const MonsterSnapshot& a, const MonsterSnapshot& b) { return a.id < b.id; });
     return monsters;
@@ -67,7 +69,7 @@ void ApplyMonsters(K::World& world, const WorldSnapshot& snapshot) {
         RemoteHistory<MonsterSample>& history = remote.monsters[monster.id];
         history.goneAt.reset();
         if (history.samples.empty() || history.samples.back().tick < at) {
-            history.samples.push_back(MonsterSample{at, monster.body, monster.health, monster.act});
+            history.samples.push_back(MonsterSample{at, monster.body, monster.health, monster.act, monster.mood});
         }
     }
     for (auto& [id, history] : remote.monsters) {
@@ -121,7 +123,8 @@ namespace {
 // Frame World: every monster's copy is its history at the timeline's tick.
 K::SystemResult InterpolateMonsters(K::ResMut<RemoteView> remote, K::Query<K::Write<PW::MonsterBody>> bodies,
                                     K::Query<K::Write<PW::MonsterHealth>> healths, K::Query<K::Write<PW::MonsterAct>> acts,
-                                    K::CommandsFor<K::Inserts<PW::MonsterBody, PW::MonsterHealth, PW::MonsterAct>, K::Removes<>> commands,
+                                    K::Query<K::Write<PW::MonsterMood>> moods,
+                                    K::CommandsFor<K::Inserts<PW::MonsterBody, PW::MonsterHealth, PW::MonsterAct, PW::MonsterMood>, K::Removes<>> commands,
                                     K::Despawn despawn) {
     RemoteView& view = remote.Get();
     // Written only when changed: the Systems that read them see what changed as it changes.
@@ -144,6 +147,7 @@ K::SystemResult InterpolateMonsters(K::ResMut<RemoteView> remote, K::Query<K::Wr
         write(it->first, bodies, shown.body);
         write(it->first, healths, shown.health);
         write(it->first, acts, shown.act);
+        write(it->first, moods, shown.mood);
         ++it;
     }
     return {};
@@ -306,6 +310,7 @@ void RegisterMonsterViewTypes(O::WorldSetup& setup) {
     r.Component<PW::MonsterBody>({.name = "MonsterBody"});
     r.Component<PW::MonsterHealth>({.name = "MonsterHealth"});
     r.Component<PW::MonsterAct>({.name = "MonsterAct"});
+    r.Component<PW::MonsterMood>({.name = "MonsterMood"});
     r.Component<MonsterPart>({.name = "object_fps_pvp.MonsterPart"});
     r.Resource<MonsterPictures>({.name = "object_fps_pvp.MonsterPictures"});
 }

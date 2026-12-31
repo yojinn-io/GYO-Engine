@@ -7,6 +7,7 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/world/Doors.hpp"
+#include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
 
 #include "engine/authority/Consistency.hpp"
@@ -28,15 +29,16 @@ namespace sim = object_fps_pvp::sim;
 
 const std::string kHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
 std::string KindText(const std::string& speed) {
-    return R"({"version": 16, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+    return CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
         "movement": {"mode": "walk", "movement_speed": )" + speed + R"(, "step_height": 0.5, "turn_degrees_per_second": 240},
         "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}],
-        "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}})";
+        "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]},
+        "moods": ["calm", "search", "hunt"]})";
 }
 
 // Stands where it was put. It says by its state what it perceived: struck comes before startled.
 std::string WatchText(const std::string& id, const std::string& think, const std::string& hearing) {
-    return R"({"version": 1, "id": ")" + id + R"(", "think_seconds": )" + think + R"(, "sight": {"metres": 8, "degrees": 120}, "hearing": )" + hearing +
+    return R"({"version": 2, "id": ")" + id + R"(", "think_seconds": )" + think + R"(, "sight": {"metres": 8, "degrees": 120}, "hearing": )" + hearing +
            R"(, "states": [
         {"name": "still", "do": {"action": "stand"},
          "to": [{"state": "struck", "when": [{"is": "hurt"}]}, {"state": "startled", "when": [{"is": "heard"}]}]},
@@ -44,13 +46,13 @@ std::string WatchText(const std::string& id, const std::string& think, const std
         {"name": "struck", "do": {"action": "stand"}}]})";
 }
 // Another temper of the same parts: it never comes nearer, only turns to whom it sees, and goes home once it is weak.
-const std::string kSentryBrain = R"({"version": 1, "id": "sentry", "think_seconds": 0.1, "sight": {"metres": 8, "degrees": 360}, "hearing": 0, "states": [
+const std::string kSentryBrain = R"({"version": 2, "id": "sentry", "think_seconds": 0.1, "sight": {"metres": 8, "degrees": 360}, "hearing": 0, "states": [
     {"name": "guard", "choices": [
         {"name": "turn", "score": 1, "do": {"action": "face_target"}},
         {"name": "flee", "score": {"base": 0, "add": [{"of": "health_share", "from": [0.6, 0], "to": [0.4, 2]}]}, "do": {"action": "go", "to": "home"}}]}]})";
 
 // Goes where it heard something and home again, and is all but blind.
-const std::string kErrandBrain = R"({"version": 1, "id": "errand", "think_seconds": 0.1, "sight": {"metres": 0.1, "degrees": 1}, "hearing": 1, "states": [
+const std::string kErrandBrain = R"({"version": 2, "id": "errand", "think_seconds": 0.1, "sight": {"metres": 0.1, "degrees": 1}, "hearing": 1, "states": [
     {"name": "wait", "do": {"action": "go", "to": "home"}, "to": [{"state": "go", "when": [{"is": "heard"}]}]},
     {"name": "go", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "wait", "when": [{"is": "arrived"}]}]}]})";
 
@@ -92,6 +94,28 @@ const PW::GameContent& Minds() {
 std::shared_ptr<PW::GameContent> Furnished(const std::string& objects) { return object_fps_pvp::test::Furnished(Minds(), objects); }
 
 using Names = std::vector<std::string>;
+
+// How often the mood of any monster was written.
+struct MoodWrites final {
+    static constexpr bool kInSummary = false;
+    std::size_t written = 0;
+};
+K::SystemResult CountMoods(K::Query<K::Read<PW::MonsterMood>, K::Changed<PW::MonsterMood>> moods, K::ResMut<MoodWrites> writes) {
+    moods.ForEach([&](const K::EntityId, const PW::MonsterMood&) { ++writes->written; });
+    return {};
+}
+O::WorldDescription CountingMoods(O::WorldDescription world) {
+    world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+        inner(setup);
+        setup.Registrar().Resource<MoodWrites>({.name = "test.MoodWrites"});
+        setup.Registrar().AddSystem<&CountMoods>(PW::FixedSystem("test.CountMoods", std::string(O::DefaultSchedules::postUpdate)));
+        setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(MoodWrites{});
+            return {};
+        });
+    };
+    return world;
+}
 
 } // namespace
 
@@ -259,6 +283,56 @@ TEST_CASE("world: minds: the stalker hunts whom it sees, stops short of it, look
     CHECK_MESSAGE(match.Doing(monster) == "calm", "[mm-stalker]");
 }
 
+TEST_CASE("world: minds: a monster's mood is what its brain says of what it does, by its character's numbers, and written only as it changes") {
+    // (Not a MindMatch: the count is the test's own System in the Match's World.)
+    const auto content = Furnished(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "none", {1.0F, 0.0F, 1.0F}, 0.0F));
+    PlayedMatch match(content, Survival(), 0, &CountingMoods);
+    const K::EntityId player = match.AddPlayer(kAway);
+    match.Run(static_cast<int>(Ticks(1.0)));
+    const K::EntityId monster = match.World().Get<PW::MonsterSlot>(PW::SceneEntity(701))->monster;
+    const K::EntityId mindless = match.World().Get<PW::MonsterSlot>(PW::SceneEntity(702))->monster;
+    const auto number = [&](const char* name) { return sim::MoodNumber(content->characters.kinds.at(1).moods, name); };
+    const auto mood = [&] { return match.World().Get<PW::MonsterMood>(monster)->mood; };
+    const auto written = [&] { return match.World().Resource<MoodWrites>()->written; };
+    REQUIRE((number("calm") != 0U && number("hunt") != 0U && number("search") != 0U));
+    CHECK_MESSAGE(mood() == number("calm"), "[mv-mood]");
+    CHECK_MESSAGE(written() == 1U, "[mv-mood-first] from when it is brought out: its first thought changed nothing");
+    CHECK_MESSAGE(match.World().Get<PW::MonsterMood>(mindless) == nullptr, "[mv-mood] one without a brain has none");
+    const std::size_t before = written();
+    match.Run(static_cast<int>(Ticks(1.0)));
+    CHECK_MESSAGE(written() == before, "[mv-mood-once] ten thoughts and nothing written");
+    // It hunts whom it sees, and then looks for it; each is told once, however much else it does.
+    match.World().GetMut<PW::PlayerBody>(player)->feet = Around(6.0F, 0.0F);
+    match.Run(static_cast<int>(Ticks(1.0)));
+    CHECK_MESSAGE(mood() == number("hunt"), "[mv-mood]");
+    CHECK_MESSAGE(written() == before + 1U, "[mv-mood-once] " << written() - before);
+    // (A second out of sight, and the thought after it.)
+    match.World().GetMut<PW::PlayerBody>(player)->feet = kAway;
+    match.Run(static_cast<int>(Ticks(1.2)));
+    CHECK_MESSAGE(mood() == number("search"), "[mv-mood]");
+    CHECK_MESSAGE(written() == before + 2U, "[mv-mood-once] " << written() - before);
+}
+
+TEST_CASE("world: minds: a brain that names a mood its character has not is refused with the spawn's file") {
+    const auto loads = [](const std::string& mood, std::string& error) {
+        const ContentFolder folder;
+        folder.BareArena();
+        folder.Kind("walker", KindText("2.5"), kHits);
+        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "walker"]})");
+        folder.Write("brains/stalker.json", R"({"version": 2, "id": "still", "think_seconds": 0.1, "sight": {"metres": 8, "degrees": 120}, "hearing": 1, "states": [
+            {"name": "calm", "mood": "calm", "do": {"action": "stand"}, "to": [{"state": "up", "when": [{"is": "heard"}]}]},
+            {"name": "up", "mood": ")" + mood + R"(", "do": {"action": "stand"}}]})");
+        folder.Write("spawns/walker.json", R"({"version": 3, "id": "hooded_spirit", "character": "walker", "brain": "still"})");
+        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["walker.json"]})");
+        return PW::LoadGameContent(folder.root.string(), error).has_value();
+    };
+    std::string error;
+    CHECK_MESSAGE(loads("hunt", error), error);
+    CHECK_FALSE_MESSAGE(loads("wary", error), "[mv-spawn-refused]");
+    CHECK_MESSAGE(error.find("spawns/walker.json: brain 'still' names the mood 'wary', and character 'walker' has none of that name") != std::string::npos,
+                  "[mv-spawn-refused] " << error);
+}
+
 TEST_CASE("world: minds: the stalker goes to a shot it heard; held by a block on the way it looks round where it is, and goes home") {
     const Math::Aabb block{{3.0F, 0.0F, 8.0F}, {7.0F, 2.0F, 12.0F}};
     MindMatch match(Furnished(Point(701, "stalker", kHome, kHalfTurn)), {block}, {5.0F, 0.0F, 17.0F});
@@ -358,7 +432,7 @@ TEST_CASE("world: minds: a brain that does not read stops the content, naming it
         CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[mm-brain-refused]");
         CHECK_MESSAGE(error.find(why) != std::string::npos, "[mm-brain-refused] " << error);
     };
-    refused("brains/stalker.json", R"({"version": 2})", "brains/stalker.json: unsupported version");
+    refused("brains/stalker.json", R"({"version": 1})", "brains/stalker.json: unsupported version");
     refused("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "stalker.json"]})", "brains/stalker.json: another brain has the id 'stalker'");
     refused("brains/brains.json", R"({"version": 1, "brains": ["ghost.json"]})", "brains/ghost.json");
 }
