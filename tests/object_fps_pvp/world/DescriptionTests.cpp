@@ -165,7 +165,8 @@ bool IsOfListedKind(const Json::ObjectView& list, const std::string& id, const s
         return written.starts_with(before) && written.size() > before.size() && written.find('/', before.size()) == std::string::npos;
     };
     const auto kinds = The(Object(The(Object(Description().Root()), "assets")), "kinds").AsArray();
-    for (const auto name : wanted->AsArray().value()) {
+    const auto names = wanted->AsArray();
+    for (const auto name : names.value()) {
         for (const auto kind : kinds.value()) {
             if (Text(Object(kind), "name") != name.AsString().value()) continue;
             if (fits(Text(Object(kind), "path"), "{file}", path) && fits(Text(Object(kind), "id"), "{name}", id)) return true;
