@@ -109,8 +109,8 @@ assets/object_fps_pvp/
 | 字型 | `fonts/` | 交付檔名 |
 | 音效 | `audio/[<group>/]<name>.wav`（48 kHz PCM16，Engine 的音效契約） | 小寫 snake_case |
 | 遊戲的 shader（HLSL） | `shaders/`（放在 `assets/object_fps_pvp/` 底下，不放 `games/` 的程式碼旁；Engine 的基礎 shader 在 Engine 與 Plugin）。catalog 照一般 asset 一個一個登記，建置時由處理器轉成各平台的檔（[asset 頁](../architecture/target/v2/asset.zh-Hant.md)第 10 節） | 小寫 snake_case |
-| 音效設定 | `audio/sfx.json`（version 7：開槍的 cue 只有音量與距離，聲音是武器的；怪物的聲音在牠的 `character.json`，第 3.8 節） | |
-| 操作設定 | `controls/controls.json` | |
+| 音效設定 | `audio/sfx.json`（version 7：開槍的 cue 只有音量與距離，聲音是武器的；怪物的聲音在牠的 `character.json`，第 3.8 節）。編輯器的「データ」→「効果音」可以改、可以試聽 | |
+| 操作設定 | `controls/controls.json`。編輯器的「データ」→「操作」可以改 | |
 | Match 規則資料 | `rules/<topic>.json`，列進同一份 catalog | 主題名，小寫 snake_case |
 | 地圖 | `maps/`，arena 和它引用的烘焙地圖放在一起 | `pvp_<name>.json`、`pvp_<name>.voxel_mesh.json` |
 | 怪物走的面 | `maps/<地圖>/nav/<身體>/`：`nav.json` 與 `tiles/`，由 `voxel_map_editor bake-nav` 烘出，不手改。作者寫的設定在 `games/object_fps_pvp/maps-src/`：`<地圖>.nav.json`、`nav_bodies.json`（第 3.0 節） | `<身體>` 是 `nav_bodies.json` 裡的名字；id 是 `object_fps_pvp.nav.<地圖>.<身體>`；塊的 id 由 `asset_builder` 取（接 `.tiles.` 與檔名），沒有人用它指名 |

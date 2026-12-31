@@ -2784,7 +2784,8 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
     }
 }
 
-// Everything a World is made with. withClientContent: the merchants and the quests too, which the Client alone reads. False: the reading stopped.
+// Everything a World is made with. withClientContent: the merchants and the quests too, which the Client alone reads.
+// False: the reading stopped.
 bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<std::string>& list, GameContent& content) {
     // The arenas first: they name the scenes. The weapons before the characters: each weapon's third_person names an
     // equipment of the players' profile.
@@ -2823,6 +2824,7 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
     content.kinds = kinds;
     std::vector<std::string> list;
     (void)ReadAll(reading, withClientContent, list, content);
+    if (withClientContent) ReadClientSettings(reading);
     std::optional<std::set<std::string>> scenes;
     if (!list.empty() && content.arenas.size() == list.size()) {
         scenes.emplace();

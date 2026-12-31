@@ -1,5 +1,6 @@
 #pragma once
 
+#include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "engine/math/linear/Vec3.hpp"
 
@@ -79,9 +80,12 @@ struct SoundSettings final {
     std::optional<Footsteps> footsteps;
 };
 
-// Refuses an unknown member of the file or of its cues (a misspelt name is not
+inline constexpr const char* kSoundSettingsFile = "audio/sfx.json"; // from the content's root
+// Refuses an unknown member of the file, wherever in it (a misspelt name is not
 // taken for one left out).
 [[nodiscard]] std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::string& error);
+// The same, saying which member is wrong.
+[[nodiscard]] std::optional<SoundSettings> ParseSoundSettings(const std::string& text, data::Refusal& refusal);
 // What the settings leave out, one phrase each (the cue or the section, and what
 // is then not played), for the caller to tell: none when every cue and section is there.
 [[nodiscard]] std::vector<std::string> LeftOut(const SoundSettings& settings);

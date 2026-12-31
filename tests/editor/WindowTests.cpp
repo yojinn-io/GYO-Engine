@@ -2,12 +2,16 @@
 // them; what is drawn is read from the render World's commands.
 #include "EditorWindow.hpp"
 
+#include "SoundsExample.hpp"
 #include "TownMap.hpp"
 
 #include "AssertTestSupport.hpp"
+#include "audio_preview/PreviewPlayer.hpp"
 #include "editor/foundation/gui/Handles.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 #include "editor/foundation/gui/Look.hpp"
+#include "engine/audio/AudioFormat.hpp"
+#include "engine/audio/Mixer.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/input/Input.hpp"
 #include "engine/input/InputModule.hpp"
@@ -16,6 +20,7 @@
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTargets.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
+#include "engine/time/MonotonicClock.hpp"
 #include "plugins/imgui/ImguiFrame.hpp"
 #include "plugins/world_imgui/WorldImguiPlugin.hpp"
 
@@ -39,6 +44,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
+namespace Audio = GYO::Engine::Audio;
 namespace C = GYO::Engine::Camera;
 namespace Gui = editor::gui;
 namespace I = GYO::Engine::Input;
@@ -155,8 +161,15 @@ K::SystemOptions At(std::string name, const std::string_view stage, std::vector<
     return options;
 }
 
-std::unique_ptr<O::Product> Build(const app::EditorPaths& paths) {
+// hasMixer: one to play on, which nothing takes the sound from but the test.
+std::unique_ptr<O::Product> Build(const app::EditorPaths& paths, const bool hasMixer) {
     O::ProductDescription description = app::DescribeEditor(paths, false);
+    if (hasMixer) {
+        description.configure = [configure = description.configure](O::ProductSetup& setup) {
+            setup.Buffer().Create<Audio::Mixer>(Need(Audio::Mixer::Create(audio_preview::PreviewMixerConfig())));
+            configure(setup);
+        };
+    }
     REQUIRE(description.worlds.size() == 2);
     // imgui.ini beside the rest of what a test keeps, and not the user's own.
     GYO::Plugins::WorldImgui::WorldImguiOptions imgui;
@@ -180,7 +193,7 @@ std::unique_ptr<O::Product> Build(const app::EditorPaths& paths) {
 // An open window, and one who uses it.
 class User final {
 public:
-    explicit User(const fs::path& root, const std::string& game = {}) : product_(Build({Utf8(root / "user"), game})) {}
+    explicit User(const fs::path& root, const std::string& game = {}, const bool hasMixer = false) : product_(Build({Utf8(root / "user"), game}, hasMixer)) {}
 
     void Frames(const int count) {
         const GYO::Test::ScopedAssertionHandler scope;
@@ -202,6 +215,12 @@ public:
         }
     }
 
+    // The loudest of the next 0.1 s that would come out of the device.
+    int Hear() {
+        std::vector<std::int16_t> out(std::size_t{4800} * Audio::kChannels);
+        product_->Buffer().Find<Audio::Mixer>()->Render(GYO::Engine::Base::Span<std::int16_t>(out.data(), out.size()), GYO::Engine::Time::Now());
+        return *std::ranges::max_element(out);
+    }
     K::World& World() { return product_->World("Document").GetWorld(); }
     app::EditorWindow& Window() { return *World().ResourceMut<app::EditorState>()->window; }
     level::gui::LevelWindow& Map() {
@@ -4916,7 +4935,7 @@ namespace {
 
 // A window on that record.
 struct OnRecord final {
-    OnRecord(const fs::path& root, std::string at) : user(root, ProjectFolder(root)), path(std::move(at)) {
+    OnRecord(const fs::path& root, std::string at, const bool hasMixer = false) : user(root, ProjectFolder(root), hasMixer), path(std::move(at)) {
         user.Settle();
         user.Window().Show(true);
         Go(path);
@@ -5036,6 +5055,113 @@ TEST_CASE("a record's line has its text changed and keeps its id; a list that ne
     DataOf(on.user).GoBack();
     on.user.Settle();
     CHECK(DataOf(on.user).Place() == "items/nailer/item.json");
+}
+
+TEST_CASE("the one file of a kind is a page of its own, changed and taken back there; there is no other of it") {
+    const auto root = MakeTownWithData("window-one-file");
+    AddSounds(DescriptionPath(ProjectFolder(root)), ContentFolder(root));
+    OnRecord on(root, kSounds);
+    CHECK(DataOf(on.user).Place() == kSounds);
+    const std::string before = on.Text();
+    CHECK(Says("audio/played.json"));
+    CHECK(Says("効果音"));
+    CHECK_FALSE(Says("どこからも使われていません")); // nothing could
+    CHECK(FindPart("page") != nullptr);
+    on.user.Enter(on.At({"door", "volume", "##value"}), "3");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(on.Holds("\"volume\":3"));
+    on.user.Command(KeyCode::Z);
+    CHECK(on.Text() == before);
+    on.Press({"door", "###field.take_out"});
+    CHECK_FALSE(on.Holds("door"));
+    on.user.Settle();
+    CHECK(Says("未保存"));
+    on.Press({"door", "###field.fill"}); // it was only not played
+    CHECK(on.Holds("\"door\""));
+    // From the list, and back.
+    on.Go("loot/crate.json");
+    DataOf(on.user).GoBack();
+    on.user.Settle();
+    CHECK(DataOf(on.user).Place() == kSounds);
+    on.Go(kSounds);
+    // What is wrong is said by what the kind is called, once.
+    on.user.Enter(on.At({"groups", "effects", "##value"}), "-1");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    on.user.Activate({"bar", "###problems"});
+    CHECK(Says("効果音  音量の組"));
+    CHECK_FALSE(Says("効果音 効果音"));
+}
+
+TEST_CASE("a sound is heard as the game plays it: the one chosen, as loud as its volume and its group are now, saved or not") {
+    const auto root = MakeTownWithData("window-listen");
+    AddSounds(DescriptionPath(ProjectFolder(root)), ContentFolder(root));
+    OnRecord on(root, kSounds, true);
+    const Widget listen{"door", "clip", "###field.listen"};
+    const auto heard = [&] {
+        on.Press(listen);
+        return on.user.Hear();
+    };
+    CHECK(on.user.Hear() == 0);
+    CHECK(heard() == kLoud); // twice as loud, of a group half as loud
+    on.user.Enter(on.At({"door", "volume", "##value"}), "4");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(heard() == 2 * kLoud);
+    CHECK(ReadFile(ContentFolder(root) / kSounds).find("2.0") != std::string::npos); // not saved
+    on.user.Enter(on.At({"door", "volume", "##value"}), "1");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(heard() == kLoud / 2);
+    on.user.Enter(on.At({"groups", "effects", "##value"}), "1");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(heard() == kLoud);
+    on.Pick({"door", "clip", "##value"}, "sample.step");
+    CHECK(heard() == kLoud / 2);
+
+    // What the game would not play is not to be heard, and why is said over the button.
+    const auto silent = [&](const std::string& why) {
+        CHECK(heard() == 0);
+        on.user.MoveOver(on.At(listen)); // it says so once the mouse rests there
+        on.user.Until([&] { return Says(why); });
+    };
+    on.user.Enter(on.At({"door", "volume", "##value"}), "9");
+    on.user.Tap(KeyCode::Enter);
+    silent("音量に問題がある");
+    on.user.Command(KeyCode::Z);
+    CHECK(heard() == kLoud / 2);
+    on.Press({"groups", "###field.take_out"});
+    silent("音量の組の大きさがない");
+    on.user.Command(KeyCode::Z);
+    on.user.Enter(on.At({"groups", "effects", "##value"}), "3");
+    on.user.Tap(KeyCode::Enter);
+    silent("音量の組の大きさがないか、正しくない");
+    on.user.Command(KeyCode::Z);
+    CHECK(heard() == kLoud / 2);
+
+    // A file that is no sound is said on the page, until another is heard.
+    WriteFile(ContentFolder(root) / "audio/step.wav", "no sound");
+    CHECK(heard() == 0);
+    CHECK(Says("この音を鳴らせませんでした"));
+    CHECK(Says("audio/step.wav"));
+    WriteFile(ContentFolder(root) / "audio/step.wav", WavOf(kLoud / 2));
+    CHECK(heard() == kLoud / 2);
+    CHECK_FALSE(Says("この音を鳴らせませんでした"));
+}
+
+TEST_CASE("without anything to play on a sound cannot be asked for, and the rest of the page is as it is") {
+    const auto root = MakeTownWithData("window-listen-none");
+    AddSounds(DescriptionPath(ProjectFolder(root)), ContentFolder(root));
+    for (const bool hasMixer : {false, true}) {
+        OnRecord on(root, kSounds, hasMixer);
+        if (hasMixer) on.user.Window().HasNoSoundDevice(); // a mixer, and no device that takes it
+        on.user.Settle();
+        on.Press({"door", "clip", "###field.listen"});
+        CHECK_FALSE(Says("この音を鳴らせませんでした"));
+        if (hasMixer) CHECK(on.user.Hear() == 0);
+        on.user.Enter(on.At({"door", "volume", "##value"}), "3");
+        on.user.Tap(KeyCode::Enter);
+        CHECK(on.Holds("\"volume\":3"));
+        on.user.Command(KeyCode::Z);
+    }
 }
 
 TEST_CASE("one of many records is found by a part of its name") {

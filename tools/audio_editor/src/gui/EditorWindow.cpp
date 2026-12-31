@@ -7,7 +7,7 @@
 #include "audio_editor/Edit.hpp"
 #include "audio_editor/Editor.hpp"
 #include "audio_editor/Operations.hpp"
-#include "audio_preview/PreviewPlayer.hpp"
+#include "audio_preview/PreviewPort.hpp"
 
 #include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/Mixer.hpp"
@@ -52,13 +52,6 @@ namespace Shell = GYO::Engine::Shell;
 namespace Time = GYO::Engine::Time;
 namespace TW = GYO::Plugins::ImguiToolWindow;
 namespace W = GYO::Engine::Window;
-
-// The preview's submitter, made in the Product's Configure from the Product's mixer (sdl_audio's); taken once by the
-// document World's editor.
-struct PreviewPort final {
-    std::optional<Audio::Submitter> submitter;
-    Audio::Mixer* mixer = nullptr;
-};
 
 // The document World's editor, its operations and what only the window keeps.
 struct EditorWindowState final {
@@ -421,22 +414,6 @@ K::SystemOptions InUpdate(std::string name) {
     return options;
 }
 
-void ConfigurePreview(O::ProductSetup& setup) {
-    PreviewPort port;
-    port.mixer = setup.Buffer().Find<Audio::Mixer>();
-    if (port.mixer == nullptr) {
-        Base::Log(Base::LogLevel::Info, "audio_editor",
-                  "no mixer in the Product (sdl_audio is not carried): the preview is silent");
-    } else if (auto submitter = port.mixer->CreateSubmitter(); submitter) {
-        port.submitter.emplace(std::move(submitter).value());
-    } else {
-        setup.Report("NoSubmitter", "the mixer gave no submitter: " + std::string(Audio::ToString(submitter.error().code)) +
-                                        ": " + submitter.error().message);
-        return;
-    }
-    setup.Buffer().Create<PreviewPort>(std::move(port));
-}
-
 } // namespace
 
 Editor* gui::EditorOf(K::World& world) {
@@ -463,17 +440,10 @@ O::ProductDescription DescribeEditor(const std::string& file, const bool windowe
         K::Registrar& r = setup.Registrar();
         r.Resource<EditorWindowState>({.name = "audio_editor.EditorWindowState"});
         r.AddSystem<&EditorUi>(InUpdate("audio_editor.EditorUi"));
-        PreviewPort* port = setup.ProductBuffer().Find<PreviewPort>();
+        audio_preview::PreviewPort* port = setup.ProductBuffer().Find<audio_preview::PreviewPort>();
         setup.Prepare([file, port](K::World& w) -> Base::Result<void, O::OrchestrationError> {
-            std::optional<Audio::Submitter> submitter;
-            Audio::Mixer* mixer = nullptr;
-            if (port != nullptr) {
-                // A World built again (replaced) finds the submitter taken: its preview is silent.
-                submitter = std::exchange(port->submitter, std::nullopt);
-                mixer = submitter ? port->mixer : nullptr;
-            }
             EditorWindowState state;
-            state.editor = std::make_unique<Editor>(audio_preview::PreviewPlayer(std::move(submitter), mixer));
+            state.editor = std::make_unique<Editor>(port != nullptr ? port->Take() : audio_preview::PreviewPlayer(std::nullopt, nullptr));
             state.editor->SetVolume(state.volume);
             if (!file.empty()) Run(state, OperationForDialog(DialogPurpose::OpenProject), PathArgument(file));
             w.SetResource(std::move(state));
@@ -481,7 +451,7 @@ O::ProductDescription DescribeEditor(const std::string& file, const bool windowe
         });
     };
     O::ProductDescription description = TW::DescribeToolProduct(toolWindow);
-    description.configure = [](O::ProductSetup& setup) { ConfigurePreview(setup); };
+    description.configure = &audio_preview::OfferPreview;
     return description;
 }
 

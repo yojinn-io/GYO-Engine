@@ -25,7 +25,7 @@ namespace editor::data {
 
 struct Entry final {
     const RecordKind* kind; // the project's; there while a Records with the entry is
-    std::string name; // the file as the index writes it: what a reference by file says
+    std::string name; // the file as the index writes it: what a reference by file says; its path, of the one file of a kind
     std::string path; // a content path
     std::string id;   // empty: its kind has none, or it cannot be read
     std::shared_ptr<const FileContent> content; // none: it cannot be read
@@ -50,7 +50,8 @@ public:
     // As they would be with these files. One that an index names now and neither these nor the changes have is read.
     [[nodiscard]] Records With(const Changes& changes) const;
 
-    // In the index's order; none for a kind there is not, or whose index cannot be read.
+    // In the index's order; none for a kind there is not, or whose index cannot be read. Of a kind that is one file that one,
+    // even when it cannot be read.
     [[nodiscard]] const std::vector<Entry>* Of(std::string_view kind) const noexcept;
     // By its id, or by its file as the index writes it: the first, as the game would find it.
     [[nodiscard]] const Entry* Find(std::string_view kind, std::string_view value, bool byFile) const noexcept;
@@ -121,5 +122,12 @@ private:
     std::vector<Named> named_;
     Problems problems_;
 };
+
+// How loud the game plays the sound that a field with listen names; member: where the field is in the entry.
+struct Listened final {
+    double gain = 0;
+    std::string silent; // the word that says why it is not played; empty: it is
+};
+[[nodiscard]] Listened ListenTo(const Records& records, const Entry& entry, const Field& field, std::string_view member);
 
 } // namespace editor::data

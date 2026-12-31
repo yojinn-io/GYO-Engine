@@ -93,7 +93,7 @@ void Documents::TakeUp(SaveRequest draft) {
 }
 
 const RecordKind* Documents::IndexOf(const std::string_view path) const {
-    const auto kind = std::ranges::find(project_->description.records, path, &RecordKind::index);
+    const auto kind = std::ranges::find_if(project_->description.records, [&](const RecordKind& one) { return !one.IsOneFile() && one.index == path; });
     return kind == project_->description.records.end() ? nullptr : &*kind;
 }
 

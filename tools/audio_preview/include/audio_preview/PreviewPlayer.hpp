@@ -24,6 +24,8 @@ public:
     // null too: Position is then NotPlaying and the volume changes nothing.
     PreviewPlayer(std::optional<GYO::Engine::Audio::Submitter> submitter, GYO::Engine::Audio::Mixer* mixer) noexcept;
 
+    // Whether there is a mixer to play on.
+    [[nodiscard]] bool CanPlay() const noexcept { return submitter_.has_value(); }
     // Stops what plays, then plays the clip from its start at `at`, both sides at gain (0 to Audio::kMaxGain; 1: as it is).
     void Play(GYO::Engine::Audio::Clip clip, float gain, GYO::Engine::Time::TimePoint at);
     // Stops what plays.
