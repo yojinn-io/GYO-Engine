@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "MonsterTestSupport.hpp"
+#include "MonsterWayTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/world/Doors.hpp"
@@ -64,109 +65,6 @@ constexpr Math::Vec3 kFarCorner{19.5F, 0.0F, 0.5F};
 
 // ---- Between the tests' own boxes
 
-// Thinks so seldom that it does what the test says (Send).
-const std::string kPuppetBrain = R"({"version": 4, "id": "puppet", "think_seconds": 1000, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 0, "states": [
-    {"name": "go", "do": {"action": "go", "to": "last_known"}}]})";
-
-const PW::GameContent& Walkers() {
-    static const PW::GameContent content = [] {
-        const ContentFolder folder;
-        folder.Kind("walker", CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
-            "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 720},
-            "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}],
-            "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 5, "blocks": {"body": [1, 1, 1]},
-            "moods": ["calm", "wary", "search", "hunt"]})",
-                    R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})");
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "walker"]})");
-        folder.Write("brains/puppet.json", kPuppetBrain);
-        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "puppet.json"]})");
-        folder.Write("spawns/stalker.json", R"({"version": 3, "id": "stalker", "character": "walker", "brain": "stalker"})");
-        folder.Write("spawns/puppet.json", R"({"version": 3, "id": "puppet", "character": "walker", "brain": "puppet"})");
-        folder.Write("spawns/post.json", R"({"version": 3, "id": "post", "character": "walker"})");
-        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["stalker.json", "puppet.json", "post.json"]})");
-        folder.BareArena();
-        std::string error;
-        auto loaded = PW::LoadGameContent(folder.root.string(), error);
-        REQUIRE_MESSAGE(loaded.has_value(), error);
-        PW::GameContent copy = WithoutSurfaces(*ShippedContent());
-        copy.characters = std::move(loaded->characters);
-        copy.characterDigest = loaded->characterDigest;
-        copy.brains = std::move(loaded->brains);
-        copy.monsterSpawns = std::move(loaded->monsterSpawns);
-        return copy;
-    }();
-    return content;
-}
-
-// The surface over the ground (20 m x 20 m) and the tops of the boxes for the walker, in squares of 0.25 m: what is half
-// a metre from every box that stands or hangs in its way. Two heights are never joined: there are no steps.
-Nav::NavMesh DrawnOver(const std::vector<Math::Aabb>& boxes) {
-    constexpr float kRadius = 0.5F, kRoom = 2.0625F, kCell = 0.25F;
-    Nav::NavMeshDocument index;
-    index.body = {"walker", kRadius, kRoom, 0.5F};
-    index.horizontalUnit = kCell;
-    index.verticalUnit = kCell;
-    index.tiles.push_back({});
-    Nav::NavTileDocument tile;
-    std::map<std::vector<std::int32_t>, std::uint32_t> known;
-    const auto draw = [&](const float height, const Math::Aabb& within) {
-        const auto cell = [](const float at) { return static_cast<std::int32_t>(std::lround(at / kCell)); };
-        for (std::int32_t x = cell(within.minimum.x + kRadius); x < cell(within.maximum.x - kRadius); ++x) {
-            for (std::int32_t z = cell(within.minimum.z + kRadius); z < cell(within.maximum.z - kRadius); ++z) {
-                const float middleX = (static_cast<float>(x) + 0.5F) * kCell, middleZ = (static_cast<float>(z) + 0.5F) * kCell;
-                const bool blocked = std::ranges::any_of(boxes, [&](const Math::Aabb& box) {
-                    return box.maximum.y > height && box.minimum.y < height + kRoom && middleX > box.minimum.x - kRadius && middleX < box.maximum.x + kRadius &&
-                           middleZ > box.minimum.z - kRadius && middleZ < box.maximum.z + kRadius;
-                });
-                if (blocked) continue;
-                Nav::NavPolygon polygon;
-                for (const auto& [cornerX, cornerZ] : {std::pair{x, z}, {x + 1, z}, {x + 1, z + 1}, {x, z + 1}}) {
-                    const auto found = known.try_emplace({cornerX, cell(height), cornerZ}, static_cast<std::uint32_t>(tile.vertices.size()));
-                    if (found.second) tile.vertices.push_back({cornerX, cell(height), cornerZ});
-                    polygon.push_back(found.first->second);
-                }
-                tile.polygonFloors.push_back({static_cast<std::uint32_t>(tile.floors.size())});
-                tile.floors.push_back(polygon);
-                tile.polygons.push_back(polygon);
-            }
-        }
-    };
-    draw(0.0F, {{0.0F, 0.0F, 0.0F}, {20.0F, 0.0F, 20.0F}});
-    for (const Math::Aabb& box : boxes) draw(box.maximum.y, box);
-    const Nav::NavTileDocument* const tiles[] = {&tile};
-    auto mesh = Nav::NavMesh::Build(index, tiles);
-    REQUIRE_MESSAGE(mesh.has_value(), (mesh ? std::string() : GYO::Engine::Base::Describe(mesh.error())));
-    return std::move(*mesh);
-}
-
-struct RouteMatch : MindMatch {
-    // drawn: what the surface knows of, when that is not what stands there.
-    RouteMatch(const std::string& objects, const std::vector<Math::Aabb>& boxes, const std::vector<Math::Aabb>& drawn, const Math::Vec3& from = kAway,
-               const sim::ArenaNav& limits = {})
-        : MindMatch(Furnished(Walkers(), objects), boxes, from) {
-        World().ResourceMut<PW::WalkableGround>()->surfaces.push_back(DrawnOver(drawn));
-        World().ResourceMut<PW::GameRules>()->arena.nav = limits;
-    }
-    RouteMatch(const std::string& objects, const std::vector<Math::Aabb>& boxes) : RouteMatch(objects, boxes, boxes) {}
-    void Send(const K::EntityId monster, const Math::Vec3& place) {
-        *World().GetMut<PW::MonsterIntent>(monster) = PW::MonsterIntent{.aim = PW::MonsterAim::Go, .place = place};
-    }
-    const PW::MonsterRoute& Route(const K::EntityId monster) { return *World().Get<PW::MonsterRoute>(monster); }
-    bool Arrived(const K::EntityId monster) {
-        return PW::HasArrived(Route(monster), Stood(monster).feet, 1.5F, World().Get<PW::MonsterIntent>(monster)->place);
-    }
-    // How often it found a way while it ran for so long.
-    int Searches(const K::EntityId monster, const double seconds) {
-        int searches = 0;
-        for (std::uint64_t step = 0; step < Ticks(seconds); ++step) {
-            const std::uint64_t before = Route(monster).foundTick;
-            Run(1);
-            if (Route(monster).foundTick != before) ++searches;
-        }
-        return searches;
-    }
-};
-std::string Puppet(const int id, const Math::Vec3& at) { return Point(id, "puppet", at, 0.0F); }
 sim::ArenaNav Limits(const std::uint32_t search, const std::uint32_t step) {
     sim::ArenaNav limits;
     limits.searchPolygons = search;
