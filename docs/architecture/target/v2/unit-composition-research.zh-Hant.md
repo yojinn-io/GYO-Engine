@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # unit 的組成：選擇、建置、連結、註冊進 World（研究，`v8-arch-gyo2-unit-composition-research`）
 
 研究卡，2026-11-27。只研究、只改文件；交出決策點，不寫程式。起因是 #366 的 U6（HANDOFF `v8-arch-gyo2-ink-spike-u6-unit-research`）。這是上段的工作：碰到 Architecture、建置層與編排層的介面，可能推翻現行設計，所以每一題都只給選項與推薦，**由使用者決定**。使用者的決定記在第 9 節（主會話轉交）。

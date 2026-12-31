@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2-decision-record -->
 > 決策紀錄的案例原稿（掃描 R3）。範圍：master 時代的 plans、target、健檢，與 GYO2 重建的起因。
 > 2026-12-18 由 Opus／high 的唯讀掃描者寫成，統合見 [README](README.zh-Hant.md)。行號基準：本分支的檔案行號；`origin/master:` 前綴指 master。
 > 原話照原文逐字；「推論」是掃描者的推論；本檔不寫規律。

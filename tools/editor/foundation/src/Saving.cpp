@@ -139,6 +139,12 @@ std::vector<std::string> Workspace::AllOf(const KeptKind kind, const std::string
     return all;
 }
 
+std::vector<std::string> Workspace::AllOf(const KeptKind kind) const {
+    std::string folder = PathOf(kind, {});
+    folder.pop_back(); // its last '/'
+    return FilesUnder(folder);
+}
+
 Result<void> KeepDrafts(Savable& part, const Workspace& workspace) {
     const auto requests = part.BeginSave();
     return requests ? WriteDrafts(workspace, *requests) : Result<void>(Base::Err(requests.error()));

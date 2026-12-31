@@ -136,8 +136,13 @@
    **微調**：模型的掛點就是答案，出貨的檔不寫任何位置與角度。編輯器的「拖箭頭把槍移到手裡」要有地方存，所以 `translation`、`rotation` 留成可省略的欄位，由拖曳寫入，沒寫就是零；第一人稱的 `offset_meters`、`rotation_degrees` 也一樣。倍率不留。槍沒有 `grip` 時，用模型的原點當握把並提醒，不拒收：從外面拿來的槍沒有這個點，導入後拖到手上就好。
 5. **骨架**：同一類角色的骨頭名稱、父子、順序相同；骨頭局部的 rest 旋轉不重算。
 6. **分開放**：模型檔只有網格、骨架、掛點；動作檔只有骨架與片段；貼圖是外部檔，用相對路徑 `../textures/…`。
+   - **貼圖只能是 PNG，每個材質只引用底色那一張**。素材標準的 texture 只收 `.png`（`docs/object_fps_pvp/assets.zh-Hant.md` 第 5 節），讀 FBX 時也只取底色（`UfbxImport.cpp` 的 `ReadMaterials`）。normal、roughness、metallic 遊戲不會讀，不要引用。
+   - 幾個材質就可以有幾張底色；純色的材質可以沒有貼圖。引用的檔要真的在，內容也要真的是 PNG，不能只改副檔名。
 7. **命名**：片段、節點、材質的名稱是資料在引用的，改檔時不變。
 8. **不含任何電腦的路徑與帳號名稱**。Mixamo 來的動作不進公開 repo。
+9. **用 Linux 的 Blender 5.2.3 匯出，不用 Mac 的 4.5.8**（主會話 2026-12-31 定，產線卡轉達）。產線卡把 `boxing_guard`（四段）讀進來再匯出：5.2.3 四段都對；4.5.8 只有第一段對，其他三段最多差 131 度、86 公分。原因沒有查。只有一段動作或沒有動作的檔，兩版相同。
+   - 現有的 `boxing_guard.fbx` 雖然是 4.5.8 匯出的，但四段都對：照 `tp-holding-declaration.zh-Hant.md` 的做法對 UAL1 重算，差在 0.002 mm、0.002 度以內。它是在 Blender 裡新做的動作，不是讀進來再匯出，所以不必重出。
+   - **帶 `weapon_r` 的動作檔，兩版讀進來再匯出都不對**：`prp_rifle_idle_loop` 從一段變成三段。第一段的骨盆不再晃動，全身位置最多差 9.3 mm（產線卡後來查到：Blender 裡 `pelvis` 和 `root` 相連，會忽略骨盆自己的位移）；另外兩段最多差 6.8 度、18.5 mm。這種檔要直接改檔裡的數字（產線卡現在的做法），真的要從 Blender 匯出時，先解決這一點。
 
 不合規格的檔，載入時應該拒收並說出是哪個節點、哪一條，不要默默補一個縮放。
 
@@ -167,7 +172,8 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 | 檢查 | 容許 |
 |---|---|
 | 單位 1 m、每個節點縮放 1（讀進來的和檔案裡寫的都看） | 1e-4 |
-| 節點名稱、父子、骨頭順序、材質、片段名稱 | 相同 |
+| 節點名稱、父子、骨頭順序、材質、片段名稱與段數 | 相同 |
+| 一個檔有多段動作時 | 每一段都對回來源，不能只看第一段。來源是原始的動作檔；只和「遊戲現在的檔」相同，不代表那個檔本身是對的 |
 | 玩家高 1.8 m、最低點 0；掛點的位置／方向 | 1 mm／0.1 度 |
 | 每個頂點、每根骨頭的 rest 位置，和「舊檔照規定縮放、旋轉後」比 | 0.1 mm、0.05 度 |
 | 動作每 1/60 秒、每根骨頭的世界位置，比法同上 | 0.1 mm、0.05 度 |
@@ -187,14 +193,22 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 
 **驗收程式自己的檢查**：拿現有檔案和自己比，位置差是 0.0 mm；拿沒改過的檔當成交件，縮放、方向、掛點、本機路徑都會被指出來。烘好的動作用做出來的假檔試：正確的通過，骨盆偏 1 mm、手轉 1 度都會被抓到。工作單給第一人稱的搬移矩陣，和遊戲現在擺出來的位置差 0.0004 mm 以內。
 
-**驗收結果（2026-12-31）**：24 個檔全部通過。
+**驗收結果（2026-12-31）**：24 個檔的大小、方向、動作全部通過。**之後 `Nailer_TPS.fbx` 改回待驗**：掛點 `grip` 和工作單相同，但工作單的位置不對，食指從扳機上段掉到最下端。`Patchwood_AK_TPS.fbx` 的食指在扳機上，但手的位置和舊版差 81 mm，等使用者看過前後近照。見 `weapon-hold-spec.zh-Hant.md` 第 4、6 節。
+
+**之後換過的三個檔（2026-12-31，都重驗過，下表是新的）**：
+
+- `Player_V20.fbx`：加了 `weapon_l`；手腕的皮膚和手套分成兩片，頂點 1767 → 1799。使用者已同意。`check` 會把這兩點報成 NG，是刻意改的，不是錯。
+- `Patchwood_AK_TPS.fbx`：`grip` 改成 (0, 0, −0.055)，加了 `grip_l`。使用者已同意。
+- `Nailer_TPS.fbx`：`grip` 改成 (0.0072, 0.0934, 0.1387)，位置和遊戲現在相同，只把歪的 3.1 度轉正。新的手槍動作到了要再量一次。
+
+三個 PR 的分支 `712b19c5f` 裡的 24 個檔已逐一取出核對：和下表相同，模型、動作、貼圖分開，沒有本機路徑與帳號名稱。
 
 - 兩把第三人稱槍、第一人稱 18 個檔：骨頭與頂點差 0.001 mm 以內。
 - `Player_V20`：高 1.8 m、最低點 0，頂點差 0.0006 mm，`weapon_r` 差 0。
 - 三個共用動作檔：最多差 0.003 mm、0.0006 度（`UAL1` 的 `Death01`）。倍率是 1，18 個命中形狀最多差 0.006 mm。
 - `hitbox.json` 換算後要寫 5 位小數：最多差 0.006 mm。寫 4 位會差到 0.064 mm，超過 `AnimationBaselineTests` 的容許。
 
-通過的就是下面這 24 個檔（把它們放在同一個資料夾重跑 `check`，全部 OK 之後記的）。雜湊不同就不是驗過的檔，要重驗。正面是 Blender 的 −Y（第 5 節）。
+通過的就是下面這 24 個檔（放在同一個資料夾重跑 `check`，除了上面說明的 `Player_V20` 兩點，全部 OK）。雜湊不同就不是驗過的檔，要重驗。正面是 Blender 的 −Y（第 5 節）。
 
 | 檔（`assets/object_fps_pvp/` 之下） | sha256 前 12 碼 |
 |---|---|
@@ -203,7 +217,7 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 | `characters/player/animations/boxing_guard.fbx` | `eafeb84f55ef` |
 | `characters/player/arms/models/Arms.fbx` | `38df6c5093ae` |
 | `characters/player/arms/models/Punch_Arms_FPS.fbx` | `f68b0c4e7136` |
-| `characters/player/models/Player_V20.fbx` | `e36428935a67` |
+| `characters/player/models/Player_V20.fbx` | `6fc6481c4f75` |
 | `weapons/fists/viewmodel/animations/Punch_Attack_Left.fbx` | `3688b9e13d28` |
 | `weapons/fists/viewmodel/animations/Punch_Attack_Right.fbx` | `84d406d44b64` |
 | `weapons/fists/viewmodel/animations/Punch_Idle.fbx` | `bc67d29a1a20` |
@@ -213,7 +227,7 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 | `weapons/nailer_v2/viewmodel/animations/Nailer_FPS_Reload.fbx` | `71d572c10a99` |
 | `weapons/nailer_v2/viewmodel/animations/Nailer_FPS_Shoot.fbx` | `ad8ac0258949` |
 | `weapons/nailer_v2/viewmodel/models/Nailer_FPS.fbx` | `427edd294803` |
-| `weapons/nailer_v2/world/models/Nailer_TPS.fbx` | `a85e82135bca` |
+| `weapons/nailer_v2/world/models/Nailer_TPS.fbx` | `7ca16a3c20d0` |
 | `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Charge.fbx` | `89cd0a6491d6` |
 | `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Draw.fbx` | `600f55d2e53d` |
 | `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Hide.fbx` | `cc02a567dbf8` |
@@ -221,17 +235,19 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 | `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Reload.fbx` | `47114ace3a04` |
 | `weapons/patchwood_ak/viewmodel/animations/Patchwood_AK_Shoot.fbx` | `a85d6fc20705` |
 | `weapons/patchwood_ak/viewmodel/models/Patchwood_AK_FPS.fbx` | `609729f6326a` |
-| `weapons/patchwood_ak/world/models/Patchwood_AK_TPS.fbx` | `98f11992c4df` |
+| `weapons/patchwood_ak/world/models/Patchwood_AK_TPS.fbx` | `75dead9614e0` |
 
 **它看不到的**：握得好不好看、臉有沒有跑掉。這要看產線卡附的前後對照圖，再進遊戲看。
 
-握把改對準掌心之後，槍在手上的位置**會看得出不同**：AK 往右 4.9、往上 4.3、往前 4.9 cm；Nailer 往左 0.5、往上 2.6、往前 1.0 cm。
+握把改對準掌心之後，槍在手上的位置**會看得出不同**（當時只寫在這裡，沒有拿近照問使用者，是漏掉的一步）：AK 往右 4.9、往上 4.3、往前 4.9 cm；Nailer 往左 0.5、往上 2.6、往前 1.0 cm。
 
 - **手指穿進槍身**：瞄準姿勢下，右手 217 個頂點有幾個在槍裡面——AK 從 70 個降到 25 個，Nailer 從 23 個變 30 個。`weapon_r` 原本照掌心的幾何中心放，Nailer 會變 64 個；兩把槍一起找過位置後，往右 2 cm、往後 1 cm 對兩把都好。
-- **握槍的最後做法**：使用者 2026-12-31 看過新步槍動作的圖後定案，AK 照示意圖做：槍口由動作檔的 `weapon_r` 轉正，左手由遊戲移到槍上的 `grip_l`。釘槍的左手位置等示意圖。規格在 `weapon-hold-spec.zh-Hant.md`，放在「玩家換成新動作」那一批；上面 24 個檔不變。
+- **握槍的最後做法**：使用者 2026-12-31 看過新步槍動作的圖後定案，AK 照示意圖做：槍口由動作檔的 `weapon_r` 轉正，左手由遊戲移到槍上的 `grip_l`。釘槍的上半身用舊手槍動作，左手照動作包著右手（暫定），槍的 `grip` 會改。規格在 `weapon-hold-spec.zh-Hant.md`，放在「玩家換成新動作」那一批；上面其他 23 個檔不變。
 - **子彈的起點不變**：射擊從眼睛沿視線出發（`PvpWorld.cpp:848` 起），不看槍的位置。槍口火光與彈道現在都沒有；以後要做時用槍上的 `muzzle`。
 
-**三隻怪物**（2026-12-31）：身高由使用者定，量綁定姿勢；50 個檔全部通過，還沒有進任何 repo。模型與貼圖進公開 repo、動作進私人 repo，都要先問使用者。
+**怪物的貼圖改規則（2026-12-31，怪物模型卡提出，審核卡查過依據）**：下面驗過的灰色巨口怪、枯木長臂怪引用 4 張 JPG，遊戲讀不到，**這兩個模型檔已重出、重驗通過**（見下面「換貼圖與浮靈」），動作檔的雜湊仍然有效。侍雛是 PNG，符合新規則。`monster` 現在會查貼圖，`prove` 用故意做錯的例子試過。之前的驗收沒有查遊戲讀不讀得到這種格式，是漏掉的。
+
+**三隻怪物**（2026-12-31）：身高由使用者定，量綁定姿勢；50 個檔的數字都符合規格。動作 2026-12-31 經使用者同意推到私人 repo；模型與貼圖還沒進公開 repo，要先問使用者。用哪幾段動作、動起來好不好看，由使用者看過再定（`pvp-monster-model-declaration.zh-Hant.md` 第 3.9 節）。
 
 | 怪物 | 身高 | 動作 |
 |---|---|---|
@@ -242,6 +258,13 @@ python3 docs/architecture/target/v2/scripts/asset_number_audit.py check <新檔�
 - 驗法：`monster <交件資料夾> <怪物> <身高> --old <來源資料夾>`，和來源放大、轉 180 度之後逐頂點、逐骨頭、逐格比，差 0.1 mm 以內。
 - 只有灰色巨口怪的兩段跳躍攻擊拿掉往前的位移，由遊戲在 0.583～1.500 秒之間均勻地移動：`mutant_jump_attack` 往前 1.762 m、往左 0.147 m；`jump_attack` 往前 2.314 m、往左 0.139 m。不拿掉的話，播完會瞬間退回原處。倒下與出去再回來的動作都保留原樣。
 - 檔案的正面照新的讀檔方向，PR 3 之前載入會背對。
+
+**換貼圖與浮靈**（2026-12-31，`order-16-hooded-wraith`、`order-17-monster-textures`；離線檢查，還沒用 Engine 載入；模型與貼圖還沒進公開 repo）
+
+- 兜帽浮靈 `hooded_wraith`，身高 1.5 m：模型 `5a4bbbae1273` 與 56 段動作全部通過，包括先進遊戲的 7 段。
+- 灰色巨口怪 `b76bb0fda051`、枯木長臂怪 `7c0b5c8315ae`：只換貼圖，幾何、權重、UV 和來源相同，通過。
+- 三隻各只引用一張 8-bit RGB 的底色 PNG（浮靈、巨口 1024×1024，枯木 2048×2048），沒有本機路徑或帳號名稱。整體顏色和 4096 原圖相同，接縫沒有滲色。
+- 並排比較：浮靈、巨口連臉部近看都看不出差別；枯木全身看不出，頭部近看（0.72 m 寬佔 500 pixel）細紋變糊。怪物模型卡因此決定枯木改用 2048（`order-18-husk-texture`，`795727facf9d`），重驗通過：頭部近看和 4096 幾乎相同，模型檔不變。
 
 ## 7. 別家怎麼做
 

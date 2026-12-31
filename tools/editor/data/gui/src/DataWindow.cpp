@@ -365,6 +365,12 @@ std::string DataWindow::NameWithKind(const Gui::Speech& speech, const Entry& ent
     return !entry.kind->IsOneFile() ? speech(entry.kind->label) + std::string(between) + name : name;
 }
 
+std::string DataWindow::NameAt(const Gui::Speech& speech, const std::string_view path) const {
+    if (const Entry* const entry = Document().All().EntryAt(path)) return NameWithKind(speech, *entry, "  ");
+    const RecordKind* const kind = IndexOf(path);
+    return kind != nullptr ? speech(kind->label) : std::string();
+}
+
 bool DataWindow::IsFound(const Gui::Speech& speech, const Entry& entry) const {
     return Gui::Contains(NameOf(speech, entry), filter_) || Gui::Contains(IdOf(entry), filter_);
 }

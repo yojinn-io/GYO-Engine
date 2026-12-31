@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：突變 runner 在 CRLF 檔上套用多行 `find`（`v8-arch-gyo2-mutation-crlf`）
 
 更新：2026-12-08。Owner：架構（GYO2 主會話開的任務卡）。**狀態：使用者 2026-12-08 動工前核准（主會話轉述原話「其他照建議」：小宣告連同 (a)、(b)；HANDOFF `v8-arch-gyo2-approve-mutation-crlf`），實作中**。

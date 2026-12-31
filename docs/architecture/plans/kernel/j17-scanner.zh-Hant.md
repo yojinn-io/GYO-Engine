@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 交接卡：J-17 掃描器線（`v8-arch-j17-scanner`）
 
 建立：2026-11-12（架構師會話）。Owner：**J-17 掃描器線**（新開的工具會話；本卡是它的計畫＋記錄器，現況節由該線自己更新）。
