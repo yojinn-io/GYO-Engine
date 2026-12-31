@@ -41,6 +41,14 @@ std::string_view FolderOf(const KeptKind kind) {
 // Each question has a time of its own, and there are no more of them than files: this is for what nobody thought of.
 constexpr std::chrono::minutes kPlanLimit{10};
 
+Result<void> WriteDrafts(const Workspace& workspace, const std::vector<SaveRequest>& requests) {
+    for (const SaveRequest& request : requests) {
+        if (request.isInFile) continue;
+        if (auto kept = workspace.Keep(KeptKind::Draft, request.contentPath, request.document); !kept) return kept;
+    }
+    return {};
+}
+
 PendingSave::Ask EachInItsTime(PendingSave::Ask ask) {
     return [ask = std::move(ask)](const std::vector<Candidate>& candidates) {
         using Clock = PendingSave::Clock;
@@ -129,12 +137,14 @@ std::vector<std::string> Workspace::AllOf(const KeptKind kind, const std::string
     return all;
 }
 
+Result<void> KeepDrafts(Savable& part, const Workspace& workspace) {
+    const auto requests = part.BeginSave();
+    return requests ? WriteDrafts(workspace, *requests) : Result<void>(Base::Err(requests.error()));
+}
+
 Result<PendingSave> PendingSave::Begin(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests,
                                        const Plan plan, Ask ask, const Clock::time_point now) {
-    for (const SaveRequest& request : requests) {
-        if (request.isInFile) continue;
-        if (auto kept = workspace.Keep(KeptKind::Draft, request.contentPath, request.document); !kept) return Base::Err(std::move(kept).error());
-    }
+    if (auto kept = WriteDrafts(workspace, requests); !kept) return Base::Err(std::move(kept).error());
     auto work = [=, ask = EachInItsTime(std::move(ask))]() -> Result<SavePlan> { return plan(project, workspace, requests, ask); };
     return PendingSave(std::move(project), std::move(workspace), std::move(requests), Background<SavePlan>(std::move(work), kPlanLimit, now));
 }

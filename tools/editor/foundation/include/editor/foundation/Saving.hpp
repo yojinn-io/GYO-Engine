@@ -170,6 +170,9 @@ protected:
     ~Savable() = default;
 };
 
+// Its drafts alone, for an editor that is about to end: the game is not asked, and the part is not to be used after.
+[[nodiscard]] Result<void> KeepDrafts(Savable& part, const Workspace& workspace);
+
 // The one save there is at a time. A save takes every draft along, so what is open is saved together whichever part of
 // the editor asks: a part that was left out would not know of its own files' new versions.
 class SharedSave final {

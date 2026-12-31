@@ -46,7 +46,7 @@ feature branch ──PR──> L1 ──CI gate──> 合併 ──> master 完
 - 目前啟用的遊戲是 `object_connect` 與 `object_fps_pvp`（`config/games.csv`）。`release=true` 的工具以 `config/tools.csv` 為準；依賴遊戲的工具是本機工具，不進入發佈包。
 - Go module 只屬於遊戲：目前只有 `games/object_fps_pvp/go.mod`，由遊戲的 `CMakeLists.txt` 以 `gyo_game_add_go_service` 宣告服務時一併登記。L1 的 Linux 列檢查登記到的 module（vet／test／race）；沒有登記的 module 就沒有東西可檢查。Engine 沒有自己的 Go module。
 - Train 由登錄推導：`tools` train（兩個平台的 toolchain），以及每個啟用遊戲各一條 train（例如 `object_fps_pvp`）。遊戲 train 包含該遊戲的原生套件，以及 Linux 封裝列在 `go-services.json` 記錄的服務壓縮檔。同一個 release 的 client、match 與 Go 服務來自同一 commit 與同一版本。`tools`、`toolchain` 不能作為遊戲 id。
-- 發佈物是可執行產品與必要依賴，不提供 Engine SDK 或 source archive。Toolchain 不帶遊戲 source／assets；遊戲包不帶 CI、tests、acceptance executable、editor 或來源美術。引擎靜態連結進各產品，第三方動態 runtime 按需要部署。
+- 發佈物是可執行產品與必要依賴，不提供 Engine SDK 或 source archive。Toolchain 不帶遊戲 source／assets；遊戲包不帶 CI、tests、acceptance executable、editor 或來源美術；例外是遊戲自己回答編輯器的程式（role `inspect`），下載來的編輯器靠它檢查內容（第 10.9 節）。引擎靜態連結進各產品，第三方動態 runtime 按需要部署。
 - 沒有遊戲時（CSV 只有標頭或全部停用）仍可發佈兩個平台的 toolchain。已選中的遊戲缺檔、編譯失敗或必要驗收失敗，會讓該次執行整體失敗。
 
 ## 3. 觸發與執行內容
@@ -426,6 +426,27 @@ python3 -m unittest discover -s tests/common/ci -v
 ```
 
 本機通過不代表遠端兩個必過平台的 L1 已通過（規則 6）。
+
+### 10.9 給沒有 repo 的人一包編輯器，再收回他做的東西
+
+**做一包**：抓同一個 commit 的兩個 snapshot（第 10.4 節），合成一個 zip。本機要有那個 commit。
+
+```sh
+gh release download tools-snapshot-20261002-1a2b3c4 -p 'gyo-toolchain-windows-x64.tar.gz' -D snapshot
+gh release download object_fps_pvp-snapshot-20261002-1a2b3c4 -p 'gyo-object_fps_pvp-windows-x64.tar.gz' -D snapshot
+python3 tools/pack_editor.py --tools snapshot/gyo-toolchain-windows-x64.tar.gz \
+  --game snapshot/gyo-object_fps_pvp-windows-x64.tar.gz --output packs
+```
+
+`packs/` 裡會有 `gyo-editor-windows-x64-<commit>.zip` 與同名的 `.record.json`。zip 給人；兩個檔都留一份底，收件時要用。Snapshot 只留最近 5 個，要儘快抓。
+
+**收回來**：對方交回 `bin/assets/` 的壓縮檔。**不能整包蓋回 repo**：裡面有建置加工過的檔（天空光照、shader），`asset_catalog.json` 也被建置改寫過。蓋回去建置仍會成功，到執行時才壞。
+
+1. 解到 repo 以外的資料夾。看 `object_fps_pvp/_editor/version.json` 的 `source_revision`，拿出那個 commit 的 `.record.json`。
+2. 先看 `_editor/drafts/` 與 `_editor/set_aside/`。git 忽略這個資料夾，解進工作樹後 `git status` 看不到。裡面有東西就是沒做完的，逐份問或修。要用編輯器開草稿時，用交回的整份內容，不要只搬 `_editor/`：草稿記著原檔的 hash，換行不同就接不起來。
+3. 用紀錄檔的 SHA-256 比，只拿有改的與新增的檔。標著 `processed` 的一律不收。
+4. `asset_catalog.json` 只把新增、刪掉、換了路徑的那幾筆套到 repo 的那一份。加工過的那些筆不動。
+5. 從那個 commit 開分支放進去，跑遊戲的檢查與測試，照第 10.1 節開 PR。
 
 ## 11. 產品組裝與驗收（細節）
 

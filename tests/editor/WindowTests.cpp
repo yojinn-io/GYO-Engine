@@ -52,7 +52,7 @@ using I::ButtonState;
 using I::KeyCode;
 using I::MouseButton;
 
-using Event = std::variant<I::CursorMoved, I::MouseButtonInput, I::MouseWheel, I::KeyboardInput, I::TextCommitted>;
+using Event = std::variant<I::CursorMoved, I::MouseButtonInput, I::MouseWheel, I::KeyboardInput, I::TextCommitted, W::WindowCloseRequested>;
 
 std::vector<Event> eventsToSend;
 std::size_t piecesDrawn = 0; // in the last frame, into the map's picture
@@ -89,13 +89,14 @@ ImGuiID IdOf(const Widget& widget) {
 
 K::SystemResult SendEvents(K::MessageWriter<I::CursorMoved> moved, K::MessageWriter<I::MouseButtonInput> button,
                            K::MessageWriter<I::MouseWheel> wheel, K::MessageWriter<I::KeyboardInput> key,
-                           K::MessageWriter<I::TextCommitted> text) {
+                           K::MessageWriter<I::TextCommitted> text, K::MessageWriter<W::WindowCloseRequested> close) {
     for (const Event& event : std::exchange(eventsToSend, {})) {
         if (const auto* a = std::get_if<I::CursorMoved>(&event)) moved.Send(*a);
         if (const auto* b = std::get_if<I::MouseButtonInput>(&event)) button.Send(*b);
         if (const auto* c = std::get_if<I::MouseWheel>(&event)) wheel.Send(*c);
         if (const auto* d = std::get_if<I::KeyboardInput>(&event)) key.Send(*d);
         if (const auto* e = std::get_if<I::TextCommitted>(&event)) text.Send(*e);
+        if (const auto* f = std::get_if<W::WindowCloseRequested>(&event)) close.Send(*f);
     }
     return {};
 }
@@ -314,6 +315,8 @@ public:
         Frames(3);
     }
     void Type(std::string text) { Send(I::TextCommitted{std::move(text)}); }
+    // As one who closes the console the editor was started from.
+    void EndProcess() { Send(W::WindowCloseRequested{W::CloseSource::Shutdown, {}}); }
 
 private:
     // A little more than the widget, as ImGui frames one that is asked for; all of its part where it frames none.
@@ -4842,6 +4845,70 @@ TEST_CASE("the window closes once the map and the data are both in the game's fi
         CHECK(user.Map().Document().WhereKept() == kept);
         CHECK(DataOf(user).WhereKept() == kept);
     }
+}
+
+TEST_CASE("when the process is to end, what is not saved is kept as drafts and the window closes without a question") {
+    using GYO::Plugins::ImguiToolWindow::CloseGuard;
+    const auto root = MakeTownWithData("window-shut-down");
+    const auto closes = [](User& user) {
+        return user.World().ResourceMut<W::WindowRequest>()->close && !user.World().ResourceMut<CloseGuard>()->Asking();
+    };
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.EndProcess();
+        CHECK(closes(user));
+        CHECK_FALSE(fs::exists(ContentFolder(root) / "_editor")); // nothing was changed
+    }
+    const std::string file = ReadFile(ContentFolder(root) / kPath);
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Map().Choose({804});
+        user.Tap(KeyCode::Delete);
+        user.Window().Show(true);
+        CopyCrate(user, "inn");
+        // A save that goes on has only what there was when it began.
+        BuildGameWithData(root);
+        WriteFile(WaitOf(root), "");
+        user.Command(KeyCode::S);
+        user.Settle();
+        REQUIRE(user.Window().Saving());
+        user.Window().Show(false);
+        user.Settle();
+        user.Map().Choose({803});
+        user.Tap(KeyCode::Delete);
+        user.EndProcess();
+        CHECK(closes(user));
+        fs::remove(WaitOf(root));
+    }
+    CHECK(ReadFile(ContentFolder(root) / kPath) == file);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(user.Map().Document().WhereKept() == KeptIn::Draft);
+    CHECK(user.Map().Document().Objects().Find(804) == nullptr);
+    CHECK(user.Map().Document().Objects().Find(803) == nullptr);
+    CHECK(DataOf(user).WhereKept() == KeptIn::Draft);
+    CHECK(DataOf(user).GoTo("loot/inn.json"));
+}
+
+TEST_CASE("when the process is to end and another's draft of the map is there, the backup stays and the data is kept") {
+    const auto root = MakeTownWithData("window-shut-down-draft");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    alsoDraw = [&user] { user.Map().Update(level::Session::Clock::now() + std::chrono::minutes(3)); };
+    user.Window().Show(true);
+    CopyCrate(user, "inn");
+    const Kept theirs{std::string(kScene) + "\n", {}};
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, theirs).has_value());
+    user.EndProcess();
+    user.Window().Closed();
+    CHECK(Need(workspace.Read(KeptKind::Draft, kPath))->text == theirs.text);
+    CHECK_FALSE(workspace.AllOf(KeptKind::Backup, kPath).empty());
+    CHECK(Need(workspace.Read(KeptKind::Draft, "loot/inn.json")).has_value());
 }
 
 TEST_CASE("data is saved also when the map cannot be opened") {

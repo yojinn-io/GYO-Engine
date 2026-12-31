@@ -136,7 +136,21 @@ void EditorWindow::Remember() {
 }
 
 void EditorWindow::Closed() {
-    if (map_) map_->GiveUp();
+    if (map_ && !isBackupLast_) map_->GiveUp();
+}
+
+void EditorWindow::ShutDown() {
+    save_.reset(); // its answer would come to what is written here
+    const auto keep = [&](Savable& part) { return KeepDrafts(part, WorkspaceOf(*GameOfOpen())).has_value(); };
+    if (map_) {
+        map_->LookAway(); // what is typed so far is kept as well
+        Savable& part = map_->SaveBegins();
+        if (map_->Document().WhereKept() == KeptIn::Nowhere) isBackupLast_ = !keep(part);
+    }
+    if (data_) {
+        Savable& part = data_->SaveBegins();
+        if (!data_->Document().Unkept().empty()) static_cast<void>(keep(part)); // there is no window to say it on
+    }
 }
 
 void EditorWindow::CloseMap() {
@@ -937,11 +951,17 @@ void EditorWindow::DrawSideButtons(const gui::Speech& speech) {
 namespace {
 
 K::SystemResult DrawWindow(K::ResMut<EditorState> state, K::ResMut<level::gui::Picture> picture, K::MessageReader<W::FileDialogResult> answers,
+                           K::MessageReader<W::WindowCloseRequested> closes,
                            K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TW::DialogTags> tags, K::ResMut<TW::CloseGuard> guard) {
     EditorWindow& window = *state.Get().window;
     for (const W::FileDialogResult* answer : answers.Read()) window.Answer(*answer);
     EditorWindow::Frame frame{dialogs, tags.Get(), picture.Get(), guard.Get()};
     window.Draw(frame);
+    // Windows gives a program whose console was closed a few seconds: no time for a question.
+    if (std::ranges::any_of(closes.Read(), [](const auto* close) { return close->source == W::CloseSource::Shutdown; })) {
+        window.ShutDown();
+        guard.Get().SetUnsaved(false);
+    }
     return {};
 }
 
