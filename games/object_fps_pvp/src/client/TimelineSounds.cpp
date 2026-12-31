@@ -27,7 +27,9 @@ constexpr float kSame = 0.001F;
 // The mixer begins a request its schedule delay after its time. A time this long gone is still in time for it, and the
 // rest of the delay is for the block that is being mixed.
 constexpr TM::Duration kStillInTime = AU::MixerConfig{}.scheduleDelay / 2;
-// Seconds: a segment is entered by a frame no later than this after its start, unless the timeline came into its middle.
+// Seconds: a segment is entered by a frame no later than this after its start (20 frames a second), unless the timeline came
+// into its middle. There it does not begin in the time before now: the sound jumped away from is still whole then, and the
+// two would be heard at once. More than kStillInTime.
 constexpr double kFrameLate = 0.05;
 // How long after a fade is over on the clock it is for the mixer, too: its delay and a block.
 constexpr double kMixerBehind = 0.1;

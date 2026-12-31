@@ -123,6 +123,7 @@ private:
     };
 
     [[nodiscard]] bool IsRead(const GYO::Engine::Timeline::Timeline& timeline) const;
+    // Only after LetGo: it adds to nothing.
     void Read(const SoundMoment& at, const present::SoundSettings& settings);
     void Begin(Chain& chain, const SoundMoment& at, const ClipOf& clipOf);
     void Keep(Chain& chain, const SoundMoment& at);

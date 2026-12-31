@@ -223,6 +223,9 @@ TEST_CASE("client: timeline sounds: at 30 frames a second, entered later than th
     Heard heard({Piece(1.0015F, 2.0F)}, {}, 30.0);
     heard.At(0.0).For(1.5);
     CHECK_MESSAGE((heard.Gain(0.999) == 0.0 && heard.Gain(1.01) > 0.1), "[show-onset-late] " << heard.Gain(1.01));
+    Heard places({Piece(1.0015F, 2.0F, 0.0F, "effects", "places")}, {}, 30.0);
+    places.At(0.0).For(1.5);
+    CHECK_MESSAGE(places.IsAt(1.2, 0.1985), "[show-onset-late] and where it should be");
 }
 
 TEST_CASE("client: timeline sounds: another timeline in its place: the sounds of the one before fade away, its own are heard") {
@@ -444,8 +447,8 @@ TEST_CASE("client: timeline sounds: a segment that cannot be played is told of o
     REQUIRE_MESSAGE(told.size() == 5U, "[show-payload-told] " << told.size());
     CHECK_MESSAGE((told[0].starts_with("the timeline test, track 1, segment 1 is not played: ") && told[0].find("loud") != std::string::npos), "[show-payload-told] " << told[0]);
     CHECK_MESSAGE((told[1].starts_with("the timeline test, track 1, segment 4 is not played: ") && told[1].find("speed") != std::string::npos), "[show-payload-told] " << told[1]);
-    CHECK_MESSAGE((told[2].find("segment 5 is") != std::string::npos && told[2].find("offset") != std::string::npos), "[show-payload-told] " << told[2]);
-    CHECK_MESSAGE((told[4].find("segment 6 is") != std::string::npos && told[4].find("offset") != std::string::npos), "[show-payload-told] " << told[4]);
+    CHECK_MESSAGE((told[2].starts_with("the timeline test, track 1, segment 5 is not played: ") && told[2].find("before its sound") != std::string::npos), "[show-payload-told] " << told[2]);
+    CHECK_MESSAGE((told[4].starts_with("the timeline test, track 1, segment 6 is not played: ") && told[4].find("is over") != std::string::npos), "[show-payload-told] " << told[4]);
     CHECK_MESSAGE((told[3].starts_with("the timeline test, track 1, segment 2 is not played: ") && told[3].find("nowhere") != std::string::npos), "[show-payload-told] " << told[3]);
     CHECK_MESSAGE(heard.Gain(1.6 + 2.25) == 1.0, "[show-payload-told] the third");
 }
