@@ -792,6 +792,7 @@ TEST_CASE("world: check: a stretch of a route that cannot be walked is a warning
 
 TEST_CASE("world: check: a map without a surface is said once, of no object, when a monster patrols it") {
     const Checked content;
+    Minded(content.folder);
     std::string arena = ContentFolder::ReadText(content.folder.root / "maps" / "pvp_arena.json");
     const std::size_t nav = arena.find("\"nav\":");
     REQUIRE(nav != std::string::npos);
@@ -805,6 +806,21 @@ TEST_CASE("world: check: a map without a surface is said once, of no object, whe
     REQUIRE_MESSAGE(said.size() == 1U, "[mp2-no-surface] " << said.size());
     CHECK_MESSAGE((said[0].path == kScene && !said[0].what.object && said[0].what.member.empty() && said[0].what.message), "[mp2-no-surface]");
     CHECK_MESSAGE(warnings(Spirit(701, R"(, "patrol": false)")).empty(), "[mp2-no-surface] none patrols");
+}
+
+TEST_CASE("world: check: of one without legs, whatever its brain says it has, no route is asked after") {
+    const Checked content;
+    Minded(content.folder);
+    const std::string kind = "characters/hooded_spirit/character.json", text = ContentFolder::ReadText(content.folder.root / kind);
+    const std::size_t legs = text.find("\"movement\":");
+    REQUIRE(legs != std::string::npos);
+    content.folder.Write(kind, std::string(text).erase(legs, text.find('\n', legs) - legs));
+    content.folder.Write("brains/stalker.json", R"({"version": 4, "id": "stalker", "think_seconds": 0.1, "behaviours": {"patrol": true}, "states": [
+        {"name": "calm", "do": {"action": "stand"}, "to": [{"state": "still", "when": [{"is": "has", "behaviour": "patrol"}]}, {"state": "still", "when": [{"is": "hurt"}]}]},
+        {"name": "still", "do": {"action": "stand"}}]})");
+    const PW::ContentRead read = content.Read({{kScene, SceneOf(Spirit(701, "") + ", " + Spirit(702, Route({"[12, 0, 8]"}, "back")))}});
+    CHECK_MESSAGE(read.content.has_value(), "[mp2-no-legs] it is read: " << Joined(Problems(read)));
+    CHECK_MESSAGE(read.warnings.empty(), "[mp2-no-legs]");
 }
 
 TEST_CASE("world: check: a scene that is no scene file was checked; behind another file that does not read it was not") {
@@ -909,6 +925,7 @@ TEST_CASE("world: check: the contract's requests are read as it says, and an ans
 // D5: what the level editor writes of a monster point, each with every member it can have there (routes.json).
 TEST_CASE("world: check: every monster point the contract says the editor writes is read") {
     const Checked content;
+    Minded(content.folder);
     const auto examples = Json::Parse(ContentFolder::ReadText(std::filesystem::path(PVP_EDITOR_CONTRACT) / "routes.json"));
     REQUIRE(examples.has_value());
     std::size_t tried = 0;

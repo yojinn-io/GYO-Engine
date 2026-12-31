@@ -25,6 +25,14 @@ namespace object_fps_pvp::test {
 inline const std::string kPuppetBrain = R"({"version": 4, "id": "puppet", "think_seconds": 1000, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 0, "states": [
     {"name": "go", "do": {"action": "go", "to": "last_known"}}]})";
 
+// Goes to its posts, and rests at each once and then again.
+inline const std::string kTwiceBrain = R"({"version": 4, "id": "twice", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 0,
+    "behaviours": {"patrol": true}, "wander": {"radius_metres": 5, "least_metres": 2, "way_metres": 10}, "states": [
+    {"name": "calm", "do": {"action": "stand"}, "to": [{"state": "stroll", "when": [{"is": "has", "behaviour": "patrol"}]}, {"state": "stroll", "when": [{"is": "hurt"}]}]},
+    {"name": "stroll", "do": {"action": "go", "to": "post"}, "to": [{"state": "rest", "when": [{"is": "arrived"}]}]},
+    {"name": "rest", "do": {"action": "rest", "degrees": [0], "hold_seconds": 1, "seconds": 0.5}, "to": [{"state": "again", "when": [{"is": "rested"}]}]},
+    {"name": "again", "do": {"action": "rest", "degrees": [0], "hold_seconds": 1, "seconds": 0.5}, "to": [{"state": "stroll", "when": [{"is": "rested"}]}]}]})";
+
 inline const PW::GameContent& Walkers() {
     static const PW::GameContent content = [] {
         const ContentFolder folder;
@@ -36,11 +44,13 @@ inline const PW::GameContent& Walkers() {
                     R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})");
         folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "walker"]})");
         folder.Write("brains/puppet.json", kPuppetBrain);
-        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "puppet.json"]})");
+        folder.Write("brains/twice.json", kTwiceBrain);
+        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "puppet.json", "twice.json"]})");
         folder.Write("spawns/stalker.json", R"({"version": 3, "id": "stalker", "character": "walker", "brain": "stalker"})");
         folder.Write("spawns/puppet.json", R"({"version": 3, "id": "puppet", "character": "walker", "brain": "puppet"})");
+        folder.Write("spawns/twice.json", R"({"version": 3, "id": "twice", "character": "walker", "brain": "twice"})");
         folder.Write("spawns/post.json", R"({"version": 3, "id": "post", "character": "walker"})");
-        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["stalker.json", "puppet.json", "post.json"]})");
+        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["stalker.json", "puppet.json", "twice.json", "post.json"]})");
         folder.BareArena();
         std::string error;
         auto loaded = PW::LoadGameContent(folder.root.string(), error);
@@ -55,23 +65,23 @@ inline const PW::GameContent& Walkers() {
     return content;
 }
 
-// The surface over the ground (20 m x 20 m) and the tops of the boxes for the walker, in squares of 0.25 m: what is half
-// a metre from every box that stands or hangs in its way. Two heights are never joined: there are no steps.
-inline GYO::Engine::Navigation::NavMesh DrawnOver(const std::vector<Math::Aabb>& boxes) {
+// The surface over the ground (20 m x 20 m) and the tops of the boxes for the walker, in squares of edge m: what is half
+// a metre from every box that stands or hangs in its way (each square whole, by its middle). Two heights are never joined: there are no steps.
+inline GYO::Engine::Navigation::NavMesh DrawnOver(const std::vector<Math::Aabb>& boxes, const float edge = 0.25F) {
     namespace Nav = GYO::Engine::Navigation;
-    constexpr float kRadius = 0.5F, kRoom = 2.0625F, kCell = 0.25F;
+    constexpr float kRadius = 0.5F, kRoom = 2.0625F;
     Nav::NavMeshDocument index;
     index.body = {"walker", kRadius, kRoom, 0.5F};
-    index.horizontalUnit = kCell;
-    index.verticalUnit = kCell;
+    index.horizontalUnit = edge;
+    index.verticalUnit = edge;
     index.tiles.push_back({});
     Nav::NavTileDocument tile;
     std::map<std::vector<std::int32_t>, std::uint32_t> known;
     const auto draw = [&](const float height, const Math::Aabb& within) {
-        const auto cell = [](const float at) { return static_cast<std::int32_t>(std::lround(at / kCell)); };
+        const auto cell = [edge](const float at) { return static_cast<std::int32_t>(std::lround(at / edge)); };
         for (std::int32_t x = cell(within.minimum.x + kRadius); x < cell(within.maximum.x - kRadius); ++x) {
             for (std::int32_t z = cell(within.minimum.z + kRadius); z < cell(within.maximum.z - kRadius); ++z) {
-                const float middleX = (static_cast<float>(x) + 0.5F) * kCell, middleZ = (static_cast<float>(z) + 0.5F) * kCell;
+                const float middleX = (static_cast<float>(x) + 0.5F) * edge, middleZ = (static_cast<float>(z) + 0.5F) * edge;
                 const bool blocked = std::ranges::any_of(boxes, [&](const Math::Aabb& box) {
                     return box.maximum.y > height && box.minimum.y < height + kRoom && middleX > box.minimum.x - kRadius && middleX < box.maximum.x + kRadius &&
                            middleZ > box.minimum.z - kRadius && middleZ < box.maximum.z + kRadius;

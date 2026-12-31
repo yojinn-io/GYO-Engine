@@ -192,6 +192,25 @@ TEST_CASE("world: patrol: it goes from where it comes out to each point of its r
     CHECK_MESSAGE(walks("back", brief, 6) == back, "[mp2-same]");
 }
 
+TEST_CASE("world: patrol: one that rests twice where it is passes no point over") {
+    PatrolMatch match(Point(701, "twice", kHome, 0.0F, Route({kFirst, kSecond}, "loop")));
+    const auto stops = match.Stops(4, 60.0);
+    CHECK_MESSAGE(Order(stops, {kHome, kFirst, kSecond}) == (std::vector<int>{0, 1, 2, 0}), "[mp2-twice] " << Said(Order(stops, {kHome, kFirst, kSecond})));
+}
+
+TEST_CASE("world: patrol: to a point nobody can stand near it does not set out, nor on along the way it was on") {
+    const Math::Vec3 middle{11.0F, 0.0F, 11.0F};
+    PatrolMatch match(Point(701, "stalker", kHome, 0.0F, Route({middle}, "back")), {{{7.5F, 0.0F, 7.5F}, {14.5F, 3.0F, 14.5F}}});
+    REQUIRE(match.Until([&] { return OverGround(match.Patrol().post, middle) < 0.01F; }, 10.0));
+    match.Tell({17.0F, 0.0F, 4.0F});
+    REQUIRE(match.Until([&] { return match.Does() == "walk_off"; }, 40.0));
+    REQUIRE(match.Until([&] { return match.Does() == "stroll"; }, 10.0));
+    const Math::Vec3 at = match.Feet();
+    REQUIRE_MESSAGE(OverGround(at, kHome) > 3.0F, "on its way home still");
+    match.Run(static_cast<int>(Ticks(1.5)));
+    CHECK_MESSAGE(OverGround(match.Feet(), at) < 0.1F, "[mp2-stays] " << OverGround(match.Feet(), at));
+}
+
 TEST_CASE("world: patrol: called away on the way to a point it goes there after all; called away as it rests, to the next") {
     PatrolMatch match(Point(701, "stalker", kHome, 0.0F, Route({kFirst, kSecond}, "back")));
     const Places places{kHome, kFirst, kSecond};
@@ -355,17 +374,27 @@ TEST_CASE("world: patrol: without a route it goes about nearby: to places it can
 
 TEST_CASE("world: patrol: without a route it stays out of the next room, and in its area with all of its way") {
     SUBCASE("the room behind the wall, from where it came out a long way round") {
-        const Math::Vec3 home{7.0F, 0.0F, 4.0F};
-        PatrolMatch match(Point(701, "stalker", home, 0.0F), {{{8.0F, 0.0F, 0.0F}, {8.4F, 2.0F, 11.1F}}});
+        // In large squares, so few that no look stops short: how long the way is keeps it out, and nothing else.
+        const Math::Vec3 home{6.5F, 0.0F, 4.5F}, across{10.5F, 0.0F, 7.5F};
+        const std::vector<Math::Aabb> walls{{{8.5F, 0.0F, 0.0F}, {9.5F, 2.0F, 10.5F}}, {{0.0F, 0.0F, 12.5F}, {20.0F, 2.0F, 13.5F}}};
+        PatrolMatch match(Point(701, "stalker", home, 0.0F), walls);
+        match.World().ResourceMut<PW::WalkableGround>()->surfaces = {DrawnOver(walls, 1.0F)};
+        const Nav::NavMesh surface = DrawnOver(walls, 1.0F);
+        Nav::PathSearch search;
+        const auto length = [&](const Math::Vec3& from) {
+            const auto way = Nav::FindPath(surface, search, from, across, PW::ReachOfEnds(surface), {.maxPolygons = 256});
+            REQUIRE((way.has_value() && way->end == Nav::PathEnd::Goal));
+            return way->length;
+        };
+        REQUIRE((OverGround(home, across) < 5.0F && length(home) > 10.0F));
         float farthest = 0.0F;
-        bool deep = false;
-        for (std::uint64_t step = 0; step < Ticks(300.0); ++step) {
-            match.Run(1);
-            farthest = std::max(farthest, match.Feet().x);
-            deep = deep || match.Feet().z > 7.5F;
+        bool close = false;
+        for (const PatrolMatch::Stop& stop : match.Stops(1000, 600.0)) {
+            farthest = std::max(farthest, stop.post.x);
+            close = close || length(stop.feet) < 9.0F;
         }
-        CHECK_MESSAGE(farthest < 8.0F, "[mp2-next-room] " << farthest);
-        CHECK_MESSAGE(deep, "[mp2-next-room] nor would two ways have led it there");
+        CHECK_MESSAGE(farthest <= 8.0F, "[mp2-next-room] " << farthest);
+        CHECK_MESSAGE(close, "[mp2-next-room] from where it stood it was not far");
     }
     SUBCASE("the other half of its area, whose way there leads out of it") {
         const Math::Vec3 home{5.0F, 0.0F, 6.0F};
@@ -380,6 +409,13 @@ TEST_CASE("world: patrol: without a route it stays out of the next room, and in 
             CHECK_MESSAGE(within == kept, "[mp2-wander-area]");
         }
     }
+}
+
+TEST_CASE("world: patrol: one whose point is over the floor it drops to goes about as any other") {
+    PatrolMatch match(Point(701, "stalker", {8.0F, 0.75F, 8.0F}, 0.0F));
+    const auto stops = match.Stops(4, 60.0);
+    REQUIRE_MESSAGE(stops.size() == 4U, "[mp2-high] " << stops.size());
+    CHECK_MESSAGE(OverGround(stops[1].feet, stops[0].feet) > 1.0F, "[mp2-high]");
 }
 
 TEST_CASE("world: patrol: one that goes about takes notice as one that stands does: of whom it sees, a shot, and being hit") {
