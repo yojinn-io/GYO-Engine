@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：同步點丟掉不能生成的那一筆（`v8-arch-gyo2-spawn-reject`）
 
 更新：2026-11-15（修訂 2）。Owner：架構（GYO2 重建主會話開出的任務卡）。**狀態：使用者 2026-11-15 核准（「核准」）。**

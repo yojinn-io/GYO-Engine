@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：Extract 的執行（`v8-arch-gyo2-sdl-extract`，SDL 線子批 R1a）
 
 更新：2026-11-23（修訂 1）。Owner：Kernel＋編排層（GYO2 主會話開的任務卡，SDL 線子批 R1a）。**狀態：動工前核准（2026-11-23）**——使用者在本卡「Q1、Q2 照建議，開始」：Q1＝(a)、Q2＝(a)，其餘（範圍、J1～J3、J5、J7、J8、條文草案的方向）照宣告。最終文字在合併前核准。

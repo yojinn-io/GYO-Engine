@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 合併前核准：差分 DiffReset 之後伺服器不送整份的修正（`v8-arch-gyo2-diff-reset-whole`）
 
 更新：2026-12-17。**狀態：已合併（PR #531，merge `df59449c1`，使用者「照建議核准」〔第 1、2 節〕，`-1217-merge-531`）。** L1 run 50056386714（`4be271cde`）三平台與 CI gate 綠；突變佇列卡 `drw-531`（`ec40c1020`）VALID 4/4 killed（主 checkout `build/evidence/drw-531/summary.txt`）。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2-research -->
 # 地圖與場景的美術、CG、模型缺口：研究（`v8-research-art-gap`）
 
 2026-12-09。研究卡（GYO2 重建主會話開，HANDOFF `v8-arch-gyo2-art-gap-research-card`；使用者原話「開一張研究卡，看一下更具我們現有的方案，我們還缺什麼地圖和場景的美術、CG、模型資源？」）。模型／檔位 Opus 5.5／high。**只做研究**：不改程式、不改素材檔、不下載。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 11 月 11 日那批機制的決定：在 gyo2 上的現況（`v8-arch-rebuild`）
 
 更新：2026-11-14。Owner：架構（GYO2 重建會話）。**狀態：對照表，給使用者定案用。沒有經過別模型檢查。**
