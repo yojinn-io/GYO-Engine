@@ -2259,8 +2259,6 @@ TEST_CASE("a link is pulled from the dot of what is chosen to one that is lit, a
     PullFrom(user, dot, kOnDoor2);
     CHECK(Says("扉 2　離すとつなぎます"));
     CHECK(Says("光っている物につなぐ"));
-    user.Command(KeyCode::Z); // nothing is undone under a held one
-    CHECK(Says("離すとつなぎます"));
     // Escape, and where there is nothing: nothing is asked.
     user.Tap(KeyCode::Escape);
     CHECK_FALSE(Says("離すとつなぎます"));
@@ -2309,6 +2307,12 @@ TEST_CASE("a link is pulled from the dot of what is chosen to one that is lit, a
     PressAsked(user, "###connect");
     CHECK(LinksIn(user) == Links{"1 on.opened[0]>2 close"});
     CHECK(Says("開いた → 閉める"));
+    // Nothing is undone under a held one, by whatever asks for it: the keys do not while the button is down.
+    PullFrom(user, DotOf(), {3, 1, 12});
+    user.Map().Undo();
+    CHECK(LinksIn(user) == Links{"1 on.opened[0]>2 close"});
+    user.Tap(KeyCode::Escape);
+    user.Release(MouseButton::Left);
     // Where it is cut away there is no dot.
     static_cast<void>(DotOf());
     user.Map().CutAt(0.4F);
