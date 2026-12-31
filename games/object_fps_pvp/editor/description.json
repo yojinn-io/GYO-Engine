@@ -508,6 +508,7 @@
       "fields": [
         {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
         {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "help": {"ja": "画面に出る名前", "en": "The name players see"}, "line": "item.{id}.name", "max_bytes": 128, "line_max_bytes": 96},
+        {"name": "counter", "type": "line", "label": {"ja": "数え方", "en": "Counted in"}, "help": {"ja": "いくつあるかを画面で言うときに、数の後ろに付く言葉。例：冊、本、発", "en": "The word after the number when the game says how many there are. For example 冊, 本, 発"}, "line": "item.{id}.counter", "max_bytes": 32, "line_max_bytes": 96},
         {"name": "description", "type": "line", "label": {"ja": "説明", "en": "Description"}, "help": {"ja": "持ち物の画面で、名前の下に出る文", "en": "The words under its name on the inventory page"}, "optional": true, "line": "item.{id}.description", "max_bytes": 1024, "line_max_bytes": 96},
         {"name": "value", "type": "integer", "label": {"ja": "価値", "en": "Value"}, "help": {"ja": "空なら売れません", "en": "Empty: cannot be sold"}, "optional": true, "min": 1, "max": 1000000, "initial": 1},
         {"name": "slots", "type": "list", "label": {"ja": "入る場所", "en": "Slots it goes in"}, "help": {"ja": "入れられる場所の種類。例：weapon＝武器の枠、pocket＝ポケット、backpack＝背中、pack＝バッグの中", "en": "The kinds of slot it goes in. For example weapon (a weapon's), pocket, backpack (on the back), pack (inside a bag)"}, "min": 1, "of": {"type": "text", "label": {"ja": "場所の種類", "en": "Kind of slot"}, "min_bytes": 1, "max_bytes": 32, "initial": "pocket"}},

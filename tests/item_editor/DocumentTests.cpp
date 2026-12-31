@@ -56,6 +56,7 @@ TEST_CASE("the shipped items as a document read as their records and write back 
     REQUIRE(items.size() == 5);
     CHECK(items[0].id == "nailer_v2");
     CHECK(items[0].name == "ネイラー");
+    CHECK(items[0].counter == "丁");
     CHECK(items[0].weapon == "../weapons/nailer_v2/weapon.json");
     CHECK_FALSE(items[0].stack.has_value());
     CHECK(items[1].stack == 60U);
@@ -73,6 +74,7 @@ TEST_CASE("each field set writes a document that reads back with that value and 
     const std::vector<ItemFields> shipped = Parse(ShippedText());
     const std::vector<std::pair<std::string_view, std::string_view>> edits{
         {"name", R"j("釘弾")j"},
+        {"counter", R"j("箱")j"},
         {"description", R"j("A box of nails.")j"},
         {"slots", R"j(["pocket"])j"},
         {"weapon", R"j("../weapons/nailer_v3/weapon.json")j"},
@@ -101,12 +103,13 @@ TEST_CASE("each field set writes a document that reads back with that value and 
 
 TEST_CASE("an optional field set to null is left out of the text, and an empty container stays one") {
     std::vector<ItemFields> items = Parse(ShippedText());
-    for (const std::string_view name : {"weapon", "color"}) {
+    for (const std::string_view name : {"counter", "weapon", "color"}) {
         REQUIRE(SetField(items[0], FindField(name)->field, JsonValue("null").Get()).has_value());
     }
     REQUIRE(SetField(items[4], Field::Container, JsonValue("[]").Get()).has_value());
     const std::string text = Text(items);
     const std::vector<ItemFields> read = Parse(text);
+    CHECK_FALSE(read[0].counter.has_value());
     CHECK_FALSE(read[0].weapon.has_value());
     CHECK_FALSE(read[0].color.has_value());
     REQUIRE(read[4].container.has_value());
@@ -120,6 +123,7 @@ TEST_CASE("a value the field does not take is refused and the record is unchange
     const std::vector<std::pair<std::string_view, std::string_view>> refused{
         {"name", "7"},
         {"name", "null"},
+        {"counter", "1"},
         {"description", "[]"},
         {"slots", R"j("pocket")j"},
         {"slots", R"j(["pocket", 1])j"},
@@ -204,7 +208,7 @@ TEST_CASE("records the document cannot keep are not written") {
 TEST_CASE("the field table names every field once, in the order the document writes them") {
     std::vector<std::string_view> names;
     for (const FieldInfo& info : Fields()) names.push_back(info.name);
-    CHECK(names == std::vector<std::string_view>{"name", "description", "slots", "weapon", "stack", "caliber",
+    CHECK(names == std::vector<std::string_view>{"name", "counter", "description", "slots", "weapon", "stack", "caliber",
                                                  "container", "ground_size", "color"});
     CHECK(FindField("id") == nullptr);
     CHECK(FindField("ammo.caliber") == nullptr);
