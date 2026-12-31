@@ -483,7 +483,10 @@ TEST_CASE("[assets] of files that are right only who made them is asked, and one
     const Content content("assets-check-each");
     const auto said = [&] {
         std::vector<std::string> all;
-        for (const Problem& one : content.Open().CheckAll({})) all.push_back(one.path + " " + std::get<Phrase>(one.message).word);
+        for (const Problem& one : content.Open().CheckAll({})) {
+            const std::string word = std::get<Phrase>(one.message).word;
+            if (word != "asset.not_registered") all.push_back(one.path + " " + word); // the example registers none of its data
+        }
         return all;
     };
     const std::string bow = "weapons/bow/held/pictures/Sheet.png";
