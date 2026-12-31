@@ -9686,23 +9686,23 @@ constexpr GYO::Engine::Math::Vec3 kMonsterAt{2.5F, 0.0F, 12.0F};
 std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, const std::string& beside = {}) {
     const ContentFolder folder;
     folder.Kind("hooded_spirit", CharacterHead() + R"("body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
-        "health": {"maximum_hp": 150, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
-        "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]},
-        "moods": ["calm", "hunt"],
+        "health": {"maximum_hp": 150, "parts": [{"name": "body", "permille": 1000, "color": [0.2, 0.2, 0.3]}, {"name": "core", "permille": 2000, "critical": true, "color": [1, 0.4, 0]}]},
+        "remains_seconds": 1,
+        "moods": [{"name": "calm"}, {"name": "hunt"}],
         "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6,
                      "cooldown_seconds": 2}]})",
                 R"({"version": 2, "shapes": [
         {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
         {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.15, 0.15, 0.1]}]})");
     folder.Kind("totem", CharacterHead() + R"("body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
-        "health": {"maximum_hp": 400, "parts": [{"name": "base", "permille": 500}, {"name": "mask", "permille": 1000, "critical": true},
-            {"name": "crown", "permille": 0}]},
-        "remains_seconds": 1, "blocks": {"base": [0, 0.5, 0], "mask": [0.5, 0.5, 0.5], "crown": [0.5, 0.5, 0]}})",
+        "health": {"maximum_hp": 400, "parts": [{"name": "base", "permille": 500, "color": [0, 0.5, 0]}, {"name": "mask", "permille": 1000, "critical": true, "color": [0.5, 0.5, 0.5]},
+            {"name": "crown", "permille": 0, "color": [0.5, 0.5, 0]}]},
+        "remains_seconds": 1})",
                 R"({"version": 2, "shapes": [
         {"part": "base", "kind": "box", "offset": [0, 0.6, 0], "half": [0.3, 0.6, 0.3]},
         {"part": "mask", "kind": "box", "offset": [0, 1.6, 0], "half": [0.3, 0.4, 0.3]},
         {"part": "crown", "kind": "box", "offset": [0, 2.3, 0], "half": [0.2, 0.3, 0.2]}]})");
-    folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "hooded_spirit", "totem"]})");
+    folder.Characters({"player", "hooded_spirit", "totem"});
     folder.Write("spawns/totem.json", R"({"version": 3, "id": "totem", "character": "totem"})");
     folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["hooded_spirit.json", "totem.json"]})");
     std::string error;
@@ -10152,19 +10152,19 @@ std::shared_ptr<const PW::GameContent> WithKeeper(const bool two = false) {
     if (!content) content = [two]() -> std::shared_ptr<const PW::GameContent> {
         const ContentFolder folder;
         folder.Kind("inn_keeper", CharacterHead() + R"("body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6}, "remains_seconds": 2,
-            "health": {"maximum_hp": 1000, "parts": [{"name": "body", "permille": 250}, {"name": "left", "permille": 500}, {"name": "core", "permille": 2000, "critical": true}]},
-            "blocks": {"body": [0.2, 0.2, 0.3], "left": [0.4, 0.3, 0.2], "core": [1, 0.4, 0]}, "solid_part": "body", "health_bar": "screen", "name": {"line": "character.inn_keeper.name", "text": "Keeper"}, "attacks": [
-            {"name": "slam_left", "damage": 5, "shape": "circle", "radius_metres": 1.5, "height_metres": 2, "reach_metres": 8,
+            "health": {"maximum_hp": 1000, "parts": [{"name": "body", "permille": 250, "color": [0.2, 0.2, 0.3]}, {"name": "left", "permille": 500, "color": [0.4, 0.3, 0.2]}, {"name": "core", "permille": 2000, "critical": true, "color": [1, 0.4, 0]}]},
+            "solid_part": "body", "health_bar": "screen", "name": {"line": "character.inn_keeper.name", "text": "Keeper"}, "attacks": [
+            {"name": "slam_left", "damage": 5, "radius_metres": 1.5, "height_metres": 2, "reach_metres": 8,
              "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2, "exposes": {"part": "core", "seconds": 0.4},
              "moves": [{"part": "left", "landing": 1, "offset": [0, 0.5, 0], "above_metres": 2, "drop_seconds": 0.2, "return_seconds": 0.3}]},
-            {"name": "sweep", "damage": 5, "shape": "box", "width_metres": 2, "height_metres": 2, "reach_metres": 5,
+            {"name": "sweep", "damage": 5, "width_metres": 2, "height_metres": 2, "reach_metres": 5,
              "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2},
             {"name": "slam_right", "damage": 5, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2}]})",
                     R"({"version": 2, "shapes": [
             {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
             {"part": "left", "kind": "box", "offset": [-0.9, 2, 0], "half": [0.2, 0.2, 0.2]},
             {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.2, 0.2, 0.1]}]})");
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "inn_keeper"]})");
+        folder.Characters({"player", "inn_keeper"});
         folder.Write("spawns/keeper.json", R"({"version": 3, "id": "keeper", "character": "inn_keeper"})");
         folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["keeper.json"]})");
         folder.BareArena();
@@ -21599,7 +21599,7 @@ TEST_CASE("client: light: without surfaces.json the presentation reads, told onc
 TEST_CASE("client: monster sounds: a list of characters that may not be read is an error naming it") {
     ContentFolder folder;
     CopyPresentationFiles(folder);
-    folder.Write("characters/characters.json", R"({"version": 2, "player": "player", "characters": ["player"]})");
+    folder.Write("characters/characters.json", R"({"version": 2, "player": "player", "characters": ["player/character.json"]})");
     std::string error;
     CHECK_FALSE_MESSAGE(PC::LoadPresentation(folder.root.string(), error).has_value(), "[boss-sound-list]");
     CHECK_MESSAGE(error == folder.root.string() + "/characters/characters.json: unsupported version", "[boss-sound-list] " << error);

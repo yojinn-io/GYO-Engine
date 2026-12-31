@@ -13,7 +13,12 @@ void HashValue(GYO::Kernel::Hasher& h, const MovementRules& v) {
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const MovementAbility& v) {
-    for (const MovementField& field : kMovementFields) HashValue(h, v.*field.value);
+    HashValue(h, v.movementSpeed);
+    HashValue(h, v.crouchSpeedScale);
+    HashValue(h, v.jumpSpeed);
+    HashValue(h, v.sprintSpeedScale);
+    HashValue(h, v.stepHeight);
+    HashValue(h, v.turnDegreesPerSecond);
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const FallDamage& v) {

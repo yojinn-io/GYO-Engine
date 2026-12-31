@@ -1040,10 +1040,16 @@ struct ContentFolder {
     }
     // The arena without its things: for a test whose own spawns the shipped scene's monster is not among.
     void BareArena() const { Write("scenes/pvp_arena.json", R"({"version": 1, "id": "pvp_arena", "objects": []})"); }
-    // A kind of character's two files, for characters/characters.json to list.
+    // The kinds of character there are, each with its files where Kind writes them; "player" is the players'.
+    void Characters(const std::vector<std::string>& names) const {
+        std::string list;
+        for (const std::string& name : names) list += (list.empty() ? "\"" : ", \"") + name + "/character.json\"";
+        Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": [)" + list + "]}");
+    }
+    // A kind of character's two files, for Characters to list: the character as CharacterHead begins one, its id its name.
     void Kind(const std::string& name, const std::string& character, const std::string& hits) const {
         std::filesystem::create_directories(root / "characters" / name);
-        Write("characters/" + name + "/character.json", character);
+        Write("characters/" + name + "/character.json", "{" + CharacterNames(name) + character.substr(1));
         Write("characters/" + name + "/hitbox.json", hits);
     }
     // characters/player/character.json with its body (and version) replaced.

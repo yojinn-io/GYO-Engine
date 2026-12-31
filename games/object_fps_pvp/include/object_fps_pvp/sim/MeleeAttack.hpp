@@ -96,15 +96,6 @@ struct MeleeAttack final {
 // An attack goes by its place in its kind's list, a byte on the wire.
 inline constexpr std::size_t kMaxAttacks = std::numeric_limits<std::uint8_t>::max();
 
-// Reads the attacks of a character file (its "attacks" member: a list of one or more) of a character of these parts, in
-// the file's order. nullopt with error: a member of one missing or unknown (each shape takes its own), an empty name or
-// one twice, a damage that is not a whole number of milli-points, another number that is not finite and positive (a
-// move's offset is any finite place, its above_metres may be 0), an arc above 360, not 1 to kMaxLandings landings, several
-// at one target, a part the character has not or that moves twice, a landing the attack has not, a drop longer than the
-// windup, a return or an exposure longer than the recovery, a gives that is empty or has one effect twice, more than
-// kMaxAttacks. That the effects it gives are there is said where the tables are read (world::LoadGameContent).
-[[nodiscard]] std::optional<std::vector<MeleeAttack>> ParseAttacks(std::string_view characterText, const BodyParts& parts, std::string& error);
-
 // The steps after its begin at which it strikes, is over, may begin again, and covers again what it exposes as it strikes
 // (as it strikes, if it exposes nothing).
 struct AttackSteps final {

@@ -204,7 +204,7 @@ K::SystemResult StrikePlayers(Strikers strikers, Struck players, Harm harm, Sigh
             if (!met) return PhysicsFailed(met.error());
             if (!*met) continue;
             const std::optional<sim::BodyPart> part = FinalBodyPart(view, player, struckKind, kFirstPart);
-            GYO_ASSERT(part && "a kind has a part, one at least (sim::ParseHealth)");
+            GYO_ASSERT(part && "a kind has a part, one at least (character::ParseCharacter)");
             TakeHit(harm, *rules, {player, players.GetMut<PlayerCombat>(player), players.GetMut<HitLog>(player)}, Hit{now, striker, kFirstPart}, *part,
                     sim::AttackDamage(attack, *part), nanos);
             auto effects = players.GetMut<BodyEffects>(player);

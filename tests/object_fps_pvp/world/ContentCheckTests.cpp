@@ -387,15 +387,15 @@ TEST_CASE("world: check: a monster's spawn whose loot table is wrong waits for i
 TEST_CASE("world: check: a monster's spawn that is wrong says in words what to change, at its field; one that is new is read") {
     const Checked content;
     const auto kind = [](const std::string& more) {
-        return CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]},
-            "remains_seconds": 1, "blocks": {"body": [1, 1, 1]})" + more + "}";
+        return CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000, "color": [1, 1, 1]}]},
+            "remains_seconds": 1)" + more + "}";
     };
     const std::string hits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
     // One that stands and has no slots, and one that walks, hits nobody and has a slot fewer than gun_kit gives.
     content.folder.Kind("post", kind(""), hits);
     content.folder.Kind("walker", kind(R"(, "movement": {"mode": "walk", "movement_speed": 2, "step_height": 0.5, "turn_degrees_per_second": 240}, "corpse_slots": 1,
         "corpse_name": {"line": "character.walker.corpse_name", "text": "walker"})"), hits);
-    content.folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "post", "walker"]})");
+    content.folder.Characters({"player", "post", "walker"});
     const auto brain = [](const std::string& id, const std::string& action, const std::string& more = "") {
         return R"({"version": 3, "id": ")" + id + R"(", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [{"name": "only", "do": )" + action + more + "}]}";
     };
@@ -456,8 +456,10 @@ TEST_CASE("world: check: a monster's spawn that is wrong says in words what to c
     std::filesystem::copy(content.folder.root / "characters/player", content.folder.root / "characters/double", std::filesystem::copy_options::recursive);
     std::string twin = content.With("characters/player/character.json", R"("movement": {)", R"("movement": {"turn_degrees_per_second": 240, )").text;
     twin.insert(twin.find('{') + 1, R"("remains_seconds": 1, )");
+    const std::string id = R"("id": "player")";
+    twin.replace(twin.find(id), id.size(), R"("id": "double")");
     content.folder.Write("characters/double/character.json", twin);
-    content.folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "post", "walker", "double"]})");
+    content.folder.Characters({"player", "post", "walker", "double"});
     says(fresh("double", ""), "character", "モデル");
 }
 

@@ -40,12 +40,12 @@ constexpr PW::CharacterKindId kUnknown{200};
 const std::string kCubeCharacter = CharacterHead() + R"(
     "body": {"height": 0.8, "radius": 0.4, "eye_height": 0.5},
     "movement": {"mode": "walk", "movement_speed": 1, "turn_degrees_per_second": 90},
-    "health": {"maximum_hp": 60, "parts": [{"name": "shell", "permille": 200}, {"name": "core", "permille": 1500, "maximum_hp": 20}]},
+    "health": {"maximum_hp": 60, "parts": [{"name": "shell", "permille": 200, "color": [0.5, 0.5, 0.5]}, {"name": "core", "permille": 1500, "maximum_hp": 20, "color": [1, 0, 0]}]},
     "equipment_slots": [{"name": "maw", "kind": "weapon"}, {"name": "belly", "kind": "pocket"}],
     "corpse_name": {"line": "character.cube.corpse_name", "text": "箱の残骸"},
-    "remains_seconds": 3, "blocks": {"shell": [0.5, 0.5, 0.5], "core": [1, 0, 0]}})";
+    "remains_seconds": 3})";
 const std::string kPostCharacter = CharacterHead() + R"("body": {"height": 2, "radius": 0.3, "eye_height": 1.8},
-    "health": {"maximum_hp": 10, "parts": [{"name": "wood", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"wood": [0, 1, 0]}})";
+    "health": {"maximum_hp": 10, "parts": [{"name": "wood", "permille": 1000, "color": [0, 1, 0]}]}, "remains_seconds": 0.5})";
 const std::string kCubeHits = R"({"version": 2, "label_part": "core", "shapes": [
     {"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
     {"part": "core", "kind": "box", "offset": [0, 0.6, 0], "half": [0.4, 0.2, 0.4]}]})";
@@ -54,7 +54,7 @@ const std::string kPostHits = R"({"version": 2, "shapes": [{"part": "wood", "kin
 void WriteKinds(const ContentFolder& folder) {
     folder.Kind("cube", kCubeCharacter, kCubeHits);
     folder.Kind("post", kPostCharacter, kPostHits);
-    folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["cube", "player", "post"]})");
+    folder.Characters({"cube", "player", "post"});
     // The spawns name kinds of the list: the shipped one's is not in it.
     folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["post.json"]})");
     folder.BareArena();
@@ -299,6 +299,11 @@ TEST_CASE("world: kinds: a kind that does not load stops the content, naming it 
             "characters/cube: character.json: unsupported version");
     refused([](const ContentFolder& f) { f.Write("characters/cube/hitbox.json", kPostHits); },
             "characters/cube: hitbox.json: the character has no part 'wood'");
+    // Which is which: by their ids, whatever their folders are called.
+    refused([](const ContentFolder& f) { f.Write("characters/post/character.json", ContentFolder::ReadText(f.root / "characters/cube/character.json")); },
+            "characters/post: character.json: another character is 'cube'");
+    refused([](const ContentFolder& f) { f.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["cube/character.json"]})"); },
+            "characters/characters.json: player names 'player', none of the characters");
     // Without a model only boxes are drawn, and there is no bone to hang a shape on.
     refused([](const ContentFolder& f) {
         f.Write("characters/cube/hitbox.json", R"({"version": 2, "shapes": [{"part": "shell", "kind": "box", "offset": [0, 0.2, 0], "half": [0.4, 0.2, 0.4]},
@@ -315,7 +320,7 @@ TEST_CASE("world: kinds: a default weapon of any kind is one of the weapon table
         const ContentFolder folder;
         WriteKinds(folder);
         armed.replace(armed.find("\"remains_seconds\""), 0, "\"default_weapon\": \"" + weapon + "\", ");
-        folder.Write("characters/" + name + "/character.json", armed);
+        folder.Kind(name, armed, name == "cube" ? kCubeHits : kPostHits);
         std::string error;
         CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[mb-kind-default-weapon] " << name << " " << weapon);
         CHECK_MESSAGE(error.find("characters/" + name + "/character.json: its default_weapon '" + weapon + "' " + why) != std::string::npos,

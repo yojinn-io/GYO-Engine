@@ -59,12 +59,13 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/UiLines.cpp
     src/sim/AfterExtractRules.cpp
     src/sim/Arena.cpp
-    src/sim/BlockColors.cpp
+    src/sim/AttackFields.cpp
     src/sim/BodyParts.cpp
-    src/sim/BodySize.cpp
     src/sim/Brain.cpp
+    src/sim/CharacterFile.cpp
     src/sim/CharacterList.cpp
     src/sim/CombatRules.cpp
+    src/sim/CueFields.cpp
     src/sim/DamageRules.cpp
     src/sim/DeathRules.cpp
     src/sim/DepartureRules.cpp
@@ -74,7 +75,6 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/GivesField.cpp
     src/sim/MeleeAttack.cpp
     src/sim/Movement.cpp
-    src/sim/MovementAbility.cpp
     src/sim/MovementRules.cpp
     src/sim/PlanarMovement.cpp
     src/sim/PlayerAnimation.cpp

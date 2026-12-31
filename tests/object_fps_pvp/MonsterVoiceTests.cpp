@@ -3,6 +3,9 @@
 // SoundCuesTests.cpp's.
 #include <doctest/doctest.h>
 
+#include "world/CharacterFileSupport.hpp"
+
+#include "object_fps_pvp/character/CharacterDefinition.hpp"
 #include "object_fps_pvp/present/MonsterVoice.hpp"
 #include "object_fps_pvp/sim/Moods.hpp"
 
@@ -55,31 +58,37 @@ struct Heard {
     }
 };
 
+// The moods of a character whose file has the member given ("" : none).
+std::optional<MoodNames> ParseMoods(const std::string& member, std::string& error) {
+    const auto kind = object_fps_pvp::character::ParseCharacter(object_fps_pvp::test::CharacterWith(member), false, error);
+    return kind ? std::optional(kind->moods) : std::nullopt;
+}
+
 } // namespace
 
 TEST_CASE("PvP moods: a character's moods read, each by its number; what the list may not say is refused") {
     std::string error;
-    const auto moods = ParseMoods(R"({"moods": ["calm", "hunt"]})", error);
+    const auto moods = ParseMoods(R"("moods": [{"name": "calm"}, {"name": "hunt"}])", error);
     REQUIRE_MESSAGE(moods.has_value(), error);
     CHECK_MESSAGE((MoodNumber(*moods, "calm") == 1U && MoodNumber(*moods, "hunt") == 2U), "[mv-number] from 1");
     CHECK_MESSAGE(MoodNumber(*moods, "glad") == 0U, "[mv-number] none of that name");
     CHECK_MESSAGE((MoodName(*moods, 1) == "calm" && MoodName(*moods, 2) == "hunt"), "[mv-number]");
     CHECK_MESSAGE((MoodName(*moods, 0).empty() && MoodName(*moods, 3).empty()), "[mv-number] none, and one there is not");
-    const auto none = ParseMoods("{}", error);
+    const auto none = ParseMoods("", error);
     REQUIRE_MESSAGE(none.has_value(), error);
     CHECK_MESSAGE(none->empty(), "[mv-read] not written");
     const auto many = [](const std::size_t count) {
         std::string list;
-        for (std::size_t i = 0; i < count; ++i) list += (i == 0 ? "\"m" : ", \"m") + std::to_string(i) + "\"";
-        return R"({"moods": [)" + list + "]}";
+        for (std::size_t i = 0; i < count; ++i) list += (i == 0 ? R"({"name": "m)" : R"(, {"name": "m)") + std::to_string(i) + "\"}";
+        return R"("moods": [)" + list + "]";
     };
     const auto most = ParseMoods(many(kMaxMoods), error);
     REQUIRE_MESSAGE(most.has_value(), error);
     CHECK_MESSAGE(MoodNumber(*most, "m254") == 255U, "[mv-most]");
     const std::vector<std::pair<std::string, std::string>> refused{
-        {R"({"moods": {}})", "moods is not an array"},         {R"({"moods": []})", "moods does not have 1 to 255 names"},
-        {many(kMaxMoods + 1), "moods does not have 1 to 255 names"}, {R"({"moods": [1]})", "a mood"},
-        {R"({"moods": [""]})", "a mood's name is empty"},      {R"({"moods": ["a", "b", "a"]})", "moods has 'a' twice"},
+        {R"("moods": {})", "moods is not an array"},         {R"("moods": [])", "moods does not have 1 to 255 names"},
+        {many(kMaxMoods + 1), "moods does not have 1 to 255 names"}, {R"("moods": [1])", "a mood"},
+        {R"("moods": [{"name": ""}])", "a mood's name is empty"},      {R"("moods": [{"name": "a"}, {"name": "b"}, {"name": "a"}])", "moods has 'a' twice"},
     };
     for (const auto& [text, why] : refused) {
         CHECK_FALSE_MESSAGE(ParseMoods(text, error).has_value(), "[mv-refused] " << why);

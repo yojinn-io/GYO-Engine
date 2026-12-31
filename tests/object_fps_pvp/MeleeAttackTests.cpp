@@ -2,6 +2,9 @@
 // its file may not say, its steps, and whom it reaches.
 #include <doctest/doctest.h>
 
+#include "world/CharacterFileSupport.hpp"
+
+#include "object_fps_pvp/character/CharacterDefinition.hpp"
 #include "object_fps_pvp/sim/BodyParts.hpp"
 #include "object_fps_pvp/sim/MeleeAttack.hpp"
 
@@ -10,6 +13,7 @@
 #include <fstream>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -31,14 +35,19 @@ std::string Slam(const Members& own = {}) {
     }
     return "{" + text + "}";
 }
-std::string File(const std::string& attacks) { return R"({"attacks": [)" + attacks + "]}"; }
-
-// What the attacks' character is made of.
-const BodyParts kParts{{BodyPart{.name = "body", .permille = 1000}, BodyPart{.name = "fist", .permille = 500}, BodyPart{.name = "core", .permille = 2000}}};
+// The attacks of a character of these three parts whose file has the list given.
+std::optional<std::vector<MeleeAttack>> ParseAttacks(const std::string& list, std::string& error) {
+    const auto kind = object_fps_pvp::character::ParseCharacter(
+        object_fps_pvp::test::CharacterWith(R"("health": {"maximum_hp": 1, "parts": [{"name": "body", "permille": 1000}, {"name": "fist", "permille": 500},
+            {"name": "core", "permille": 2000}]}, "attacks": )" + list),
+        false, error);
+    return kind ? std::optional(kind->attacks) : std::nullopt;
+}
+std::string File(const std::string& attacks) { return "[" + attacks + "]"; }
 
 MeleeAttack Read(const Members& own = {}) {
     std::string error;
-    const auto attacks = ParseAttacks(File(Slam(own)), kParts, error);
+    const auto attacks = ParseAttacks(File(Slam(own)), error);
     REQUIRE_MESSAGE(attacks.has_value(), error);
     return attacks->front();
 }
@@ -54,7 +63,7 @@ UprightBody At(const float gap, const float degrees, const float up = 0.0F) {
 
 TEST_CASE("PvP attacks: an attack reads as it is written, in the file's order; what it may not say is refused, naming it") {
     std::string error;
-    const auto two = ParseAttacks(File(Slam() + ", " + Slam({{"name", R"("poke")"}, {"damage", "0.5"}, {"arc_degrees", "360"}})), kParts, error);
+    const auto two = ParseAttacks(File(Slam() + ", " + Slam({{"name", R"("poke")"}, {"damage", "0.5"}, {"arc_degrees", "360"}})), error);
     REQUIRE_MESSAGE(two.has_value(), error);
     REQUIRE(two->size() == 2U);
     CHECK_MESSAGE(two->at(0) == (MeleeAttack{"slam", 25'000, 1.0F, 60.0F, 0.8, 0.6, 2.0}), "[ms-read]");
@@ -62,21 +71,23 @@ TEST_CASE("PvP attacks: an attack reads as it is written, in the file's order; w
 
     const auto refused = [&error](const std::string& attacks, const std::string& why) {
         CAPTURE(attacks);
-        CHECK_FALSE_MESSAGE(ParseAttacks(File(attacks), kParts, error).has_value(), "[ms-refused]");
+        CHECK_FALSE_MESSAGE(ParseAttacks(File(attacks), error).has_value(), "[ms-refused]");
         CHECK_MESSAGE(error.find(why) != std::string::npos, "[ms-refused] expected '" << why << "', read: " << error);
     };
     refused("", "attacks does not have 1 to 255 attacks");
     refused(Slam({{"name", ""}}), "missing member name");
-    refused(Slam({{"name", R"("")"}}), "an attack's name is empty");
-    refused(Slam() + ", " + Slam(), "another attack has the name 'slam'");
-    refused(Slam({{"force", "1"}}), "attack 'slam': an attack takes no 'force'");
+    refused(Slam({{"name", R"("")"}}), "attacks[0].name is empty");
+    refused(Slam() + ", " + Slam(), "attacks: two are named 'slam'");
+    refused(Slam({{"force", "1"}}), "attacks[0] takes no 'force'");
     for (const char* member : {"damage", "reach_metres", "arc_degrees", "windup_seconds", "recovery_seconds", "cooldown_seconds"}) {
-        refused(Slam({{member, ""}}), "attack 'slam': missing member " + std::string(member));
-        refused(Slam({{member, "-1"}}), "attack 'slam': " + std::string(member));
-        if (std::string(member) != "damage") refused(Slam({{member, "0"}}), "attack 'slam': " + std::string(member));
+        // An arc is one by its angle: without it, it is of no shape.
+        refused(Slam({{member, ""}}), std::string(member) == "arc_degrees" ? "attacks[0] names 0 of arc_degrees, radius_metres and width_metres"
+                                                                          : "missing member " + std::string(member) + " in attacks[0]");
+        refused(Slam({{member, "-1"}}), "attacks[0]." + std::string(member));
+        if (std::string(member) != "damage") refused(Slam({{member, "0"}}), "attacks[0]." + std::string(member));
     }
     refused(Slam({{"damage", "0.0005"}}), "damage is not a whole number of milli-points");
-    refused(Slam({{"arc_degrees", "361"}}), "arc_degrees is above 360");
+    refused(Slam({{"arc_degrees", "361"}}), "arc_degrees is not above 0 and at most 360");
     // The effects it gives, as an item's.
     const MeleeAttack gives = Read({{"gives", R"([{"effect": "bleeding"}, {"effect": "lame", "seconds": 1.5}])"}});
     REQUIRE_MESSAGE(gives.gives.size() == 2U, "[mg-read]");
@@ -91,10 +102,10 @@ TEST_CASE("PvP attacks: an attack reads as it is written, in the file's order; w
              {R"([{"effect": "bleeding", "seconds": 0}])", "gives[0].seconds is not above 0 and at most a day"},
              {R"([{"effect": "bleeding", "seconds": 86401}])", "gives[0].seconds is not above 0 and at most a day"},
              {R"([{"effect": "bleeding", "chance": 1}])", "chance"}}) {
-        refused(Slam() + ", " + Slam({{"name", R"("bite")"}, {"gives", text}}), "attack 'bite': ");
+        refused(Slam() + ", " + Slam({{"name", R"("bite")"}, {"gives", text}}), "attacks[1]");
         CHECK_MESSAGE(error.find(why) != std::string::npos, "[mg-refused] expected '" << why << "', read: " << error);
     }
-    CHECK_FALSE(ParseAttacks(R"({"attacks": {}})", kParts, error).has_value());
+    CHECK_FALSE(ParseAttacks("{}", error).has_value());
     CHECK_MESSAGE(error == "attacks is not an array", "[ms-refused] " << error);
     std::string many;
     for (int i = 0; i < 256; ++i) many += (i == 0 ? "" : ", ") + Slam({{"name", "\"a" + std::to_string(i) + "\""}});
@@ -107,9 +118,9 @@ TEST_CASE("PvP attacks: the shipped spirit's slam reads") {
     std::stringstream text;
     text << file.rdbuf();
     std::string error;
-    const auto attacks = ParseAttacks(text.str(), kParts, error);
-    REQUIRE_MESSAGE(attacks.has_value(), error);
-    CHECK(attacks->front().name == "slam");
+    const auto spirit = object_fps_pvp::character::ParseCharacter(text.str(), false, error);
+    REQUIRE_MESSAGE(spirit.has_value(), error);
+    CHECK(spirit->attacks.front().name == "slam");
 }
 
 TEST_CASE("PvP attacks: it strikes a windup after it began, is over a recovery later, and may begin again a cooldown after it began") {
@@ -154,17 +165,16 @@ namespace {
 const std::string kMove = R"({"part": "fist", "landing": 1, "offset": [0, 1, 0.5], "above_metres": 3, "drop_seconds": 0.2, "return_seconds": 0.4})";
 // The slam as a circle, or as a box, with own's members over that.
 Members Landing(const std::string& shape, const Members& own = {}) {
-    Members members{{"arc_degrees", ""}, {"shape", "\"" + shape + "\""}, {"height_metres", "2"}, {"reach_metres", "6"}};
+    Members members{{"arc_degrees", ""}, {"height_metres", "2"}, {"reach_metres", "6"}};
     members[shape == "circle" ? "radius_metres" : "width_metres"] = "3";
     for (const auto& [name, value] : own) members[name] = value;
     return members;
 }
 } // namespace
 
-TEST_CASE("PvP attacks: one with landings reads as it is written; without a shape it is an arc") {
+TEST_CASE("PvP attacks: one with landings reads as it is written, its shape told by its measure") {
     const MeleeAttack arc = Read();
     CHECK_MESSAGE((arc.shape == AttackShape::Arc && arc.landings == 0 && arc.moves.empty() && !arc.exposes), "[pb-read]");
-    CHECK_MESSAGE(Read({{"shape", R"("arc")"}}) == arc, "[pb-read]");
     const MeleeAttack circle = Read(Landing("circle", {{"aim", R"("turns")"}, {"landings", "2"}, {"moves", "[" + kMove + "]"},
                                                        {"exposes", R"({"part": "core", "seconds": 0.6})"}}));
     CHECK_MESSAGE((circle.shape == AttackShape::Circle && circle.radiusMetres == 3.0F && circle.heightMetres == 2.0F), "[pb-read]");
@@ -186,25 +196,31 @@ TEST_CASE("PvP attacks: what one with landings may not say is refused, naming it
     std::string error;
     const auto refused = [&error](const Members& own, const std::string& why) {
         CAPTURE(why);
-        CHECK_FALSE_MESSAGE(ParseAttacks(File(Slam(own)), kParts, error).has_value(), "[pb-refused]");
-        CHECK_MESSAGE(error.find("attack 'slam': " + why) != std::string::npos, "[pb-refused] read: " << error);
+        CHECK_FALSE_MESSAGE(ParseAttacks(File(Slam(own)), error).has_value(), "[pb-refused]");
+        CHECK_MESSAGE((error.find("attacks[0]") != std::string::npos && error.find(why) != std::string::npos), "[pb-refused] read: " << error);
     };
-    refused({{"shape", R"("cone")"}}, "shape 'cone' is not arc, circle or box");
-    // Each shape's own members, on another.
-    for (const char* member : {"radius_metres", "width_metres", "height_metres", "landings"}) refused({{member, "1"}}, "an attack takes no '" + std::string(member) + "'");
-    refused({{"aim", R"("target")"}}, "an attack takes no 'aim'");
-    refused({{"moves", "[" + kMove + "]"}}, "an attack takes no 'moves'");
-    refused(Landing("circle", {{"arc_degrees", "60"}}), "an attack takes no 'arc_degrees'");
-    refused(Landing("circle", {{"width_metres", "1"}}), "an attack takes no 'width_metres'");
-    refused(Landing("box", {{"radius_metres", "1"}}), "an attack takes no 'radius_metres'");
+    // The shape was a member of its own (version 17).
+    refused({{"shape", R"("arc")"}}, "attacks[0] takes no 'shape'");
+    // It is of one shape,
+    for (const char* member : {"radius_metres", "width_metres"}) refused({{member, "1"}}, "names 2 of arc_degrees, radius_metres and width_metres: exactly one");
+    refused(Landing("circle", {{"arc_degrees", "60"}}), "names 2 of");
+    refused(Landing("circle", {{"width_metres", "1"}}), "names 2 of");
+    refused(Landing("box", {{"radius_metres", "1"}}), "names 2 of");
+    refused(Landing("circle", {{"radius_metres", ""}}), "names 0 of");
+    refused(Landing("box", {{"width_metres", ""}}), "names 0 of");
+    // and says nothing that is only of others.
+    refused({{"height_metres", "1"}}, "height_metres goes with radius_metres, not with arc_degrees");
+    refused({{"landings", "1"}}, "landings goes with radius_metres, not with arc_degrees");
+    refused({{"aim", R"("target")"}}, "aim goes with radius_metres, not with arc_degrees");
+    refused({{"moves", "[" + kMove + "]"}}, "moves goes with radius_metres, not with arc_degrees");
     for (const auto& [shape, member] : std::vector<std::pair<std::string, std::string>>{
              {"circle", "radius_metres"}, {"circle", "height_metres"}, {"box", "width_metres"}, {"box", "height_metres"}}) {
-        refused(Landing(shape, {{member, ""}}), "missing member " + member);
+        if (member == "height_metres") refused(Landing(shape, {{member, ""}}), "missing member " + member);
         refused(Landing(shape, {{member, "0"}}), member);
     }
-    refused(Landing("circle", {{"aim", R"("all")"}}), "aim 'all' is not target or turns");
-    refused(Landing("circle", {{"aim", R"("turns")"}, {"landings", "0"}}), "landings is not 1 to 4");
-    refused(Landing("circle", {{"aim", R"("turns")"}, {"landings", "5"}}), "landings is not 1 to 4");
+    refused(Landing("circle", {{"aim", R"("all")"}}), "aim is not 'target' or 'turns'");
+    refused(Landing("circle", {{"aim", R"("turns")"}, {"landings", "0"}}), "landings is not a whole number from 1 to 4");
+    refused(Landing("circle", {{"aim", R"("turns")"}, {"landings", "5"}}), "landings is not a whole number from 1 to 4");
     refused(Landing("circle", {{"aim", R"("turns")"}, {"landings", "1.5"}}), "landings");
     refused(Landing("circle", {{"landings", "2"}}), "several landings at one target");
     // A move.
@@ -214,9 +230,9 @@ TEST_CASE("PvP attacks: what one with landings may not say is refused, naming it
         REQUIRE(at != std::string::npos);
         refused(Landing("circle", {{"moves", "[" + move.replace(at, from.size(), to) + "]"}}), why);
     };
-    moving(R"("fist")", R"("tail")", "moves: the character has no part 'tail'");
-    moving(R"("landing": 1)", R"("landing": 2)", "landing is not 1 to 1");
-    moving(R"("landing": 1)", R"("landing": 0)", "landing is not 1 to 1");
+    moving(R"("fist")", R"("tail")", "moves[0].part: the character has no part 'tail'");
+    moving(R"("landing": 1)", R"("landing": 2)", "moves the part 'fist' for a landing it does not have");
+    moving(R"("landing": 1)", R"("landing": 0)", "landing is not a whole number from 1 to 4");
     moving(R"("landing": 1)", R"("landing": 1.5)", "landing");
     moving(R"([0, 1, 0.5])", "[0, 1]", "offset is three numbers");
     moving(R"([0, 1, 0.5])", R"([0, 1, "far"])", "offset");
@@ -235,13 +251,13 @@ TEST_CASE("PvP attacks: what one with landings may not say is refused, naming it
     }
     moving(R"("drop_seconds": 0.2)", R"("drop_seconds": 0.9)", "drop_seconds is longer than windup_seconds");
     moving(R"("return_seconds": 0.4)", R"("return_seconds": 0.7)", "return_seconds is longer than recovery_seconds");
-    moving(R"("part")", R"("speed": 1, "part")", "a move takes no 'speed'");
-    refused(Landing("circle", {{"moves", "[" + kMove + ", " + kMove + "]"}}), "moves the part 'fist' twice");
+    moving(R"("part")", R"("speed": 1, "part")", "moves[0] takes no 'speed'");
+    refused(Landing("circle", {{"moves", "[" + kMove + ", " + kMove + "]"}}), "moves: two are named 'fist'");
     refused(Landing("circle", {{"moves", "{}"}}), "moves is not an array");
     // What it exposes, of any shape.
-    refused({{"exposes", R"({"part": "tail", "seconds": 0.5})"}}, "exposes: the character has no part 'tail'");
+    refused({{"exposes", R"({"part": "tail", "seconds": 0.5})"}}, "exposes.part: the character has no part 'tail'");
     refused({{"exposes", R"({"part": "core", "seconds": 0.7})"}}, "exposes a part for longer than recovery_seconds");
-    refused({{"exposes", R"({"part": "core", "seconds": 0})"}}, "exposes' seconds");
+    refused({{"exposes", R"({"part": "core", "seconds": 0})"}}, "exposes.seconds is not a finite positive number");
     refused({{"exposes", R"({"part": "core"})"}}, "missing member seconds");
     refused({{"exposes", R"({"seconds": 0.5})"}}, "missing member part");
     refused({{"exposes", R"({"part": "core", "seconds": 0.5, "most": 1})"}}, "exposes takes no 'most'");

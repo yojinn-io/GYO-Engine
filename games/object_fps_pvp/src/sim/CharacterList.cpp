@@ -18,20 +18,18 @@ std::optional<CharacterList> ParseCharacterList(const std::string_view text, std
         const auto characters = data::Member(json, "characters").AsArray();
         if (!characters) throw std::runtime_error("characters is not an array");
         if (characters->Size() == 0 || characters->Size() > kMaxCharacterKinds) {
-            throw std::runtime_error("characters does not have 1 to " + std::to_string(kMaxCharacterKinds) + " names");
+            throw std::runtime_error("characters does not have 1 to " + std::to_string(kMaxCharacterKinds) + " files");
         }
         CharacterList list;
         for (const auto item : characters.value()) {
-            std::string name = data::PlainFileName(item, "a character");
-            if (std::find(list.names.begin(), list.names.end(), name) != list.names.end()) {
-                throw std::runtime_error("characters has '" + name + "' twice");
+            std::string file = data::ContentPath(item, "a character file");
+            if (std::find(list.files.begin(), list.files.end(), file) != list.files.end()) {
+                throw std::runtime_error("characters has '" + file + "' twice");
             }
-            list.names.push_back(std::move(name));
+            list.files.push_back(std::move(file));
         }
-        const std::string player = data::String(data::Member(json, "player"), "player");
-        const auto played = std::find(list.names.begin(), list.names.end(), player);
-        if (played == list.names.end()) throw std::runtime_error("player names '" + player + "', none of the characters");
-        list.player = static_cast<std::uint8_t>(played - list.names.begin());
+        list.player = data::String(data::Member(json, "player"), "player");
+        if (list.player.empty()) throw std::runtime_error("player is empty");
         return list;
     } catch (const std::exception& exception) {
         error = exception.what();

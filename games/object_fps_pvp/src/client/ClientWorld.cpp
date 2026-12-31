@@ -3644,11 +3644,12 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
         // Every character's sounds (the picture's part of its file too).
         const auto characters = sim::ParseCharacterList(files.TextAt("characters/characters.json"), error);
         if (!characters) throw std::runtime_error(root + "/characters/characters.json: " + error);
-        for (const std::string& name : characters->names) {
-            const std::string path = "characters/" + name + "/character.json";
+        for (const std::string& file : characters->files) {
+            const std::string path = "characters/" + file;
             auto cues = present::ParseMonsterCues(files.TextAt(path), content.sound, error);
             if (!cues) throw std::runtime_error(root + "/" + path + ": " + error);
-            content.monsterCues[name] = std::move(*cues);
+            std::string character = cues->character;
+            content.monsterCues[std::move(character)] = std::move(*cues);
         }
     } catch (const std::exception& exception) {
         error = exception.what();

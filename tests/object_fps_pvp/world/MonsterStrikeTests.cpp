@@ -31,8 +31,8 @@ std::string Attack(const std::string& name, const std::string& damage, const std
 std::string KindText(const std::string& attacks) {
     return CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1, "crouch_height": 1.2, "crouch_eye_height": 1.0},
         "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 240}, "attacks": [)" +
-           attacks + R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]},
-        "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}, "moods": ["calm", "wary", "search", "hunt"]})";
+           attacks + R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000, "color": [1, 1, 1]}]},
+        "remains_seconds": 0.5, "moods": [{"name": "calm"}, {"name": "wary"}, {"name": "search"}, {"name": "hunt"}]})";
 }
 constexpr double kWindup = 0.8, kRecovery = 0.6, kCooldown = 2.0;
 constexpr std::uint32_t kDamage = 25'000;
@@ -67,7 +67,7 @@ const PW::GameContent& Strikers() {
                     KindText(Attack("sweep", "40", "360", R"("windup_seconds": 1, "recovery_seconds": 0.5, "cooldown_seconds": 4)") + ", " +
                              Attack("jab", "5", "40", R"("windup_seconds": 0.2, "recovery_seconds": 0.1, "cooldown_seconds": 0.5)")),
                     kHits);
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "slammer", "boxer"]})");
+        folder.Characters({"player", "slammer", "boxer"});
         folder.Write("brains/post.json", kPost);
         folder.Write("brains/eager.json", kEager);
         folder.Write("brains/twofold.json", kTwofold);

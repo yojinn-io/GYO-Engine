@@ -2528,7 +2528,7 @@ bool FindAttackEffects(ContentReading& reading, GameContent& content) {
     for (character::CharacterDefinition& kind : content.characters.kinds) {
         for (std::size_t index = 0; index < kind.attacks.size(); ++index) {
             if (auto wrong = FindGiven(content.effects, kind.attacks[index].gives, "attacks[" + std::to_string(index) + "].gives")) {
-                reading.Refuse("characters/" + kind.name + "/character.json", std::move(*wrong));
+                reading.Refuse("characters/" + kind.file, std::move(*wrong));
                 return reading.Stop();
             }
         }
@@ -2706,7 +2706,7 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
     content.characters = std::move(*characters);
     for (const character::CharacterDefinition& kind : content.characters.kinds) {
         if (auto wrong = character::AddLines(lines, kind)) {
-            reading.Refuse("characters/" + kind.name + "/character.json", std::move(*wrong));
+            reading.Refuse("characters/" + kind.file, std::move(*wrong));
             return reading.Stop();
         }
     }
@@ -2726,7 +2726,7 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
         if (character.defaultWeapon.empty()) continue;
         const auto fallback = std::find_if(content.weapons.begin(), content.weapons.end(),
                                            [&](const sim::WeaponDefinition& weapon) { return weapon.path == character.defaultWeapon; });
-        const std::string named = root + "/characters/" + character.name + "/character.json: its default_weapon '" + character.defaultWeapon + "'";
+        const std::string named = root + "/characters/" + character.file + ": its default_weapon '" + character.defaultWeapon + "'";
         if (fallback == content.weapons.end()) return reading.Stop(named + " is not in weapons/weapons.json");
         if (fallback->rules.magazine) return reading.Stop(named + " has a magazine");
         if (kind == content.characters.player) content.defaultWeapon = static_cast<std::uint32_t>(fallback - content.weapons.begin());

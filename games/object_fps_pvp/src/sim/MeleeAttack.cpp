@@ -1,9 +1,7 @@
 #include "object_fps_pvp/sim/MeleeAttack.hpp"
 
-#include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/GroundDirection.hpp"
-#include "sim/GivesField.hpp"
 
 #include "engine/base/Assert.hpp"
 #include "engine/math/scalar/Angle.hpp"
@@ -12,171 +10,10 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
-#include <stdexcept>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
 
 namespace object_fps_pvp::sim {
 
-namespace Json = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
-
-namespace {
-
-AttackShape ReadShape(const Json::ObjectView& json) {
-    if (!data::HasMember(json, "shape")) return AttackShape::Arc;
-    const std::string shape = data::String(data::Member(json, "shape"), "shape");
-    if (shape == "arc") return AttackShape::Arc;
-    if (shape == "circle") return AttackShape::Circle;
-    if (shape == "box") return AttackShape::Box;
-    throw std::runtime_error("shape '" + shape + "' is not arc, circle or box");
-}
-AttackAim ReadAim(const Json::ObjectView& json) {
-    if (!data::HasMember(json, "aim")) return AttackAim::Target;
-    const std::string aim = data::String(data::Member(json, "aim"), "aim");
-    if (aim == "target") return AttackAim::Target;
-    if (aim == "turns") return AttackAim::Turns;
-    throw std::runtime_error("aim '" + aim + "' is not target or turns");
-}
-HitPart ReadPart(const Json::ObjectView& json, const BodyParts& parts, const std::string_view member) {
-    const std::string name = data::String(data::Member(json, "part"), "part");
-    const HitPart part = parts.Named(name);
-    if (part == HitPart::None) throw std::runtime_error(std::string(member) + ": the character has no part '" + name + "'");
-    return part;
-}
-// A whole number from 1 to most.
-std::uint8_t ReadCount(const Json::Value& value, const std::string_view what, const std::size_t most) {
-    const std::int64_t count = data::Integer(value, what);
-    if (count < 1 || count > static_cast<std::int64_t>(most)) throw std::runtime_error(std::string(what) + " is not 1 to " + std::to_string(most));
-    return static_cast<std::uint8_t>(count);
-}
-
-PartMove ReadMove(const Json::Value& value, const MeleeAttack& attack, const BodyParts& parts) {
-    const auto json = data::AsObject(value, "a move");
-    data::OnlyMembers(json, {"part", "landing", "offset", "above_metres", "drop_seconds", "return_seconds"}, "a move");
-    PartMove move;
-    move.part = ReadPart(json, parts, "moves");
-    move.landing = static_cast<std::uint8_t>(ReadCount(data::Member(json, "landing"), "landing", attack.landings) - 1);
-    move.offset = data::Vector3(data::Member(json, "offset"), "offset");
-    move.aboveMetres = data::NonNegative(data::Member(json, "above_metres"), "above_metres");
-    move.dropSeconds = data::PositiveSeconds(data::Member(json, "drop_seconds"), "drop_seconds");
-    move.returnSeconds = data::PositiveSeconds(data::Member(json, "return_seconds"), "return_seconds");
-    if (move.dropSeconds > attack.windupSeconds) throw std::runtime_error("drop_seconds is longer than windup_seconds");
-    if (move.returnSeconds > attack.recoverySeconds) throw std::runtime_error("return_seconds is longer than recovery_seconds");
-    return move;
-}
-
-// What an attack with landings says besides what every one does.
-void ReadLandings(const Json::ObjectView& json, const BodyParts& parts, MeleeAttack& attack) {
-    attack.heightMetres = data::Positive(data::Member(json, "height_metres"), "height_metres");
-    attack.aim = ReadAim(json);
-    attack.landings = data::HasMember(json, "landings") ? ReadCount(data::Member(json, "landings"), "landings", kMaxLandings) : std::uint8_t{1};
-    if (attack.landings > 1 && attack.aim != AttackAim::Turns) throw std::runtime_error("several landings at one target (aim turns has one for each)");
-    if (!data::HasMember(json, "moves")) return;
-    const auto moves = data::Member(json, "moves").AsArray();
-    if (!moves) throw std::runtime_error("moves is not an array");
-    for (const auto item : moves.value()) {
-        const PartMove move = ReadMove(item, attack, parts);
-        if (std::any_of(attack.moves.begin(), attack.moves.end(), [&](const PartMove& before) { return before.part == move.part; })) {
-            throw std::runtime_error("moves the part '" + parts.Find(move.part)->name + "' twice");
-        }
-        attack.moves.push_back(move);
-    }
-}
-
-Exposure ReadExposure(const Json::Value& value, const MeleeAttack& attack, const BodyParts& parts) {
-    const auto json = data::AsObject(value, "exposes");
-    data::OnlyMembers(json, {"part", "seconds"}, "exposes");
-    const Exposure exposure{ReadPart(json, parts, "exposes"), data::PositiveSeconds(data::Member(json, "seconds"), "exposes' seconds")};
-    if (exposure.seconds > attack.recoverySeconds) throw std::runtime_error("exposes a part for longer than recovery_seconds");
-    return exposure;
-}
-
-// The effects it gives, read as an item's are; the members beside them are read here.
-struct GivesFields final {
-    GivesList gives;
-};
-std::vector<GivenEffect> ReadGives(const Json::ObjectView& attack) {
-    static const auto fields = [] {
-        data::FieldTable<GivesFields, data::NoTables> table;
-        AddGives(table, &GivesFields::gives);
-        table.Others(&data::AnyOther);
-        return table;
-    }();
-    return GivenOf(fields.Read(attack, {}, "an attack").gives);
-}
-
-// The members each shape takes: every one's, and its own.
-void OnlyMembersOf(const AttackShape shape, const Json::ObjectView& json) {
-    std::vector<std::string_view> members{"name", "damage", "shape", "reach_metres", "windup_seconds", "recovery_seconds", "cooldown_seconds", "exposes",
-                                          "gives"};
-    if (shape == AttackShape::Arc) {
-        members.push_back("arc_degrees");
-    } else {
-        members.push_back(shape == AttackShape::Circle ? "radius_metres" : "width_metres");
-        for (const char* member : {"height_metres", "aim", "landings", "moves"}) members.push_back(member);
-    }
-    data::OnlyMembers(json, members, "an attack");
-}
-
-MeleeAttack ReadAttack(const Json::Value& value, const BodyParts& parts) {
-    const auto json = data::AsObject(value, "an attack");
-    MeleeAttack attack;
-    attack.name = data::String(data::Member(json, "name"), "name");
-    if (attack.name.empty()) throw std::runtime_error("an attack's name is empty");
-    try {
-        attack.shape = ReadShape(json);
-        OnlyMembersOf(attack.shape, json);
-        attack.damage = data::MilliPoints(data::Member(json, "damage"), "damage");
-        attack.reachMetres = data::Positive(data::Member(json, "reach_metres"), "reach_metres");
-        switch (attack.shape) {
-            case AttackShape::Arc:
-                attack.arcDegrees = data::Positive(data::Member(json, "arc_degrees"), "arc_degrees");
-                if (attack.arcDegrees > 360.0F) throw std::runtime_error("arc_degrees is above 360");
-                break;
-            case AttackShape::Circle: attack.radiusMetres = data::Positive(data::Member(json, "radius_metres"), "radius_metres"); break;
-            case AttackShape::Box: attack.widthMetres = data::Positive(data::Member(json, "width_metres"), "width_metres"); break;
-        }
-        attack.windupSeconds = data::PositiveSeconds(data::Member(json, "windup_seconds"), "windup_seconds");
-        attack.recoverySeconds = data::PositiveSeconds(data::Member(json, "recovery_seconds"), "recovery_seconds");
-        attack.cooldownSeconds = data::PositiveSeconds(data::Member(json, "cooldown_seconds"), "cooldown_seconds");
-        if (attack.shape != AttackShape::Arc) ReadLandings(json, parts, attack);
-        if (data::HasMember(json, "exposes")) attack.exposes = ReadExposure(data::Member(json, "exposes"), attack, parts);
-        attack.gives = ReadGives(json);
-    } catch (const std::exception& exception) {
-        throw std::runtime_error("attack '" + attack.name + "': " + exception.what());
-    }
-    return attack;
-}
-
-} // namespace
-
-std::optional<std::vector<MeleeAttack>> ParseAttacks(const std::string_view characterText, const BodyParts& parts, std::string& error) {
-    error.clear();
-    try {
-        const auto document = data::ParseDocument(characterText);
-        const auto character = data::AsObject(document.Root(), "the character");
-        const auto list = data::Member(character, "attacks").AsArray();
-        if (!list) throw std::runtime_error("attacks is not an array");
-        if (list.value().Size() < 1 || list.value().Size() > kMaxAttacks) {
-            throw std::runtime_error("attacks does not have 1 to " + std::to_string(kMaxAttacks) + " attacks");
-        }
-        std::vector<MeleeAttack> attacks;
-        for (const auto item : list.value()) {
-            MeleeAttack attack = ReadAttack(item, parts);
-            if (std::any_of(attacks.begin(), attacks.end(), [&](const MeleeAttack& before) { return before.name == attack.name; })) {
-                throw std::runtime_error("another attack has the name '" + attack.name + "'");
-            }
-            attacks.push_back(std::move(attack));
-        }
-        return attacks;
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return std::nullopt;
-    }
-}
 
 AttackSteps StepsOf(const MeleeAttack& attack, const std::uint64_t stepNanoseconds) noexcept {
     const std::uint64_t strike = TicksFor(attack.windupSeconds, stepNanoseconds);

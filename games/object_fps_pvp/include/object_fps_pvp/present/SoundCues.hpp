@@ -86,9 +86,11 @@ struct SoundSettings final {
 // is then not played), for the caller to tell: none when every cue and section is there.
 [[nodiscard]] std::vector<std::string> LeftOut(const SoundSettings& settings);
 
-// What the monsters of a character sound like where they are (its character.json's sounds; pvp-boss declaration 6.1).
+// What the monsters of a character sound like where they are (as its character.json says it; pvp-boss declaration 6.1).
 // One not written is silent.
 struct MonsterCues final {
+    // The character's id.
+    std::string character;
     // Of an attack (by its name): as it begins, as it strikes, and as the part it exposes is covered again.
     struct Attack final {
         std::optional<SoundSettings::Cue> begins, strikes, covers;
@@ -121,13 +123,9 @@ struct MonsterCues final {
     };
     std::optional<Footsteps> footsteps;
 };
-// Reads the sounds of a character.json's text (none written: nothing sounds); its other members are character::ParseCharacter's.
-// { "attacks": { "<name>": { "begins", "strikes", "covers" } }, "falls", "moods": { "<name>": { "enter", "again" } },
-// "footsteps" }, each left out or a cue as sfx.json's; beside it an enter may have quiet_seconds, an again has seconds and may
-// have to_seconds (left out: always as long), the footsteps have stride_metres. nullopt with error: a member unknown, a cue
-// sfx.json could not have, seconds or a stride not positive, to_seconds under seconds, sounds of an attack or a mood the
-// character has not, or a covers of an attack that exposes nothing (each would never sound). Settings without groups: the cues
-// are read, and none is kept.
+// Reads what a character.json's text says it sounds like: of an attack and of a mood beside them, the rest in its sounds.
+// nullopt with error: a file character::ParseCharacter's table does not take, or a cue of a group the settings have not.
+// Settings without groups: none of the cues is kept.
 [[nodiscard]] std::optional<MonsterCues> ParseMonsterCues(const std::string& text, const SoundSettings& settings, std::string& error);
 // The clips they name, for whoever loads them.
 [[nodiscard]] std::vector<std::string> ClipsOf(const MonsterCues& cues);

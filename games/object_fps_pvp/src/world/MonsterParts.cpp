@@ -60,7 +60,7 @@ Math::Vec3 MovedBy(const character::CharacterDefinition& kind, const Math::Vec3&
     const Math::Vec3 down = landing + Turned(move.offset, sim::YawTo(feet, landing).value_or(yaw));
     const Math::Vec3 over = down + Math::Vec3{0.0F, move.aboveMetres, 0.0F};
     const sim::AttackSteps steps = sim::StepsOf(attack, stepNanoseconds);
-    // (Neither is longer than the time it is in: sim::ParseAttacks.)
+    // (Neither is longer than the time it is in: character::ParseCharacter.)
     const std::uint64_t drops = steps.strike - sim::TicksFor(move.dropSeconds, stepNanoseconds);
     const std::uint64_t returns = steps.over - sim::TicksFor(move.returnSeconds, stepNanoseconds);
     if (passed < drops) return Between(home, over, passed, drops) - home;

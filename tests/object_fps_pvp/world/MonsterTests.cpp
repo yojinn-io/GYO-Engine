@@ -38,15 +38,15 @@ constexpr PW::CharacterKindId kBlock{1}, kTotem{2};
 // A block with a weak core on its front, and a taller, thinner totem of three parts: a base, a mask with HP of its own
 // whose end is the totem's, and a crown nothing hurts.
 const std::string kBlockCharacter = CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
-    "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
-    "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]}})";
+    "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000, "color": [0.2, 0.2, 0.3]}, {"name": "core", "permille": 2000, "critical": true, "color": [1, 0.4, 0]}]},
+    "remains_seconds": 1})";
 const std::string kBlockHits = R"({"version": 2, "shapes": [
     {"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.5, 0.75, 0.5]},
     {"part": "core", "kind": "box", "offset": [0, 1.1, 0.5], "half": [0.15, 0.15, 0.1]}]})";
 const std::string kTotemCharacter = CharacterHead() + R"("body": {"height": 2.4, "radius": 0.3, "eye_height": 1.5},
-    "health": {"maximum_hp": 90, "parts": [{"name": "base", "permille": 500},
-        {"name": "mask", "permille": 1500, "maximum_hp": 50, "lethal": true}, {"name": "crown", "permille": 0}]},
-    "remains_seconds": 0.5, "blocks": {"base": [0, 1, 0], "mask": [1, 1, 1], "crown": [1, 1, 0]}})";
+    "health": {"maximum_hp": 90, "parts": [{"name": "base", "permille": 500, "color": [0, 1, 0]},
+        {"name": "mask", "permille": 1500, "maximum_hp": 50, "lethal": true, "color": [1, 1, 1]}, {"name": "crown", "permille": 0, "color": [1, 1, 0]}]},
+    "remains_seconds": 0.5})";
 const std::string kTotemHits = R"({"version": 2, "shapes": [
     {"part": "base", "kind": "box", "offset": [0, 0.6, 0], "half": [0.3, 0.6, 0.3]},
     {"part": "mask", "kind": "box", "offset": [0, 1.5, 0], "half": [0.3, 0.3, 0.3]},
@@ -58,7 +58,7 @@ std::string SpawnText(const std::string& id, const std::string& character) {
 void WriteMonsters(const ContentFolder& folder) {
     folder.Kind("block", kBlockCharacter, kBlockHits);
     folder.Kind("totem", kTotemCharacter, kTotemHits);
-    folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "block", "totem"]})");
+    folder.Characters({"player", "block", "totem"});
     folder.Write("spawns/block.json", SpawnText("a_block", "block"));
     folder.Write("spawns/totem.json", SpawnText("a_totem", "totem"));
     folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["block.json", "totem.json"]})");

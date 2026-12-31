@@ -1,7 +1,7 @@
 #pragma once
 
-// The kinds of character (monster-body declaration 3.1, 3.2): what each is by its files, characters/<name>/character.json
-// and hitbox.json, and the table of them (characters/characters.json). What every kind has is here, with no model needed;
+// The kinds of character (monster-body declaration 3.1, 3.2): what each is by its files, a character.json
+// and the hitbox.json it names, and the table of them (characters/characters.json). What every kind has is here, with no model needed;
 // the model and its animation are the rig's (character/CharacterRig.hpp), which a kind may go without.
 
 #include "object_fps_pvp/data/Refusal.hpp"
@@ -94,8 +94,10 @@ enum class HealthBar : std::uint8_t {
 };
 
 struct CharacterDefinition final {
-    // Its folder under characters/.
+    // Its id: what every other file calls it.
     std::string name;
+    // Its character.json, under characters/ ("hooded_spirit/character.json").
+    std::string file;
     // The body it plays with (character.json's body): collision, shots, the camera, and its model's scale.
     sim::BodySize bodySize;
     // What its legs can do (character.json's movement): the speeds, the jump and the step, under the world's gravity. nullopt: it
@@ -128,7 +130,7 @@ struct CharacterDefinition final {
     std::uint32_t corpseSlots = 0;
     // What its corpse is called (character.json's corpse_name; nullopt: none written). The picture's: no rule reads it.
     std::optional<sim::ItemLine> corpseName;
-    // Without a model: the color of each part's shapes, in the parts' order (sim::ParseBlockColors). Empty: it has one.
+    // Without a model: the color of each part's shapes, in the parts' order. Empty: it has one.
     std::vector<Math::Vec3> blocks;
     std::vector<HitShapeDefinition> hitShapes;
     // Around the hit shapes (EnclosingCapsule). nullopt: a kind with a model, whose pose moves them.
@@ -145,21 +147,18 @@ struct CharacterDefinition final {
 // The shape of its solid part (nullptr: none).
 [[nodiscard]] const HitShapeDefinition* SolidShape(const CharacterDefinition& kind) noexcept;
 
-// How soon a dead body may be gone: a Client marks a kill by the dead one's state, which it must have seen
-// (monster-body declaration 4.4).
-inline constexpr double kLeastRemainsSeconds = 0.5;
+// The folder of its file, under the content's root ("characters/hooded_spirit/"): what else it has is there.
+[[nodiscard]] std::string FolderOf(const CharacterDefinition& kind);
 
-// Reads a character.json (version 17) but for its model and its sounds (present::ParseMonsterCues'): all of a
-// CharacterDefinition save its name, its hit shapes and its rig. player: whether it is the kind the players play. nullopt with refusal: another version; the body, the movement
-// (absent: it does not move), the attacks (absent: it has none) or the health not read (sim::ParseBodySize,
-// ParseMovementAbility, ParseAttacks, ParseHealth), nor its moods (sim::ParseMoods); some of the members of a model (model_asset_id,
-// animation_profile_asset_id, bone_masks_asset_id, animation_binding) without the others; blocks with a model, or neither
-// (sim::ParseBlockColors); for the players' kind, blocks, remains_seconds, attacks or moods, no equipment slots or no default
-// weapon; for another, no remains_seconds or one under kLeastRemainsSeconds; corpse_slots not of 1 to
-// sim::kMaxNumberedSlots, or of a kind with equipment slots (which are its corpse's); a corpse_name that is no line and
-// text (as an item's name), or none for a kind whose corpse has slots; a solid_part of a kind that moves or has a model,
-// that is none of its parts, or that an attack moves; a health_bar of the players' kind, or neither overhead nor screen;
-// a name that is no line and text, or none for a kind whose health shows on the screen; sounds of the players' kind.
+// Reads a character.json (version 18): all of a CharacterDefinition save its file, its hit shapes and its rig. Its fields are
+// in one table (sim/CharacterFile.cpp), which says what each may be. player: whether it is the kind the players play.
+// nullopt with refusal: what the table does not take, and besides: some of the members of a model (model_asset_id,
+// animation_profile_asset_id, bone_masks_asset_id, animation_binding) without the others; a part's color with a model, or a
+// part without one and no model; for the players' kind, no model, movement, equipment slots or default weapon, a step height
+// or a turn, attacks, moods, sounds, remains_seconds or a health_bar; for another, no remains_seconds, or a movement without
+// its turn; corpse_slots of a kind with equipment slots (which are its corpse's); no corpse_name for a kind whose corpse has
+// slots, no name for one whose health shows on the screen; an attack that names a part the character has not; a solid_part of
+// a kind that moves or has a model, that is none of its parts, or that an attack moves.
 [[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, data::Refusal& refusal);
 // ... with error: the refusal's detail.
 [[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, std::string& error);
@@ -179,7 +178,7 @@ struct CharacterTable final {
 // Reads every kind of the list under root (the game's asset directory), with how a kind with a model holds each of the
 // weapons (LoadCharacterRig). nullopt with refusal, of the list, a weapon or a kind's folder: a character.json
 // (ParseCharacter), a rig or a hitbox.json not read, a kind without a model with a shape that is not a box (only boxes are
-// drawn), or a solid_part that is not one shape.
+// drawn), a solid_part that is not one shape, two kinds of one id, or none of the id the players play.
 [[nodiscard]] std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
                                                            data::FileRefusal& refusal);
 // ... with error: the refusal's path under root, and its detail.

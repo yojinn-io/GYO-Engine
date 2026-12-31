@@ -1,6 +1,7 @@
 #include "object_fps_pvp/present/SoundCues.hpp"
 
 #include "data/JsonFields.hpp"
+#include "sim/CharacterFile.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/math/scalar/Angle.hpp"
 #include "engine/math/scalar/Scalar.hpp"
@@ -70,98 +71,52 @@ std::optional<SoundSettings::Cue> ReadClipCue(const Json::ObjectView& entry, con
     return cue;
 }
 
-// What one cue's reader makes of a member of it; what is wrong with it is told with its place.
-template <class Read>
-auto ReadAt(const Json::ObjectView& of, const char* member, const std::string& place, const Read& read) {
-    try {
-        return read(data::AsObject(data::Member(of, member), "the cue"));
-    } catch (const std::exception& wrong) {
-        throw std::runtime_error(place + "." + member + ": " + wrong.what());
-    }
+// A cue of a character's file. nullopt: the settings have no groups, and without them no grouped sound is played.
+std::optional<SoundSettings::Cue> CueOf(const sim::CueFields& read, const std::string& at, const SoundSettings& settings) {
+    if (!settings.groups) return std::nullopt;
+    const auto group = FindGroup(settings, read.group);
+    if (!group) throw data::FieldRefused(at + ".group", at + ".group '" + read.group + "' is not one of the sound settings' groups");
+    SoundSettings::Cue cue{.clip = read.clip, .volume = read.volume, .group = *group};
+    if (read.maximumDistance) cue.maximumDistance = *read.maximumDistance;
+    return cue;
+}
+std::optional<SoundSettings::Cue> CueOf(const std::optional<sim::CueFields>& read, const std::string& at, const SoundSettings& settings) {
+    return read ? CueOf(*read, at, settings) : std::nullopt;
 }
 
-MonsterCues::Mood ReadMoodCues(const Json::ObjectView& mood, const std::string& what, const SoundSettings& settings) {
-    data::OnlyMembers(mood, {"enter", "again"}, what);
-    MonsterCues::Mood read;
-    if (data::HasMember(mood, "enter")) {
-        read.enter = ReadAt(mood, "enter", what, [&](const Json::ObjectView& entry) -> std::optional<MonsterCues::Enter> {
-            const auto cue = ReadClipCue(entry, "the cue", settings, {"quiet_seconds"});
-            const double quiet = data::HasMember(entry, "quiet_seconds") ? data::PositiveSeconds(data::Member(entry, "quiet_seconds"), "quiet_seconds") : 0.0;
-            if (!cue) return std::nullopt;
-            return MonsterCues::Enter{*cue, quiet};
-        });
+MonsterCues::Mood MoodCuesOf(const sim::MoodFields& read, const std::string& at, const SoundSettings& settings) {
+    MonsterCues::Mood mood;
+    if (read.enter) {
+        if (const auto cue = CueOf(read.enter->cue, at + ".enter", settings)) mood.enter = MonsterCues::Enter{*cue, read.enter->quietSeconds.value_or(0.0)};
     }
-    if (data::HasMember(mood, "again")) {
-        read.again = ReadAt(mood, "again", what, [&](const Json::ObjectView& entry) -> std::optional<MonsterCues::Again> {
-            const auto cue = ReadClipCue(entry, "the cue", settings, {"seconds", "to_seconds"});
-            const double from = data::PositiveSeconds(data::Member(entry, "seconds"), "seconds");
-            const double to = data::HasMember(entry, "to_seconds") ? data::PositiveSeconds(data::Member(entry, "to_seconds"), "to_seconds") : from;
-            if (to < from) throw std::runtime_error("to_seconds is under its seconds");
-            if (!cue) return std::nullopt;
-            return MonsterCues::Again{*cue, from, to};
-        });
-    }
-    return read;
-}
-
-// An attack of the character's file, by its name.
-Json::ObjectView AttackNamed(const Json::ObjectView& character, const std::string_view name, const std::string& what) {
-    if (data::HasMember(character, "attacks")) {
-        const auto attacks = data::Member(character, "attacks").AsArray();
-        if (!attacks) throw std::runtime_error("attacks is no array");
-        for (const auto entry : *attacks) {
-            const auto attack = data::AsObject(entry, "an attack");
-            if (data::String(data::Member(attack, "name"), "name") == name) return attack;
+    if (read.again) {
+        if (const auto cue = CueOf(read.again->cue, at + ".again", settings)) {
+            mood.again = MonsterCues::Again{*cue, read.again->seconds, read.again->toSeconds.value_or(read.again->seconds)};
         }
     }
-    throw std::runtime_error(what + " is of no attack the character has");
+    return mood;
 }
 
-bool HasMood(const Json::ObjectView& character, const std::string_view name) {
-    if (!data::HasMember(character, "moods")) return false;
-    const auto moods = data::Member(character, "moods").AsArray();
-    if (!moods) throw std::runtime_error("moods is no array");
-    for (const auto mood : *moods) {
-        if (data::String(mood, "a mood") == name) return true;
+MonsterCues MonsterCuesOf(const sim::CharacterFile& file, const SoundSettings& settings) {
+    const auto at = [](const char* list, const std::size_t i) { return std::string(list) + "[" + std::to_string(i) + "]"; };
+    MonsterCues cues;
+    cues.character = file.id;
+    for (std::size_t i = 0; file.attacks && i < file.attacks->size(); ++i) {
+        const sim::AttackFields& attack = (*file.attacks)[i];
+        if (!attack.begins && !attack.strikes && !attack.covers) continue;
+        cues.attacks[attack.name] = {.begins = CueOf(attack.begins, at("attacks", i) + ".begins", settings),
+                                     .strikes = CueOf(attack.strikes, at("attacks", i) + ".strikes", settings),
+                                     .covers = CueOf(attack.covers, at("attacks", i) + ".covers", settings)};
     }
-    return false;
-}
-
-MonsterCues ReadMonsterCues(const Json::ObjectView& character, const SoundSettings& settings) {
-    const std::string what = "sounds";
-    const auto monster = data::AsObject(data::Member(character, "sounds"), what);
-    data::OnlyMembers(monster, {"attacks", "falls", "moods", "footsteps"}, what);
-    const auto cueOf = [&](const Json::ObjectView& of, const char* member, const std::string& at) -> std::optional<SoundSettings::Cue> {
-        if (!data::HasMember(of, member)) return std::nullopt;
-        return ReadAt(of, member, at, [&](const Json::ObjectView& entry) { return ReadClipCue(entry, "the cue", settings); });
-    };
-    MonsterCues read;
-    read.falls = cueOf(monster, "falls", what);
-    if (data::HasMember(monster, "moods")) {
-        for (const auto entry : data::AsObject(data::Member(monster, "moods"), what + ".moods")) {
-            const std::string at = what + ".moods." + std::string(entry.key);
-            if (!HasMood(character, entry.key)) throw std::runtime_error(at + " is of no mood the character has");
-            read.moods[std::string(entry.key)] = ReadMoodCues(data::AsObject(entry.value, at), at, settings);
-        }
+    for (std::size_t i = 0; file.moods && i < file.moods->size(); ++i) {
+        cues.moods[(*file.moods)[i].name] = MoodCuesOf((*file.moods)[i], at("moods", i), settings);
     }
-    if (data::HasMember(monster, "footsteps")) {
-        read.footsteps = ReadAt(monster, "footsteps", what, [&](const Json::ObjectView& entry) -> std::optional<MonsterCues::Footsteps> {
-            const auto cue = ReadClipCue(entry, "the cue", settings, {"stride_metres"});
-            const float stride = data::Positive(data::Member(entry, "stride_metres"), "stride_metres");
-            if (!cue) return std::nullopt;
-            return MonsterCues::Footsteps{*cue, stride};
-        });
+    if (!file.sounds) return cues;
+    cues.falls = CueOf(file.sounds->falls, "sounds.falls", settings);
+    if (const auto& steps = file.sounds->footsteps) {
+        if (const auto cue = CueOf(steps->cue, "sounds.footsteps", settings)) cues.footsteps = MonsterCues::Footsteps{*cue, steps->strideMetres};
     }
-    if (!data::HasMember(monster, "attacks")) return read;
-    for (const auto entry : data::AsObject(data::Member(monster, "attacks"), what + ".attacks")) {
-        const std::string at = what + ".attacks." + std::string(entry.key);
-        const auto attack = data::AsObject(entry.value, at);
-        data::OnlyMembers(attack, {"begins", "strikes", "covers"}, at);
-        const bool exposes = data::HasMember(AttackNamed(character, entry.key, at), "exposes");
-        if (!exposes && data::HasMember(attack, "covers")) throw std::runtime_error(at + ".covers is of an attack that exposes nothing");
-        read.attacks[std::string(entry.key)] = {cueOf(attack, "begins", at), cueOf(attack, "strikes", at), cueOf(attack, "covers", at)};
-    }
-    return read;
+    return cues;
 }
 
 float PlanarDistance(const Math::Vec3 a, const Math::Vec3 b) noexcept {
@@ -243,10 +198,7 @@ std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::st
 std::optional<MonsterCues> ParseMonsterCues(const std::string& text, const SoundSettings& settings, std::string& error) {
     error.clear();
     try {
-        const auto document = data::ParseDocument(text);
-        const auto json = data::AsObject(document.Root(), "the character");
-        if (!data::HasMember(json, "sounds")) return MonsterCues{};
-        return ReadMonsterCues(json, settings);
+        return MonsterCuesOf(sim::ReadCharacterFile(text), settings);
     } catch (const std::exception& failure) {
         error = failure.what();
         return std::nullopt;
