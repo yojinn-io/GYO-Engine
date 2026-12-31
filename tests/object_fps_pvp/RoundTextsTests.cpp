@@ -9,13 +9,12 @@ using namespace object_fps_pvp::present;
 
 TEST_CASE("round texts: the time left is minutes and two digits of seconds, a part of a second counted as one") {
     using namespace std::chrono_literals;
-    CHECK_MESSAGE(TimeLeftText(15min) == "残り 15:00", "[pvp-extract-time-text] " << TimeLeftText(15min));
-    CHECK_MESSAGE(TimeLeftText(15min - 1ns) == "残り 15:00", "[pvp-extract-time-text] rounded up");
-    CHECK_MESSAGE(TimeLeftText(14min + 59s) == "残り 14:59", "[pvp-extract-time-text] " << TimeLeftText(14min + 59s));
-    CHECK_MESSAGE(TimeLeftText(1min + 5s) == "残り 1:05", "[pvp-extract-time-text] " << TimeLeftText(1min + 5s));
-    CHECK_MESSAGE(TimeLeftText(1ns) == "残り 0:01", "[pvp-extract-time-text] not over yet");
-    CHECK_MESSAGE(TimeLeftText(0ns) == "残り 0:00", "[pvp-extract-time-text] over");
-    CHECK_MESSAGE(ClockText(14min + 59s) == "14:59", "[pvp-hud-time-text] the HUD's own, its word beside it: " << ClockText(14min + 59s));
+    CHECK_MESSAGE(ClockText(15min) == "15:00", "[pvp-extract-time-text] " << ClockText(15min));
+    CHECK_MESSAGE(ClockText(15min - 1ns) == "15:00", "[pvp-extract-time-text] rounded up");
+    CHECK_MESSAGE(ClockText(14min + 59s) == "14:59", "[pvp-extract-time-text] " << ClockText(14min + 59s));
+    CHECK_MESSAGE(ClockText(1min + 5s) == "1:05", "[pvp-extract-time-text] " << ClockText(1min + 5s));
+    CHECK_MESSAGE(ClockText(1ns) == "0:01", "[pvp-extract-time-text] not over yet");
+    CHECK_MESSAGE(ClockText(0ns) == "0:00", "[pvp-extract-time-text] over");
 }
 
 TEST_CASE("round texts: how long a round was played is two digits of minutes and of seconds, an hour sixty minutes") {

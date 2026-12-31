@@ -8,6 +8,11 @@ double ShownTick(const RemoteView& remote, const ClientView& sim) noexcept {
     return remote.timeline.synced ? std::max(remote.timeline.tick, 0.0) : static_cast<double>(sim.latestConfirmed.value_or(sim.tick));
 }
 
+std::optional<double> TimeShown(const present::InterpolationTimeline& timeline, const std::optional<std::uint64_t> newest) noexcept {
+    if (!timeline.synced || !newest) return std::nullopt;
+    return std::min(timeline.tick, static_cast<double>(*newest));
+}
+
 // present::BlendPose: where it stands and looks, not across a new life or a portal.
 RemoteSample Blend(const RemoteSample& a, const RemoteSample& b, const double fraction) {
     RemoteSample out = a;

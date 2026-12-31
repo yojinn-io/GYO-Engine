@@ -1,6 +1,7 @@
 {
   "version": 1,
   "rules": {
-    "seat": "rules/seat_rules.json"
+    "seat": "rules/seat_rules.json",
+    "lag_compensation": "rules/lag_compensation_rules.json"
   }
 }

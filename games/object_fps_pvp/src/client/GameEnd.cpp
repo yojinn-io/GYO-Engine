@@ -269,7 +269,7 @@ ScreenChange GoOnAlone(const present::UiLines& lines, const GameOrigin& origin, 
     return std::move(*entered);
 }
 
-// pvp.evacuate: the game ends here. Single player (SoloWayOut's two; nothing is taken out by either): back to the
+// pvp.evacuate: the game ends here. Single player (WayOutName; nothing is taken out by either): back to the
 // entrance (LeavesForEntrance), or the round given up, a failure: the leg the expedition says (FailureLeg), the entrance
 // without one or when it is this leg. Multiplayer, once seated at the Match (the game's entry in the save; on a stage that takes nothing, once connected): the menu's
 // leave, confirmed on the Leaving page (LeaveByMenu); while its team is waited for, the wait's leave, confirmed too
@@ -847,9 +847,10 @@ std::string MismatchText(const present::UiLines& lines, const PW::ContentMismatc
     return {};
 }
 
-std::string SoloWayOut(const GameOrigin& origin) {
-    if (!LeavesForEntrance(origin)) return "撤離せずに戻る";
-    return EntranceOf(origin) == Screen::Lobby ? "ロビーに戻る" : "部屋に戻る";
+std::string WayOutName(const GameOrigin& origin) {
+    if (origin.screen != Screen::SoloGame) return "leave_match";
+    if (!LeavesForEntrance(origin)) return "give_up";
+    return EntranceOf(origin) == Screen::Lobby ? "lobby" : "room";
 }
 
 void RegisterGameEndTypes(O::WorldSetup& setup) { setup.Registrar().Resource<SoloEntry>({.name = "object_fps_pvp.SoloEntry"}); }

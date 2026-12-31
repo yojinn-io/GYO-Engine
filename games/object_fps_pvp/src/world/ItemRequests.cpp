@@ -1,12 +1,16 @@
 #include "object_fps_pvp/world/ItemRequests.hpp"
 
+#include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/net/NetModule.hpp"
 #include "engine/net/Replication.hpp"
 
+#include <algorithm>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -25,7 +29,7 @@ const ItemRequestRecord::Kept* ItemRequestRecord::Find(const std::uint64_t user,
 
 void ItemRequestRecord::Keep(const std::uint64_t user, Kept kept) {
     std::deque<Kept>& list = users_[user];
-    list.push_back(kept);
+    list.push_back(std::move(kept));
     if (list.size() > kItemRequestsKept) list.pop_front();
 }
 
@@ -52,17 +56,34 @@ bool ReadOp(N::NetReader& r, ItemOp& op) {
     return r.Value(op.item) && r.Value(op.holder) && r.Value(op.slot) && r.Value(op.count);
 }
 
+static_assert(kMaxItemParts <= std::numeric_limits<std::uint8_t>::max(), "the parts are counted in a byte");
+void WriteParts(N::NetWriter& w, const std::vector<ItemPart>& parts) {
+    GYO_ASSERT(parts.size() <= kMaxItemParts);  // all or none: a list is never cut
+    w.Value(static_cast<std::uint8_t>(parts.size()));
+    for (const ItemPart& part : parts) {
+        w.Value(part.item);
+        w.Value(part.count);
+    }
+}
+bool ReadParts(N::NetReader& r, std::vector<ItemPart>& parts) {
+    std::uint8_t count = 0;
+    if (!r.Value(count)) return false;
+    parts.assign(count, ItemPart{});
+    return std::all_of(parts.begin(), parts.end(), [&](ItemPart& part) { return r.Value(part.item) && r.Value(part.count); });
+}
+
 // Match, Main/Update: each request into the inbox, with the connection's user (never a value the Client sends).
-K::SystemResult AskItemRequests(K::MessageReader<N::FromPeer<ItemRequest>> requests, K::ResMut<ItemInbox> inbox) {
+K::SystemResult AskItemRequests(K::MessageReader<N::FromPeer<ItemRequest>> requests, K::Res<N::NetWorldLink> link, K::ResMut<ItemInbox> inbox) {
     for (const N::FromPeer<ItemRequest>* request : requests.Read()) {
-        inbox->Put(ItemAsked{request->userId, request->peer, request->message.request, request->message.op});
+        const ItemRequest& asked = request->message;
+        inbox->Put(ItemAsked{request->userId, request->peer, asked.request, asked.op, asked.world != link->generation, asked.parts, asked.brought});
     }
     return {};
 }
 
 // Local World, Main/PostUpdate: each request its own Client sent (Main/Update) into the inbox, with the local user.
 K::SystemResult AskLocalItemRequests(K::MessageReader<ItemRequest> requests, K::Res<LocalUser> user, K::ResMut<ItemInbox> inbox) {
-    for (const ItemRequest* request : requests.Read()) inbox->Put(ItemAsked{user->userId, 0, request->request, request->op});
+    for (const ItemRequest* request : requests.Read()) inbox->Put(ItemAsked{user->userId, 0, request->request, request->op, false, request->parts, request->brought});
     return {};
 }
 
@@ -79,9 +100,15 @@ N::Codec<ItemRequest> ItemRequestCodec() {
     return {[](N::NetWriter& w, const ItemRequest& v) {
                 w.Value(v.request);
                 WriteOp(w, v.op);
+                w.Value(v.world);
+                WriteParts(w, v.parts);
+                WriteCarried(w, v.brought);
             },
-            // 2: Stow. 3: Use.
-            [](N::NetReader& r, ItemRequest& v) { return r.Value(v.request) && ReadOp(r, v.op); }, 3};
+            // 2: Stow. 3: Use. 4: what crosses the World's edge, and the World it was asked in.
+            [](N::NetReader& r, ItemRequest& v) {
+                return r.Value(v.request) && ReadOp(r, v.op) && r.Value(v.world) && ReadParts(r, v.parts) && ReadCarried(r, v.brought);
+            },
+            4};
 }
 
 // The Peer is not on the wire (the recipient's); a Client reads 0. A refusal is a byte: 0 for none, else the refusal
@@ -91,14 +118,16 @@ N::Codec<ItemRequestResult> ItemRequestResultCodec() {
                 w.Value(v.request);
                 w.Value(v.refused ? static_cast<std::uint8_t>(static_cast<std::uint8_t>(*v.refused) + 1U) : std::uint8_t{0});
                 w.Value(v.left);
+                WriteCarried(w, v.back);
             },
             [](N::NetReader& r, ItemRequestResult& v) {
                 std::uint8_t refused = 0;
                 if (!r.Value(v.request) || !r.Value(refused) || refused > kItemRefusals) return false;
                 v.refused = refused == 0 ? std::nullopt : std::optional{static_cast<ItemRefusal>(refused - 1U)};
-                return r.Value(v.left);
+                return r.Value(v.left) && ReadCarried(r, v.back);
             },
-            1};
+            // 2: what goes back.
+            2};
 }
 
 void RegisterItemRequests(GYO::Engine::Orchestration::WorldSetup& setup) {

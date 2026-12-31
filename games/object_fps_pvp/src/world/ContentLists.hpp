@@ -1,7 +1,7 @@
 #pragma once
 
-// The lists of the content that a scene object's field may name something of, by its id (tools-level-objects declaration
-// 3.3).
+// The lists of the content that a field of a scene object or of a file may name something of, by its id
+// (tools-level-objects declaration 3.3).
 
 #include "data/ContentList.hpp"
 
@@ -17,6 +17,7 @@ using data::ListedFiles;
 [[nodiscard]] inline ContentList QuestList() { return {"quests", {"依頼", "Quests"}, ListedFiles{"quests/quests.json", "quests"}}; }
 [[nodiscard]] inline ContentList LootTableList() { return {"loot_tables", {"ドロップ表", "Loot tables"}, ListedFiles{"loot/loot.json", "tables"}}; }
 [[nodiscard]] inline ContentList MonsterSpawnList() { return {"monster_spawns", {"モンスター", "Monsters"}, ListedFiles{"spawns/spawns.json", "spawns"}}; }
+[[nodiscard]] inline ContentList BrainList() { return {"brains", {"行動", "Behaviours"}, ListedFiles{"brains/brains.json", "brains"}}; }
 [[nodiscard]] inline ContentList TimelineList() { return {"timelines", {"カットシーン", "Cutscenes"}, CatalogAssets{"timeline"}}; }
 
 } // namespace object_fps_pvp::world

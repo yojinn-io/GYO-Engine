@@ -1559,6 +1559,53 @@ TEST_CASE("world: next leg: one that is away as the others set off is not waited
     }
 }
 
+// pvp-save-stash-anywhere declaration 3.2: what a request did on one leg it does not do again on the next.
+TEST_CASE("world: next leg: a request carried out on the leg before has its answer on this one, of whoever came along, was settled or was away") {
+    CarrySession session(3);
+    const K::EntityId one = SeatUser(session, 0, 1, 641);
+    SeatUser(session, 1, 2, 642, kSmall);
+    // Out of a stash onto the nails of user 2, away before the answer comes.
+    const PW::ItemOp out{PW::ItemOpKind::TakeOut, 0, PlayerOf(session.Match(), 2), 3, 0};
+    const std::vector<PW::CarriedItem> thirty{{"nail_ammo", "", 0, 30}};
+    const PW::ItemAsked ask{2, 0, 9001, out, false, {}, thirty};
+    session.Match().ResourceMut<PW::ItemInbox>()->Put(ask);
+    session.Match().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{1, 0, 9002, {.kind = PW::ItemOpKind::Drop, .item = PW::ItemInSlot(session.Match(), one, 1)}});
+    REQUIRE(session.FramesUntil([&] { return session.Match().Resource<PW::ItemRequestRecord>()->Find(2, 9001) != nullptr; }, 60));
+    const PW::ItemRequestRecord::Kept kept = *session.Match().Resource<PW::ItemRequestRecord>()->Find(2, 9001);
+    REQUIRE((!kept.refused && kept.left == 12U && kept.back == std::vector<PW::CarriedItem>{{"nail_ammo", "", 0, 12}}));
+    session.Close(1);
+    REQUIRE(session.FramesUntil([&] { return Seated(session.Match()).vacant.contains(2); }, 60));
+    session.Depart({1});
+    REQUIRE(session.MovedTo(1));
+    REQUIRE(session.Arrived({0}));
+    const auto* record = session.Match().Resource<PW::ItemRequestRecord>();
+    REQUIRE_MESSAGE((record->Find(2, 9001) != nullptr && record->Find(1, 9002) != nullptr), "[pvp-stash-next-leg] of both");
+    CHECK_MESSAGE((record->Find(2, 9001)->left == kept.left && record->Find(2, 9001)->back == kept.back), "[pvp-stash-next-leg] the same answer");
+    // Asked again, as the Client that comes back does; and one that was not carried out there.
+    PW::ItemAsked again = ask;
+    again.otherLeg = true;
+    session.Match().ResourceMut<PW::ItemInbox>()->Put(again);
+    again.request = 9003;
+    session.Match().ResourceMut<PW::ItemInbox>()->Put(again);
+    session.Frames(10);
+    REQUIRE(session.Match().Resource<PW::ItemInbox>()->Empty());
+    CHECK_MESSAGE((PW::CarriedOf(session.Match(), PlayerOf(session.Match(), 2)) == std::vector<PW::CarriedItem>{{"nail_ammo", "pocket_1", 0, 60}}), "[pvp-stash-next-leg] 60 still, not a round more");
+}
+
+// Also where the next leg takes nothing of what is carried, and for whoever's game is over.
+TEST_CASE("world: cooperation: what a settled user's request did is known on the next leg, whatever that leg takes") {
+    CoopSession session(2);
+    SeatUser(session, 0, 1, 651);
+    SeatUser(session, 1, 2, 652);
+    session.Match().ResourceMut<PW::ItemRequestRecord>()->Keep(1, {9001, std::nullopt, 4});
+    session.Extract(0, 1);
+    session.Match().ResourceMut<EndRounds>()->failed.push_back(2);
+    REQUIRE(session.MovedTo(1));
+    const auto* kept = session.Match().Resource<PW::ItemRequestRecord>()->Find(1, 9001);
+    REQUIRE_MESSAGE(kept != nullptr, "[pvp-stash-next-leg] settled, to a leg that wears the save's");
+    CHECK(kept->left == 4U);
+}
+
 TEST_CASE("world: next leg: cooperation: one that came along and stays away has 30 s from the start of the leg, then it has failed") {
     CarrySession session(2);
     const int away = static_cast<int>(session.Match().Resource<PW::GameRules>()->tables.afterExtract.awaySeconds * 1000.0 / 16.0);
@@ -2187,7 +2234,24 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     const PW::ItemRequest use{13, PW::ItemOp{PW::ItemOpKind::Use, 41, 0, 0, 0}};
     CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), use, back) && back == use), "[pvp-use-wire] a use");
     // An end without Use is told so as it connects (the version is in the registration's hash: [nc-hash], [nc-mismatch]).
-    CHECK_MESSAGE(PW::ItemRequestCodec().version == 3, "[pvp-use-wire] another version than before Use");
+    CHECK_MESSAGE((PW::ItemRequestCodec().version == 4 && PW::ItemRequestResultCodec().version == 2), "[pvp-stash-wire] other versions than before what crosses the World's edge");
+    const std::vector<PW::CarriedItem> packed = {Entry("pack_basic", "backpack", 0, 0, {Entry("nailer_v2", "pack_2", 7, 0), Entry("nail_ammo", "pack_3", 0, 60)}), Entry("nail_ammo", "", 0, 1)};
+    const PW::ItemRequest away{14, {.kind = PW::ItemOpKind::PutAway}, 0x80000001U, {{41, 0}, {0xFEDCBA9876543210ULL, 0xFFFFFFFFU}}, {}};
+    CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), away, back) && back == away), "[pvp-stash-wire] the parts put away, and the World");
+    for (const PW::ItemOpKind kind : {PW::ItemOpKind::TakeOut, PW::ItemOpKind::Give}) {
+        const PW::ItemRequest brings{15, {.kind = kind, .holder = 42, .slot = 3}, 2, {}, packed};
+        CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), brings, back) && back == brings), "[pvp-stash-wire] what is brought, with what is in it");
+    }
+    const PW::ItemRequestResult returns{0, 16, PW::ItemRefusal::BadItem, 0, packed};
+    PW::ItemRequestResult returned;
+    CHECK_MESSAGE((RoundTrip(PW::ItemRequestResultCodec(), returns, returned) && returned == returns), "[pvp-stash-wire] what goes back");
+    // One deeper than the wire carries does not read (the writer writes what it is given).
+    std::vector<PW::CarriedItem> deep;
+    for (std::size_t depth = 0; depth < PW::kMaxCarriedDepth; ++depth) deep = {Entry("pouch", "p1", 0, 0, deep)};
+    CHECK_MESSAGE(RoundTrip(PW::ItemRequestCodec(), PW::ItemRequest{17, {.kind = PW::ItemOpKind::Give}, 0, {}, deep}, back), "[pvp-stash-wire] as deep as a tree goes");
+    deep = {Entry("pouch", "p1", 0, 0, deep)};
+    CHECK_FALSE_MESSAGE(RoundTrip(PW::ItemRequestCodec(), PW::ItemRequest{17, {.kind = PW::ItemOpKind::Give}, 0, {}, deep}, back), "[pvp-stash-wire] deeper");
+    CHECK_FALSE_MESSAGE(RoundTrip(PW::ItemRequestResultCodec(), PW::ItemRequestResult{0, 17, std::nullopt, 0, deep}, returned), "[pvp-stash-wire] deeper");
     for (const PW::ItemRefusal refused : {PW::ItemRefusal::NoPlayer, PW::ItemRefusal::BadCount, PW::ItemRefusal::NotRevealed, PW::ItemRefusal::WornFromSave,
                                          PW::ItemRefusal::NotAllowedHere, PW::ItemRefusal::HandsBusy, PW::ItemRefusal::UseDoesNothing}) {
         const PW::ItemRequestResult result{0, 9, refused, 0};
@@ -2202,7 +2266,7 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     REQUIRE(RoundTrip(PW::ItemRequestResultCodec(), PW::ItemRequestResult{77, 1, std::nullopt, 0}, peerBack));
     CHECK(peerBack.peer == 0);
 
-    // A kind past the five, a refusal past the last (0 says none, a refusal is its value plus one), do not read.
+    // A kind past the last, a refusal past the last (0 says none, a refusal is its value plus one), do not read.
     const auto withByte = [](const auto& codec, const auto& message, const std::size_t at, const std::byte value) {
         std::vector<std::byte> bytes;
         N::NetWriter writer(bytes);
@@ -2212,14 +2276,16 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
         auto read = message;
         return codec.decode(reader, read);
     };
-    CHECK_MESSAGE(withByte(PW::ItemRequestCodec(), request, 8, std::byte{4}), "the byte after the number is the kind");
-    CHECK_MESSAGE(!withByte(PW::ItemRequestCodec(), request, 8, std::byte{5}), "[pvp-i4m-wire-unknown] an unknown kind");
+    // The kinds' numbers as they are, not kItemOpKinds: a count that is one too high would read a kind nothing carries out.
+    CHECK_MESSAGE(withByte(PW::ItemRequestCodec(), request, 8, std::byte{7}), "the byte after the number is the kind");
+    CHECK_MESSAGE(!withByte(PW::ItemRequestCodec(), request, 8, std::byte{8}), "[pvp-i4m-wire-unknown] an unknown kind");
     CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{PW::kItemRefusals}), "the byte after the number is the refusal");
     CHECK_MESSAGE(!withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{PW::kItemRefusals + 1}), "[pvp-i4m-wire-unknown] an unknown refusal");
     CHECK_MESSAGE(static_cast<unsigned>(PW::ItemRefusal::NotRevealed) == 11U, "[pvp-i4s-wire-refusal] NotRevealed came after the others");
     CHECK_MESSAGE(static_cast<unsigned>(PW::ItemRefusal::NotEmpty) == 13U, "[pvp-pack-not-empty] added last: the others' numbers stay");
     CHECK_MESSAGE(static_cast<unsigned>(PW::ItemRefusal::NotAllowedHere) == 14U, "[pvp-act-refusal] and after it");
     CHECK_MESSAGE((static_cast<unsigned>(PW::ItemRefusal::HandsBusy) == 15U && static_cast<unsigned>(PW::ItemRefusal::UseDoesNothing) == 16U), "[pvp-use-wire] and after it");
+    CHECK_MESSAGE((static_cast<unsigned>(PW::ItemRefusal::OtherLeg) == 17U && static_cast<unsigned>(PW::ItemRefusal::BadItem) == 18U), "[pvp-stash-wire] and after it");
     // None is the byte 0, whatever refusals there are.
     std::vector<std::byte> bytes;
     N::NetWriter writer(bytes);
