@@ -87,8 +87,10 @@ K::SystemResult ShowMonsterModels(K::Res<MonsterFigures> figures, K::Res<Monster
     }
     const auto materialOf = [&](const Posed& one, const std::uint32_t mesh, const R::Mesh3d& drawn) -> const R::MeshMaterial3d& {
         const auto [entry, made] = materials->meshes.try_emplace({one.figure->kind, mesh});
-        for (const present::BlockLook look : present::kBlockLooks) {
-            if (made) entry->second[static_cast<std::size_t>(look)] = MaterialOf(*light, drawn, *one.model, present::TintOf(look, screen->presentation->blockBodies));
+        if (made) {
+            for (const present::BlockLook look : present::kBlockLooks) {
+                entry->second[static_cast<std::size_t>(look)] = MaterialOf(*light, drawn, *one.model, present::TintOf(look, screen->presentation->blockBodies));
+            }
         }
         return entry->second[static_cast<std::size_t>(one.figure->look)];
     };

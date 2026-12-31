@@ -23251,12 +23251,26 @@ double ShownAt(K::World& client) { return PC::ShownTick(*client.Resource<PC::Rem
 PW::SeenMonster JudgedNow(K::World& match, K::World& client, const K::EntityId monster) {
     const auto* history = match.Resource<PW::BodyHistory>();
     REQUIRE(history != nullptr);
-    const double time = ShownAt(client);
+    // The time its shots tell the Match.
+    const double time = client.Resource<PC::RemoteView>()->shownAt.value_or(ShownAt(client));
     const std::optional<PW::BodySample> was = history->At(monster, time);
     REQUIRE_MESSAGE(was.has_value(), "[mm-judged] the Match keeps what the Client shows: " << time);
     const PW::MonsterAct* act = match.Get<PW::MonsterAct>(monster);
     return {.id = monster, .time = time, .body = PW::MonsterBody{was->feet, was->yaw, was->gait}, .act = was->act, .hurtTick = was->hurtTick,
             .now = PW::MomentOf(act != nullptr ? *act : PW::MonsterAct{}, *match.Get<PW::MonsterHealth>(monster), TickOf(match), static_cast<std::uint64_t>(kStep))};
+}
+// The farthest a bone of the only one drawn is from where the Match has it as it judges it.
+float FromJudged(K::World& client, const PW::SeenMonster& judged) {
+    const CH::CharacterDefinition& kind = WalkerOf(client);
+    CH::MonsterPoser poser;
+    std::vector<Math::Matrix4> nodes;
+    CH::ModelSpace(*kind.monster->model, CH::PoseMonster(kind, PW::PoseMomentOf(kind, judged), poser), nodes);
+    const Math::Matrix4 at = CH::BodyToWorld(judged.body.feet, judged.body.yaw);
+    const std::vector<Math::Vec3> drawn = BonesOf(client);
+    REQUIRE(drawn.size() == nodes.size());
+    float apart = 0.0F;
+    for (std::size_t i = 0; i < nodes.size(); ++i) apart = std::max(apart, Math::Distance(drawn[i], Math::TransformPoint(at, Math::TransformPoint(nodes[i], Math::Vec3{}))));
+    return apart;
 }
 // It begins an attack in the Match's next step.
 void Attacks(MonsterSetup& game, const std::uint8_t attack) { game.Match().Insert(game.monster, PW::MonsterAct{attack, TickOf(game.Match()) + 1}); }
@@ -23299,19 +23313,13 @@ TEST_CASE("client: monster models: every bone is drawn where the Match judges it
     const K::EntityId id = MonsterOf(match);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !ModelsOf(client).empty(); }), "[mm-drawn]");
     const CH::CharacterDefinition& kind = WalkerOf(client);
-    CH::MonsterPoser poser;
-    std::vector<Math::Matrix4> nodes;
     float apart = 0.0F;
     int around = 0, striking = 0, struck = 0;
     for (int frame = 0; frame < 3 * 340; ++frame) {
         setup.Frame();
         const PW::SeenMonster judged = JudgedNow(match, client, id);
         const CH::PoseMoment moment = PW::PoseMomentOf(kind, judged);
-        CH::ModelSpace(*kind.monster->model, CH::PoseMonster(kind, moment, poser), nodes);
-        const Math::Matrix4 at = CH::BodyToWorld(judged.body.feet, judged.body.yaw);
-        const std::vector<Math::Vec3> drawn = BonesOf(client);
-        REQUIRE(drawn.size() == nodes.size());
-        for (std::size_t i = 0; i < nodes.size(); ++i) apart = std::max(apart, Math::Distance(drawn[i], Math::TransformPoint(at, Math::TransformPoint(nodes[i], Math::Vec3{}))));
+        apart = std::max(apart, FromJudged(client, judged));
         // What it was in, where the frame is between two steps.
         const double whole = std::floor(judged.time);
         if (judged.time == whole) continue;
@@ -23325,7 +23333,7 @@ TEST_CASE("client: monster models: every bone is drawn where the Match judges it
     CHECK_MESSAGE((around > 10 && striking > 50 && struck > 20), "[mm-same] the premise: " << around << ", " << striking << ", " << struck);
 }
 
-TEST_CASE("client: monster models: between two states a monster is in the attack the later one has once that has begun") {
+TEST_CASE("client: monster models: between two states a monster is in the attack the later one has once that has begun, and dead once it died") {
     PC::MonsterSample a, b;
     a.tick = 10;
     a.act = {kStamp, 5};
@@ -23333,6 +23341,10 @@ TEST_CASE("client: monster models: between two states a monster is in the attack
     b.act = {kSwipe, 12};
     CHECK_MESSAGE(PC::Blend(a, b, 0.25).act.attack == kStamp, "[mm-blend] not begun yet");
     CHECK_MESSAGE(PC::Blend(a, b, 0.5).act.attack == kSwipe, "[mm-blend] begun");
+    a.health.hp = 5;
+    b.health = {.hp = 0, .deathTick = 12};
+    CHECK_MESSAGE(PC::Blend(a, b, 0.25).health.Alive(), "[mm-blend-dead] not yet");
+    CHECK_MESSAGE(PC::Blend(a, b, 0.5).health == b.health, "[mm-blend-dead]");
 }
 
 TEST_CASE("client: monster models: the hit shapes outlined are those a shot is judged by, of monsters on models and of blocks, and not of the dead") {
@@ -23452,19 +23464,20 @@ TEST_CASE("client: monster models: a tint is light a lit surface gives off, and 
         std::memcpy(&parameters, bytes.data(), sizeof(parameters));
         return parameters;
     };
-    // Of 0.5 as it is written, in linear light.
+    // Of 0.5 as it is written, in linear light: the shade too, which darkens as it does a block's colours.
     constexpr float kMiddle = 0.21404F;
     PC::SceneLight light;
     const auto unlit = parametersOf(PC::MaterialOf(light, mesh, model, tint));
     CHECK(PC::MaterialOf(light, mesh, model, {}).material == nullptr);
     light.looks.emplace_back();
     const auto lit = parametersOf(PC::MaterialOf(light, mesh, model, tint));
-    const std::array<float, 3> gives{0.125F, 0.0F, 0.125F * kMiddle};
+    constexpr float kOwn = 0.75F * kMiddle;
+    const std::array<float, 3> gives{0.25F * kMiddle, 0.0F, 0.25F * kMiddle * kMiddle};
     for (std::size_t i = 0; i < gives.size(); ++i) {
         CAPTURE(i);
-        CHECK_MESSAGE(lit.baseColor[i] == doctest::Approx(0.375F), "[mm-tint-lit]");
+        CHECK_MESSAGE(lit.baseColor[i] == doctest::Approx(kOwn).epsilon(0.001), "[mm-tint-lit]");
         CHECK_MESSAGE(lit.emissive[i] == doctest::Approx(gives[i]).epsilon(0.001), "[mm-tint-lit]");
-        CHECK_MESSAGE(unlit.baseColor[i] == doctest::Approx(0.375F + gives[i] / kMiddle).epsilon(0.001), "[mm-tint-unlit]");
+        CHECK_MESSAGE(unlit.baseColor[i] == doctest::Approx(kOwn + gives[i] / kMiddle).epsilon(0.001), "[mm-tint-unlit]");
     }
     CHECK_MESSAGE((lit.baseColor[3] == 1.0F && unlit.baseColor[3] == 1.0F), "[mm-tint] as opaque as it was");
 }
@@ -23534,4 +23547,48 @@ TEST_CASE("client: monster models: a monster's bar is over the higher of its bod
         REQUIRE(label != nullptr);
         CHECK_MESSAGE(label->anchor.y == doctest::Approx(top + clearance).epsilon(0.001), "[mm-bar] " << label->anchor.y);
     }
+}
+
+TEST_CASE("client: monster models: where the pictures are late it waits in the pose of the last one, by which the Match judges it") {
+    WalkerGame walker;
+    MonsterSetup& game = *walker.game;
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    bool lost = false;
+    *setup.loseAtClient = [&lost](const std::span<const std::byte>) { return lost; };
+    int late = 0;
+    float apart = 0.0F;
+    for (int round = 0; round < 3; ++round) {
+        Attacks(game, kSwipe);
+        // Into its windup, the arm on its way.
+        setup.Frames(30);
+        lost = true;
+        for (int i = 0; i < 24; ++i) {
+            setup.Frame();
+            if (ShownAt(client) < static_cast<double>(client.Resource<PC::ClientView>()->latestConfirmed.value()) + 3.0) continue;
+            ++late;
+            apart = std::max(apart, FromJudged(client, JudgedNow(game.Match(), client, game.monster)));
+        }
+        lost = false;
+        setup.Frames(150);
+    }
+    CHECK_MESSAGE(late > 10, "[mm-late] the premise: " << late);
+    CHECK_MESSAGE(apart < 0.001F, "[mm-late] metres apart: " << apart);
+}
+
+TEST_CASE("client: monster models: one killed as it is about to strike tells of that blow no more") {
+    using object_fps_pvp::present::BlockLook;
+    WalkerGame walker({}, 0.0);
+    MonsterSetup& game = *walker.game;
+    K::World& client = game.setup.Client();
+    Attacks(game, kStamp);
+    REQUIRE(FramesUntil(game.setup, [&] { return Looks(game.setup, BlockLook::Windup); }, 60));
+    SlayNext(game.Match(), game.monster);
+    REQUIRE(FramesUntil(game.setup, [&] { return !client.Get<PW::MonsterHealth>(game.monster)->Alive(); }, 60));
+    int told = 0;
+    for (int i = 0; i < 20; ++i) {
+        if (Looks(game.setup, BlockLook::Windup)) ++told;
+        game.setup.Frame();
+    }
+    CHECK_MESSAGE(told == 0, "[mm-dead-windup] " << told);
 }
