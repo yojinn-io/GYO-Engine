@@ -4546,7 +4546,7 @@ TEST_CASE("a game without kinds of data has the maps alone; one with them has bo
         User user(bare, ProjectFolder(bare));
         user.Settle();
         CHECK(user.Window().Data() == nullptr);
-        user.Window().Show(true);
+        user.Window().Show(editor::app::EditorWindow::Part::Data);
         CHECK_FALSE(user.Window().ShowsData());
     }
     const auto root = MakeTownWithData("window-data");
@@ -4591,7 +4591,7 @@ TEST_CASE("a link that waits for a click goes when another workspace is shown, w
 TEST_CASE("one goes back to what was looked at and on again; a new way leaves the old one") {
     const auto root = MakeTownWithData("window-data-places");
     User user(root, ProjectFolder(root));
-    user.Window().Show(true);
+    user.Window().Show(editor::app::EditorWindow::Part::Data);
     user.Settle();
     data::gui::DataWindow& data = DataOf(user);
     const std::string first = data.Place();
@@ -4617,7 +4617,7 @@ TEST_CASE("a copy is looked at at once and can be named on the map; it is taken 
     BuildGameWithData(root);
     User user(root, ProjectFolder(root));
     user.Settle();
-    user.Window().Show(true);
+    user.Window().Show(editor::app::EditorWindow::Part::Data);
     CopyCrate(user, "crate"); // which there is
     CHECK(Says("この ID では複製できません"));
     CHECK(DataOf(user).WhereKept() == KeptIn::File);
@@ -4660,7 +4660,7 @@ TEST_CASE("one that is used says where and leads there; one that is not is remov
     const auto root = MakeTownWithData("window-data-remove");
     User user(root, ProjectFolder(root));
     user.Settle();
-    user.Window().Show(true);
+    user.Window().Show(editor::app::EditorWindow::Part::Data);
     data::gui::DataWindow& data = DataOf(user);
     const auto press = [&](const Widget& widget) {
         user.Activate(widget);
@@ -4718,7 +4718,7 @@ TEST_CASE("one save takes the map and the data, wherever it is asked for, and sa
     const auto text = [&](const std::string& path) { return ReadFile(ContentFolder(root) / path); };
     user.Map().Choose({804});
     user.Tap(KeyCode::Delete);
-    user.Window().Show(true);
+    user.Window().Show(editor::app::EditorWindow::Part::Data);
     CopyCrate(user, "inn");
     user.Command(KeyCode::S); // the game is not built
     user.Until([&] { return !user.Window().Saving(); });
@@ -4728,7 +4728,7 @@ TEST_CASE("one save takes the map and the data, wherever it is asked for, and sa
     CHECK(DataOf(user).WhereKept() == KeptIn::Draft);
     CHECK(user.Map().Document().WhereKept() == KeptIn::Draft);
     BuildGameWithData(root);
-    user.Window().Show(false);
+    user.Window().Show(editor::app::EditorWindow::Part::Maps);
     user.Settle();
     user.Command(KeyCode::S);
     user.Until([&] { return !user.Window().Saving(); });
@@ -4738,7 +4738,7 @@ TEST_CASE("one save takes the map and the data, wherever it is asked for, and sa
     CHECK(text(kPath).find("\"id\": 804") == std::string::npos);
     CHECK(text("loot/loot.json").find("inn.json") != std::string::npos);
     // The data knows of its files' new versions: nothing changed outside.
-    user.Window().Show(true);
+    user.Window().Show(editor::app::EditorWindow::Part::Data);
     CopyCrate(user, "barn");
     user.Command(KeyCode::S);
     user.Until([&] { return !user.Window().Saving(); });
@@ -4759,7 +4759,7 @@ TEST_CASE("an answer on its way says nothing of data that was changed since") {
     user.Map().Hear(CheckAnswer{.checked = {}, .problems = {{.path = kPath, .object = 801, .detail = "a"}}});
     user.Settle();
     CHECK(user.Map().Wrong().empty());
-    user.Window().Show(true);
+    user.Window().Show(editor::app::EditorWindow::Part::Data);
     data.Hear(CheckAnswer{.checked = {}, .problems = {{.path = "loot/kit.json", .detail = "a"}}});
     user.Settle();
     CHECK(data.Wrong().size() == 1);
@@ -4790,11 +4790,11 @@ TEST_CASE("changed data is asked about before the window closes or another game 
     user.Settle();
     CHECK(guard()->Text().message == "このマップの変更はまだ保存していません。");
     user.Command(KeyCode::Z);
-    user.Window().Show(true);
+    user.Window().Show(editor::app::EditorWindow::Part::Data);
     CopyCrate(user, "inn");
     CHECK(guard()->Unsaved());
     CHECK(guard()->Text().message == "データの変更はまだ保存していません。");
-    user.Window().Show(false);
+    user.Window().Show(editor::app::EditorWindow::Part::Maps);
     user.Settle();
     user.Activate({"list", "##map"});
     user.Activate({"##Combo_00", "bare"});
@@ -4844,11 +4844,11 @@ TEST_CASE("the window closes once the map and the data are both in the game's fi
     const auto closes = [&] { return user.World().ResourceMut<W::WindowRequest>()->close; };
     for (const bool isBuilt : {false, true}) {
         if (isBuilt) BuildGameWithData(root);
-        user.Window().Show(false);
+        user.Window().Show(editor::app::EditorWindow::Part::Maps);
         user.Settle();
         user.Map().Choose({isBuilt ? 803U : 804U});
         user.Tap(KeyCode::Delete);
-        user.Window().Show(true);
+        user.Window().Show(editor::app::EditorWindow::Part::Data);
         CopyCrate(user, isBuilt ? "barn" : "inn");
         REQUIRE_FALSE(guard().CloseRequested());
         guard().Answer(CloseAnswer::Save);
@@ -4869,7 +4869,7 @@ TEST_CASE("data is saved also when the map cannot be opened") {
     User user(root, ProjectFolder(root));
     user.Settle();
     CHECK(user.Window().Map() == nullptr);
-    user.Window().Show(true);
+    user.Window().Show(editor::app::EditorWindow::Part::Data);
     CopyCrate(user, "inn");
     BuildGameWithData(root);
     user.Command(KeyCode::S);
@@ -4887,14 +4887,14 @@ TEST_CASE("when the drafts cannot be written, both workspaces say so, and the ne
     fs::create_directories(inTheWay / "in the way");
     user.Map().Choose({804});
     user.Tap(KeyCode::Delete);
-    user.Window().Show(true);
+    user.Window().Show(editor::app::EditorWindow::Part::Data);
     CopyCrate(user, "inn");
     user.Command(KeyCode::S);
     user.Settle();
     CHECK(Says("保存できませんでした"));
     CHECK(user.Window().ShowsData());
     CHECK(DataOf(user).WhereKept() == KeptIn::Nowhere);
-    user.Window().Show(false);
+    user.Window().Show(editor::app::EditorWindow::Part::Maps);
     user.Settle();
     CHECK(Says("保存できませんでした"));
     CHECK(user.Map().Document().WhereKept() == KeptIn::Nowhere);
@@ -4905,7 +4905,7 @@ TEST_CASE("when the drafts cannot be written, both workspaces say so, and the ne
     CHECK(user.Map().Document().WhereKept() == KeptIn::Draft);
     // Which of two drafts of the map is to stay is asked at the map.
     REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {std::string(kScene) + "\n", {}}).has_value());
-    user.Window().Show(true);
+    user.Window().Show(editor::app::EditorWindow::Part::Data);
     user.Command(KeyCode::S);
     user.Settle();
     CHECK_FALSE(user.Window().ShowsData());
@@ -4937,7 +4937,7 @@ namespace {
 struct OnRecord final {
     OnRecord(const fs::path& root, std::string at, const bool hasMixer = false) : user(root, ProjectFolder(root), hasMixer), path(std::move(at)) {
         user.Settle();
-        user.Window().Show(true);
+        user.Window().Show(editor::app::EditorWindow::Part::Data);
         Go(path);
     }
     void Go(const std::string& to) {
@@ -5206,7 +5206,7 @@ TEST_CASE("a record says who uses it, and a click goes there, to a map's thing t
     CHECK_FALSE(on.user.Window().ShowsData());
     CHECK(on.user.Map().Document().Map().id == "bare");
     CHECK(on.user.Map().Chosen() == Ids{803});
-    on.user.Window().Show(true);
+    on.user.Window().Show(editor::app::EditorWindow::Part::Data);
     on.Go("items/pack/item.json");
     CHECK(Says("商人  鍛冶屋  品物 2 / アイテム 1 / アイテム")); // a row as the rows name it, not the list
     on.Go("weapons/nailer/weapon.json");
@@ -5442,7 +5442,7 @@ TEST_CASE("what a map's things need is as the data has it now, and one of severa
     )");
     WriteFile(ContentFolder(root) / kPath, scene);
     OnRecord on(root, "items/nailer/item.json");
-    on.user.Window().Show(false);
+    on.user.Window().Show(editor::app::EditorWindow::Part::Maps);
     on.user.Map().Choose({201, 202});
     on.user.Settle();
     REQUIRE(on.user.Map().Wrong().empty());
@@ -5460,7 +5460,7 @@ TEST_CASE("what a map's things need is as the data has it now, and one of severa
     on.user.Command(KeyCode::Z);
     on.user.Settle();
     // Without its weapon it has no rounds.
-    on.user.Window().Show(true);
+    on.user.Window().Show(editor::app::EditorWindow::Part::Data);
     on.user.Settle();
     on.Press({"weapon", "###field.take_out"});
     REQUIRE(on.user.Map().Wrong().size() == 1);

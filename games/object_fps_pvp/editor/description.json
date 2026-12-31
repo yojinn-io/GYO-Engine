@@ -726,6 +726,7 @@
       {
         "name": "music",
         "label": {"ja": "BGM", "en": "Music"},
+        "help": {"ja": "ゲームではまだ流れません", "en": "The game does not play it yet"},
         "holds": "sound",
         "path": "audio/{file}",
         "id": "object_fps_pvp.bgm.{name}"

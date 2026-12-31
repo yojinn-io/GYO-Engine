@@ -65,6 +65,7 @@ Result<Settings> ReadSettings(const std::string& userFolder) {
     for (const Json::Value folder : *recent) {
         if (const auto name = folder.AsString()) settings.recent.emplace_back(*name);
     }
+    if (const auto author = root.Find("author")) settings.author = author->AsString().value_or("");
     return settings;
 }
 
@@ -86,6 +87,10 @@ Result<void> WriteSettings(const std::string& userFolder, const Settings& settin
         writer.BeginArray();
         for (const std::string& folder : settings.recent) writer.String(folder);
         writer.EndArray();
+        if (!settings.author.empty()) {
+            writer.Key("author");
+            writer.String(settings.author);
+        }
     });
 }
 
@@ -112,6 +117,9 @@ std::optional<LastView> ReadLastView(const Workspace& workspace) {
     if (const auto data = root.Find("data")) {
         if (const auto file = data->AsString()) view.data = std::string(*file);
     }
+    if (const auto asset = root.Find("asset")) {
+        if (const auto id = asset->AsString()) view.asset = std::string(*id);
+    }
     return view;
 }
 
@@ -134,6 +142,10 @@ Result<void> WriteLastView(const Workspace& workspace, const LastView& view) {
         if (view.data) {
             writer.Key("data");
             writer.String(*view.data);
+        }
+        if (view.asset) {
+            writer.Key("asset");
+            writer.String(*view.asset);
         }
     });
 }

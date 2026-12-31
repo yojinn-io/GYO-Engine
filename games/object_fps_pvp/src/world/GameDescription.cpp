@@ -341,6 +341,7 @@ void WriteAsset(Json::Writer& writer, const AssetKind& kind) {
     writer.BeginObject();
     WriteText(writer, "name", kind.name);
     WriteWords(writer, "label", kind.label);
+    if (kind.help) WriteWords(writer, "help", *kind.help);
     WriteText(writer, "holds", kind.holds);
     if (kind.owner) WriteWords(writer, "owner", *kind.owner);
     WritePlace(writer, kind.place);
