@@ -2387,16 +2387,6 @@ void TakeItemOps(ClientExchange& exchange, K::World& world) {
     asked.insert(asked.end(), ops.begin(), ops.end());
 }
 
-// Whether a weapon new to this World is here without its item yet: net writes what rolls back of a new entity (its
-// timing) a frame before what does not (its item and place: Replication's waitingDirect). Until then the hand that
-// weapon goes to looks empty, so for that frame the picture keeps the hands it shows (ApplySnapshot).
-bool WeaponArriving(K::World& world) {
-    // A player keeps the timing of its default weapon, which is no item.
-    return std::ranges::any_of(world.Keys<PW::WeaponTiming>(), [&](const K::EntityId state) {
-        return world.Get<PW::Item>(state) == nullptr && world.Get<PW::Owner>(state) == nullptr;
-    });
-}
-
 // The weapon a player holds as the picture needs it (HeldView): its final values, and what this World has of it
 // (another player's magazine and stacks are private: not here, so not known).
 std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
@@ -2437,6 +2427,9 @@ WorldSnapshot SnapshotOf(K::World& world) {
         copy(player.body);
         copy(player.combat);
         player.held = HeldViewOf(world, id);
+        // A living player's hand is never on an empty slot for long (world::SwitchWeapons): the weapon is on its way here.
+        const PW::ActiveItem* active = world.Get<PW::ActiveItem>(id);
+        player.heldComing = !player.held && active != nullptr && active->slot != 0 && player.combat && player.combat->life == sim::LifeState::Alive;
         copy(player.hits);
         copy(player.shot);
         copy(player.pickup);
@@ -2444,7 +2437,6 @@ WorldSnapshot SnapshotOf(K::World& world) {
         if (world.Types().ComponentIdOf<PW::PlayerName>()) copy(player.name);
         snapshot.players.push_back(std::move(player));
     }
-    snapshot.weaponArriving = WeaponArriving(world);
     snapshot.doors = DoorsOf(world);
     snapshot.targets = TargetsOf(world);
     snapshot.monsters = MonstersOf(world);
@@ -2590,7 +2582,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
         // The name does not change in a match: every player's as it is (none until the Match's NamePlayers gave it).
         putOptional(player.id, player.name);
         if (player.owner.userId == localUser) {
-            if (!snapshot->weaponArriving || world.Get<HeldView>(player.id) == nullptr) putOptional(player.id, player.held);
+            if (!player.heldComing) putOptional(player.id, player.held);
             putOptional(player.id, player.body);
             putOptional(player.id, player.combat);
             putOptional(player.id, player.hits);
@@ -2601,7 +2593,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
         RemoteHistory<RemoteSample>& history = remote.players[player.id];
         history.goneAt.reset();
         if (confirmed && (history.samples.empty() || history.samples.back().tick < *confirmed)) {
-            const std::optional<HeldView>& held = snapshot->weaponArriving && !history.samples.empty() ? history.samples.back().held : player.held;
+            const std::optional<HeldView>& held = player.heldComing && !history.samples.empty() ? history.samples.back().held : player.held;
             history.samples.push_back(RemoteSample{*confirmed, held, player.body, player.combat, player.hits, player.shot, player.pickup});
         }
     }

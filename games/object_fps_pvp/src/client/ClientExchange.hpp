@@ -74,8 +74,9 @@ struct PlayerSnapshot final {
     K::EntityId id = 0;
     PW::Owner owner;
     std::optional<PW::CharacterKindId> kind;
-    // None: it holds no weapon.
+    // None: it holds no weapon, or (heldComing) one that is not all here yet: the hand stays as it was shown.
     std::optional<HeldView> held;
+    bool heldComing = false;
     std::optional<PW::PlayerBody> body;
     std::optional<PW::PlayerCombat> combat;
     std::optional<PW::HitLog> hits;
@@ -137,7 +138,6 @@ struct MonsterSnapshot final {
 struct WorldSnapshot final {
     std::uint64_t version = 0;
     std::vector<PlayerSnapshot> players;  // every entity with an Owner
-    bool weaponArriving = false;          // the players' held are not known now (WeaponArriving)
     std::vector<DoorSnapshot> doors;      // every entity with a DoorShape
     std::vector<TargetSnapshot> targets;  // every entity with a TargetShape, by ascending id
     std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
