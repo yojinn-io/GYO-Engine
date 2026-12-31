@@ -76,7 +76,8 @@ The repository root is the one entry of the build (`CMakeLists.txt`, `build/cmak
 - Presets: `dev` (products only), `test` (tests, default tools, every Plugin), `core` (engine tests without games, tools
   or Plugins) and `ci-<os>`.
 - Games are assembled in `build/target/<game>/bin`, packageable tools in `build/target/toolchain/bin`, tools that stay
-  local in `build/target/_tools/<owner>/bin`, and build trees in `build/target/_build/<preset>`.
+  local in `build/target/_tools/<owner>/bin`, and build trees in `build/target/_build/<preset>`. The preset `private`
+  ([private animations](creating_games.md#private-animations)) assembles its games in `build/target-private/<game>/bin`.
 
 Tools have more to declare (variants, required games): [tool registration](tool_projects.md).
 
