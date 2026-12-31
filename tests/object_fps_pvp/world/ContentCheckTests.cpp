@@ -380,6 +380,13 @@ TEST_CASE("world: check: an expedition is checked after all it names; two of one
     };
     twice(kTrips, kTrip, "expeditions/inn.json");
     twice("maps/arenas.json", "maps/pvp_arena.json", "maps/inn.json");
+
+    // The rules are read before it, and are not all of one file.
+    constexpr const char* kStage = "stages/training.json";
+    content.folder.Write(kStage, content.With(kStage, "\"entry\": \"rules/entry_empty.json\",", "").text);
+    const PW::ContentRead ruleless = content.Read({again});
+    Same(Problems(ruleless), {std::string(kStage) + " "}, "a stage without a rule");
+    Same(Unread(ruleless), {std::string(kTrip) + " < " + kStage}, "a stage without a rule");
 }
 
 TEST_CASE("world: check: what is wrong with the sounds or the controls is said at its field, in words; it stops no other file, and none stops it") {
