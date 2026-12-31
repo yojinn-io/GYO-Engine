@@ -23170,3 +23170,27 @@ TEST_CASE("client: inventory: what the shipped items that are used say fits in t
     }
     CHECK_MESSAGE(used > 0U, "[pvp-use-text-fits] none is used");
 }
+
+// The items the tests play have no pictures: the shipped ones' are looked at here.
+TEST_CASE("client: inventory: every picture a shipped item names is an image of the catalog, its file there") {
+    namespace AS = GYO::Engine::Asset;
+    const auto content = AS::ReadContent(PVP_SHIPPED_ROOT);
+    REQUIRE_MESSAGE(content.has_value(), GYO::Engine::Base::Describe(content.error()));
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_SHIPPED_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    std::size_t pictured = 0;
+    for (const sim::ItemLook& look : shipped->itemLooks) {
+        if (look.icon.empty()) continue;
+        ++pictured;
+        const AS::CatalogEntry* named = nullptr;
+        for (const AS::Catalog& catalog : content->catalogs) {
+            for (const AS::CatalogEntry& entry : catalog.assets) {
+                if (entry.id.Text() == look.icon) named = &entry;
+            }
+        }
+        REQUIRE_MESSAGE(named != nullptr, "[pvp-item-icon-shipped] " << look.id << " names " << look.icon);
+        CHECK_MESSAGE((named->type == "image" && std::filesystem::exists(std::filesystem::path(PVP_SHIPPED_ROOT) / named->path)), "[pvp-item-icon-shipped] " << look.id << ": " << named->path);
+    }
+    CHECK_MESSAGE(pictured > 0U, "[pvp-item-icon-shipped] none has one");
+}
