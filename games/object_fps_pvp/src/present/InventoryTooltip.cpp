@@ -145,9 +145,10 @@ std::optional<QuestPageSettings> ParseQuestPageSettings(const std::string& text,
             layout.places.push_back(SlotPlaceOf(std::string(member.key), place, what));
         }
         const auto grids = data::AsObject(data::Member(json, "grids"), "grids");
-        data::OnlyMembers(grids, {"pocket", "pack"}, "grids");
+        data::OnlyMembers(grids, {"pocket", "pack", "opened"}, "grids");
         layout.pocket = GridOf(grids, "pocket");
         layout.pack = GridOf(grids, "pack");
+        layout.opened = GridOf(grids, "opened");
         return settings;
     } catch (const std::exception& exception) {
         error = "quest page settings: " + std::string(exception.what());

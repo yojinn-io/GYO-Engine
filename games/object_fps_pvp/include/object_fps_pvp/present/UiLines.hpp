@@ -232,8 +232,8 @@ enum class UiLine : std::uint8_t {
     MerchantGivenAnd,  // {before}, {given}
     MerchantGivenSlot,  // {before}, {slot}
     MerchantNothing,
-    // quest.*: the quests' page (client/QuestView.hpp): how each quest stands, what it asks for and gives, what a delivery
-    // takes, and what came of the last press.
+    // quest.*: the quests' page (client/QuestView.hpp): how each quest stands, what it asks for and gives, and what came of
+    // the last press.
     QuestTally,  // {going}, {ready}
     QuestOpen,
     QuestAccepted,
@@ -257,15 +257,29 @@ enum class UiLine : std::uint8_t {
     QuestDelivered,
     QuestPutAway,
     QuestAfter,  // {quest}
-    QuestShort,  // {count}
+    QuestShort,  // {counted}
+    QuestShortMany,  // {count}
     QuestNotHere,
-    QuestGivesCarried,  // {carried}
-    QuestGivesStashed,  // {stashed}
-    QuestGivesBoth,  // {carried}, {stashed}
+    QuestHanding,
     QuestLeft,  // {count}
     QuestNone,
     QuestAllDone,
     QuestNoneDone,
+    // basket.*: the basket a quest's items are put in (client/BasketView.hpp).
+    BasketTitle,  // {quest}
+    BasketCarried,  // {count}
+    BasketStash,  // {count}
+    BasketPieces,  // {count}
+    BasketHave,  // {have}, {counted}
+    BasketRounds,  // {rounds}
+    BasketFromCarried,
+    BasketFromStash,
+    BasketAnd,  // {before}, {next}
+    BasketFull,  // {item}
+    BasketChanged,
+    BasketEmpty,
+    BasketGives,
+    BasketGivesRounds,
     // settings.*: the settings page's rows, their values, and what applying them came to.
     SettingsPick,
     SettingsOn,
@@ -368,6 +382,6 @@ struct Filled final {
 
 // So many of an item, in the word it is counted in (item.counted: 3 冊). The number alone for an id not in the table, or
 // where the file does not write that line.
-[[nodiscard]] std::string ItemCounted(const UiLines& lines, const std::vector<sim::ItemDefinition>& items, std::string_view id, std::uint64_t count);
+[[nodiscard]] std::string ItemCounted(const UiLines& lines, std::span<const sim::ItemDefinition> items, std::string_view id, std::uint64_t count);
 
 } // namespace object_fps_pvp::present

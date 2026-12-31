@@ -59,7 +59,7 @@ std::vector<std::string> LeftOutHolderLines(const PW::GameContent& game, const p
     return present::LeftOutHolders(lines, names);
 }
 
-std::vector<std::string> SlotPlaceProblems(const PW::GameContent& game, const present::InventoryLayout& layout, const bool windows) {
+std::vector<std::string> SlotPlaceProblems(const PW::GameContent& game, const present::InventoryLayout& layout) {
     std::vector<std::string> problems;
     const std::vector<sim::EquipmentSlot>& slots = game.characters.Player().equipmentSlots;
     for (const present::SlotPlace& place : layout.places) {
@@ -71,7 +71,6 @@ std::vector<std::string> SlotPlaceProblems(const PW::GameContent& game, const pr
         if (layout.PlaceOf(slot.name) != nullptr) continue;
         if (++cells > present::PageSize(layout.pocket)) problems.push_back("does not write a place for the slot " + slot.name + " (it does not show)");
     }
-    if (!windows) return problems;
     const std::size_t shown = present::PageSize(layout.pack);
     for (const sim::ItemDefinition& item : game.items) {
         if (item.container.size() > shown) problems.push_back("shows " + std::to_string(shown) + " of the slots of " + item.id + " in its window");

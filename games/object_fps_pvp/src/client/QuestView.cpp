@@ -1,17 +1,14 @@
 #include "object_fps_pvp/client/QuestView.hpp"
 
 #include "client/ListRows.hpp"
-#include "object_fps_pvp/world/Carried.hpp"
+#include "client/QuestText.hpp"
 
 #include <algorithm>
-#include <array>
-#include <span>
 #include <string_view>
 #include <utility>
 
 namespace object_fps_pvp::client {
 
-namespace PW = object_fps_pvp::world;
 namespace Ui = GYO::Engine::Ui;
 
 using present::Tell;
@@ -29,27 +26,21 @@ std::string Text(const std::uint64_t number) { return std::to_string(number); }
 
 // Every quest where it stands; one on its way as it was asked.
 std::vector<Entry> EntriesOf(const QuestMoment& moment) {
-    const std::vector<CarriedPieces> carried = CarriedPiecesOf(moment.inventory, moment.tables, moment.handSlot);
+    const std::vector<QuestPiece> carried = CarriedPiecesOf(moment.inventory, moment.tables);
     std::vector<Entry> entries;
     for (const Quest& quest : moment.quests.quests) {
         QuestStatus status = StatusOf(quest, moment.save, carried, moment.tables);
         const bool goes = moment.onItsWay && moment.onItsWay->quest == quest.id && moment.onItsWay->have.size() == quest.objectives.size();
-        if (goes) status = {.state = QuestState::Ready, .have = moment.onItsWay->have, .takesCarried = moment.onItsWay->parts};
+        if (goes) status = {.state = QuestState::Ready, .have = moment.onItsWay->have};
         entries.push_back({&quest, std::move(status)});
     }
     return entries;
 }
 
-// An id not in the table, the id itself (as present::ItemName).
-std::string NameOf(const QuestMoment& moment, const std::string_view item) {
-    const std::optional<std::uint32_t> at = PW::FindItem(moment.tables, item);
-    return at ? moment.tables.items[*at].name.text : std::string(item);
-}
-
 // What a quest asks for, in a word: its first objective, and how many more.
 std::string AsksText(const QuestMoment& moment, const present::UiLines& lines, const Quest& quest) {
     const QuestObjective& first = quest.objectives.front();
-    std::string text = Tell(lines, UiLine::QuestTimes, {{"item", NameOf(moment, first.item)}, {"count", Text(first.count)}});
+    std::string text = Tell(lines, UiLine::QuestTimes, {{"item", NameOfItem(moment.tables, first.item)}, {"count", Text(first.count)}});
     if (quest.objectives.size() == 1) return text;
     return Tell(lines, UiLine::QuestAndMore, {{"first", std::move(text)}, {"count", Text(quest.objectives.size() - 1)}});
 }
@@ -118,32 +109,13 @@ Ui::UiListItem GoalOf(const QuestMoment& moment, const present::UiLines& lines, 
         where = Tell(lines, UiLine::QuestWhere, {{"carried", Text(have.carried)}, {"stashed", Text(have.stashed)}});
     }
     Ui::UiListItem item;
-    item.fields["name"] = NameOf(moment, goal.item);
+    item.fields["name"] = NameOfItem(moment.tables, goal.item);
     item.fields["where"] = std::move(where);
     item.fields["count"] = locked ? Tell(lines, UiLine::QuestAsked, {{"count", Text(goal.count)}})
                                   : Tell(lines, UiLine::QuestHave, {{"have", Text(done ? goal.count : Have(have))}, {"count", Text(goal.count)}});
     item.fields["met"] = !locked && enough;
     item.fields["unmet"] = locked || !enough;
     return item;
-}
-
-std::string RewardText(const QuestMoment& moment, const present::UiLines& lines, const PW::QuestReward& given) {
-    std::string name = NameOf(moment, given.item);
-    if (given.rounds != 0) return Tell(lines, UiLine::QuestRounds, {{"item", std::move(name)}, {"rounds", Text(given.rounds)}});
-    if (given.count != 0) return Tell(lines, UiLine::QuestTimes, {{"item", std::move(name)}, {"count", Text(given.count)}});
-    return name;
-}
-Ui::UiList RewardOf(const QuestMoment& moment, const present::UiLines& lines, const Quest& quest) {
-    const std::size_t told = quest.reward.size() > kQuestRewardRows ? kQuestRewardRows - 1 : quest.reward.size();
-    Ui::UiList list;
-    const auto add = [&](std::string text) {
-        Ui::UiListItem item;
-        item.fields["text"] = std::move(text);
-        list.items.push_back(std::move(item));
-    };
-    for (std::size_t i = 0; i < told; ++i) add(RewardText(moment, lines, quest.reward[i]));
-    if (told < quest.reward.size()) add(Tell(lines, UiLine::QuestMore, {{"count", Text(quest.reward.size() - told)}}));
-    return list;
 }
 
 // A name within a sentence: past so many letters, cut and "…" in place of the rest.
@@ -156,39 +128,8 @@ std::string Shortened(const std::string& name, const std::uint32_t letters) {
     return name;
 }
 
-// The sentence over the button, and how it is meant.
-enum class Tone : std::uint8_t { Plain, Quiet, Good, Bad };
-std::string_view NameOf(const Tone tone) {
-    switch (tone) {
-    case Tone::Plain: return "plain";
-    case Tone::Quiet: return "quiet";
-    case Tone::Good: return "good";
-    case Tone::Bad: return "bad";
-    }
-    return "plain";
-}
-struct Sentence final {
-    std::string text;
-    Tone tone = Tone::Plain;
-};
-
-// How many a delivery takes from where: what is carried goes first.
-std::string GivesText(const present::UiLines& lines, const Entry& entry) {
-    std::uint64_t carried = 0;
-    std::uint64_t stashed = 0;
-    for (std::size_t i = 0; i < entry.quest->objectives.size(); ++i) {
-        const std::uint64_t asked = entry.quest->objectives[i].count;
-        const std::uint64_t first = std::min(asked, entry.status.have[i].carried);
-        carried += first;
-        stashed += asked - first;
-    }
-    if (stashed == 0) return Tell(lines, UiLine::QuestGivesCarried, {{"carried", Text(carried)}});
-    if (carried == 0) return Tell(lines, UiLine::QuestGivesStashed, {{"stashed", Text(stashed)}});
-    return Tell(lines, UiLine::QuestGivesBoth, {{"carried", Text(carried)}, {"stashed", Text(stashed)}});
-}
-
-// One at a time, the first of these that there is: the save; one accepted just now; what holds a delivery up; what the last
-// press came to; what the quest waits for; what a delivery takes.
+// One at a time, the first of these that there is: the save; one accepted just now; that none is delivered here, or this one is
+// on its way; what the last press came to; what the quest waits for; what it is short of.
 Sentence SentenceOf(const QuestMoment& moment, const present::UiLines& lines, const present::QuestPageSettings& settings, const QuestPageState& state,
                     const std::vector<Entry>& entries, const Entry& entry) {
     if (!moment.unread.empty()) return {moment.unread, Tone::Bad};
@@ -196,10 +137,12 @@ Sentence SentenceOf(const QuestMoment& moment, const present::UiLines& lines, co
     const Sentence said = result != nullptr ? Sentence{result->text, result->good ? Tone::Good : Tone::Bad} : Sentence{};
     if (result != nullptr && result->accepted) return said;
     const bool accepted = entry.status.state == QuestState::Accepted || entry.status.state == QuestState::Ready;
-    if (accepted && !moment.held.empty()) return {moment.held, Tone::Bad};
+    if (accepted && !moment.delivers) return {Tell(lines, UiLine::QuestNotHere), Tone::Bad};
+    if (moment.onItsWay && moment.onItsWay->quest == entry.quest->id) return {Tell(lines, UiLine::QuestHanding), Tone::Quiet};
     if (result != nullptr) return said;
     switch (entry.status.state) {
     case QuestState::Open:
+    case QuestState::Ready:
     case QuestState::Done: return {};
     case QuestState::Locked: {
         const auto first = std::ranges::find_if(entries, [&](const Entry& each) {
@@ -209,59 +152,20 @@ Sentence SentenceOf(const QuestMoment& moment, const present::UiLines& lines, co
         return {Tell(lines, UiLine::QuestAfter, {{"quest", Shortened(first->quest->name.text, settings.nameLetters)}}), Tone::Quiet};
     }
     case QuestState::Accepted: {
-        std::uint64_t missing = 0;
+        std::vector<std::uint32_t> missing;
         for (std::size_t i = 0; i < entry.quest->objectives.size(); ++i) {
-            const std::uint64_t asked = entry.quest->objectives[i].count;
-            missing += asked - std::min(asked, Have(entry.status.have[i]));
+            const std::uint32_t asked = entry.quest->objectives[i].count;
+            missing.push_back(asked - static_cast<std::uint32_t>(std::min<std::uint64_t>(asked, Have(entry.status.have[i]))));
         }
-        return {Tell(lines, UiLine::QuestShort, {{"count", Text(missing)}}), Tone::Quiet};
+        return {ShortText(lines, moment.tables, *entry.quest, missing), Tone::Quiet};
     }
-    case QuestState::Ready: return {GivesText(lines, entry), Tone::Plain};
     }
     return {};
 }
 
-std::string_view ToneOfState(const QuestState state) {
-    if (state == QuestState::Ready || state == QuestState::Done) return NameOf(Tone::Good);
-    return NameOf(state == QuestState::Accepted ? Tone::Plain : Tone::Quiet);
-}
-
-// "page / pages", where there is more than one.
-void SetPages(Ui::UiBindings& bindings, const std::string& name, const std::size_t page, const std::size_t pages) {
-    bindings.Set(name + "_paged", pages > 1);
-    bindings.Set(name + "_page", Text(page + 1) + " / " + Text(pages));
-}
-
-// The player's slots, those a delivery takes from marked: whole, or with what stays of a stack.
-InventoryCells SlotsOf(const QuestMoment& moment, const present::UiLines& lines, const present::QuestPageSettings& settings, const QuestPageState& state,
-                       const std::span<const PW::ItemPart> takes) {
-    InventoryPageState shown;
-    shown.packPage = state.packPage;
-    InventoryCells cells = CellsOf(moment.inventory, lines, settings.layout, shown);
-    for (InventoryCells::List& list : cells.lists) {
-        for (std::size_t i = 0; i < list.rows.size(); ++i) {
-            const std::optional<InventoryItemSnapshot>& in = list.rows[i].item;
-            const auto taken = !in ? takes.end() : std::ranges::find(takes, in->id, &PW::ItemPart::item);
-            const bool handed = taken != takes.end();
-            const std::uint32_t had = in ? in->count.value_or(0) : 0;
-            const bool part = handed && taken->count != 0 && taken->count < had;
-            auto& fields = list.list.items[i].fields;
-            fields["handed"] = handed;
-            fields["whole"] = !part;
-            fields["part"] = part;
-            fields["left"] = part ? Tell(lines, UiLine::QuestLeft, {{"count", Text(had - taken->count)}}) : std::string();
-        }
-    }
-    return cells;
-}
-
-void SetSlots(QuestPage& page, const InventoryCells& cells, const bool pack) {
-    constexpr std::array<std::pair<InventoryList, std::string_view>, 4> kLists{
-        {{InventoryList::Weapon, "weapons"}, {InventoryList::Gear, "gear"}, {InventoryList::Pocket, "pockets"}, {InventoryList::Pack, "pack"}}};
-    for (const auto& [list, name] : kLists) page.bindings.Set(std::string(name), cells.Of(list).list);
-    page.packPages = cells.Of(InventoryList::Pack).pages;
-    SetPages(page.bindings, "pack", cells.Of(InventoryList::Pack).page, page.packPages);
-    page.bindings.Set("pack_none", !pack);
+Tone ToneOfState(const QuestState state) {
+    if (state == QuestState::Ready || state == QuestState::Done) return Tone::Good;
+    return state == QuestState::Accepted ? Tone::Plain : Tone::Quiet;
 }
 
 } // namespace
@@ -301,12 +205,15 @@ QuestPage QuestPageOf(const QuestMoment& moment, const present::UiLines& lines, 
     const Entry* picked = page.selected ? shown[*page.selected] : nullptr;
     const QuestState stands = picked != nullptr ? picked->status.state : QuestState::Locked;
     const bool usable = picked != nullptr && moment.unread.empty();
-    if (usable && stands == QuestState::Open) page.button = QuestButton::Accept;
-    if (usable && stands == QuestState::Ready && moment.held.empty() && !moment.busy) page.button = QuestButton::Deliver;
     const bool goes = picked != nullptr && moment.onItsWay && moment.onItsWay->quest == picked->quest->id;
-    const bool marked = page.button == QuestButton::Deliver || goes;
-    SetSlots(page, SlotsOf(moment, lines, settings, state, marked ? std::span<const PW::ItemPart>(picked->status.takesCarried) : std::span<const PW::ItemPart>()),
-             !moment.inventory.worn.empty());
+    if (usable && stands == QuestState::Open) page.button = QuestButton::Accept;
+    if (usable && stands == QuestState::Ready && moment.delivers && !goes) page.button = QuestButton::Deliver;
+
+    InventoryPageState turned;
+    turned.packPage = state.packPage;
+    const InventoryCells cells = CellsOf(moment.inventory, lines, settings.layout, turned);
+    page.packPages = cells.Of(InventoryList::Pack).pages;
+    SetOwnSlots(bindings, cells, !moment.inventory.worn.empty());
 
     bindings.Set("picked", picked != nullptr);
     bindings.Set("empty", picked == nullptr);
@@ -317,7 +224,7 @@ QuestPage QuestPageOf(const QuestMoment& moment, const present::UiLines& lines, 
     bindings.Set("name", picked != nullptr ? picked->quest->name.text : std::string());
     bindings.Set("text", picked != nullptr ? picked->quest->text.text : std::string());
     bindings.Set("state", picked != nullptr ? Tell(lines, StateLine(stands)) : std::string());
-    bindings.Set("state_tone", std::string(ToneOfState(stands)));
+    bindings.Set("state_tone", ToneName(ToneOfState(stands)));
     Ui::UiList goals;
     const std::size_t asked = picked != nullptr ? picked->quest->objectives.size() : 0;
     page.goalPages = static_cast<std::uint32_t>(PageCount(asked, kQuestGoalRows));
@@ -330,11 +237,15 @@ QuestPage QuestPageOf(const QuestMoment& moment, const present::UiLines& lines, 
     // The reward stands under the objectives: lower where there is a third.
     bindings.Set("three", asked >= kQuestGoalRows);
     bindings.Set("two", asked < kQuestGoalRows);
-    bindings.Set("reward", picked != nullptr ? RewardOf(moment, lines, *picked->quest) : Ui::UiList{});
+    Ui::UiList reward;
+    for (std::string& text : picked != nullptr ? RewardTexts(lines, moment.tables, *picked->quest) : std::vector<std::string>{}) {
+        Ui::UiListItem item;
+        item.fields["text"] = std::move(text);
+        reward.items.push_back(std::move(item));
+    }
+    bindings.Set("reward", std::move(reward));
     bindings.Set("reward_where", Tell(lines, stands == QuestState::Done ? UiLine::QuestRewardWent : UiLine::QuestRewardGoes));
-    const Sentence sentence = picked != nullptr && !state.done ? SentenceOf(moment, lines, settings, state, entries, *picked) : Sentence{};
-    bindings.Set("said", sentence.text);
-    bindings.Set("said_tone", std::string(NameOf(sentence.tone)));
+    SetSaid(bindings, picked != nullptr && !state.done ? SentenceOf(moment, lines, settings, state, entries, *picked) : Sentence{});
     return page;
 }
 

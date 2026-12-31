@@ -1,6 +1,6 @@
 // The quests (world/Quests.hpp, client/Quests.hpp; quest-core declaration 2, 5.1): a file that may not be read is not, naming where; what
 // counts for an objective and what goes into the basket for it (quest-board declaration 4.5); a delivery is done whole or not at
-// all, and makes and loses nothing. And what the board's page shows of them (client/QuestView.hpp; quest-board declaration 4.7),
+// all, and makes and loses nothing. And what the board's page shows of them (client/QuestView.hpp, BasketView.hpp; quest-board declaration 4.7),
 // the page in a running Client: ClientTests.cpp.
 #include <doctest/doctest.h>
 
@@ -8,6 +8,7 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/client/Basket.hpp"
+#include "object_fps_pvp/client/BasketView.hpp"
 #include "object_fps_pvp/client/QuestView.hpp"
 #include "object_fps_pvp/client/Quests.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
@@ -24,6 +25,7 @@
 #include <map>
 #include <optional>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -748,6 +750,7 @@ present::QuestPageSettings ShippedSettings() {
     REQUIRE_MESSAGE(settings.has_value(), error);
     return *settings;
 }
+std::string Counted(const std::string& item, const std::uint64_t count) { return present::ItemCounted(ShippedLines(), ShippedTables().items, item, count); }
 std::string Told(const UiLine line, const std::initializer_list<present::Filled> values = {}) { return present::Tell(ShippedLines(), line, values); }
 
 PC::Quest Named(PC::Quest quest, const std::string& id, std::vector<std::string> after = {}) {
@@ -760,16 +763,14 @@ PC::Quest Named(PC::Quest quest, const std::string& id, std::vector<std::string>
 struct Board final {
     PC::QuestContent quests;
     PC::PlayerSave save;
-    std::uint32_t hand = 0;
     std::string unread{};
-    std::string held{};
-    bool busy = false;
+    bool delivers = true;
     std::optional<PC::QuestOnItsWay> onItsWay{};
     [[nodiscard]] PC::QuestPage Page(const PC::QuestPageState& state = {}) const {
         const PW::ItemTables tables = ShippedTables();
         const PC::InventorySnapshot inventory = PictureOf(save.body.items);
-        return PC::QuestPageOf({.quests = quests, .save = save, .tables = tables, .inventory = inventory, .handSlot = hand, .unread = unread, .held = held,
-                                .busy = busy, .onItsWay = onItsWay},
+        return PC::QuestPageOf({.quests = quests, .save = save, .tables = tables, .inventory = inventory, .unread = unread, .delivers = delivers,
+                                .onItsWay = onItsWay},
                                ShippedLines(), ShippedSettings(), state);
     }
 };
@@ -781,39 +782,26 @@ PC::QuestPageState Picking(const std::string& id, const bool done = false) {
 }
 
 template <class T>
-T Shown(const PC::QuestPage& page, const std::string& id) {
+T Shown(const auto& page, const std::string& id) {
     const Ui::UiBindingValue* value = page.bindings.Find(id);
     REQUIRE_MESSAGE(value != nullptr, id);
     return std::get<T>(*value);
 }
-std::string Words(const PC::QuestPage& page, const std::string& id) { return Shown<std::string>(page, id); }
-bool Is(const PC::QuestPage& page, const std::string& id) { return Shown<bool>(page, id); }
+std::string Words(const auto& page, const std::string& id) { return Shown<std::string>(page, id); }
+bool Is(const auto& page, const std::string& id) { return Shown<bool>(page, id); }
 template <class T>
 T Of(const Ui::UiListItem& item, const std::string& field) {
     const auto found = item.fields.find(field);
     REQUIRE_MESSAGE(found != item.fields.end(), field);
     return std::get<T>(found->second);
 }
-std::vector<Ui::UiListItem> Rows(const PC::QuestPage& page, const std::string& id) { return Shown<Ui::UiList>(page, id).items; }
+std::vector<Ui::UiListItem> Rows(const auto& page, const std::string& id) { return Shown<Ui::UiList>(page, id).items; }
 // A list's rows, a field of each.
-std::vector<std::string> Column(const PC::QuestPage& page, const std::string& id, const std::string& field) {
+std::vector<std::string> Column(const auto& page, const std::string& id, const std::string& field) {
     std::vector<std::string> column;
     for (const Ui::UiListItem& item : Rows(page, id)) column.push_back(Of<std::string>(item, field));
     return column;
 }
-// The slots marked as handed over: the item's id by its list, and what is left of it.
-std::vector<std::string> Handed(const PC::QuestPage& page) {
-    std::vector<std::string> handed;
-    for (const std::string list : {"weapons", "gear", "pockets", "pack"}) {
-        const std::vector<Ui::UiListItem> cells = Rows(page, list);
-        for (std::size_t i = 0; i < cells.size(); ++i) {
-            if (Of<bool>(cells[i], "handed")) handed.push_back(list + " " + std::to_string(i + 1) + Of<std::string>(cells[i], "left"));
-            CHECK_MESSAGE(Of<bool>(cells[i], "part") != Of<bool>(cells[i], "whole"), "[qv-slots] one of the two");
-        }
-    }
-    return handed;
-}
-
 using Texts = std::vector<std::string>;
 
 // Of each state one: done, ready (30 nails), accepted (3 case files), open, locked (after the accepted and the open one).
@@ -872,12 +860,10 @@ TEST_CASE("client: quest page: what the selected one's button does and the sente
     const auto said = [&](const std::string& id) { return Words(board.Page(Picking(id)), "said"); };
     PC::QuestPage page = board.Page(Picking("ready"));
     CHECK_MESSAGE((page.button == PC::QuestButton::Deliver && Is(page, "button_on") && Words(page, "button") == "deliver"), "[qv-button]");
-    CHECK_MESSAGE(Words(page, "said") == Told(UiLine::QuestGivesCarried, {{"carried", "30"}}), "[qv-said] " << Words(page, "said"));
-    CHECK_MESSAGE(Handed(page) == Texts{"pockets 1" + Told(UiLine::QuestLeft, {{"count", "10"}})}, "[qv-slots] a part of the stack, and what stays");
+    CHECK_MESSAGE(Words(page, "said").empty(), "[qv-said] the basket's to say: " << Words(page, "said"));
     page = board.Page(Picking("going"));
     CHECK_MESSAGE((page.button == PC::QuestButton::Nothing && !Is(page, "button_on") && Words(page, "button") == "deliver"), "[qv-button]");
-    CHECK_MESSAGE(Words(page, "said") == Told(UiLine::QuestShort, {{"count", "1"}}), "[qv-said] " << Words(page, "said"));
-    CHECK_MESSAGE(Handed(page).empty(), "[qv-slots] none while it cannot be delivered");
+    CHECK_MESSAGE(Words(page, "said") == Told(UiLine::QuestShort, {{"counted", Counted("case_file", 1)}}), "[qv-said] " << Words(page, "said"));
     CHECK_MESSAGE(Column(page, "goals", "where") == Texts{Told(UiLine::QuestWhere, {{"carried", "1"}, {"stashed", "1"}})}, "[qv-goals]");
     page = board.Page(Picking("open"));
     CHECK_MESSAGE((page.button == PC::QuestButton::Accept && Words(page, "button") == "accept" && Words(page, "said").empty()), "[qv-button]");
@@ -886,30 +872,32 @@ TEST_CASE("client: quest page: what the selected one's button does and the sente
     CHECK_MESSAGE(Words(page, "said") == Told(UiLine::QuestAfter, {{"quest", "Q going"}}), "[qv-after] the first of the list not done, not of its own: " << Words(page, "said"));
     CHECK_MESSAGE((Column(page, "goals", "count") == Texts{Told(UiLine::QuestAsked, {{"count", "2"}})} && Column(page, "goals", "where") == Texts{""}), "[qv-goals]");
 
-    // From both places, and from the stash alone.
-    board.save.stash = {{"nail_ammo", 0, 60}, {"case_file", 0, 0}, {"case_file", 0, 0}};
-    CHECK_MESSAGE(said("going") == Told(UiLine::QuestGivesBoth, {{"carried", "1"}, {"stashed", "2"}}), "[qv-said] " << said("going"));
-    board.save.body.items.clear();
-    CHECK_MESSAGE(said("ready") == Told(UiLine::QuestGivesStashed, {{"stashed", "30"}}), "[qv-said] " << said("ready"));
+    // Short of more than one kind: of all of them together.
+    Board kinds = FiveStates();
+    kinds.save.quests.push_back({"open", false});
+    kinds.save.body.items = {Carried("nail_ammo", "pocket_1", 0, 2)};
+    kinds.save.stash.clear();
+    CHECK_MESSAGE(Words(kinds.Page(Picking("open")), "said") == Told(UiLine::QuestShortMany, {{"count", "9"}}), "[qv-said] 5, 3 and 1");
 
-    // What holds every delivery up is said of those accepted alone, over what the last press came to, but under "accepted".
-    board.held = "held";
-    CHECK_MESSAGE((said("ready") == "held" && said("open").empty() && board.Page(Picking("ready")).button == PC::QuestButton::Nothing), "[qv-held]");
+    // Where none is delivered that is said of those accepted alone, over what the last press came to, but under "accepted".
+    const std::string notHere = Told(UiLine::QuestNotHere);
+    board.delivers = false;
+    CHECK_MESSAGE((said("ready") == notHere && said("open").empty() && board.Page(Picking("ready")).button == PC::QuestButton::Nothing), "[qv-held]");
     CHECK_MESSAGE(board.Page(Picking("open")).button == PC::QuestButton::Accept, "[qv-held] a quest can be accepted all the same");
     PC::QuestPageState state = Picking("ready");
     state.result = PC::QuestResult{.quest = "ready", .text = "result"};
-    CHECK_MESSAGE(Words(board.Page(state), "said") == "held", "[qv-result]");
+    CHECK_MESSAGE(Words(board.Page(state), "said") == notHere, "[qv-result]");
     state.result->accepted = true;
     CHECK_MESSAGE(Words(board.Page(state), "said") == "result", "[qv-result]");
-    board.held.clear();
+    board.delivers = true;
     state.result->accepted = false;
-    CHECK_MESSAGE((Words(board.Page(state), "said") == "result" && Words(board.Page(state), "said_tone") == "bad"), "[qv-result] over what a delivery takes");
+    CHECK_MESSAGE((Words(board.Page(state), "said") == "result" && Words(board.Page(state), "said_tone") == "bad"), "[qv-result]");
     state.selected = "going";
     CHECK_MESSAGE(Words(board.Page(state), "said") != "result", "[qv-result] of its own quest alone");
     board.unread = "unread";
     for (const std::string id : {"ready", "open", "going"}) {
         const PC::QuestPage none = board.Page(Picking(id));
-        CHECK_MESSAGE((Words(none, "said") == "unread" && none.button == PC::QuestButton::Nothing && Handed(none).empty()), "[qv-unread] " << id);
+        CHECK_MESSAGE((Words(none, "said") == "unread" && none.button == PC::QuestButton::Nothing), "[qv-unread] " << id);
     }
 
     // A name longer than the settings let a sentence have is cut, by letters.
@@ -923,22 +911,20 @@ TEST_CASE("client: quest page: what the selected one's button does and the sente
     CHECK_MESSAGE(Words(named.Page(Picking("locked")), "said") == Told(UiLine::QuestAfter, {{"quest", cut}}), "[qv-after-long] as many: whole");
 }
 
-TEST_CASE("client: quest page: a delivery on its way shows what there was and what it takes, and nothing else is delivered meanwhile") {
+TEST_CASE("client: quest page: a delivery on its way shows what there was, and is not delivered again; the basket of another can be opened") {
     Board board = FiveStates();
-    board.onItsWay = PC::QuestOnItsWay{"ready", {{40, 0}}, {{1, 30}}};
-    board.busy = true;
+    board.onItsWay = PC::QuestOnItsWay{"ready", {{40, 0}}};
     const PC::QuestPage page = board.Page(Picking("ready"));
     CHECK_MESSAGE((page.button == PC::QuestButton::Nothing && !Is(page, "button_on")), "[qv-on-its-way]");
-    CHECK_MESSAGE(Handed(page) == Texts{"pockets 1" + Told(UiLine::QuestLeft, {{"count", "10"}})}, "[qv-on-its-way]");
+    CHECK_MESSAGE(Words(page, "said") == Told(UiLine::QuestHanding), "[qv-on-its-way] " << Words(page, "said"));
     // The World has let go of the nails already.
     board.save.body.items.erase(board.save.body.items.begin());
     const PC::QuestPage gone = board.Page(Picking("ready"));
     CHECK_MESSAGE((Column(gone, "rows", "state").front() == Told(UiLine::QuestReady) && Words(gone, "said") == Words(page, "said") &&
                    Column(gone, "goals", "count") == Column(page, "goals", "count")), "[qv-on-its-way] as it was asked");
-    // Another ready one waits its turn, unmarked.
     board.save.stash = {{"case_file", 0, 0}, {"case_file", 0, 0}, {"case_file", 0, 0}};
     const PC::QuestPage other = board.Page(Picking("going"));
-    CHECK_MESSAGE((Column(other, "rows", "state")[1] == Told(UiLine::QuestReady) && other.button == PC::QuestButton::Nothing && Handed(other).empty()), "[qv-busy]");
+    CHECK_MESSAGE((Column(other, "rows", "state")[1] == Told(UiLine::QuestReady) && other.button == PC::QuestButton::Deliver && Words(other, "said").empty()), "[qv-on-its-way] another");
 }
 
 TEST_CASE("client: quest page: a pack worn with something in it does not count, and its objective says so") {
@@ -951,7 +937,7 @@ TEST_CASE("client: quest page: a pack worn with something in it does not count, 
     CHECK_MESSAGE((!Is(page, "pack_none") && Of<bool>(Rows(page, "goals").front(), "unmet")), "[qv-worn-full]");
     board.save.body.items.front().contents.clear();
     page = board.Page();
-    CHECK_MESSAGE((page.button == PC::QuestButton::Deliver && Handed(page) == Texts{"gear 1"}), "[qv-worn-full] emptied, it is what is handed over");
+    CHECK_MESSAGE(page.button == PC::QuestButton::Deliver, "[qv-worn-full] emptied, it counts");
     // Another in the stash is enough: nothing to say of the one worn.
     board.save.body.items.front().contents = {Carried("nail_ammo", "pack_1", 0, 5)};
     board.save.stash = {{"pack_basic", 0, 0}};
@@ -996,67 +982,296 @@ TEST_CASE("client: quest page: nothing in the tab says which nothing it is") {
     CHECK_MESSAGE((empty(false) == Told(UiLine::QuestAllDone) && Is(board.Page(), "any")), "[qv-empty]");
 }
 
-// What the page writes is what its canvas declares, in every state: a list's fields one short, and the list is not drawn.
-TEST_CASE("client: quest page: the shipped canvas declares what the page writes, each with its fields; the player's slots stand in it, none over another") {
-    const auto parsed = Ui::UiDocumentCodec::Parse(ShippedText("ui/pvp_quests.json"));
-    REQUIRE(parsed.has_value());
-    Board board = FiveStates();
-    board.save.body.items.push_back(Carried("pack_basic", "backpack", 0, 0, {Carried("nail_ammo", "pack_1", 0, 5)}));
-    for (const std::string id : {"ready", "going", "open", "locked", "done"}) {
-        const PC::QuestPage page = board.Page(Picking(id, id == "done"));
-        CHECK_MESSAGE(page.bindings.values.size() == parsed->bindings.size(), "[qv-canvas] " << page.bindings.values.size());
-        for (const Ui::UiBindingDeclaration& declared : parsed->bindings) {
-            const Ui::UiBindingValue* value = page.bindings.Find(declared.id);
-            REQUIRE_MESSAGE(value != nullptr, "[qv-canvas] " << declared.id);
-            if (declared.type == Ui::UiBindingType::Enum) {
-                CHECK_MESSAGE(std::ranges::count(declared.enumValues, std::get<std::string>(*value)) == 1, "[qv-canvas] " << declared.id << ": " << std::get<std::string>(*value));
-            }
-            if (declared.type != Ui::UiBindingType::List) continue;
-            for (const Ui::UiListItem& item : std::get<Ui::UiList>(*value).items) {
-                CHECK_MESSAGE(item.fields.size() == declared.itemFields.size(), "[qv-canvas] " << declared.id);
-                for (const auto& [name, type] : declared.itemFields) CHECK_MESSAGE(item.fields.contains(name), "[qv-canvas] " << declared.id << "." << name);
-            }
-        }
-    }
+namespace {
 
-    const present::QuestPageSettings settings = ShippedSettings();
-    REQUIRE(settings.layout.has_value());
-    CHECK_MESSAGE(PC::SlotPlaceProblems(*ContentAsShipped(), *settings.layout, false).empty(), "[qv-places]");
-    // Each list's cells, by its place on the stage and its template's size.
-    const auto find = [](const auto& self, const std::vector<Ui::UiElement>& in, const std::string& id) -> const Ui::UiElement* {
-        for (const Ui::UiElement& element : in) {
-            if (element.id == id) return &element;
-            if (const Ui::UiElement* below = self(self, element.children, id)) return below;
-        }
-        return nullptr;
-    };
-    struct Box final {
-        double x, y, w, h;
-    };
-    const auto boxOf = [](const Ui::UiElement& e) { return Box{e.rect.position.x, e.rect.position.y, e.rect.sizeDelta.x, e.rect.sizeDelta.y}; };
-    const Ui::UiElement* panel = find(find, parsed->canvases.front().children, "own_panel");
-    REQUIRE(panel != nullptr);
-    const Box in = boxOf(*panel);
-    PC::InventorySnapshot all;
-    all.own = PC::InventoryRegionSnapshot{.holder = 1, .item = {}, .slots = {}};
-    const auto content = ContentAsShipped();
-    const auto& slots = content->rules.characters.Player().equipmentSlots;
-    for (std::uint32_t i = 0; i < slots.size(); ++i) all.own->slots.push_back({.holder = 1, .slot = i + 1, .name = slots[i].name, .item = {}});
-    all.worn.push_back({.holder = 2, .item = {}, .slots = {}});
-    for (std::uint32_t i = 0; i < 18; ++i) all.worn.front().slots.push_back({.holder = 2, .slot = i + 1, .name = "pack_" + std::to_string(i + 1), .item = {}});
-    const PC::InventoryCells cells = PC::CellsOf(all, ShippedLines(), settings.layout, {});
-    std::vector<Box> boxes;
-    for (const auto& [list, id] : {std::pair{PC::InventoryList::Weapon, "weapons_list"}, std::pair{PC::InventoryList::Gear, "gear_list"},
-                                   std::pair{PC::InventoryList::Pocket, "pockets_list"}, std::pair{PC::InventoryList::Pack, "pack_list"}}) {
-        const Ui::UiElement* element = find(find, parsed->canvases.front().children, id);
-        REQUIRE_MESSAGE(element != nullptr, id);
-        REQUIRE(element->itemTemplate.size() == 1U);
-        CHECK_MESSAGE(cells.Of(list).rows.size() <= element->maxItems, "[qv-places] " << id);
-        const Box at = boxOf(*element);
-        const Box one = boxOf(element->itemTemplate.front());
-        for (const Ui::UiListItem& item : cells.Of(list).list.items) boxes.push_back({at.x + Of<double>(item, "x"), at.y + Of<double>(item, "y"), one.w, one.h});
+// The basket of a quest, as the page goes on with it.
+struct BasketBoard final {
+    PC::Quest quest;
+    PC::PlayerSave save;
+    std::string shut{};
+    bool waits = false;
+    PC::BasketState state{};
+    auto With(const auto& use) const {
+        const PW::ItemTables tables = ShippedTables();
+        const PC::InventorySnapshot inventory = PictureOf(save.body.items);
+        const PC::BasketMoment moment{.quest = quest, .tables = tables, .inventory = inventory, .stash = save.stash, .shut = shut, .waits = waits};
+        return use(moment);
     }
-    CHECK_MESSAGE(boxes.size() == slots.size() + 18U, "[qv-places] every slot: " << boxes.size());
+    void Open() { state = With([](const PC::BasketMoment& moment) { return PC::OpenBasket(moment); }); }
+    [[nodiscard]] PC::BasketPage Page() const {
+        return With([&](const PC::BasketMoment& moment) { return PC::BasketPageOf(moment, ShippedLines(), ShippedSettings(), state); });
+    }
+    [[nodiscard]] PC::BasketSpot Spot(const std::string& list, const std::size_t row) const {
+        const PC::BasketPage page = Page();
+        const PC::BasketSpot* spot = page.SpotAt(list, row);
+        REQUIRE_MESSAGE(spot != nullptr, list << " " << row);
+        return *spot;
+    }
+    void Give(const std::string& list, const std::size_t row, const bool split = false) {
+        const PC::BasketSpot spot = Spot(list, row);
+        With([&](const PC::BasketMoment& moment) { PC::Give(state, moment, ShippedLines(), spot, split); });
+    }
+    void TakeBack(const std::string& list, const std::size_t row) {
+        const PC::BasketSpot spot = Spot(list, row);
+        With([&](const PC::BasketMoment& moment) { PC::TakeBack(state, moment, spot); });
+    }
+    void GiveAsked() { With([&](const PC::BasketMoment& moment) { PC::GiveAsked(state, moment); }); }
+    void Follow() { With([&](const PC::BasketMoment& moment) { PC::Follow(state, moment, ShippedLines()); }); }
+};
+// How a cell of the left looks: the marks on it, the number at its corner, and what stays of a stack.
+std::string Look(const Ui::UiListItem& cell) {
+    std::string look;
+    for (const std::string mark : {"can", "given", "dim"}) look += Of<bool>(cell, mark) ? mark : "";
+    if (Of<bool>(cell, "badged")) look += "+" + Of<std::string>(cell, "badge");
+    if (Of<bool>(cell, "part")) look += " " + Of<std::string>(cell, "count") + Of<std::string>(cell, "left");
+    CHECK_MESSAGE(Of<bool>(cell, "part") != Of<bool>(cell, "whole"), "[qk-looks] one of the two");
+    return look;
+}
+Texts Looks(const PC::BasketPage& page, const std::string& list, const std::size_t most) {
+    Texts looks;
+    for (const Ui::UiListItem& cell : Rows(page, list)) {
+        if (looks.size() < most) looks.push_back(Look(cell));
+    }
+    return looks;
+}
+std::string Left(const std::string& count) { return Told(UiLine::QuestLeft, {{"count", count}}); }
+
+// 100 nails and two case files; as many carried, some of both in a pack in the stash.
+BasketBoard NailsAndFiles() {
+    BasketBoard board{.quest = QuestFor({{"nail_ammo", 100}, {"case_file", 2}}), .save = {}};
+    board.save = SaveOf({Carried("nail_ammo", "pocket_1", 0, 60), Carried("case_file", "pocket_2"), Carried("rifle_ammo", "pocket_3", 0, 30),
+                         Carried("pack_basic", "backpack", 0, 0, {Carried("nail_ammo", "pack_1", 0, 60), Carried("case_file", "pack_2")})},
+                        {{"pack_basic", 0, 0, {Carried("case_file", "pack_1"), Carried("nail_ammo", "pack_2", 0, 5)}}, {"nailer_v2", 7, 0}, {"nail_ammo", 0, 45}});
+    board.save.quests = {{board.quest.id, false}};
+    board.Open();
+    return board;
+}
+
+} // namespace
+
+TEST_CASE("client: basket page: what can go in, what has and what the quest has no use for look different; the tabs and a pack shut say how many still go in") {
+    BasketBoard board = NailsAndFiles();
+    const auto tabs = [&](const std::string& carried, const std::string& stashed) {
+        const PC::BasketPage page = board.Page();
+        CHECK_MESSAGE((Words(page, "side_carried") == Told(UiLine::BasketCarried, {{"count", carried}}) &&
+                       Words(page, "side_stash") == Told(UiLine::BasketStash, {{"count", stashed}})), "[qk-tabs] " << Words(page, "side_carried") << Words(page, "side_stash"));
+    };
+    PC::BasketPage page = board.Page();
+    CHECK_MESSAGE((Words(page, "side") == "carried" && Is(page, "on_carried") && !Is(page, "on_stash")), "[qk-side]");
+    CHECK_MESSAGE(Looks(page, "pockets", 3) == Texts{"can", "can", "dim"}, "[qk-looks]");
+    CHECK_MESSAGE((Looks(page, "gear", 1) == Texts{"dim"} && Looks(page, "pack", 2) == Texts{"can", "can"}), "[qk-looks]");
+    tabs("102", "51");  // of 120 nails no more than the quest asks for
+    CHECK_MESSAGE((Words(page, "row_0_count") == Told(UiLine::BasketHave, {{"have", "0"}, {"counted", Counted("nail_ammo", 100)}}) && Is(page, "row_1") && !Is(page, "row_2")), "[qk-rows]");
+    CHECK_MESSAGE((Rows(page, "row_0_entries").size() == 1U && Rows(page, "row_1_entries").size() == 2U), "[qk-rows] a cell for a stack, one for each file");
+
+    board.Give("pockets", 0);
+    board.Give("pack", 0);
+    page = board.Page();
+    CHECK_MESSAGE((Looks(page, "pockets", 2) == Texts{"given", "can"} && Looks(page, "pack", 2) == Texts{"given 60" + Left("20"), "can"}), "[qk-looks] a part of a stack");
+    tabs("2", "1");
+    CHECK_MESSAGE((Column(page, "row_0_entries", "count") == Texts{"60", "40"} && Is(page, "row_0_met") && !Is(page, "row_1_met") && !page.ready), "[qk-rows]");
+    CHECK_MESSAGE(Column(page, "row_0_entries", "from").front() == Told(UiLine::BasketFromCarried), "[qk-rows]");
+    PC::TurnSide(board.state, PC::PieceFrom::Stash);
+    page = board.Page();
+    CHECK_MESSAGE((Looks(page, "stash", 3) == Texts{"+1", "dim", "dim"} && Rows(page, "pockets").empty() && Is(page, "on_stash")), "[qk-looks] the pack for its file alone");
+    CHECK_MESSAGE(Words(page, "stash_count") == Told(UiLine::BasketPieces, {{"count", "3"}}), "[qk-stash]");
+    PC::TurnSide(board.state, PC::PieceFrom::Carried);
+    board.Give("pockets", 1);
+    board.Give("pack", 1);
+    page = board.Page();
+    CHECK_MESSAGE((page.ready && Is(page, "ready") && Is(page, "row_1_met") && Words(page, "said") == Told(UiLine::BasketGives)), "[qk-ready]");
+    board.TakeBack("row_0_entries", 1);
+    page = board.Page();
+    CHECK_MESSAGE((!page.ready && Looks(page, "pack", 1) == Texts{"can"} && Rows(page, "row_0_entries").size() == 2U), "[qk-back]");
+    CHECK_MESSAGE(Words(page, "said") == Told(UiLine::QuestShort, {{"counted", Counted("nail_ammo", 40)}}), "[qk-back] " << Words(page, "said"));
+
+    // Nothing carried goes in: the stash comes first; nothing anywhere: what is carried.
+    board.save.body.items = {Carried("rifle_ammo", "pocket_3", 0, 30)};
+    board.Open();
+    CHECK_MESSAGE((board.state.side == PC::PieceFrom::Stash && board.state.basket.empty()), "[qk-side]");
+    board.save.stash.clear();
+    board.Open();
+    CHECK_MESSAGE(board.state.side == PC::PieceFrom::Carried, "[qk-side]");
+}
+
+TEST_CASE("client: basket page: an item of the stash is given by its place, one inside a pack through its window") {
+    BasketBoard board = NailsAndFiles();
+    PC::TurnSide(board.state, PC::PieceFrom::Stash);
+    CHECK_MESSAGE((board.Spot("stash", 0).piece.at == 0U && board.Spot("stash", 1).piece.at == 3U && board.Spot("stash", 2).piece.at == 4U), "[qk-place] what is in the pack counts");
+    CHECK_MESSAGE((!Is(board.Page(), "window_open") && board.Page().SpotAt("window", 0) == nullptr && board.Page().SpotAt("stash", 3) == nullptr), "[qk-window]");
+    PC::OpenWindow(board.state, board.Spot("stash", 1));
+    CHECK_MESSAGE(!Is(board.Page(), "window_open"), "[qk-window] no container");
+    PC::OpenWindow(board.state, board.Spot("stash", 0));
+    const PC::BasketPage page = board.Page();
+    const std::string pack = Column(page, "stash", "name").front();
+    CHECK_MESSAGE((Is(page, "window_open") && Words(page, "window_title") == Told(UiLine::ItemWindow, {{"item", pack}, {"place", Told(UiLine::BasketFromStash)}})), "[qk-window]");
+    CHECK_MESSAGE((Looks(page, "window", 2) == Texts{"can", "can"} && Rows(page, "window").size() == 18U), "[qk-window]");
+    board.Give("window", 1);
+    const std::vector<PC::QuestPiece> there = PC::StashedPiecesOf(board.save.stash, ShippedTables());
+    REQUIRE(board.state.basket.size() == 1U);
+    CHECK_MESSAGE((board.state.basket.front() == there[1] && there[1].at == 2U && there[1].item == "nail_ammo" && there[1].pieces == 5U), "[qk-place]");
+    CHECK_MESSAGE((Column(board.Page(), "row_0_entries", "from") == Texts{Told(UiLine::BasketFromStash), ""}), "[qk-rows]");
+    // The pack gone from the stash: its window is over, and what was in it is out of the basket.
+    board.save.stash.erase(board.save.stash.begin());
+    board.Follow();
+    CHECK_MESSAGE((board.state.window == 0U && board.state.basket.empty() && board.state.said == Told(UiLine::BasketChanged)), "[qk-changed]");
+    board = NailsAndFiles();
+    PC::TurnSide(board.state, PC::PieceFrom::Stash);
+    PC::OpenWindow(board.state, board.Spot("stash", 0));
+    PC::TurnSide(board.state, PC::PieceFrom::Carried);
+    CHECK_MESSAGE(board.state.window == 0U, "[qk-window] the other side has none open");
+}
+
+TEST_CASE("client: basket page: how many of a stack is asked, up to what still goes in; not where one can go, nor of what does not stack") {
+    BasketBoard board = NailsAndFiles();
+    board.quest = QuestFor({{"nail_ammo", 45}, {"case_file", 2}});
+    board.Give("pockets", 0, true);
+    REQUIRE(board.state.asking.has_value());
+    CHECK_MESSAGE((board.state.basket.empty() && board.state.asking->count.maximum == 45U && board.state.asking->chosen == 22U), "[qk-ask] no more than the quest misses");
+    PC::BasketPage page = board.Page();
+    CHECK_MESSAGE((Is(page, "asking") && Shown<std::int64_t>(page, "ask_count") == 22), "[qk-ask]");
+    board.state.asking->chosen = 44;
+    board.GiveAsked();
+    CHECK_MESSAGE((!board.state.asking && board.state.basket.size() == 1U && board.state.basket.front().pieces == 44U), "[qk-ask]");
+    CHECK_MESSAGE(Looks(board.Page(), "pockets", 1) == Texts{"given 60" + Left("16")}, "[qk-ask]");
+    board.Give("pockets", 0, true);
+    CHECK_MESSAGE((!board.state.asking && board.state.basket.size() == 1U && board.state.basket.front().pieces == 45U), "[qk-ask] one more: not asked");
+    board.Give("pockets", 1, true);
+    CHECK_MESSAGE((!board.state.asking && board.state.basket.size() == 2U), "[qk-ask] a file");
+    // Less of the stack than was asked about: the question is over.
+    board = NailsAndFiles();
+    board.Give("pockets", 0, true);
+    REQUIRE((board.state.asking && board.state.asking->count.maximum == 60U));
+    board.save.body.items.front().count = 20;
+    board.Follow();
+    CHECK_MESSAGE((!board.state.asking && board.state.said.empty()), "[qk-ask]");
+}
+
+TEST_CASE("client: basket page: one sentence at a time, and it cannot be delivered but full, settled and once") {
+    BasketBoard board{.quest = QuestFor({{"pack_basic", 1}, {"nailer_v2", 1}}), .save = {}};
+    board.save = SaveOf({Carried("nailer_v2", "primary", 12), Carried("pack_basic", "backpack", 0, 0, {Carried("nail_ammo", "pack_1", 0, 5)})}, {{"pack_basic", 0, 0}});
+    board.save.quests = {{board.quest.id, false}};
+    board.Open();
+    const auto said = [&](const std::string& words, const std::string& tone) {
+        const PC::BasketPage page = board.Page();
+        CHECK_MESSAGE((Words(page, "said") == words && Words(page, "said_tone") == tone), "[qk-said] " << Words(page, "said") << ", not " << words);
+    };
+    said(Told(UiLine::BasketEmpty), "quiet");
+    // The pack worn has something in it: it is dragged, does not go in, and why is said until the next.
+    const PC::BasketSpot worn = board.Spot("gear", 0);
+    CHECK_MESSAGE((worn.full && PC::Drags(worn) && Looks(board.Page(), "gear", 1) == Texts{"dim"}), "[qk-full]");
+    board.Give("gear", 0);
+    CHECK_MESSAGE(board.state.basket.empty(), "[qk-full]");
+    const PW::ItemTables tables = ShippedTables();
+    said(Told(UiLine::BasketFull, {{"item", tables.items[*PW::FindItem(tables, "pack_basic")].name.text}}), "bad");
+    board.Give("weapons", 0);
+    said(Told(UiLine::QuestShort, {{"counted", Counted("pack_basic", 1)}}), "quiet");
+    CHECK_MESSAGE(Column(board.Page(), "row_1_entries", "count") == Texts{Told(UiLine::BasketRounds, {{"rounds", "12"}})}, "[qk-rows] a gun's rounds");
+    PC::TurnSide(board.state, PC::PieceFrom::Stash);
+    board.Give("stash", 0);
+    said(Told(UiLine::BasketGivesRounds), "plain");
+    CHECK_MESSAGE(board.Page().ready, "[qk-ready]");
+    board.shut = "shut";
+    said("shut", "bad");
+    CHECK_MESSAGE(!board.Page().ready, "[qk-ready]");
+    board.shut.clear();
+    // On its way: nothing goes in or out, and what is out of the World by then is still in the basket.
+    board.waits = true;
+    const PC::Basket asked = board.state.basket;
+    board.save.body.items.erase(board.save.body.items.begin());
+    board.Follow();
+    said(Told(UiLine::QuestHanding), "quiet");
+    const PC::BasketPage waiting = board.Page();
+    CHECK_MESSAGE((board.state.basket == asked && !waiting.ready && Is(waiting, "locked") && waiting.SpotAt("row_0_entries", 0) == nullptr), "[qk-waits]");
+    // Refused, it is not: what is gone is out of it.
+    board.waits = false;
+    board.Follow();
+    CHECK_MESSAGE((board.state.basket.size() == 1U && board.state.basket.front().item == "pack_basic"), "[qk-changed]");
+    said(Told(UiLine::BasketChanged), "bad");
+    board.TakeBack("row_0_entries", 0);
+    said(Told(UiLine::BasketEmpty), "quiet");
+}
+
+TEST_CASE("client: basket page: three objectives, six entries of each and thirty items of the stash a page; the reward in a line") {
+    BasketBoard board{.quest = QuestFor({{"case_file", 8}, {"nail_ammo", 1}, {"rifle_ammo", 1}, {"nailer_v2", 1}}), .save = SaveOf({}, {})};
+    for (int i = 0; i < 31; ++i) board.save.stash.push_back({"case_file", 0, 0});
+    board.Open();
+    PC::BasketPage page = board.Page();
+    CHECK_MESSAGE((Is(page, "stash_paged") && Words(page, "stash_page") == "1 / 2" && page.stashPages == 2U && page.goalPages == 2U && Is(page, "goals_paged")), "[qk-pages]");
+    CHECK_MESSAGE((Is(page, "row_2") && Rows(page, "row_0_entries").size() == 6U && Words(page, "row_0_page") == "1 / 2" && !Is(page, "row_1_paged")), "[qk-pages]");
+    CHECK_MESSAGE(Words(page, "said") == Told(UiLine::BasketEmpty), "[qk-said]");
+    board.Give("stash", 0);
+    CHECK_MESSAGE(Words(board.Page(), "said") == Told(UiLine::QuestShortMany, {{"count", "10"}}), "[qk-said] seven files and three more");
+    board.state.entryPages[0] = 1;
+    board.state.stashPage = 1;
+    page = board.Page();
+    CHECK_MESSAGE((Rows(page, "row_0_entries").size() == 2U && page.SpotAt("stash", 0) != nullptr && page.SpotAt("stash", 0)->piece.at == 30U), "[qk-pages]");
+    board.state.goalPage = 1;
+    page = board.Page();
+    CHECK_MESSAGE((Is(page, "row_0") && !Is(page, "row_1") && Words(page, "row_0_count") == Told(UiLine::BasketHave, {{"have", "0"}, {"counted", Counted("nailer_v2", 1)}})), "[qk-pages]");
+    Board list;
+    list.quests.quests = {board.quest};
+    const Texts reward = Column(list.Page(), "reward", "text");
+    REQUIRE(reward.size() == 2U);
+    CHECK_MESSAGE(Words(page, "reward") == Told(UiLine::BasketAnd, {{"before", reward[0]}, {"next", reward[1]}}), "[qk-reward] " << Words(page, "reward"));
+}
+
+namespace {
+
+// What a page writes is what its canvas declares: a list's fields one short, and the list is not drawn. dragged: what of it the
+// Client writes itself.
+void CheckDeclared(const Ui::UiBindings& bindings, const std::vector<Ui::UiBindingDeclaration>& canvas, const std::set<std::string>& dragged = {}) {
+    CHECK_MESSAGE(bindings.values.size() + dragged.size() == canvas.size(), "[qv-canvas] " << bindings.values.size());
+    for (const Ui::UiBindingDeclaration& declared : canvas) {
+        if (dragged.contains(declared.id)) continue;
+        const Ui::UiBindingValue* value = bindings.Find(declared.id);
+        REQUIRE_MESSAGE(value != nullptr, "[qv-canvas] " << declared.id);
+        if (declared.type == Ui::UiBindingType::Enum) {
+            CHECK_MESSAGE(std::ranges::count(declared.enumValues, std::get<std::string>(*value)) == 1, "[qv-canvas] " << declared.id << ": " << std::get<std::string>(*value));
+        }
+        if (declared.type != Ui::UiBindingType::List) continue;
+        for (const Ui::UiListItem& item : std::get<Ui::UiList>(*value).items) {
+            CHECK_MESSAGE(item.fields.size() == declared.itemFields.size(), "[qv-canvas] " << declared.id);
+            for (const auto& [name, type] : declared.itemFields) CHECK_MESSAGE(item.fields.contains(name), "[qv-canvas] " << declared.id << "." << name);
+        }
+    }
+}
+
+struct Box final {
+    double x, y, w, h;
+};
+struct Placed final {
+    Box box;
+    const Ui::UiElement* element = nullptr;
+};
+// An element by its id, where it is among those that hold it.
+std::optional<Placed> Find(const std::vector<Ui::UiElement>& in, const std::string& id, const double x = 0.0, const double y = 0.0) {
+    for (const Ui::UiElement& element : in) {
+        const Box box{x + element.rect.position.x, y + element.rect.position.y, element.rect.sizeDelta.x, element.rect.sizeDelta.y};
+        if (element.id == id) return Placed{box, &element};
+        if (const std::optional<Placed> below = Find(element.children, id, box.x, box.y)) return below;
+    }
+    return std::nullopt;
+}
+Placed Stands(const std::vector<Ui::UiElement>& in, const std::string& id) {
+    const std::optional<Placed> found = Find(in, id);
+    REQUIRE_MESSAGE(found.has_value(), id);
+    return *found;
+}
+// A list's cells, each where its row puts it.
+void AddCells(std::vector<Box>& boxes, const std::vector<Ui::UiElement>& canvas, const std::string& id, const std::vector<std::array<double, 2>>& at) {
+    const Placed list = Stands(canvas, id);
+    REQUIRE(!list.element->itemTemplate.empty());
+    CHECK_MESSAGE(at.size() <= list.element->maxItems, "[qv-places] " << id);
+    const Ui::UiElement& one = list.element->itemTemplate.front();
+    for (const auto& [x, y] : at) boxes.push_back({list.box.x + x, list.box.y + y, one.rect.sizeDelta.x, one.rect.sizeDelta.y});
+}
+std::vector<std::array<double, 2>> PlacesOf(const PC::InventoryCells& cells, const PC::InventoryList list) {
+    std::vector<std::array<double, 2>> at;
+    for (const Ui::UiListItem& item : cells.Of(list).list.items) at.push_back({Of<double>(item, "x"), Of<double>(item, "y")});
+    return at;
+}
+void CheckApart(const std::vector<Box>& boxes, const Box& in) {
     for (std::size_t i = 0; i < boxes.size(); ++i) {
         const Box& a = boxes[i];
         CHECK_MESSAGE((a.x >= in.x && a.y >= in.y && a.x + a.w <= in.x + in.w && a.y + a.h <= in.y + in.h), "[qv-places] in the panel: " << i);
@@ -1064,6 +1279,80 @@ TEST_CASE("client: quest page: the shipped canvas declares what the page writes,
             const Box& b = boxes[j];
             CHECK_MESSAGE(!(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h), "[qv-places] over another: " << i << ", " << j);
         }
+    }
+}
+
+} // namespace
+
+TEST_CASE("client: quest page: the two canvases declare what their pages write, each with its fields, in every state") {
+    const auto list = Ui::UiDocumentCodec::Parse(ShippedText("ui/pvp_quests.json"));
+    REQUIRE(list.has_value());
+    Board board = FiveStates();
+    board.save.body.items.push_back(Carried("pack_basic", "backpack", 0, 0, {Carried("nail_ammo", "pack_1", 0, 5)}));
+    for (const std::string id : {"ready", "going", "open", "locked", "done"}) CheckDeclared(board.Page(Picking(id, id == "done")).bindings, list->bindings);
+
+    const auto basket = Ui::UiDocumentCodec::Parse(ShippedText("ui/pvp_quest_basket.json"));
+    REQUIRE(basket.has_value());
+    const std::set<std::string> dragged{"dragging", "drag_x", "drag_y", "drag_label"};
+    BasketBoard put = NailsAndFiles();
+    CheckDeclared(put.Page().bindings, basket->bindings, dragged);
+    put.Give("pockets", 1);
+    put.Give("pockets", 0, true);
+    CheckDeclared(put.Page().bindings, basket->bindings, dragged);
+    PC::TurnSide(put.state, PC::PieceFrom::Stash);
+    PC::OpenWindow(put.state, put.Spot("stash", 0));
+    CheckDeclared(put.Page().bindings, basket->bindings, dragged);
+    put.waits = true;
+    CheckDeclared(put.Page().bindings, basket->bindings, dragged);
+}
+
+TEST_CASE("client: quest page: the player's slots, the stash's, a window's and the basket's stand in their panels, none over another") {
+    const present::QuestPageSettings settings = ShippedSettings();
+    REQUIRE(settings.layout.has_value());
+    CHECK_MESSAGE(PC::SlotPlaceProblems(*ContentAsShipped(), *settings.layout).empty(), "[qv-places]");
+    PC::InventorySnapshot all;
+    all.own = PC::InventoryRegionSnapshot{.holder = 1, .item = {}, .slots = {}};
+    const auto content = ContentAsShipped();
+    const auto& slots = content->rules.characters.Player().equipmentSlots;
+    for (std::uint32_t i = 0; i < slots.size(); ++i) all.own->slots.push_back({.holder = 1, .slot = i + 1, .name = slots[i].name, .item = {}});
+    all.worn.push_back({.holder = 2, .item = {}, .slots = {}});
+    for (std::uint32_t i = 0; i < 18; ++i) all.worn.front().slots.push_back({.holder = 2, .slot = i + 1, .name = "pack_" + std::to_string(i + 1), .item = {}});
+    const PC::InventoryCells own = PC::CellsOf(all, ShippedLines(), settings.layout, {});
+    for (const std::string file : {"ui/pvp_quests.json", "ui/pvp_quest_basket.json"}) {
+        const auto parsed = Ui::UiDocumentCodec::Parse(ShippedText(file));
+        REQUIRE(parsed.has_value());
+        const std::vector<Ui::UiElement>& canvas = parsed->canvases.front().children;
+        std::vector<Box> boxes;
+        for (const auto& [list, id] : {std::pair{PC::InventoryList::Weapon, "weapons_list"}, std::pair{PC::InventoryList::Gear, "gear_list"},
+                                       std::pair{PC::InventoryList::Pocket, "pockets_list"}, std::pair{PC::InventoryList::Pack, "pack_list"}}) {
+            AddCells(boxes, canvas, id, PlacesOf(own, list));
+        }
+        CHECK_MESSAGE(boxes.size() == slots.size() + 18U, "[qv-places] every slot: " << boxes.size());
+        CheckApart(boxes, Stands(canvas, "own_panel").box);
+        if (file == "ui/pvp_quests.json") continue;
+
+        std::vector<PC::StashedItem> stash(30, PC::StashedItem{"case_file", 0, 0});
+        stash.front() = {"pack_basic", 0, 0};
+        PC::InventorySnapshot opened = PC::StashOpened(ShippedTables(), stash);
+        opened.window = 1;
+        const PC::InventoryCells stashed = PC::CellsOf(opened, ShippedLines(), settings.layout, {});
+        boxes.clear();
+        AddCells(boxes, canvas, "stash_list", PlacesOf(stashed, PC::InventoryList::Opened));
+        CHECK_MESSAGE(boxes.size() == 30U, "[qv-places] " << boxes.size());
+        CheckApart(boxes, Stands(canvas, "own_panel").box);
+        boxes.clear();
+        AddCells(boxes, canvas, "window_list", PlacesOf(stashed, PC::InventoryList::Window));
+        CHECK_MESSAGE(boxes.size() == 18U, "[qv-places] " << boxes.size());
+        CheckApart(boxes, Stands(canvas, "window").box);
+        boxes.clear();
+        for (std::size_t row = 0; row < PC::kBasketRows; ++row) {
+            const std::string id = "row_" + std::to_string(row) + "_list";
+            const auto& step = Stands(canvas, id).element->itemStep;
+            std::vector<std::array<double, 2>> at;
+            for (std::size_t i = 0; i < PC::kBasketEntries; ++i) at.push_back({static_cast<double>(i) * step.x, static_cast<double>(i) * step.y});
+            AddCells(boxes, canvas, id, at);
+        }
+        CheckApart(boxes, Stands(canvas, "basket_panel").box);
     }
 }
 
@@ -1084,4 +1373,5 @@ TEST_CASE("client: quest page: its settings read; one that is wrong is refused, 
     refused("\"weapon\"", "\"wepon\"", "list");
     refused("\"columns\": 6", "\"columns\": 0", "columns");
     refused("\"places\"", "\"placed\"", "place");
+    refused("\"opened\"", "\"openned\"", "opened");
 }

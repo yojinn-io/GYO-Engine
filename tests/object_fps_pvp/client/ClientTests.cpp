@@ -23608,6 +23608,42 @@ void ClickOn(Setup& setup, const std::string_view element) {
 using Column = std::vector<std::string>;
 using object_fps_pvp::present::UiLine;
 
+// The basket (client/BasketView.hpp): opened by the button of the quest selected; an item dragged into it; and what is in a row.
+void OpenBasket(Setup& setup) {
+    ClickOn(setup, "act");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "basket"); }, 60), "[qb-basket-opens] " << Said(setup));
+    setup.Frames(2);
+}
+void DragIn(Setup& setup, const std::string_view cell, const std::size_t row, const bool split = false) {
+    DragFromTo(setup, RowCentre(setup, cell, row), ElementCentre(setup, "basket_panel"), split);
+    setup.Frames(2);
+}
+bool Full(Setup& setup) { return PageBinding<bool>(setup, "ready") == true; }
+std::size_t InRow(Setup& setup, const std::string_view list) {
+    const auto rows = PageBinding<GYO::Engine::Ui::UiList>(setup, list);
+    REQUIRE_MESSAGE(rows.has_value(), std::string(list));
+    return static_cast<std::size_t>(std::ranges::count_if(rows->items, [](const auto& item) { return std::get<bool>(item.fields.at("filled")); }));
+}
+void PressTwice(Setup& setup, const std::string_view cell, const std::size_t row) {
+    for (int i = 0; i < 2; ++i) ClickAt(setup, RowCentre(setup, cell, row));
+    setup.Frames(2);
+}
+// The three case files of PapersStart, each its way: dragged, X, and from the stash.
+void FillWithPapers(Setup& setup) {
+    DragIn(setup, "pocket_cell", 0);
+    CHECK_MESSAGE(InRow(setup, "row_0_entries") == 1U, "[qb-basket-drag]");
+    ClickAt(setup, RowCentre(setup, "pocket_cell", 1));
+    setup.Frames(2);
+    TapKey(setup, I::KeyCode::X);
+    setup.Frames(2);
+    CHECK_MESSAGE((InRow(setup, "row_0_entries") == 2U && !Full(setup)), "[qb-basket-x]");
+    TapKey(setup, I::KeyCode::E);
+    setup.Frames(2);
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "side") == "stash", "[qb-basket-side]");
+    DragIn(setup, "stash_cell", 0);
+    REQUIRE_MESSAGE((InRow(setup, "row_0_entries") == 3U && Full(setup)), "[qb-basket-full] " << Said(setup));
+}
+
 // Case files in two pockets and one in the stash: what the shipped quest asks for.
 PC::PlayerSave PapersStart() {
     PC::PlayerSave save;
@@ -23672,13 +23708,20 @@ TEST_CASE("client: quest board: the shipped quest accepted and delivered on its 
     CHECK_MESSAGE(Said(setup) == Line(setup, UiLine::QuestTaken), "[qb-page-accept] " << Said(setup));
     REQUIRE_MESSAGE((CanPress(setup) && ColumnOf(setup, "rows", "state") == Column{Line(setup, UiLine::QuestReady)}), "[qb-page-accept]");
     const std::string all = Line(setup, UiLine::QuestHave, {{"have", "3"}, {"count", "3"}});
-    ClickOn(setup, "act");
-    // Until the answer it is as it was pressed, and cannot be again.
+    CHECK_MESSAGE(ColumnOf(setup, "goals", "count") == Column{all}, "[qb-page-accept]");
+    const PC::PlayerSave before = stage.Now();
+    OpenBasket(setup);
+    CHECK_MESSAGE((Said(setup) == Line(setup, UiLine::BasketEmpty) && !Full(setup)), "[qb-basket-opens] " << Said(setup));
+    FillWithPapers(setup);
+    CHECK_MESSAGE((stage.Now().body.items == before.body.items && stage.Now().stash == before.stash), "[qb-basket-moves-nothing]");
+    // Enter wherever the focus is. Until the answer the basket is as it was pressed, and cannot be again.
+    TapKey(setup, I::KeyCode::Enter);
     const bool said = FramesUntil(setup, [&] {
         if (Said(setup) == Line(setup, UiLine::QuestDelivered)) return true;
-        CHECK_MESSAGE((!CanPress(setup) && ColumnOf(setup, "goals", "count") == Column{all}), "[qb-page-waits] " << Said(setup));
+        CHECK_MESSAGE((!Full(setup) && InRow(setup, "row_0_entries") == 3U), "[qb-page-waits] " << Said(setup));
         return false;
     }, 400);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "quests"); }, 60));
     REQUIRE_MESSAGE(said, "[qb-page-deliver] " << Said(setup));
     const PC::PlayerSave now = stage.Now();
     CHECK_MESSAGE((now.body.items.empty() && now.stash == std::vector<PC::StashedItem>{{"patchwood_ak", 30, 0}, {"rifle_ammo", 0, 60}}), "[qb-page-deliver]");
@@ -23714,7 +23757,14 @@ TEST_CASE("client: quest board: one delivered opens the next on the same page; t
     TapKey(setup, I::KeyCode::Enter);
     setup.Frames(2);
     TapKey(setup, I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "basket"); }, 60), "[qb-basket-opens] by Enter");
+    setup.Frames(2);
+    DragIn(setup, "pocket_cell", 0);
+    TapKey(setup, I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Said(setup) == Line(setup, UiLine::QuestDelivered); }, 400), "[qb-page-deliver] " << Said(setup));
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "quests"); }, 60));
+    setup.Frames(3);
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "name") == "first", "[qb-basket-closes] on the quest it was opened from");
     ClickOn(setup, "row_0");
     CHECK_MESSAGE((PageBinding<std::string>(setup, "name") == "second" && CanPress(setup) && Said(setup).empty()), "[qb-page-after] open by now: " << Said(setup));
     ClickOn(setup, "row_1");
@@ -23748,6 +23798,121 @@ TEST_CASE("client: quest board: a delivery refused, or no longer possible when i
     CHECK_MESSAGE(PageBinding<std::string>(setup, "said_tone") == "bad", "[qb-page-refused]");
 }
 
+TEST_CASE("client: quest board: what is in the basket changed under it goes out of it and that is said; the basket stays open, and nothing was delivered") {
+    const auto run = [](const bool overNet) {
+        BoardStage stage(overNet, QuestStart());
+        Setup& setup = *stage.setup;
+        OnlyQuest(setup, {{"nails", "nail_ammo", 20}});
+        Accept(setup);
+        stage.GoToBoard();
+        stage.OpenBoard();
+        OpenBasket(setup);
+        DragIn(setup, "pocket_cell", 0);
+        REQUIRE_MESSAGE(Full(setup), "[qb-basket-drag] " << Said(setup));
+        stage.World().GetMut<PW::Stack>(PW::ItemInSlot(stage.World(), stage.own, kPocket1))->count = 5;
+        TapKey(setup, I::KeyCode::Enter);
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return Said(setup) == Line(setup, UiLine::BasketChanged) && !PC::WaitingDelivery(OwnStashOf(setup)); }, 400),
+                      "[qb-basket-changed] " << Said(setup));
+        CHECK_MESSAGE((CanvasShown(setup, "basket") && InRow(setup, "row_0_entries") == 0U && RewardsIn(stage.Now()) == 0U), "[qb-basket-changed]");
+        // The next thing put in, that is over.
+        DragIn(setup, "pack_cell", 1);
+        CHECK_MESSAGE((Full(setup) && Said(setup) == Line(setup, UiLine::BasketGives)), "[qb-basket-changed] " << Said(setup));
+    };
+    SUBCASE("single player") { run(false); }
+    SUBCASE("a Match") { run(true); }
+}
+
+TEST_CASE("client: quest board: the basket's gestures: Shift asks how many, X and a drag out take back, a pack in the stash opens; Esc undoes one thing at a time") {
+    const auto run = [](const bool overNet) {
+        PC::PlayerSave start;
+        start.body.items = {{"nail_ammo", "pocket_1", 0, 60}};
+        start.stash = {{"pack_basic", 0, 0, {{"case_file", "pack_1", 0, 0}}}, {"nail_ammo", 0, 30}};
+        start.record = {3, 2};
+        BoardStage stage(overNet, start);
+        Setup& setup = *stage.setup;
+        OnlyQuest(setup, {{"nails", "nail_ammo", 50}, {"papers", "case_file", 1}});
+        Accept(setup);
+        stage.GoToBoard();
+        stage.OpenBoard();
+        OpenBasket(setup);
+        const auto nails = [&] { return InRow(setup, "row_0_entries"); };
+        const auto is = [&](const std::string_view id) { return PageBinding<bool>(setup, id) == true; };
+        const auto side = [&] { return PageBinding<std::string>(setup, "side").value_or("(no basket)"); };
+        const auto escape = [&] {
+            TapEscape(setup);
+            setup.Frames(2);
+        };
+        // How many: while it is asked no key does anything else.
+        DragIn(setup, "pocket_cell", 0, true);
+        CHECK_MESSAGE((is("asking") && PageBinding<std::int64_t>(setup, "ask_count") == 25 && nails() == 0U), "[qb-basket-asks]");
+        for (const I::KeyCode key : {I::KeyCode::Q, I::KeyCode::X}) TapKey(setup, key);
+        setup.Frames(2);
+        CHECK_MESSAGE((is("asking") && side() == "carried" && nails() == 0U), "[qb-basket-asks]");
+        escape();
+        CHECK_MESSAGE((!is("asking") && CanvasShown(setup, "basket") && nails() == 0U), "[qb-basket-esc] the count");
+        DragIn(setup, "pocket_cell", 0, true);
+        ClickOn(setup, "ask_ok");
+        CHECK_MESSAGE((!is("asking") && ColumnOf(setup, "row_0_entries", "count").front() == "25"), "[qb-basket-asks]");
+        // Selected in the basket, X takes it out.
+        ClickAt(setup, RowCentre(setup, "row_0_entry", 0));
+        setup.Frames(2);
+        TapKey(setup, I::KeyCode::X);
+        setup.Frames(2);
+        CHECK_MESSAGE(nails() == 0U, "[qb-basket-x]");
+        // Let go anywhere but on the basket, nothing.
+        DragFromTo(setup, RowCentre(setup, "pocket_cell", 0), ElementCentre(setup, "side_stash"));
+        setup.Frames(2);
+        CHECK_MESSAGE((nails() == 0U && side() == "carried"), "[qb-basket-elsewhere]");
+        // During a drag the keys do nothing, and Esc ends it alone.
+        const GYO::Engine::Math::Vec2 panel = ElementCentre(setup, "basket_panel");
+        BeginDrag(setup, RowCentre(setup, "pocket_cell", 0), panel);
+        TapKey(setup, I::KeyCode::E);
+        CHECK_MESSAGE((is("dragging") && side() == "carried"), "[qb-basket-dragging]");
+        TapEscape(setup);
+        ReleaseAt(setup, panel);
+        setup.Frames(3);
+        CHECK_MESSAGE((!is("dragging") && nails() == 0U && CanvasShown(setup, "basket")), "[qb-basket-esc] the drag");
+        // In, back on the basket (as it was), and out.
+        DragIn(setup, "pocket_cell", 0);
+        CHECK_MESSAGE(ColumnOf(setup, "row_0_entries", "count").front() == "50", "[qb-basket-drag]");
+        DragFromTo(setup, RowCentre(setup, "row_0_entry", 0), panel);
+        setup.Frames(2);
+        CHECK_MESSAGE(nails() == 1U, "[qb-basket-out]");
+        DragFromTo(setup, RowCentre(setup, "row_0_entry", 0), RowCentre(setup, "pocket_cell", 0));
+        setup.Frames(2);
+        CHECK_MESSAGE(nails() == 0U, "[qb-basket-out]");
+        // A pack shut in the stash.
+        ClickOn(setup, "side_stash");
+        PressTwice(setup, "stash_cell", 0);
+        REQUIRE_MESSAGE(is("window_open"), "[qb-basket-window]");
+        DragIn(setup, "in_window_cell", 0);
+        CHECK_MESSAGE(InRow(setup, "row_1_entries") == 1U, "[qb-basket-window]");
+        escape();
+        CHECK_MESSAGE((!is("window_open") && CanvasShown(setup, "basket") && InRow(setup, "row_1_entries") == 1U), "[qb-basket-esc] the window");
+        escape();
+        CHECK_MESSAGE(CanvasShown(setup, "quests"), "[qb-basket-esc] the basket");
+        // Whatever leaves it, it was only a list: everything is where it was, and it opens empty.
+        const auto emptied = [&](const std::string& by) {
+            OpenBasket(setup);
+            CHECK_MESSAGE((nails() == 0U && InRow(setup, "row_1_entries") == 0U && side() == "carried"), "[qb-basket-empties] " << by);
+            const PC::PlayerSave now = stage.Now();
+            CHECK_MESSAGE((now.body.items == start.body.items && now.stash == start.stash), "[qb-basket-empties] " << by);
+        };
+        emptied("Esc");
+        DragIn(setup, "pocket_cell", 0);
+        ClickOn(setup, "back");
+        emptied("its button");
+        if (overNet) return;
+        DragIn(setup, "pocket_cell", 0);
+        stage.World().GetMut<PW::PlayerCombat>(stage.own)->hurtTick = TickOf(stage.World());
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60), "[qb-basket-closes] hurt");
+        stage.OpenBoard();
+        emptied("hurt");
+    };
+    SUBCASE("single player") { run(false); }
+    SUBCASE("a Match") { run(true); }
+}
+
 TEST_CASE("client: quest board: in a Match the page closed and opened again while a delivery waits shows it as it was pressed, and does not ask again") {
     BoardStage stage(true, PapersStart());
     Setup& setup = *stage.setup;
@@ -23755,11 +23920,16 @@ TEST_CASE("client: quest board: in a Match the page closed and opened again whil
     stage.OpenBoard();
     ClickOn(setup, "act");
     REQUIRE_MESSAGE(CanPress(setup), "the premise: accepted, " << Said(setup));
+    OpenBasket(setup);
+    FillWithPapers(setup);
     N::MemoryLinkImpairment lost;
     lost.lossPer10000 = 10000;
     setup.first.second.SetOutgoingImpairment(lost);
-    ClickOn(setup, "act");
+    ClickOn(setup, "deliver");
     REQUIRE(PC::WaitingDelivery(OwnStashOf(setup)).has_value());
+    CHECK_MESSAGE((Said(setup) == Line(setup, UiLine::QuestHanding) && !Full(setup)), "[qb-page-waits] " << Said(setup));
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "quests"); }, 60));
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60));
     stage.OpenBoard();
@@ -23831,8 +24001,8 @@ TEST_CASE("client: quest board: every sentence of the page fits its box in the f
     name += "…";
     for (const std::string& words :
          {Line(setup, UiLine::QuestTaken), Line(setup, UiLine::QuestDelivered), Line(setup, UiLine::QuestPutAway), Line(setup, UiLine::QuestNotHere), Line(setup, UiLine::StashUnsettled), Line(setup, UiLine::StashUnread),
-          Line(setup, UiLine::QuestAfter, {{"quest", name}}), Line(setup, UiLine::QuestShort, {{"count", many}}), Line(setup, UiLine::QuestGivesCarried, {{"carried", many}}),
-          Line(setup, UiLine::QuestGivesStashed, {{"stashed", many}}), Line(setup, UiLine::QuestGivesBoth, {{"carried", many}, {"stashed", many}})}) {
+          Line(setup, UiLine::QuestAfter, {{"quest", name}}), Line(setup, UiLine::QuestShort, {{"counted", many + " 冊"}}), Line(setup, UiLine::QuestShortMany, {{"count", many}}),
+          Line(setup, UiLine::QuestHanding)}) {
         fits(words, 20.0F, 416.0F, 2);
     }
     // Why a Match refuses, as it comes.
@@ -23846,11 +24016,29 @@ TEST_CASE("client: quest board: every sentence of the page fits its box in the f
     fits(Line(setup, UiLine::QuestParts, {{"all", "9"}, {"met", "9"}}), 20.0F, 170.0F, 1);
     fits(Line(setup, UiLine::QuestWhere, {{"carried", many}, {"stashed", many}}), 20.0F, 272.0F, 1);
     fits(Line(setup, UiLine::QuestWornFull), 20.0F, 272.0F, 1);
-    fits(Line(setup, UiLine::QuestLeft, {{"count", many}}), 20.0F, 96.0F, 1);
     for (const UiLine where : {UiLine::QuestRewardGoes, UiLine::QuestRewardWent}) fits(Line(setup, where), 20.0F, 280.0F, 1);
     for (const UiLine none : {UiLine::QuestNone, UiLine::QuestAllDone, UiLine::QuestNoneDone}) fits(Line(setup, none), 26.0F, 752.0F, 1);
-    const auto parsed = GYO::Engine::Ui::UiDocumentCodec::Parse(FileText(std::string(PVP_CONTENT_ROOT) + "/ui/pvp_quests.json"));
-    REQUIRE(parsed.has_value());
+    // The basket's, with the longest name an item has.
+    std::string item;
+    const auto content = ContentAsShipped();
+    for (const sim::ItemDefinition& each : content->items) item = each.name.text.size() > item.size() ? each.name.text : item;
+    for (const std::string& words :
+         {Line(setup, UiLine::QuestHanding), Line(setup, UiLine::BasketFull, {{"item", item}}), Line(setup, UiLine::BasketChanged), Line(setup, UiLine::StashUnsettled),
+          Line(setup, UiLine::BasketEmpty), Line(setup, UiLine::QuestShort, {{"counted", many + " 冊"}}), Line(setup, UiLine::QuestShortMany, {{"count", many}}),
+          Line(setup, UiLine::BasketGives), Line(setup, UiLine::BasketGivesRounds)}) {
+        fits(words, 22.0F, 752.0F, 2);
+    }
+    for (std::size_t line = 0; line < object_fps_pvp::present::kUiLines; ++line) {
+        if (LineId(static_cast<UiLine>(line)).starts_with("refusal.item.")) fits(Line(setup, static_cast<UiLine>(line)), 22.0F, 752.0F, 2);
+    }
+    for (const PC::Quest& quest : ShippedQuests()->quests) fits(Line(setup, UiLine::BasketTitle, {{"quest", quest.name.text}}), 32.0F, 510.0F, 1);
+    for (const UiLine side : {UiLine::BasketCarried, UiLine::BasketStash}) fits(Line(setup, side, {{"count", many}}), 22.0F, 200.0F, 1);
+    fits(Line(setup, UiLine::BasketPieces, {{"count", many}}), 22.0F, 252.0F, 1);
+    fits(Line(setup, UiLine::BasketHave, {{"have", many}, {"counted", many + " 冊"}}), 26.0F, 216.0F, 1);
+    fits(Line(setup, UiLine::BasketRounds, {{"rounds", "999"}}), 18.0F, 96.0F, 1);
+    fits(Line(setup, UiLine::QuestLeft, {{"count", many}}), 20.0F, 96.0F, 1);
+    fits(Line(setup, UiLine::ItemWindow, {{"item", item}, {"place", Line(setup, UiLine::BasketFromStash)}}), 24.0F, 560.0F, 1);
+    for (const UiLine from : {UiLine::BasketFromCarried, UiLine::BasketFromStash}) fits(Line(setup, from), 15.0F, 104.0F, 1);
     const auto walk = [&](const auto& self, const std::vector<GYO::Engine::Ui::UiElement>& elements) -> void {
         for (const GYO::Engine::Ui::UiElement& element : elements) {
             if (!element.text.literal.empty()) fits(element.text.literal, element.textStyle.pointSize, element.rect.sizeDelta.x, 1);
@@ -23859,5 +24047,9 @@ TEST_CASE("client: quest board: every sentence of the page fits its box in the f
             self(self, element.itemTemplate);
         }
     };
-    walk(walk, parsed->canvases.front().children);
+    for (const std::string file : {"pvp_quests.json", "pvp_quest_basket.json"}) {
+        const auto parsed = GYO::Engine::Ui::UiDocumentCodec::Parse(FileText(std::string(PVP_CONTENT_ROOT) + "/ui/" + file));
+        REQUIRE(parsed.has_value());
+        walk(walk, parsed->canvases.front().children);
+    }
 }

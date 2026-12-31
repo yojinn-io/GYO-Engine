@@ -186,6 +186,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     SOURCES
     src/client/ActionFace.cpp
     src/client/Basket.cpp
+    src/client/BasketView.cpp
     src/client/BoxModel.cpp
     src/client/ClientWorld.cpp
     src/client/Gateway.cpp
@@ -225,6 +226,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/PlayRequest.cpp
     src/client/Quests.cpp
     src/client/QuestScreen.cpp
+    src/client/QuestText.cpp
     src/client/QuestView.cpp
     src/client/ResumeScreen.cpp
     src/client/RoomScreen.cpp

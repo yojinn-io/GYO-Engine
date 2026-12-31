@@ -824,7 +824,7 @@ int main(int argc, char** argv) {
             }
         }
         if (presentation->questPage.layout) {
-            for (const std::string& left : PC::SlotPlaceProblems(*game, *presentation->questPage.layout, false)) {
+            for (const std::string& left : PC::SlotPlaceProblems(*game, *presentation->questPage.layout)) {
                 Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/quests.json " + left);
             }
         }

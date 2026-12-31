@@ -8,6 +8,7 @@
   },
   "grids": {
     "pocket": { "columns": 6, "rows": 1, "step": [128, 128] },
-    "pack": { "columns": 6, "rows": 3, "step": [128, 128] }
+    "pack": { "columns": 6, "rows": 3, "step": [128, 128] },
+    "opened": { "columns": 6, "rows": 5, "step": [128, 128] }
   }
 }

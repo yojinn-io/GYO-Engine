@@ -232,15 +232,28 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {UiLine::QuestDelivered, "quest.said.delivered"},
     {UiLine::QuestPutAway, "quest.said.put_away"},
     {UiLine::QuestAfter, "quest.said.after", {"quest"}},
-    {UiLine::QuestShort, "quest.said.short", {"count"}},
+    {UiLine::QuestShort, "quest.said.short", {"counted"}},
+    {UiLine::QuestShortMany, "quest.said.short_many", {"count"}},
     {UiLine::QuestNotHere, "quest.said.not_here"},
-    {UiLine::QuestGivesCarried, "quest.gives.carried", {"carried"}},
-    {UiLine::QuestGivesStashed, "quest.gives.stashed", {"stashed"}},
-    {UiLine::QuestGivesBoth, "quest.gives.both", {"carried", "stashed"}},
+    {UiLine::QuestHanding, "quest.said.handing"},
     {UiLine::QuestLeft, "quest.left", {"count"}},
     {UiLine::QuestNone, "quest.empty.none"},
     {UiLine::QuestAllDone, "quest.empty.all_done"},
     {UiLine::QuestNoneDone, "quest.empty.none_done"},
+    {UiLine::BasketTitle, "basket.title", {"quest"}},
+    {UiLine::BasketCarried, "basket.carried", {"count"}},
+    {UiLine::BasketStash, "basket.stash", {"count"}},
+    {UiLine::BasketPieces, "basket.pieces", {"count"}},
+    {UiLine::BasketHave, "basket.have", {"have", "counted"}},
+    {UiLine::BasketRounds, "basket.rounds", {"rounds"}},
+    {UiLine::BasketFromCarried, "basket.from.carried"},
+    {UiLine::BasketFromStash, "basket.from.stash"},
+    {UiLine::BasketAnd, "basket.and", {"before", "next"}},
+    {UiLine::BasketFull, "basket.said.full", {"item"}},
+    {UiLine::BasketChanged, "basket.said.changed"},
+    {UiLine::BasketEmpty, "basket.said.empty"},
+    {UiLine::BasketGives, "basket.said.gives"},
+    {UiLine::BasketGivesRounds, "basket.said.gives_rounds"},
     {UiLine::SettingsPick, "settings.pick"},
     {UiLine::SettingsOn, "settings.on"},
     {UiLine::SettingsOff, "settings.off"},
@@ -451,7 +464,7 @@ std::string ItemName(const std::vector<sim::ItemDefinition>& items, const std::s
     return found != items.end() ? found->name.text : std::string(id);
 }
 
-std::string ItemCounted(const UiLines& lines, const std::vector<sim::ItemDefinition>& items, const std::string_view id, const std::uint64_t count) {
+std::string ItemCounted(const UiLines& lines, const std::span<const sim::ItemDefinition> items, const std::string_view id, const std::uint64_t count) {
     const std::string number = std::to_string(count);
     const auto found = std::ranges::find(items, id, &sim::ItemDefinition::id);
     if (found == items.end()) return number;

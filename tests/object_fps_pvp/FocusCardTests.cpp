@@ -174,9 +174,9 @@ TEST_CASE("UI lines: an item's name is its definition's text, or its id when no 
     CHECK_MESSAGE(ItemName({nail}, "nail_ammo") == "釘", "[pvp-item-name-shown]");
     CHECK_MESSAGE(ItemName({nail}, "old_item") == "old_item", "[pvp-item-name-shown] an id no item has (an old save's)");
     const UiLines lines = Read(Shipped("ui/lines.json"));
-    CHECK_MESSAGE(ItemCounted(lines, {nail}, "nail_ammo", 12) == "12 本", "[pvp-item-counted]");
-    CHECK_MESSAGE(ItemCounted(lines, {nail}, "old_item", 3) == "3", "[pvp-item-counted] an id no item has: the number");
-    CHECK_MESSAGE(ItemCounted(Read(LinesText({{"item.left", "{count}"}})), {nail}, "nail_ammo", 3) == "3", "[pvp-item-counted] without its line, the number");
+    CHECK_MESSAGE(ItemCounted(lines, std::span(&nail, 1), "nail_ammo", 12) == "12 本", "[pvp-item-counted]");
+    CHECK_MESSAGE(ItemCounted(lines, std::span(&nail, 1), "old_item", 3) == "3", "[pvp-item-counted] an id no item has: the number");
+    CHECK_MESSAGE(ItemCounted(Read(LinesText({{"item.left", "{count}"}})), std::span(&nail, 1), "nail_ammo", 3) == "3", "[pvp-item-counted] without its line, the number");
 }
 
 TEST_CASE("Focus card settings: the shipped file; without one, no ring; each thing it may not say is refused") {

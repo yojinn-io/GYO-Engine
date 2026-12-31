@@ -102,8 +102,8 @@ struct InventorySnapshot final {
 [[nodiscard]] std::vector<std::string> LeftOutHolderLines(const world::GameContent& game, const present::UiLines& lines);
 // What of the layout's places does not fit the game, one line each: a place of a slot the character does not have; a slot
 // shown nowhere (more of the character's without a place of their own than the pockets' grid has cells, more of a
-// container's than the window of one shut shows, the pack's grid; windows: the page has one).
-[[nodiscard]] std::vector<std::string> SlotPlaceProblems(const world::GameContent& game, const present::InventoryLayout& layout, bool windows = true);
+// container's than the window of one shut shows, the pack's grid).
+[[nodiscard]] std::vector<std::string> SlotPlaceProblems(const world::GameContent& game, const present::InventoryLayout& layout);
 
 // A place of the page: a slot (from 1) of a holder and the item in it, if any (slot 0: the holder itself, no slot).
 struct InventoryRow final {

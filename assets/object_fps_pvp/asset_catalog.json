@@ -173,6 +173,7 @@
     {"id": "object_fps_pvp.ui.console", "type": "ui", "path": "ui/pvp_console.json"},
     {"id": "object_fps_pvp.ui.inventory_page", "type": "ui", "path": "ui/pvp_inventory.json"},
     {"id": "object_fps_pvp.ui.quests_page", "type": "ui", "path": "ui/pvp_quests.json"},
+    {"id": "object_fps_pvp.ui.quest_basket", "type": "ui", "path": "ui/pvp_quest_basket.json"},
     {"id": "object_fps_pvp.ui.dashes_cell", "type": "image", "path": "ui/dashes_cell.png"},
     {"id": "object_fps_pvp.ui.dashes_weapon", "type": "image", "path": "ui/dashes_weapon.png"},
     {"id": "object_fps_pvp.ui.dashes_gear", "type": "image", "path": "ui/dashes_gear.png"},
