@@ -182,7 +182,7 @@
     {
       "id": "leave_words",
       "type": "string",
-      "preview": "持ち物は全部失います。対戦は続きます。"
+      "preview": "持ち物は全部失います。倉庫に入れた物は残ります。対戦は続きます。"
     },
     {
       "id": "time_left",

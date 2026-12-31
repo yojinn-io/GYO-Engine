@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_pbr/src/render/pbr_fragment.wesl, pbr_functions.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 #ifndef GYO_RENDER_STANDARD_MATERIAL_INCLUDED
 #define GYO_RENDER_STANDARD_MATERIAL_INCLUDED
 // StandardMaterial's fragment stage (render-pipeline declaration 19.3 point 4; the C++ side is

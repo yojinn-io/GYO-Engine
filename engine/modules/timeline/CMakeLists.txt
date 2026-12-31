@@ -13,6 +13,7 @@ add_library(gyo_timeline STATIC
     src/TimelineLoader.cpp
 )
 add_library(GYO::Timeline ALIAS gyo_timeline)
+gyo_third_party_license(gyo_timeline NAME "Godot (curve interpolation)" FILES licenses/Godot-LICENSE.txt)
 
 target_include_directories(gyo_timeline
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include

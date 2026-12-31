@@ -24,11 +24,11 @@ using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
 
 // It sees nobody and hears twice as well.
-const std::string kBlind = R"({"version": 3, "id": "blind", "think_seconds": 0.1, "hearing": 2, "states": [
+const std::string kBlind = R"({"version": 4, "id": "blind", "think_seconds": 0.1, "hearing": 2, "states": [
     {"name": "wait", "do": {"action": "stand"}, "to": [{"state": "go", "when": [{"is": "heard"}]}]},
     {"name": "go", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "wait", "when": [{"is": "arrived"}]}]}]})";
 // Its sight takes no time.
-const std::string kQuick = R"({"version": 3, "id": "quick", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
+const std::string kQuick = R"({"version": 4, "id": "quick", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
     {"name": "stand", "do": {"action": "stand"}}]})";
 
 const PW::GameContent& Noticing() {
@@ -39,7 +39,7 @@ const PW::GameContent& Noticing() {
             "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}],
             "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]},
             "moods": ["calm", "wary", "search", "hunt"]})",
-                    R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})");
+                    HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})");
         folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "walker"]})");
         folder.Write("brains/blind.json", kBlind);
         folder.Write("brains/quick.json", kQuick);
@@ -69,7 +69,7 @@ Math::Vec3 From(const float metres, const float degrees) { return Around(metres,
 struct NoticeMatch : MindMatch {
     K::EntityId monster = 0;
     explicit NoticeMatch(std::vector<Math::Aabb> boxes = {}, const Math::Vec3& from = kAway, const std::string& spawn = "stalker", const Math::Vec3& at = kMiddle)
-        : MindMatch(Furnished(Noticing(), Point(701, spawn, at, 0.0F)), std::move(boxes), from) {
+        : MindMatch(Furnished(Noticing(), Point(701, spawn, at, 0.0F, spawn == "stalker" ? kOnGuard : "")), std::move(boxes), from) {
         monster = Out();
         Disarm(monster);
     }

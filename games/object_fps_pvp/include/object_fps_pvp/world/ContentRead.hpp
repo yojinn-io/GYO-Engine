@@ -33,11 +33,13 @@ struct ContentUnread final {
 struct ContentRead final {
     // None with a problem.
     std::optional<GameContent> content;
-    // In the order they were met. A weapon, an effect or an item stops the reading, as do the maps, the characters and the
+    // In the order they were met. The sounds' and the controls' settings stop nothing. A weapon, an effect or an item stops the reading, as do the maps, the characters and the
     // monsters' brains; of the loot tables, the merchants, the quests, the monsters' spawns and the scenes each is read,
     // whatever the others are.
     std::vector<ContentProblem> problems;
     std::vector<ContentUnread> unread;
+    // What the game plays all the same, but not as its author will have meant it (CheckGameContent, once there is content).
+    std::vector<ContentProblem> warnings;
     // Each replaced file is in one of these, or in unread: read to its end, whether or not it is right;
     std::vector<std::string> checked;
     // one that no list and no map names;
@@ -52,7 +54,7 @@ struct ReplacedFile final {
     std::string text;
 };
 
-// Reads the content as LoadGameContent does, and the merchants and the quests, which a World does not need.
+// Reads the content as LoadGameContent does, and what only a Client reads: the sounds, the controls, the merchants and the quests.
 [[nodiscard]] ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced);
 
 } // namespace object_fps_pvp::world

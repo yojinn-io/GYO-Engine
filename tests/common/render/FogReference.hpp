@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_pbr/src/render/fog.wesl, pbr_functions.wesl; 6a911653f), modified. MIT License:
+// engine/modules/render/licenses/Bevy-LICENSE-MIT.txt.
 #pragma once
 
 // The tests' CPU reference of the distance fog (render-pipeline D declaration 1.3 point 3): Bevy's apply_fog

@@ -295,8 +295,9 @@ TEST_CASE("PvP controls: the trigger held counts from a press made while capture
 // ---- The holster key (unarmed-punch declaration 4.9.1)
 
 namespace {
-std::string ShippedControlsText() {
-    std::ifstream file(std::string(PVP_CONTENT_ROOT) + "/controls/controls.json");
+// The tests' own: the shipped seconds are their author's to change.
+std::string ControlsText() {
+    std::ifstream file(PVP_CONTROLS_PATH);
     REQUIRE(file);
     std::stringstream text;
     text << file.rdbuf();
@@ -320,12 +321,12 @@ ControlsFrame At(const double seconds, const bool holster) {
 }
 } // namespace
 
-TEST_CASE("PvP controls: the controls' settings read the shipped file; a wrong version, no hold or a hold not above 0 is an error") {
+TEST_CASE("PvP controls: the controls' settings read their file; a wrong version, no hold or a hold not above 0 is an error") {
     std::string error;
-    const auto shipped = ParseControlsSettings(ShippedControlsText(), error);
-    REQUIRE_MESSAGE(shipped, error);
-    CHECK_MESSAGE(shipped->holsterHoldSeconds == 0.4, "[pvp-controls-read]");
-    CHECK_MESSAGE((shipped->interact.pickUp == 0.4 && shipped->interact.shownAfter == 0.1 && shipped->interact.answer == 1.0 && shipped->interact.result == 1.0), "[pvp-controls-read] the pickup's hold");
+    const auto read = ParseControlsSettings(ControlsText(), error);
+    REQUIRE_MESSAGE(read, error);
+    CHECK_MESSAGE(read->holsterHoldSeconds == 0.4, "[pvp-controls-read]");
+    CHECK_MESSAGE((read->interact.pickUp == 0.4 && read->interact.shownAfter == 0.1 && read->interact.answer == 1.0 && read->interact.result == 1.0), "[pvp-controls-read] the pickup's hold");
     const auto text = [](const std::string& holster, const std::string& pickUp, const std::string& shown, const std::string& result, const std::string& answer = "1") {
         return R"({"version": 2, "holster_hold_seconds": )" + holster + R"(, "pick_up_hold_seconds": )" + pickUp +
                R"(, "pick_up_shown_after_seconds": )" + shown + R"(, "pick_up_answer_seconds": )" + answer + R"(, "pick_up_result_seconds": )" + result + "}";

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/present/InteractHold.hpp"
 
 #include "engine/math/linear/Vec2.hpp"
@@ -24,8 +25,11 @@ struct ControlsSettings final {
     InteractHoldSettings interact;
 };
 
-// Parses controls/controls.json; nullopt with an error otherwise.
+inline constexpr const char* kControlsFile = "controls/controls.json"; // from the content's root
+// Parses it; nullopt with an error otherwise.
 [[nodiscard]] std::optional<ControlsSettings> ParseControlsSettings(const std::string& text, std::string& error);
+// The same, saying which member is wrong.
+[[nodiscard]] std::optional<ControlsSettings> ParseControlsSettings(const std::string& text, data::Refusal& refusal);
 
 // One frame of what the player did, as the input and window Modules keep it.
 struct ControlsFrame final {

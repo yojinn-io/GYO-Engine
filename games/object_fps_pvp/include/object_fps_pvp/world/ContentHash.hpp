@@ -92,8 +92,8 @@ namespace object_fps_pvp::world {
 // table's order, its name, its body (its size), its movement, its base values (health), its parts (each one's row, in
 // order), its equipment slots (each one's name and kind, in order), its default weapon, how long its body stays, its hit
 // shapes and the one the name hangs from (hitbox.json), and of a model its catalog id, its skeleton (each node's name,
-// parent and rest pose), the clips as retargeted onto it (every key), the masks, the animation rules, and the scale and
-// anchor to the world. Left out, the picture, not the play: the meshes' vertices and the materials, the third-person
+// parent and rest pose), the clips as retargeted onto it (every key), the masks and the animation rules. Left
+// out, the picture, not the play: the meshes' vertices and the materials, the third-person
 // weapon's mount, and the colors of a kind drawn as blocks.
 [[nodiscard]] std::uint64_t CharacterDigest(const character::CharacterTable& characters);
 

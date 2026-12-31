@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_light/src/cascade.rs, spot_light.rs; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 // The lights' shadows (C declaration sections 2 and 3; Design Invariant RD-21): Shadows.hpp.
 #include "engine/render/Shadows.hpp"
 

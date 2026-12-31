@@ -296,11 +296,9 @@ inline std::vector<object_fps_pvp::character::HitShape> PosedShapes(const object
     C::PoseBody(rig, poser, modelSpace);
     return C::PlaceHitShapes(kind, modelSpace, feet, yaw);
 }
-// The shipped character's hit shapes on a pose of a rig of its skeleton, standing at the origin.
-inline std::vector<object_fps_pvp::character::HitShape> ShapesOn(const object_fps_pvp::character::CharacterRig& rig,
-                                                                const std::vector<Math::Matrix4>& modelSpace) {
-    const object_fps_pvp::character::PosedBody posed{rig, modelSpace};
-    return object_fps_pvp::character::PlaceHitShapes(ShippedContent()->characters.Player().hitShapes, &posed, {}, 0.0F);
+// The shipped character's hit shapes on a pose of its skeleton, standing at the origin.
+inline std::vector<object_fps_pvp::character::HitShape> ShapesOn(const std::vector<Math::Matrix4>& modelSpace) {
+    return object_fps_pvp::character::PlaceHitShapes(ShippedContent()->characters.Player().hitShapes, &modelSpace, {}, 0.0F);
 }
 
 // The hit shapes on a player at a tick, posed as both ends pose it (PosedShapes) on its state in world, with a clip
@@ -439,6 +437,20 @@ inline std::size_t Field() {
     const auto stage = ShippedContent()->FindStage("field");
     REQUIRE(stage.has_value());
     return *stage;
+}
+
+// The shipped content with its safehouse taking the save's items another way than the shipped one does, and nothing done
+// there with what one has, as before it took them (pvp-save-safehouse-taken declaration 6): Worn, a copy of them; None,
+// nothing of them.
+inline std::shared_ptr<PW::GameContent> SafehouseEntering(const object_fps_pvp::sim::CarriedEntry entry,
+                                                          const std::shared_ptr<const PW::GameContent>& content = ShippedContent()) {
+    auto other = std::make_shared<PW::GameContent>(*content);
+    const auto stage = other->FindStage("safehouse");
+    REQUIRE(stage.has_value());
+    PW::RuleTables& tables = other->rules.stages[*stage].layer.tables;
+    tables.entry.carried = entry;
+    tables.playerActions = {.dropAndTakeItems = false, .fireGuns = false, .useItems = false};
+    return other;
 }
 
 // The shipped content with other rules than the shipped (a second more to come back after a death, on every stage: the
@@ -998,6 +1010,11 @@ struct ContentFolder {
         std::filesystem::create_directories(root / "expeditions");
         for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "effects", "loot", "merchants", "quests", "brains", "spawns"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
+        }
+        // The check of the content reads these two of what the Client plays.
+        for (const char* file : {"audio/sfx.json", "controls/controls.json"}) {
+            std::filesystem::create_directories((root / file).parent_path());
+            std::filesystem::copy_file(shipped / file, root / file);
         }
         std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");
         Arenas({{"pvp_arena.json", ReadText(shipped / "maps" / "pvp_arena.json")}});

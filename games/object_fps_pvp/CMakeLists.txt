@@ -25,7 +25,7 @@
 # main: the Client (src/client_main.cpp) with the sdl_window, sdl_audio and sdl_gpu Plugins: the menu first; the
 # screens change between two frames of sdl_window's runner.
 # match: the Match (src/match_main.cpp), headless, listening on UDP.
-# inspect: the game answering the level editor (src/inspect_main.cpp), headless; it is not installed.
+# inspect: the game answering the level editor (src/inspect_main.cpp), headless; in the package for an editor beside it.
 # services: the Gateway and the services behind it (docs/gateway-declaration.zh-Hant.md), a Go module of its own
 # (go.mod here, the packages in services/): one executable, a subcommand per service. Native builds never need Go.
 gyo_game_project()
@@ -56,6 +56,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/SkyCourse.cpp
     src/present/Surfaces.cpp
     src/present/SoundCues.cpp
+    src/present/SoundSettings.cpp
     src/present/UiLines.cpp
     src/sim/AfterExtractRules.cpp
     src/sim/Arena.cpp
@@ -98,7 +99,8 @@ gyo_game_add_library(character OUT_TARGET object_fps_pvp_character
     PRIVATE_LIBRARIES GYO::Asset GYO::IO GYO::Json
     SOURCES
     src/character/CharacterDefinition.cpp
-    src/character/CharacterRig.cpp)
+    src/character/CharacterRig.cpp
+    src/character/PrivateAssets.cpp)
 target_include_directories(${object_fps_pvp_character} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
@@ -140,6 +142,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/MonsterCrowd.cpp
     src/world/MonsterLoot.cpp
     src/world/MonsterMind.cpp
+    src/world/MonsterPatrol.cpp
     src/world/MonsterRoute.cpp
     src/world/MonsterSpawns.cpp
     src/world/MonsterStrike.cpp
@@ -162,6 +165,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/PortalRooms.cpp
     src/world/PortalScene.cpp
     src/world/RoundEnd.cpp
+    src/world/RouteCheck.cpp
     src/world/RoundReport.cpp
     src/world/PvpWorld.cpp
     src/world/Scene.cpp
@@ -264,13 +268,18 @@ gyo_product_units(${object_fps_pvp_match} MODULES physics_3d)
 gyo_install_product_target(TARGET ${object_fps_pvp_match} PRODUCT object_fps_pvp KIND game OWNER object_fps_pvp ROLE match)
 add_dependencies(${object_fps_pvp_match} gyo_object_fps_pvp--content)
 
-# inspect: what the level editor asks of the game (src/inspect_main.cpp). Not installed: a player has no use for it.
+# inspect: what the level editor asks of the game (src/inspect_main.cpp).
 gyo_game_add_executable(inspect OUT_TARGET object_fps_pvp_inspect
     LIBRARIES ${object_fps_pvp_world} GYO::IO GYO::OS
     SOURCES
     src/inspect_main.cpp)
 target_include_directories(${object_fps_pvp_inspect} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 gyo_product_units(${object_fps_pvp_inspect} MODULES physics_3d)
+# A downloaded editor has no build of the game to ask: tools/pack_editor.py takes this one from the package. A build here
+# leaves it where it is, among what a player does not start.
+if(GYO_ENABLE_PACKAGING)
+    gyo_install_product_target(TARGET ${object_fps_pvp_inspect} PRODUCT object_fps_pvp KIND game OWNER object_fps_pvp ROLE inspect)
+endif()
 
 gyo_game_add_go_service(services PACKAGE ./services/cmd/services
     PLATFORMS windows-x64 linux-x64 macos-arm64 macos-x64)
