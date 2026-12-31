@@ -22,6 +22,7 @@ namespace {
 constexpr double kUnitsPerMetre = 4096.0;
 constexpr double kMostFromOrigin = 2048.0;
 constexpr float kMostAcross = 256.0F;
+static_assert(6.0 * (kMostAcross * kUnitsPerMetre) * (kMostAcross * kUnitsPerMetre) * (kMostAcross * kUnitsPerMetre) < 9.2e18);
 // How many different flat heights are cut at along an axis, and how many cells the rest is cut into at the least.
 constexpr std::int64_t kMostAlong = 128;
 
@@ -99,17 +100,17 @@ std::vector<Extent> PartsOf(const std::span<const Triangle> triangles) {
     const auto indexOf = [&](const Units& corner) {
         return static_cast<std::size_t>(std::lower_bound(corners.begin(), corners.end(), corner) - corners.begin());
     };
-    // Each corner names another of its part, and the one that names itself stands for the part.
-    std::vector<std::size_t> names(corners.size());
-    std::iota(names.begin(), names.end(), std::size_t{0});
+    // Disjoint sets: the corner that is its own parent stands for the part.
+    std::vector<std::size_t> parents(corners.size());
+    std::iota(parents.begin(), parents.end(), std::size_t{0});
     const auto partOf = [&](std::size_t corner) {
-        while (names[corner] != corner) corner = names[corner] = names[names[corner]];
+        while (parents[corner] != corner) corner = parents[corner] = parents[parents[corner]];
         return corner;
     };
     for (const Triangle& triangle : triangles) {
         const std::size_t first = partOf(indexOf(triangle.corners[0]));
-        names[partOf(indexOf(triangle.corners[1]))] = first;
-        names[partOf(indexOf(triangle.corners[2]))] = partOf(first);
+        parents[partOf(indexOf(triangle.corners[1]))] = first;
+        parents[partOf(indexOf(triangle.corners[2]))] = first;
     }
     constexpr std::int64_t kFar = std::numeric_limits<std::int64_t>::max();
     std::vector<Extent> extents(corners.size(), Extent{{kFar, kFar, kFar}, {-kFar, -kFar, -kFar}});
@@ -130,11 +131,11 @@ using Cuts = std::array<std::vector<std::int64_t>, 3>;
 // At the flat surfaces, so that they are faces of cells; at the ends of each part, so that round bars side by side keep the
 // gaps between them; and between those so that no cell is over `cell` long.
 std::vector<std::int64_t> CutsAlong(const std::size_t axis, const std::span<const Triangle> triangles,
-                                    const std::span<const Extent> parts, const std::int64_t low, const std::int64_t high,
-                                    const std::int64_t cell, const std::int64_t shell) {
+                                    const std::span<const Extent> parts, const std::int64_t length, const std::int64_t cell,
+                                    const std::int64_t shell) {
     // All of it is flat: the surfaces go through the middle of one cell, which makes that cell solid.
-    if (low == high) return {low - DividedUp(shell, 2), high + DividedUp(shell, 2)};
-    std::vector<std::int64_t> flats{low, high};
+    if (length == 0) return {-DividedUp(shell, 2), DividedUp(shell, 2)};
+    std::vector<std::int64_t> flats{0, length};
     for (const Triangle& triangle : triangles) {
         if (Lowest(triangle, axis) == Highest(triangle, axis)) flats.push_back(Lowest(triangle, axis));
     }
@@ -142,20 +143,27 @@ std::vector<std::int64_t> CutsAlong(const std::size_t axis, const std::span<cons
     std::sort(flats.begin(), flats.end());
     flats.erase(std::unique(flats.begin(), flats.end()), flats.end());
     if (static_cast<std::int64_t>(flats.size()) > kMostAlong) {
-        const std::int64_t apart = DividedUp(high - low, kMostAlong);
-        std::vector<std::int64_t> kept{low};
+        // The first and the last of each group: the cell that holds the ones between them is shorter than `apart`.
+        const std::int64_t apart = DividedUp(length, kMostAlong / 2);
+        std::vector<std::int64_t> kept;
+        std::int64_t first = 0;
         for (const std::int64_t flat : flats) {
-            if (flat - kept.back() >= apart && high - flat >= apart) kept.push_back(flat);
+            const bool isFirst = kept.empty() || flat - first >= apart;
+            if (isFirst) first = flat;
+            if (isFirst || kept.back() == first) {
+                kept.push_back(flat);
+            } else {
+                kept.back() = flat;
+            }
         }
-        kept.push_back(high);
         flats = std::move(kept);
     }
-    const std::int64_t most = std::max(cell, DividedUp(high - low, kMostAlong));
-    std::vector<std::int64_t> cuts{low};
+    const std::int64_t most = std::max(cell, DividedUp(length, kMostAlong));
+    std::vector<std::int64_t> cuts{0};
     for (std::size_t i = 1; i < flats.size(); ++i) {
         const std::int64_t from = flats[i - 1];
-        const std::int64_t parts = DividedUp(flats[i] - from, most);
-        for (std::int64_t part = 1; part <= parts; ++part) cuts.push_back(from + (flats[i] - from) * part / parts);
+        const std::int64_t steps = DividedUp(flats[i] - from, most);
+        for (std::int64_t step = 1; step <= steps; ++step) cuts.push_back(from + (flats[i] - from) * step / steps);
     }
     return cuts;
 }
@@ -205,10 +213,9 @@ void MarkTriangle(Grid& grid, const Triangle& triangle) {
     const std::array<Units, 3> edges{triangle.corners[1] - triangle.corners[0], triangle.corners[2] - triangle.corners[1],
                                      triangle.corners[0] - triangle.corners[2]};
     const Units normal = Cross(edges[0], edges[1]);
-    if (normal == Units{}) return;
-
-    // The axis whose faces it lies on, or 3.
-    std::size_t wall = 3;
+    // The axis whose faces it lies on.
+    constexpr std::size_t kNone = 3;
+    std::size_t wall = kNone;
     Cell first{};
     Cell last{}; // past the last
     for (std::size_t axis = 0; axis < 3; ++axis) {
@@ -225,7 +232,6 @@ void MarkTriangle(Grid& grid, const Triangle& triangle) {
         // The cells that end after its lowest point and start before its highest.
         first[axis] = static_cast<std::uint32_t>(std::upper_bound(cuts.begin(), cuts.end(), low) - cuts.begin() - 1);
         last[axis] = static_cast<std::uint32_t>(std::lower_bound(cuts.begin(), cuts.end(), high) - cuts.begin());
-        last[axis] = std::max(last[axis], first[axis] + 1);
     }
 
     struct Axis final {
@@ -240,10 +246,10 @@ void MarkTriangle(Grid& grid, const Triangle& triangle) {
                                              Dot(along, triangle.corners[2])};
         axes.push_back({along, *std::min_element(at.begin(), at.end()), *std::max_element(at.begin(), at.end())});
     };
-    if (wall == 3) add(normal);
+    if (wall == kNone) add(normal);
     for (std::size_t axis = 0; axis < 3; ++axis) {
         // On a face everything is in that plane, and only the directions in it part anything.
-        if (wall != 3 && axis != wall) continue;
+        if (wall != kNone && axis != wall) continue;
         Units unit{};
         unit[axis] = 1;
         for (const Units& edge : edges) add(Cross(edge, unit));
@@ -263,7 +269,7 @@ void MarkTriangle(Grid& grid, const Triangle& triangle) {
             return high <= axis.low || low >= axis.high;
         });
     };
-    const std::uint8_t mark = wall == 3 ? Grid::kSolid : Grid::kWall[wall];
+    const std::uint8_t mark = wall == kNone ? Grid::kSolid : Grid::kWall[wall];
     Cell cell{};
     for (cell[2] = first[2]; cell[2] < last[2]; ++cell[2]) {
         for (cell[1] = first[1]; cell[1] < last[1]; ++cell[1]) {
@@ -317,8 +323,8 @@ struct Solids final {
         for (std::size_t axis = 0; axis < 3; ++axis) size[axis] = static_cast<std::uint32_t>(cuts[axis].size() - 1);
         inside.resize(std::size_t{size[0]} * size[1] * size[2]);
     }
-    [[nodiscard]] std::uint8_t& At(const Cell& cell) {
-        return inside[(std::size_t{cell[2]} * size[1] + cell[1]) * size[0] + cell[0]];
+    [[nodiscard]] std::size_t At(const Cell& cell) const {
+        return (std::size_t{cell[2]} * size[1] + cell[1]) * size[0] + cell[0];
     }
 };
 
@@ -378,7 +384,7 @@ Solids SolidsOf(const Grid& grid, const std::int64_t shell) {
         Cell cell{};
         for (cell[2] = first[2]; cell[2] < last[2]; ++cell[2]) {
             for (cell[1] = first[1]; cell[1] < last[1]; ++cell[1]) {
-                for (cell[0] = first[0]; cell[0] < last[0]; ++cell[0]) solids.At(cell) = 1;
+                for (cell[0] = first[0]; cell[0] < last[0]; ++cell[0]) solids.inside[solids.At(cell)] = 1;
             }
         }
     };
@@ -410,8 +416,8 @@ struct CellBox final {
 // Lengthens along axis the boxes in open that found goes on with, and adds the rest of found to boxes. Both are in the
 // order isBefore gives; open is then the boxes that end where found does.
 template <class Before>
-void GoOn(std::vector<CellBox>& boxes, std::vector<std::size_t>& open, const std::span<const CellBox> found, const std::size_t axis,
-          const Before isBefore) {
+void MergeOnto(std::vector<CellBox>& boxes, std::vector<std::size_t>& open, const std::span<const CellBox> found,
+               const std::size_t axis, const Before isBefore) {
     std::vector<std::size_t> next;
     auto at = open.begin();
     for (const CellBox& one : found) {
@@ -434,7 +440,7 @@ void GoOn(std::vector<CellBox>& boxes, std::vector<std::size_t>& open, const std
 }
 
 // Runs of solid cells along a; equal runs side by side along b are a rectangle, and equal rectangles along c are a box.
-std::vector<CellBox> BoxesAlong(Solids& solids, const std::size_t a, const std::size_t b, const std::size_t c) {
+std::vector<CellBox> BoxesAlong(const Solids& solids, const std::size_t a, const std::size_t b, const std::size_t c) {
     std::vector<CellBox> boxes;
     std::vector<std::size_t> openBoxes;
     Cell cell{};
@@ -445,14 +451,14 @@ std::vector<CellBox> BoxesAlong(Solids& solids, const std::size_t a, const std::
             std::vector<CellBox> runs;
             bool isGoing = false;
             for (cell[a] = 0; cell[a] < solids.size[a]; ++cell[a]) {
-                const bool isSolid = solids.At(cell) != 0;
+                const bool isSolid = solids.inside[solids.At(cell)] != 0;
                 if (isSolid && !isGoing) runs.push_back({cell, {}});
                 if (isSolid) runs.back().to = {cell[0] + 1, cell[1] + 1, cell[2] + 1};
                 isGoing = isSolid;
             }
-            GoOn(flat, openFlat, runs, b, [a](const CellBox& x, const CellBox& y) { return x.from[a] < y.from[a]; });
+            MergeOnto(flat, openFlat, runs, b, [a](const CellBox& x, const CellBox& y) { return x.from[a] < y.from[a]; });
         }
-        GoOn(boxes, openBoxes, flat, c, [a, b](const CellBox& x, const CellBox& y) {
+        MergeOnto(boxes, openBoxes, flat, c, [a, b](const CellBox& x, const CellBox& y) {
             return x.from[b] < y.from[b] || (x.from[b] == y.from[b] && x.from[a] < y.from[a]);
         });
     }
@@ -477,7 +483,7 @@ Base::Result<std::vector<Math::Aabb>, Physics3dError> BoxesOfMesh(const std::spa
     if (mesh.empty()) return std::vector<Math::Aabb>{};
 
     Units origin{};
-    Units far{};
+    Units size{};
     for (std::size_t axis = 0; axis < 3; ++axis) {
         std::int64_t low = Lowest(mesh.front(), axis);
         std::int64_t high = low;
@@ -491,16 +497,16 @@ Base::Result<std::vector<Math::Aabb>, Physics3dError> BoxesOfMesh(const std::spa
         for (Triangle& one : mesh) {
             for (Units& corner : one.corners) corner[axis] -= low;
         }
-        far[axis] = high - low;
+        size[axis] = high - low;
     }
     const std::vector<Extent> parts = PartsOf(mesh);
     Cuts cuts;
-    for (std::size_t axis = 0; axis < 3; ++axis) cuts[axis] = CutsAlong(axis, mesh, parts, 0, far[axis], cell, shell);
+    for (std::size_t axis = 0; axis < 3; ++axis) cuts[axis] = CutsAlong(axis, mesh, parts, size[axis], cell, shell);
 
     Grid grid(std::move(cuts));
     for (const Triangle& one : mesh) MarkTriangle(grid, one);
     MarkOutside(grid);
-    Solids solids = SolidsOf(grid, shell);
+    const Solids solids = SolidsOf(grid, shell);
 
     // Which way the runs go decides how many boxes there are; the first of the fewest is taken.
     constexpr std::array<Cell, 6> kOrders{{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}};

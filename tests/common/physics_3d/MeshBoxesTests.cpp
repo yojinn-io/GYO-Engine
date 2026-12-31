@@ -126,7 +126,7 @@ Mesh DoorFrame() {
 // Upright and round, with its two lids.
 void AddRound(Mesh& mesh, const M::Vec3 foot, const float radius, const float height, const int sides) {
     const auto at = [&](const int side, const float y) {
-        const float angle = 2.0F * M::Pi * static_cast<float>(side % sides) / static_cast<float>(sides);
+        const float angle = M::TwoPi * static_cast<float>(side % sides) / static_cast<float>(sides);
         return foot + M::Vec3{radius * std::cos(angle), y * height, radius * std::sin(angle)};
     };
     for (int side = 0; side < sides; ++side) {

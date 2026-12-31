@@ -23,15 +23,16 @@ struct MeshBoxesConfig final {
 // The space a mesh takes, as boxes that do not overlap: every surface of it is in one, and so is everything it closes in.
 //
 // - Where the surfaces are square to the axes the boxes are the mesh, to an eighth of a millimetre: a table is its top and
-//   its legs, and the hole of a door frame stays open. A slope or a curve is covered by steps of at most config.cell, and
-//   closes a gap narrower than that beside it, unless the gap is between two parts that share no corner (the round bars
-//   of a railing) and runs along an axis.
-// - A mesh that is open somewhere (a crate without a bottom) closes nothing in. Its flat surfaces get config.shell of
-//   thickness towards the middle of the mesh, so that the whole does not grow. A part away from the middle does, by that
-//   much: a table leg without its bottom, on the side the other legs are on.
+//   its legs, and the hole of a door frame stays open. A slope or a curve is covered by steps of at most config.cell, on
+//   each side of a gap: one narrower than two cells may close, whole or in places, by where it lies among the cells. A gap
+//   along an axis between two parts that share no corner (the round bars of a railing) stays open.
+// - A surface with nothing behind it, which is one of a mesh that is open there (a crate without a bottom), gets
+//   config.shell of thickness towards the middle of the mesh, so that the whole does not grow. A part away from the middle
+//   does, by that much: a table leg without its bottom, on the side the other legs are on. A mesh that is all in one plane
+//   gets half of it to each side.
 // - The winding of the triangles says nothing here, and one without an area is passed over.
-// - More than 128 different flat heights and ends of parts along one axis, or a side of more than 128 cells, is cut more coarsely: the
-//   boxes still cover the mesh, but a gap narrower than 1/128 of that side may be closed.
+// - More than 128 different flat heights and ends of parts along one axis, or a side of more than 128 cells, is cut more
+//   coarsely: the boxes still cover the mesh, but a gap narrower than 1/64 of that side may be closed.
 //
 // The same mesh gives the same boxes, in the same order, on every platform: positions are rounded to 1/4096 m first, and
 // everything after that is counted in whole numbers.

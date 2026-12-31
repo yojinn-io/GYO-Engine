@@ -82,7 +82,7 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 **P3-4 不支援就說不支援。** 沒實作的組合回 `Unsupported`，不回近似值。守衛：`physics_3d.queries`、`physics_3d.world`。
 
 <a id="p3-5"></a>
-**P3-5 數值。** 第 2 節的數值政策；三平台（linux-x64、windows-x64、macos-arm64）同一份 golden（字面 binary32）。守衛：`physics_3d.golden`。golden 在某平台失敗時停下回報，不在物理裡繞過。
+**P3-5 數值。** 第 2 節的數值政策；三平台（linux-x64、windows-x64、macos-arm64）同一份 golden（字面 binary32）。守衛：`physics_3d.golden`、`physics_3d.mesh_boxes`（`BoxesOfMesh` 的 digest）。golden 在某平台失敗時停下回報，不在物理裡繞過。
 
 <a id="p3-7"></a>
 **P3-7 內部邊只改法線。** `FixInternalEdges` 打開時，對 `BoxSet` 的接觸與掃掠，被鄰居延續的面上的法線分量去掉（第 3 節的規則）；距離、點、時間不重算（和 parry 不同，衝突點 (b)）：在邊附近，距離是到邊的距離、法線是面的法線。守衛：`physics_3d.queries`（`[p3-ie-clamp]` 等）、`physics_3d.move_and_slide`（第 12 節判定 1～3）、`physics_3d.box_set`（旗標打開的等價）；突變 `p3-ie-`。
