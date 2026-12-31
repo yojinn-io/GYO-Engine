@@ -509,6 +509,10 @@
 
 動作放私人 repo，M4 的模型放公開 repo。要不要推、什麼時候推，由使用者說。
 
+- **私人 repo 現在的樣子**（怪物模型卡 2026-12-31 告知，`219bf90de`；這張卡沒有自己讀過）：有 `object_fps_pvp/content.json` 與 `asset_catalog.json`，只列四隻怪物的 103 段動作，玩家的一段都沒有。
+- **5 動工時要加玩家的動作**：檔案放 `characters/player/animations/…`，條目接在同一份 `asset_catalog.json` 後面，每條是 `model` 加 `"meshes": false, "textures": false`。加之前先經主會話問使用者。
+- 要加的檔照審核卡的 `final-rifle-and-player.sha256.txt`（共用筆記夾）核對雜湊。
+
 | | 內容 | 狀態 | 擋住哪個 PR |
 |---|---|---|---|
 | M1 | PRP 49 段帶 `weapon_r` | **定案**（使用者 2026-12-31；審核卡驗過）：`order-13-films/out/`，左前臂轉回、右手食指改到扳機前面，其他骨頭、片段名、格數都不變 | `-clips` |
