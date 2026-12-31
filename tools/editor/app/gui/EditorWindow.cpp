@@ -272,7 +272,7 @@ void EditorWindow::Show(const Part part) {
 
 void EditorWindow::GoTo(const Problem& problem) {
     if (data_ && data_->GoTo(problem.path, problem.member)) return Show(Part::Data);
-    if (assets_ && assets_->GoTo(problem.path)) {
+    if (assets_ && assets_->GoTo(problem.path, problem.member)) {
         showsProperties_ = true;
         return Show(Part::Assets);
     }

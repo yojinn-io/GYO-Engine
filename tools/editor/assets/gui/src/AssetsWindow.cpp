@@ -282,7 +282,7 @@ void AssetsWindow::Redo() {
     HearMoments();
 }
 
-bool AssetsWindow::GoTo(const std::string_view idOrPath) {
+bool AssetsWindow::GoTo(const std::string_view idOrPath, const std::string_view member) {
     const auto found = std::ranges::find_if(assets_.All(), [&](const Asset& one) { return one.id == idOrPath || one.path == idOrPath; });
     if (found != assets_.All().end()) {
         importing_.reset();
@@ -296,11 +296,25 @@ bool AssetsWindow::GoTo(const std::string_view idOrPath) {
     const std::string path(idOrPath);
     if (std::ranges::find(problems_, path, &Problem::path) == problems_.end()) return false;
     // What sounds at a set's clips is seen on them.
-    const auto clip = std::ranges::find_if(assets_.All(), [&](const Asset& one) {
+    std::string clip;
+    for (const Asset& one : assets_.All()) {
         const auto files = SoundingOf(*project_, one);
-        return files && files->Has(path);
-    });
-    if (clip != assets_.All().end()) return GoTo(std::string(clip->id));
+        if (!files || !files->Has(path)) continue;
+        if (clip.empty()) clip = one.id;
+        GoTo(std::string(one.id));
+        if (const auto texts = soundings_.Read(*files); texts && ClipAt(*texts, member) == one.id) clip = one.id;
+        for (std::uint32_t at = 0; preview_.Now().clips && at < preview_.Now().clips->clips.size(); ++at) {
+            if (at != std::exchange(clip_, at)) Look(shown_);
+            const auto is = std::ranges::find_if(timeline_.Strips(), [&](const Strip& strip) {
+                const Moment& moment = strip.moment;
+                return (!moment.place.empty() && member.starts_with(moment.place)) || (std::string(member) + '.').starts_with("events." + moment.event + '.');
+            });
+            if (is == timeline_.Strips().end()) continue;
+            timeline_.Choose(static_cast<std::size_t>(is - timeline_.Strips().begin()));
+            return true;
+        }
+    }
+    if (!clip.empty()) return GoTo(clip);
     const auto kind = std::ranges::find_if(project_->description.assets, [&](const AssetKind& one) { return TakesNew(one) && OwnerIn(one.place.path, path); });
     if (kind == project_->description.assets.end()) return false;
     importing_.reset();

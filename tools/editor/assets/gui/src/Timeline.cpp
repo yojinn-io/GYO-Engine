@@ -184,7 +184,7 @@ void Timeline::DrawRows(const Gui::Speech& speech) {
     for (std::size_t at = 0; at < strips_.size(); ++at) {
         // One of no clip has its row also without a sound: there is nowhere else to click it.
         if (!strips_[at].moment.sound && !strips_[at].moment.place.empty()) continue;
-        ImGui::PushID(("strip" + std::to_string(at)).c_str());
+        ImGui::PushID(strips_[at].Id());
         DrawStrip(speech, scale, at, top, low.x + space.x);
         ImGui::PopID();
         top += kStripRow;
@@ -237,7 +237,7 @@ void Timeline::DrawMarkers(const Gui::Speech& speech, const Scale& scale, const 
         // One that was named for a sound is seen at the sound.
         if (moment.place.empty() || (moment.known == nullptr && moment.sound)) continue;
         const double since = clock_.seconds - moment.seconds;
-        ImGui::PushID(("strip" + std::to_string(at)).c_str());
+        ImGui::PushID(strips_[at].Id());
         ImGui::SetCursorScreenPos({scale.At(moment.seconds) - kDiamond, middle - kDiamond});
         ImGui::InvisibleButton("marker", {2 * kDiamond, 2 * kDiamond});
         Hold(scale, at, true);

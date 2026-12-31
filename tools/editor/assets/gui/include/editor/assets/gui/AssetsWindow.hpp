@@ -73,8 +73,8 @@ public:
     [[nodiscard]] std::optional<Use> TakeUse() { return std::exchange(use_, std::nullopt); }
 
     // By its id, or by the path of its file; one that is not registered is offered to be. False, and nothing is done, for
-    // what is no asset.
-    bool GoTo(std::string_view idOrPath);
+    // what is no asset. member: of a file of what sounds at clips; to the clip it is about.
+    bool GoTo(std::string_view idOrPath, std::string_view member = {});
     // The one that is looked at, for GoTo; empty: none.
     [[nodiscard]] const std::string& Place() const noexcept { return shown_; }
 

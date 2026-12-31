@@ -768,6 +768,11 @@ TEST_CASE("[assets] what the game would stop at stays a draft, all three files o
     CHECK(WordsOf(assets::CheckSounding(*axe.project, content, *axe.files, {{kAxe + "events.json", R"({"version": 1})"}, {kAxe + "sounds.json", "{"}}, lengths)) ==
           Said{"sounding.unread", "sounding.unread"});
 
+    // As when the save stopped after the first of them: what is written already is no other's.
+    axe.content.example.Write(kAxe + "sounds.json", Need(all.Read(*axe.files)).sounds.value());
+    CHECK(assets::Soundings(axe.project, axe.content.Mine()).WhereKept() == KeptIn::Draft);
+    fs::remove(axe.content.example.root / (kAxe + "sounds.json"));
+
     // Of a file that others have changed since, all three are put aside; one that cannot be read stays where it is.
     const Workspace mine = axe.content.Mine();
     axe.content.example.Write(kAxe + "axe_held.json", std::string(kAxeHeld) + "\n");

@@ -184,4 +184,16 @@ std::vector<Moment> MomentsOf(const AssetKind& kind, const SoundingTexts& texts,
     return moments;
 }
 
+std::string ClipAt(const SoundingTexts& texts, const std::string_view member) {
+    const auto file = Json::Parse(texts.markers.value_or("{}"));
+    const auto clips = file ? ListIn(ObjectIn(file->Root()), "clips") : std::nullopt;
+    if (!clips) return {};
+    std::size_t index = 0;
+    for (const Json::Value value : *clips) {
+        const auto entry = ObjectIn(value);
+        if (member.starts_with(detail::JoinPlace("clips", index++))) return entry ? detail::StringOr(*entry, "model_asset_id") : std::string();
+    }
+    return {};
+}
+
 } // namespace editor::assets

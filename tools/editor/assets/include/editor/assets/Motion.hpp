@@ -82,5 +82,7 @@ struct Moment final {
 // members that name it. A file that is not as it should be has none.
 [[nodiscard]] std::vector<Moment> MomentsOf(const AssetKind& kind, const SoundingTexts& texts, std::string_view model, std::string_view clip,
                                             const std::vector<std::string>& named);
+// The file of the clip that a member of the markers' file is in; empty: of none.
+[[nodiscard]] std::string ClipAt(const SoundingTexts& texts, std::string_view member);
 
 } // namespace editor::assets

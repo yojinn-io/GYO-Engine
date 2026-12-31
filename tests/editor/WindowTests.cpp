@@ -6581,7 +6581,7 @@ TEST_CASE("a sound is put where the time is, moved, made louder, put on the shot
     on.user.Settle();
     const double louder = strips()[0].moment.sound->gain;
     CHECK(louder > 1);
-    on.user.MoveOver({"timeline", "strip0", "sound"});
+    on.user.MoveOver({"timeline", strips()[0].Id(), "sound"});
     on.user.Press(MouseButton::Left);
     for (int time = 0; time < 5; ++time) on.user.MoveBy(10);
     const double moved = strips()[0].moment.seconds;
@@ -6608,7 +6608,7 @@ TEST_CASE("a sound is put where the time is, moved, made louder, put on the shot
     // The shot's: it has no place on the clip to be moved to.
     on.Go("example.clip.bow.fire");
     REQUIRE(strips().size() == 1);
-    on.user.MoveOver({"timeline", "strip0", "sound"});
+    on.user.MoveOver({"timeline", "fire", "sound"});
     on.user.Click();
     on.user.Settle();
     REQUIRE(on.Assets().Time().Chosen() != nullptr);
@@ -6616,7 +6616,7 @@ TEST_CASE("a sound is put where the time is, moved, made louder, put on the shot
     on.user.Settle();
     CHECK_FALSE(strips()[0].moment.sound);
     CHECK(Says("「撃った時」に音を付ける"));
-    on.Press({"timeline", "strip0", "###sound"});
+    on.Press({"timeline", "fire", "###sound"});
     choose("###example.audio.click");
     REQUIRE(strips()[0].moment.sound);
     CHECK(strips()[0].moment.event == "fire");
@@ -6630,10 +6630,10 @@ TEST_CASE("a sound is put where the time is, moved, made louder, put on the shot
     on.user.Settle();
     // Its marker takes its sound along, and is gone alone once the sound is.
     const auto load = [&] { return std::ranges::find(strips(), "load", [](const auto& strip) { return strip.moment.event; }); };
-    const auto pull = [&](const char* const which) {
-        on.user.MoveOver({"timeline", "strip" + std::to_string(load() - strips().begin()), which});
+    const auto pull = [&](const char* const which, const float by = -10) {
+        on.user.MoveOver({"timeline", load()->Id(), which});
         on.user.Press(MouseButton::Left);
-        for (int time = 0; time < 5; ++time) on.user.MoveBy(-10);
+        for (int time = 0; time < 5; ++time) on.user.MoveBy(by);
         on.user.Release(MouseButton::Left);
         on.user.Settle();
     };
@@ -6644,13 +6644,26 @@ TEST_CASE("a sound is put where the time is, moved, made louder, put on the shot
     pull("sound");
     CHECK(load()->moment.seconds == earlier);
     CHECK(load()->moment.sound->sync > 0);
+    pull("marker", -200); // past the other sound, and still held
+    CHECK(load()->moment.seconds == 0);
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(load()->moment.seconds == earlier);
     for (const std::size_t left : {3U, 2U}) {
-        on.user.MoveOver({"timeline", "strip" + std::to_string(load() - strips().begin()), "marker"});
+        on.user.MoveOver({"timeline", load()->Id(), "marker"});
         on.user.Click();
         on.user.Tap(KeyCode::Delete);
         on.user.Settle();
         CHECK(strips().size() == left);
     }
+    // One is put before the one that is chosen, which stays so.
+    on.user.MoveOver({"timeline", strips()[1].Id(), "marker"});
+    on.user.Click();
+    on.user.Tap(KeyCode::M);
+    choose("###load");
+    CHECK(strips().size() == 3);
+    REQUIRE(on.Assets().Time().Chosen() != nullptr);
+    CHECK(on.Assets().Time().Chosen()->moment.event == "of_the_file");
 }
 
 TEST_CASE("when the process is to end, what sounds at a clip and is not saved is kept as drafts, and is there the next time") {
@@ -6747,7 +6760,7 @@ TEST_CASE("the next sound goes where the time is, and one that is tried ends als
 TEST_CASE("with a button of the mouse held down the clip's keys do nothing") {
     const auto root = MakeTownWithClips("window-sounding-held");
     OnAsset on(root, "example.clip.bow.load", true);
-    on.user.MoveOver({"timeline", "strip0", "sound"});
+    on.user.MoveOver({"timeline", on.Assets().Time().Strips()[0].Id(), "sound"});
     on.user.Press(MouseButton::Right); // S flies back
     on.user.Tap(KeyCode::S);
     on.user.Settle();
@@ -6771,7 +6784,7 @@ TEST_CASE("a sound that is pulled is let go of when the game is read again or sa
     OnAsset on(root, "example.clip.bow.load", true);
     const auto& strips = on.Assets().Time().Strips();
     const auto pull = [&] {
-        on.user.MoveOver({"timeline", "strip0", "marker"});
+        on.user.MoveOver({"timeline", strips[0].Id(), "marker"});
         on.user.Press(MouseButton::Left);
         for (int time = 0; time < 3; ++time) on.user.MoveBy(-10);
         return strips[0].moment.seconds;
@@ -6808,7 +6821,7 @@ TEST_CASE("a marker that two clips have has one sound, which is said, and taking
     const auto& strips = on.Assets().Time().Strips();
     REQUIRE(strips.size() == 2);
     CHECK(strips[1].moment.sound.has_value());
-    on.user.MoveOver({"timeline", "strip1", "marker"});
+    on.user.MoveOver({"timeline", strips[1].Id(), "marker"});
     on.user.Click();
     on.user.Settle();
     CHECK(Says(shared));
@@ -6818,7 +6831,7 @@ TEST_CASE("a marker that two clips have has one sound, which is said, and taking
     on.Go("example.clip.bow.load");
     CHECK(strips[0].moment.event == "load");
     CHECK(strips[0].moment.sound.has_value());
-    on.user.MoveOver({"timeline", "strip0", "marker"});
+    on.user.MoveOver({"timeline", strips[0].Id(), "marker"});
     on.user.Click();
     on.user.Settle();
     CHECK_FALSE(Says(shared));
@@ -6833,8 +6846,14 @@ TEST_CASE("what is wrong with what sounds at a clip is a problem from the start,
     const auto one = std::ranges::find(on.Assets().Wrong(), kHeldFolder + "/events.json", &Problem::path);
     REQUIRE(one != on.Assets().Wrong().end());
     CHECK(std::get<Phrase>(one->message).word == "sounding.beyond");
-    on.Go(one->path);
-    CHECK(on.Assets().Place().starts_with("example.clip.bow."));
+    REQUIRE(on.Assets().GoTo(one->path, one->member));
+    CHECK(on.Assets().Place() == "example.clip.bow.load");
+    REQUIRE(on.Assets().Time().Chosen() != nullptr);
+    CHECK(on.Assets().Time().Chosen()->moment.event == "of_the_file");
+    for (const auto& [member, clip] : {std::pair{"clips[0]", "load"}, std::pair{"events.load.gain", "load"}, std::pair{"events.fire.gain", "fire"}}) {
+        REQUIRE(on.Assets().GoTo(one->path, member));
+        CHECK(on.Assets().Place() == std::string("example.clip.bow.") + clip);
+    }
 }
 
 TEST_CASE("a game with kinds of data and none of assets keeps the choice between its maps and its data") {

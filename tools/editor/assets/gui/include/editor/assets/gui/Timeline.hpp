@@ -20,6 +20,9 @@
 namespace editor::assets::gui {
 
 struct Strip final {
+    // What is held while it is pulled past others: not which of them it is.
+    [[nodiscard]] const char* Id() const { return (moment.place.empty() ? moment.event : moment.place).c_str(); }
+
     Moment moment;
     std::string name{};               // of the sound; empty: none is there
     GYO::Engine::Audio::Clip sound{}; // null: there is none, or it cannot be read
