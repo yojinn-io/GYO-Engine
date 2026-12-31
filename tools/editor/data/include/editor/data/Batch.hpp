@@ -19,7 +19,7 @@
 
 namespace editor::data {
 
-// A changed file on its way to the game: a record or a scene. No text: it is to go.
+// A changed file on its way to the game: a record, a scene, or one a clip sounds by. No text: it is to go.
 struct Part final {
     std::string path;
     std::optional<std::string> text;

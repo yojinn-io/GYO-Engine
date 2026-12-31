@@ -65,7 +65,8 @@ void Documents::Derive() {
 
 void Documents::TakeUp(SaveRequest draft) {
     const std::string path = draft.contentPath;
-    if (disk_.IsScene(path)) return;
+    // Another workspace's: they are no records, so nothing here says whether they are wanted.
+    if (disk_.IsScene(path) || project_->description.IsAssetFile(path)) return;
     const RecordKind* const index = IndexOf(path);
     auto content = FileContent::Read(draft.document.text, path);
     const auto there = VersionOfFile(project_->PathOf(path));

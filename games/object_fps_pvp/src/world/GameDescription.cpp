@@ -346,8 +346,8 @@ void WriteAsset(Json::Writer& writer, const AssetKind& kind) {
     if (kind.markers) {
         writer.Key("markers");
         writer.BeginObject();
-        WritePlace(writer, *kind.markers);
-        WriteEvents(writer, kind.events);
+        WritePlace(writer, kind.markers->place);
+        WriteEvents(writer, kind.markers->events);
         writer.EndObject();
     }
     if (kind.sounds) {

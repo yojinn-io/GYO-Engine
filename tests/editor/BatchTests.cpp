@@ -425,7 +425,10 @@ TEST_CASE("the files a clip sounds by go into the game together or stay together
     for (const Part& wrong : {from(naming("2.0", "example.sounds.nailer"), silent), from(naming("1.0", "example.sounds.smith"), silent), from(named, std::nullopt)}) {
         CHECK(Held(given.Of({wrong, events, sounds})) == Said{events.path + " save.draft_waits " + held, why, sounds.path + " save.draft_waits " + held});
     }
-    CHECK(Held(given.Of({from(named, silent), events})) == Said{events.path + " save.draft_waits " + held, why});
+    CHECK(Held(given.Of({from(named, silent), events})) == Said{events.path + " save.draft_waits " + held, held + " save.draft_waits " + sounds.path});
+    // New ones that nothing names, as when the draft that names them cannot be read.
+    CHECK(Held(given.Of({events, sounds})) == Said{events.path + " save.draft_waits " + held, sounds.path + " save.draft_waits " + held});
+    CHECK(Held(given.Of({from(silent, silent), events})) == Said{events.path + " save.draft_waits " + held, held + " save.draft_waits " + events.path});
     CHECK(Held(given.Of({from(silent, named)})).empty()); // silent again
 }
 

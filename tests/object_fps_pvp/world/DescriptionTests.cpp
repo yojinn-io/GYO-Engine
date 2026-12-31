@@ -668,14 +668,19 @@ TEST_CASE("world: description: every shipped model, clip and sound is of one kin
     const auto catalog = Json::Parse(ContentFolder::ReadText(Content() / "asset_catalog.json"));
     REQUIRE(catalog.has_value());
     const auto kinds = Objects(The(Object(The(Object(Description().Root()), "assets")), "kinds"));
+    const auto assets = Objects(The(Object(catalog.value().Root()), "assets"));
     // A set has one name in the path and the id.
-    const auto isAt = [](const Json::ObjectView& place, const Json::ObjectView& asset) {
-        std::string way = std::regex_replace(Text(place, "path") + " " + Text(place, "id"), std::regex("\\."), "\\.");
+    const auto isAs = [](std::string way, const std::string& text) {
+        way = std::regex_replace(way, std::regex("\\."), "\\.");
         way = std::regex_replace(way, std::regex("\\{file\\}"), "[^/ ]+");
         way = std::regex_replace(way, std::regex("\\{name\\}"), "[a-z0-9_.]+");
         way = std::regex_replace(way, std::regex("\\{owner\\}"), "([a-z0-9_]+)", std::regex_constants::format_first_only);
         way = std::regex_replace(way, std::regex("\\{owner\\}"), "\\1");
-        return std::regex_match(Text(asset, "path") + " " + Text(asset, "id"), std::regex(way));
+        return std::regex_match(text, std::regex(way));
+    };
+    const auto isIn = [&](const Json::ObjectView& place, const Json::ObjectView& asset) { return isAs(Text(place, "path"), Text(asset, "path")); };
+    const auto isAt = [&](const Json::ObjectView& place, const Json::ObjectView& asset) {
+        return isAs(Text(place, "path") + " " + Text(place, "id"), Text(asset, "path") + " " + Text(asset, "id"));
     };
     const auto events = [](const Json::ObjectView& of) {
         std::set<std::string> names;
@@ -683,16 +688,33 @@ TEST_CASE("world: description: every shipped model, clip and sound is of one kin
         return names;
     };
     int sounding = 0;
-    for (const Json::ObjectView& asset : Objects(The(Object(catalog.value().Root()), "assets"))) {
+    int named = 0;
+    for (const Json::ObjectView& asset : assets) {
         const std::string type = Text(asset, "type");
         int of = 0;
         for (const Json::ObjectView& kind : kinds) {
             const std::string holds = Text(kind, "holds");
             const bool isClips = asset.Find("settings").has_value(); // read without its meshes
             if (isAt(kind, asset) && type == (holds == "sound" ? "sound" : "model") && isClips == (holds == "clips")) ++of;
+            for (const char* const with : {"pictures", "markers", "sounds"}) {
+                if (!kind.Find(with)) continue;
+                const Json::ObjectView place = Object(The(kind, with));
+                CHECK_MESSAGE(isIn(place, asset) == isAt(place, asset), "[pvp-description-assets] " << with << ": " << Text(asset, "id"));
+            }
             if (!kind.Find("sounds")) continue;
             const Json::ObjectView markers = Object(The(kind, "markers"));
             const Json::ObjectView sounds = Object(The(kind, "sounds"));
+            const Json::ObjectView from = Object(The(sounds, "from"));
+            if (isIn(from, asset)) {
+                const auto definition = Json::Parse(ContentFolder::ReadText(Content() / Text(asset, "path")));
+                for (const auto& [member, place] : {std::pair{"markers", markers}, std::pair{"sounds", sounds}}) {
+                    const auto id = Object(definition.value().Root()).Find(Text(from, member));
+                    if (!id) continue;
+                    ++named;
+                    CHECK_MESSAGE(std::ranges::any_of(assets, [&](const Json::ObjectView& one) { return isAt(place, one) && Text(one, "id") == id->AsString().value(); }),
+                                  "[pvp-description-assets] " << Text(asset, "id") << " names other " << member);
+                }
+            }
             if (!isAt(sounds, asset)) continue;
             ++sounding;
             std::set<std::string> known = events(markers);
@@ -708,6 +730,7 @@ TEST_CASE("world: description: every shipped model, clip and sound is of one kin
         if (type == "model" || type == "sound") CHECK_MESSAGE(of == 1, "[pvp-description-assets] " << Text(asset, "id") << " is of " << of << " kinds");
     }
     CHECK(sounding == 2);
+    CHECK(named == 4);
 }
 
 TEST_CASE("world: description: where it says the content, the maps and the player's size are is where the game reads them") {

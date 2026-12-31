@@ -26,6 +26,11 @@ struct AssetEvent final {
 };
 
 struct AssetKind final {
+    // Where the clips' moments are, and which there are.
+    struct Markers final {
+        AssetPlace place;
+        std::vector<AssetEvent> events;
+    };
     struct Sounds final {
         AssetPlace place;
         std::vector<std::string> groups;
@@ -46,9 +51,7 @@ struct AssetKind final {
     std::optional<AssetPlace> pictures{};
     // The kinds its clips are played on, all at once.
     std::vector<std::string> moves{};
-    // Where the clips' moments are, and which there are.
-    std::optional<AssetPlace> markers{};
-    std::vector<AssetEvent> events{};
+    std::optional<Markers> markers{};
     std::optional<Sounds> sounds{};
 };
 

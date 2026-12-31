@@ -112,9 +112,10 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `markers` | 選填，`clips` 用：片段的記號（`gyo.anim_events`），一套一個檔。`path`、`id`、`events` |
 | `sounds` | 選填，要先有 `markers`：哪一刻放哪個聲音（`gyo.event_sounds`），一套一個檔。`path`、`id`；`groups` 是音量的組；`events` 是不在片段上的時刻，例：開槍；`from` 見下 |
 
-- 樣板裡：`{owner}` 是那一套的名字，在路徑裡第一次出現時是一整個資料夾名，之後都要相同；`{file}` 是檔名，在路徑的最後；`{name}` 是代號裡分辨同一種的那一段。有 `owner` 的，每個路徑都要有 `{owner}`；沒有的都不能有。
+- 樣板裡：`{owner}` 是那一套的名字，在路徑裡第一次出現時是一整個資料夾名，之後都要相同；`{file}` 是檔名，在路徑的最後；`{name}` 是代號裡分辨同一種的那一段。有 `owner` 的，每個路徑都要有 `{owner}`；沒有的，路徑和代號都不能有。一套一個檔的（`markers`、`sounds`），代號只能用 `{owner}`。
 - 一個現有的檔，路徑與代號都合樣板才算那一種。`{file}` 與 `{name}` 各自比，不必對應。
-- `events` 的一筆：`event`（檔裡寫的字）、`label`、選填的 `help`，和選填的 `once`（一個片段裡最多一次）。
+- `moves`、`markers`、`sounds` 只有 `clips` 能寫。
+- `events` 的一筆：`event`（檔裡寫的字，不能重複）、`label`、選填的 `help`，和選填的 `once`（一個片段裡最多一次）。
 - `from`：遊戲從哪個檔找到記號與配的聲音。`path` 是那個檔，`markers`、`sounds` 是它的哪兩個成員寫著代號。三個檔要一起寫進遊戲（`data-contract` 第 4 節）。
 - 記號與配的聲音登記成 `text`。
 
@@ -132,7 +133,7 @@ gyo_<product>-inspect check <問的檔> <答的檔>
 |---|---|
 | `checked` | `replace` 裡真的讀到底、檢查過的 `path`。前面的檔壞了、輪不到的不在裡面 |
 | `unread` | 選填：因為別的檔壞了，沒有查完的檔或物件（`data-contract` 第 4 節） |
-| `unlisted` | 選填：`replace` 裡種類認得、但沒有任何總清單或地圖提到的 `path`。沒有查，也不在 `checked` 裡 |
+| `unlisted` | 選填：`replace` 裡種類認得、但沒有任何總清單或地圖提到的 `path`，和遊戲在這裡從來不讀的素材的檔。沒有查，也不在 `checked` 裡 |
 | `problems[].path` | 選填：哪個檔。場景的錯一定寫；其他檔的錯，認得出是哪個檔才寫，只認得出資料夾時寫資料夾。沒有時工具直接顯示 `detail` |
 | `problems[].object` | 選填：場景裡那個東西的編號 |
 | `problems[].member` | 選填：哪一欄。`group` 裡面用 `.`，例 `respawn.seconds`。可以是說明檔沒有的名字：遊戲說「不收這個成員」時，指的就是它 |

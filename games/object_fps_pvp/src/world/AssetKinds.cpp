@@ -48,9 +48,10 @@ const std::vector<AssetKind>& AssetKinds() {
         all.push_back({.name = "viewmodel_clip", .label = {"手元の武器の動き", "First-person animation"}, .holds = "clips", .owner = weapon,
                        .place = {"weapons/{owner}/viewmodel/animations/{file}", "object_fps_pvp.model.animation.{owner}.viewmodel.{name}"}, .canAdd = false,
                        .moves = {"viewmodel", "arms_model"},
-                       .markers = AssetPlace{"weapons/{owner}/viewmodel/viewmodel.anim_events.json", "object_fps_pvp.anim_events.{owner}.viewmodel"},
-                       .events = {{.event = "magazine_in", .label = {"弾倉が入る", "Magazine goes in"},
-                                   .help = data::Words{"リロードの音を、この時刻に合わせます", "The reload's sound is timed to it"}, .once = true}},
+                       .markers = AssetKind::Markers{
+                           .place = {"weapons/{owner}/viewmodel/viewmodel.anim_events.json", "object_fps_pvp.anim_events.{owner}.viewmodel"},
+                           .events = {{.event = "magazine_in", .label = {"弾倉が入る", "Magazine goes in"},
+                                       .help = data::Words{"リロードの音を、この時刻に合わせます", "The reload's sound is timed to it"}, .once = true}}},
                        .sounds = AssetKind::Sounds{
                            .place = {"weapons/{owner}/viewmodel/viewmodel.event_sounds.json", "object_fps_pvp.event_sounds.{owner}.viewmodel"},
                            .groups = {"effects"},
@@ -68,7 +69,7 @@ const std::vector<AssetKind>& AssetKinds() {
 bool IsAssetFile(const std::string_view path) {
     return std::ranges::any_of(AssetKinds(), [&](const AssetKind& kind) {
         return IsWrittenAs(kind.place.path, path) || (kind.pictures && IsWrittenAs(kind.pictures->path, path)) ||
-               (kind.markers && IsWrittenAs(kind.markers->path, path)) ||
+               (kind.markers && IsWrittenAs(kind.markers->place.path, path)) ||
                (kind.sounds && (IsWrittenAs(kind.sounds->place.path, path) || IsWrittenAs(kind.sounds->from, path)));
     });
 }

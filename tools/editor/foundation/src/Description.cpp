@@ -410,6 +410,9 @@ private:
             if (!pictures) return Base::Err(pictures.error());
             if (auto read = Place(*pictures, Join(where, "pictures"), hasOwner, true, kind.pictures.emplace()); !read) return read;
         }
+        if (kind.holds != AssetHolds::Clips && (object.Find("moves") || object.Find("markers") || object.Find("sounds"))) {
+            return Base::Err(Invalid("only clips move something, and sound", where));
+        }
         if (object.Find("moves")) {
             if (auto read = Strings(object, "moves", where, kind.moves); !read) return read;
         }
@@ -455,6 +458,9 @@ private:
         if (auto read = Text(object, "id", where, place.id); !read) return read;
         const bool isOne = place.id.find(kOwnerPlace) == std::string::npos && place.id.find(kNamePlace) == std::string::npos;
         if (isOne && (hasOwner || hasFile)) return Base::Err(Invalid("every one would be registered as the same", Join(where, "id")));
+        if ((!hasOwner && place.id.find(kOwnerPlace) != std::string::npos) || (!hasFile && place.id.find(kNamePlace) != std::string::npos)) {
+            return Base::Err(Invalid("{owner} is of a kind with an owner, and {name} of a path of many files", Join(where, "id")));
+        }
         return Way(place.path, Join(where, "path"), hasOwner, hasFile);
     }
 

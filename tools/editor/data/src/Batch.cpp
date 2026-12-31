@@ -261,7 +261,7 @@ std::vector<Part> Batch::Writes() const {
 
     std::set<std::string> written;
     for (const Moving& one : moving_) {
-        const bool isNew = SoundingId(one.part.path) ? !catalogs_ || !IsRegistered(*catalogs_, one.part.path)
+        const bool isNew = SoundingId(one.part.path) ? !IsRegistered(*catalogs_, one.part.path)
                                                      : ListedIn(now_, one.part.path) == nullptr && ListedIn(with_, one.part.path) != nullptr;
         if (!one.part.text || !isNew) continue;
         write(one.part.path, *one.part.text);
@@ -432,26 +432,40 @@ std::optional<std::string> Batch::SoundingId(const std::string& path) const {
 }
 
 void Batch::CheckSounding(Reasons& reasons) const {
+    const auto hold = [&](const std::string& path, Phrase why) { reasons.try_emplace(path, HeldPart{path, std::move(why), {}}); };
+    const auto waitsFor = [](const std::string& path) { return Phrase{"save.draft_waits", {{"file", path}}}; };
+    const auto isNew = [&](const std::string& path) { return catalogs_ && !IsRegistered(*catalogs_, path); };
     for (const Moving& one : moving_) {
-        const auto files = one.content ? now_.Kinds().SoundingWith(one.part.path) : std::nullopt;
-        if (!files || one.part.path != files->from) continue;
-        const auto before = one.part.there ? FileContent::Read(*one.part.there, one.part.path) : Result<std::shared_ptr<const FileContent>>(one.content);
-        const auto isThere = [&](const std::string& path) { return Moves(path) || (catalogs_ && IsRegistered(*catalogs_, path)); };
-        // What a file says but for the two; a member of them may only name the set's own file, and one that is there.
-        const auto others = [&](const FileContent& file, const bool isNew) -> std::optional<std::map<std::string, std::string>> {
+        const std::string& path = one.part.path;
+        const auto files = one.content ? now_.Kinds().SoundingWith(path) : std::nullopt;
+        if (!files) continue;
+        const std::string* const markers = &files->kind->markersMember;
+        const std::string* const sounds = &files->kind->soundsMember;
+        if (path != files->from) {
+            // A new one that nothing names is in the game and not heard.
+            const auto from = std::ranges::find_if(moving_, [&](const Moving& moving) { return moving.part.path == files->from; });
+            const bool isNamed = from != moving_.end() && from->content && from->content->Data().Find(path == files->markers.path ? *markers : *sounds);
+            if (isNew(path) && !isNamed) hold(path, waitsFor(files->from));
+            continue;
+        }
+        // Nobody checks this one: the two members alone may be another, each naming the set's own file, and one that is there.
+        const auto others = [&](const FileContent& file) {
             std::map<std::string, std::string> members;
             for (const auto member : file.Data()) {
-                const AssetPlace* const named = member.key == files->kind->markersMember ? &files->markers
-                                                : member.key == files->kind->soundsMember ? &files->sounds
-                                                                                          : nullptr;
-                if (named == nullptr) members.emplace(member.key, detail::TextOf(member.value));
-                else if (const auto id = member.value.AsString(); isNew && (!id || *id != named->id || !isThere(named->path))) return std::nullopt;
+                if (member.key != *markers && member.key != *sounds) members.emplace(member.key, detail::TextOf(member.value));
             }
             return members;
         };
-        const auto now = others(*one.content, true);
-        if (one.part.there && before && now && others(**before, false) == now) continue;
-        reasons.try_emplace(one.part.path, HeldPart{one.part.path, {"save.draft_more_than_sounds", {}}, {}});
+        const auto before = FileContent::Read(one.part.there.value_or(""), path);
+        bool isRight = before && others(**before) == others(*one.content);
+        for (const auto& [member, place] : {std::pair{markers, &files->markers}, std::pair{sounds, &files->sounds}}) {
+            const auto named = one.content->Data().Find(*member);
+            if (!named) continue;
+            const auto id = named->AsString();
+            isRight = isRight && id && *id == place->id;
+            if (isRight && isNew(place->path) && !Moves(place->path)) hold(path, waitsFor(place->path));
+        }
+        if (!isRight) hold(path, {"save.draft_more_than_sounds", {}});
     }
 }
 
