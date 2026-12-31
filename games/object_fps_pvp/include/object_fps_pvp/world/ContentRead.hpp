@@ -38,6 +38,8 @@ struct ContentRead final {
     // whatever the others are.
     std::vector<ContentProblem> problems;
     std::vector<ContentUnread> unread;
+    // What the game plays all the same, but not as its author will have meant it (CheckGameContent, once there is content).
+    std::vector<ContentProblem> warnings;
     // Each replaced file is in one of these, or in unread: read to its end, whether or not it is right;
     std::vector<std::string> checked;
     // one that no list and no map names;

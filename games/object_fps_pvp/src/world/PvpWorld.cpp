@@ -32,6 +32,7 @@
 #include "world/DespawnHeld.hpp"
 #include "world/Hurting.hpp"
 #include "world/ItemStates.hpp"
+#include "world/RouteCheck.hpp"
 #include "world/Wielding.hpp"
 
 #include "object_fps_pvp/match/AdmissionToken.hpp"
@@ -2837,7 +2838,9 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
 } // namespace
 
 ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced) {
-    return ReadContent(ContentReading(root, replaced), kinds, true);
+    ContentRead read = ReadContent(ContentReading(root, replaced), kinds, true);
+    if (read.content) read.warnings = RouteWarnings(ContentReading(root, replaced), *read.content);
+    return read;
 }
 
 std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error, const std::vector<SceneKind>& kinds) {

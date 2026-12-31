@@ -163,6 +163,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/PortalRooms.cpp
     src/world/PortalScene.cpp
     src/world/RoundEnd.cpp
+    src/world/RouteCheck.cpp
     src/world/RoundReport.cpp
     src/world/PvpWorld.cpp
     src/world/Scene.cpp
