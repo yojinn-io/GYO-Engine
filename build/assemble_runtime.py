@@ -176,13 +176,15 @@ def content_files(product, assets, table, cache, entries=None, private=None):
     catalogs = read_catalogs(content, lambda name: document(regular(assets, name)))
     sources = {entry["path"]: regular(assets, entry["path"])
                for catalog in catalogs.values() for entry in catalog["assets"]}
-    if any(name.casefold() == PRIVATE_JSON for name in (*catalogs, *sources)):
+    if any(name.casefold() == PRIVATE_JSON for path in (*catalogs, *sources) for name, _ in names_taken(path)):
         raise ValueError(f"Product {product}: {PRIVATE_JSON} is the assembly's to write")
     digests = Digests()
     own, code = {}, None
     if private is not None:
         own = private_content(private, catalogs)
         added = [entry for listed in own.values() for entry in listed]
+        if not added:
+            raise ValueError(f"Private content {private} lists no animation")
         check_private_paths([CONTENT_JSON, PRIVATE_JSON, *catalogs, *sources], [entry["path"] for entry in added])
         catalogs = {name: {**catalog, "assets": catalog["assets"] + own.get(name, [])} for name, catalog in catalogs.items()}
         # Again, together: an id is one asset's in both.
@@ -218,23 +220,33 @@ def replace_file(target, data):
         temporary.unlink(missing_ok=True)
 
 
-def deploy(destination, files):
-    """Each file whose bytes differ is replaced whole, in order; files no longer listed are removed last."""
-    destination.mkdir(parents=True, exist_ok=True)
-    for path in destination.rglob("*"):
-        if path.is_symlink():
-            raise ValueError(f"Refusing to follow staged symbolic link: {path}")
-    for name, value in files:
-        data = value if isinstance(value, bytes) else value.read_bytes()
-        target = destination / name
-        if not target.is_file() or target.read_bytes() != data:
-            replace_file(target, data)
-    wanted = {name for name, _ in files}
+def remove_unlisted(destination, wanted):
     for path in sorted(destination.rglob("*"), key=lambda p: len(p.parts), reverse=True):
         if path.is_file() and path.relative_to(destination).as_posix() not in wanted:
             path.unlink()
         elif path.is_dir() and not any(path.iterdir()):
             path.rmdir()
+
+
+def deploy(destination, files):
+    """Each file whose bytes differ is replaced whole, in order; files no longer listed are removed last. First, when a
+    name that is there differs from a listed one only in case: where the two are one file, what is written under the
+    listed name keeps the old one, and would be removed as unlisted."""
+    destination.mkdir(parents=True, exist_ok=True)
+    for path in destination.rglob("*"):
+        if path.is_symlink():
+            raise ValueError(f"Refusing to follow staged symbolic link: {path}")
+    wanted = {name for name, _ in files}
+    spelled = {name.casefold(): name for path in wanted for name, _ in names_taken(path)}
+    there = [path.relative_to(destination).as_posix() for path in destination.rglob("*")]
+    if any(spelled.get(name.casefold(), name) != name for name in there):
+        remove_unlisted(destination, wanted)
+    for name, value in files:
+        data = value if isinstance(value, bytes) else value.read_bytes()
+        target = destination / name
+        if not target.is_file() or target.read_bytes() != data:
+            replace_file(target, data)
+    remove_unlisted(destination, wanted)
 
 
 def assemble(product, stage, assets=None, executable=None, processors=None, cache=None, entries=None,
@@ -255,7 +267,7 @@ def assemble(product, stage, assets=None, executable=None, processors=None, cach
                 cache = Path(scope.enter_context(TemporaryDirectory(prefix="gyo-content-cache-")))
             # Validate and process the complete source set before touching an earlier successful stage.
             files = content_files(product, assets.resolve(strict=True), table, cache.resolve(), entries,
-                                  private and private.resolve(strict=True))
+                                  None if private is None else private.resolve(strict=True))
         if executable is not None:
             executable = executable.resolve(strict=True)
             (stage / "bin").mkdir(parents=True, exist_ok=True)

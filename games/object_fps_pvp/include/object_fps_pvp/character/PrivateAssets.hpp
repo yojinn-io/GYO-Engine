@@ -6,8 +6,6 @@
 
 #include "object_fps_pvp/data/Refusal.hpp"
 
-#include "engine/base/Result.hpp"
-
 #include <optional>
 #include <string>
 
@@ -18,9 +16,9 @@ struct PrivateAssets final {
     std::string code;
 };
 
-// Of the content under root (the game's asset directory). nullopt: it has none. An error: its private_assets.json does not
-// read.
-[[nodiscard]] GYO::Engine::Base::Result<std::optional<PrivateAssets>, data::FileRefusal> ReadPrivateAssets(const std::string& root);
+// Of the content under root (the game's asset directory) into assets; nullopt there: it has none. False with refusal: its
+// private_assets.json does not read.
+[[nodiscard]] bool ReadPrivateAssets(const std::string& root, std::optional<PrivateAssets>& assets, data::FileRefusal& refusal);
 
 // For a log: "private animations 3f9a1c27", "no private animations".
 [[nodiscard]] std::string Describe(const std::optional<PrivateAssets>& assets);

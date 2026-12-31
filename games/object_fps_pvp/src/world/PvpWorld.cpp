@@ -2700,13 +2700,11 @@ bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameCon
 // The characters, and what the arenas and the weapons owe them. False: the reading stopped.
 bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& list, GameContent& content, sim::LineTexts& lines) {
     const std::string& root = reading.Root();
-    auto privateAssets = character::ReadPrivateAssets(root);
-    if (!privateAssets) {
-        reading.Refuse(privateAssets.error().path, std::move(privateAssets.error().what));
+    data::FileRefusal refusal;
+    if (!character::ReadPrivateAssets(root, content.privateAssets, refusal)) {
+        reading.Refuse(refusal.path, std::move(refusal.what));
         return reading.Stop();
     }
-    content.privateAssets = std::move(*privateAssets);
-    data::FileRefusal refusal;
     auto characters = character::LoadCharacters(root, content.weapons, refusal);
     if (!characters) {
         reading.Refuse(refusal.path, std::move(refusal.what));

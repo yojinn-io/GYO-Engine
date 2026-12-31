@@ -42,11 +42,12 @@ std::optional<PrivateAssets> Read(const std::string& path) {
 
 } // namespace
 
-Base::Result<std::optional<PrivateAssets>, data::FileRefusal> ReadPrivateAssets(const std::string& root) {
-    data::FileRefusal refusal{.path = std::string(kFile), .what = {}};
+bool ReadPrivateAssets(const std::string& root, std::optional<PrivateAssets>& assets, data::FileRefusal& refusal) {
+    refusal.path = kFile;
     auto read = data::ReadOrRefuse(refusal.what, [&] { return Read(root + "/" + refusal.path); });
-    if (!read) return Base::Err(std::move(refusal));
-    return std::move(*read);
+    if (!read) return false;
+    assets = std::move(*read);
+    return true;
 }
 
 std::string Describe(const std::optional<PrivateAssets>& assets) {
