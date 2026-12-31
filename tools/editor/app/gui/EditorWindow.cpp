@@ -1,12 +1,19 @@
 #include "EditorWindow.hpp"
 
+#include "audio_preview/PreviewPort.hpp"
 #include "editor/data/SaveAll.hpp"
+#include "editor/foundation/Files.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 #include "editor/foundation/gui/Look.hpp"
 
+#include "engine/asset/LoadContext.hpp"
+#include "engine/audio/AudioFormat.hpp"
+#include "engine/audio/WavLoader.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
+#include "engine/base/Log.hpp"
 #include "engine/orchestration/Orchestration.hpp"
+#include "engine/time/MonotonicClock.hpp"
 #include "plugins/imgui_tool_window/DialogWidgets.hpp"
 #include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
@@ -15,11 +22,14 @@
 #include <iterator>
 #include <chrono>
 #include <functional>
+#include <span>
 #include <utility>
 
 namespace editor::app {
 namespace {
 
+namespace Asset = GYO::Engine::Asset;
+namespace Audio = GYO::Engine::Audio;
 namespace Base = GYO::Engine::Base;
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
@@ -46,7 +56,8 @@ const Words& AllWords() {
 
 } // namespace
 
-EditorWindow::EditorWindow(EditorPaths paths) : paths_(std::move(paths)) {
+EditorWindow::EditorWindow(EditorPaths paths, audio_preview::PreviewPlayer preview)
+    : paths_(std::move(paths)), preview_(std::move(preview)) {
     if (auto settings = ReadSettings(paths_.userFolder)) settings_ = std::move(*settings);
     else settingsError_ = settingsUnread_ = Base::Describe(settings.error());
     if (!paths_.game.empty()) OpenGame(paths_.game);
@@ -136,7 +147,31 @@ void EditorWindow::Remember() {
 }
 
 void EditorWindow::Closed() {
-    if (map_) map_->GiveUp();
+    if (map_ && !leavesBackup_) map_->GiveUp();
+}
+
+void EditorWindow::ShutDown() {
+    save_.reset(); // its answer would come to what is written here
+    wantsSave_ = false;
+    // There is no window to say it on any more.
+    const auto isDone = [](const Result<void>& done) {
+        if (!done) Base::Log(Base::LogLevel::Error, "editor", "not kept: " + Base::Describe(done.error()));
+        return done.has_value();
+    };
+    const auto keep = [&](Savable& part) { return isDone(KeepDrafts(part, WorkspaceOf(*GameOfOpen()))); };
+    if (map_) {
+        map_->LookAway(); // what is typed so far is kept as well
+        Savable& part = map_->SaveBegins();
+        // Another's draft may be there, or the content's folder be read only: the backup is in neither's way.
+        if (map_->Document().WhereKept() == KeptIn::Nowhere && !keep(part)) {
+            leavesBackup_ = true; // the one of before as well, should this one not be written
+            static_cast<void>(isDone(map_->BackUpNow()));
+        }
+    }
+    if (data_) {
+        Savable& part = data_->SaveBegins();
+        if (!data_->Document().Unkept().empty()) static_cast<void>(keep(part));
+    }
 }
 
 void EditorWindow::CloseMap() {
@@ -154,7 +189,7 @@ void EditorWindow::CloseMap() {
     std::ranges::move(std::exchange(plays_, {}), std::back_inserter(otherPlays_));
 }
 
-Workspace EditorWindow::WorkspaceOf(const Project& project) const { return {paths_.userFolder, project.description.product, project.folder}; }
+Workspace EditorWindow::WorkspaceOf(const Project& project) const { return {paths_.userFolder, project.description.product, project.folder, project.content}; }
 
 void EditorWindow::ReadData() {
     const std::string place = data_ ? data_->Place() : std::string();
@@ -202,6 +237,23 @@ void EditorWindow::GoTo(const Problem& problem) {
     if (map == project_->maps.end()) return;
     if (map_ && map_->Document().Map().id == map->id) return Show(false);
     leaving_ = Leaving{.to = Leaving::To::Map, .name = map->id, .at = problem};
+}
+
+void EditorWindow::Listen(const data::gui::DataWindow::Sound& sound) {
+    std::string path;
+    for (const Asset::Catalog& catalog : project_->catalogs.value_or(Asset::Content{}).catalogs) {
+        for (const Asset::CatalogEntry& asset : catalog.assets) {
+            if (asset.id.Text() == sound.id) path = asset.path;
+        }
+    }
+    if (path.empty()) return data_->NotHeard(sound.id);
+    const auto file = ReadText(project_->PathOf(path));
+    if (!file) return data_->NotHeard(Base::Describe(file.error()));
+    Asset::LoadContext context(Asset::AssetId(sound.id), path, Audio::WavLoader::kDefaultMaxBytes);
+    auto clip = Audio::WavLoader{}.Load(std::as_bytes(std::span(*file)), Audio::WavSettings{}, context);
+    if (!clip) return data_->NotHeard(path + ": " + Audio::ToString(clip.error().code) + " " + clip.error().detail);
+    preview_.Play(std::move(*clip), std::min(static_cast<float>(sound.gain), Audio::kMaxGain), GYO::Engine::Time::Now());
+    if (preview_.Problem()) data_->NotHeard(*preview_.Problem());
 }
 
 void EditorWindow::KeepSettings() {
@@ -574,6 +626,8 @@ void EditorWindow::Draw(Frame& frame) {
     HearGame(now);
     if (map_) map_->Update(now);
     if (data_) data_->Update(ImGui::GetIO().DeltaTime);
+    if (data_) data_->CanListen(preview_.CanPlay());
+    preview_.Update(GYO::Engine::Time::Now());
     ShareRecords();
     AskGame(now);
     UseKeys();
@@ -895,6 +949,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
             // The button to the list is under it, not on its rows.
             ImGui::BeginChild("page", {0, height - ImGui::GetFrameHeight() - 2 * kSideMargin}, ImGuiChildFlags_AlwaysUseWindowPadding);
             if (const auto use = data_->DrawPage(speech)) GoTo({.path = use->path, .object = use->object, .member = use->member});
+            if (const auto sound = data_->TakeSound()) Listen(*sound);
             ImGui::EndChild();
         } else if (wanted_) {
             ImGui::TextUnformatted(speech("level.loading").c_str());
@@ -937,11 +992,17 @@ void EditorWindow::DrawSideButtons(const gui::Speech& speech) {
 namespace {
 
 K::SystemResult DrawWindow(K::ResMut<EditorState> state, K::ResMut<level::gui::Picture> picture, K::MessageReader<W::FileDialogResult> answers,
+                           K::MessageReader<W::WindowCloseRequested> closes,
                            K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TW::DialogTags> tags, K::ResMut<TW::CloseGuard> guard) {
     EditorWindow& window = *state.Get().window;
     for (const W::FileDialogResult* answer : answers.Read()) window.Answer(*answer);
     EditorWindow::Frame frame{dialogs, tags.Get(), picture.Get(), guard.Get()};
     window.Draw(frame);
+    // Windows gives a program whose console was closed a few seconds: no time for a question.
+    if (std::ranges::any_of(closes.Read(), [](const auto* close) { return close->source == W::CloseSource::Shutdown; })) {
+        window.ShutDown();
+        guard.Get().SetUnsaved(false);
+    }
     return {};
 }
 
@@ -961,6 +1022,7 @@ O::ProductDescription DescribeEditor(const EditorPaths& paths, const bool window
         options.renderBackend = {"sdl_gpu"};
     }
     options.documentBuild = [paths](O::WorldSetup& setup) {
+        audio_preview::PreviewPort* const port = setup.ProductBuffer().Find<audio_preview::PreviewPort>();
         K::Registrar& registrar = setup.Registrar();
         registrar.Resource<EditorState>({.name = "editor.State"});
         K::SystemOptions window;
@@ -972,12 +1034,14 @@ O::ProductDescription DescribeEditor(const EditorPaths& paths, const bool window
         window.mounts.push_back(std::move(mount));
         registrar.AddSystem<&DrawWindow>(std::move(window));
         level::gui::AddPicture(setup);
-        setup.Prepare([paths](K::World& world) -> Base::Result<void, O::OrchestrationError> {
-            world.SetResource(EditorState{std::make_unique<EditorWindow>(paths)});
+        setup.Prepare([paths, port](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+            world.SetResource(EditorState{std::make_unique<EditorWindow>(paths, port != nullptr ? port->Take() : audio_preview::PreviewPlayer(std::nullopt, nullptr))});
             return {};
         });
     };
-    return TW::DescribeToolProduct(options);
+    O::ProductDescription description = TW::DescribeToolProduct(options);
+    description.configure = &audio_preview::OfferPreview;
+    return description;
 }
 
 } // namespace editor::app

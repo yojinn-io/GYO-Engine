@@ -803,6 +803,7 @@ int main(int argc, char** argv) {
             loaded.error = error;
             return loaded;
         }
+        Log(GYO::Engine::Base::LogLevel::Info, "the content has " + object_fps_pvp::character::Describe(game->privateAssets));
         auto presentation = PC::LoadPresentation(root, error);
         if (!presentation) {
             loaded.error = error;

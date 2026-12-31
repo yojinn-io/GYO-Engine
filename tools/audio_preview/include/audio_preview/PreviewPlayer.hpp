@@ -1,22 +1,20 @@
 #pragma once
 
-#include "audio_editor/Conversion.hpp"
-
+#include "engine/audio/Clip.hpp"
 #include "engine/audio/Mixer.hpp"
 #include "engine/time/MonotonicClock.hpp"
 
 #include <optional>
 #include <string>
 
-namespace audio_editor {
+namespace audio_preview {
 
-// The mixer the preview plays on (the editor gives it to sdl_audio): one sound at a time and no schedule delay, so a
+// The mixer the preview plays on (the tool gives it to sdl_audio): one sound at a time and no schedule delay, so a
 // play and a stop take effect in the block that takes them. The queue holds a burst of plays and stops in one frame.
 [[nodiscard]] GYO::Engine::Audio::MixerConfig PreviewMixerConfig() noexcept;
 
-// Plays the clip RenderClip made, as it is: the samples become the audio Module's Clip unchanged and play at gain 1;
-// the preview volume is the mixer's master gain and never reaches the clip. One sound at a time: a new play stops the
-// one before. All members on one thread (the editor's document World).
+// Plays a clip as it is, as loud as asked: the preview volume is the mixer's master gain and never reaches the clip. One
+// sound at a time: a new play stops the one before. All members on one thread (the tool's document World).
 //
 // The mixer is the authority for where a sound is (audio Design Invariant 4): the player keeps no position and decides
 // nothing from one; Position is for display only.
@@ -26,11 +24,13 @@ public:
     // null too: Position is then NotPlaying and the volume changes nothing.
     PreviewPlayer(std::optional<GYO::Engine::Audio::Submitter> submitter, GYO::Engine::Audio::Mixer* mixer) noexcept;
 
-    // Stops what plays, then plays the clip from its start at `at`.
-    void Play(ConvertedClip clip, GYO::Engine::Time::TimePoint at);
+    // Whether there is a mixer to play on.
+    [[nodiscard]] bool CanPlay() const noexcept { return submitter_.has_value(); }
+    // Stops what plays, then plays the clip from its start at `at`, both sides at gain (0 to Audio::kMaxGain; 1: as it is).
+    void Play(GYO::Engine::Audio::Clip clip, float gain, GYO::Engine::Time::TimePoint at);
     // Stops what plays.
     void Stop(GYO::Engine::Time::TimePoint at);
-    // Once per editor frame: sends a Stop a full queue held back (the sound playing is left alone otherwise).
+    // Once per frame of the tool: sends a Stop a full queue held back (the sound playing is left alone otherwise).
     void Update(GYO::Engine::Time::TimePoint at);
     // 0 to 1, applied by the mixer at playback only.
     void SetVolume(float volume);
@@ -54,4 +54,4 @@ private:
     std::optional<std::string> problem_;
 };
 
-} // namespace audio_editor
+} // namespace audio_preview

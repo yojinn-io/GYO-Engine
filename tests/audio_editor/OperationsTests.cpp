@@ -29,7 +29,7 @@ namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
 namespace Shell = GYO::Engine::Shell;
 
-Editor Silent() { return Editor(PreviewPlayer(std::nullopt, nullptr)); }
+Editor Silent() { return Editor(audio_preview::PreviewPlayer(std::nullopt, nullptr)); }
 
 const std::string kSource = Utf8(kReference / "mono_44100_pcm16.wav");
 

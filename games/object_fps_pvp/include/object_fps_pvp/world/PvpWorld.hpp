@@ -76,6 +76,7 @@
 // without input in a step (a player the Client does not control) neither moves nor turns.
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/character/PrivateAssets.hpp"
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/world/ArenaLoad.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
@@ -150,6 +151,8 @@ struct GameContent final {
     std::vector<LootTable> loot;
     // The effects a body can have, in effects/effects.json's order (world/Effects.hpp).
     std::vector<sim::EffectDefinition> effects;
+    // The private animations this build carries (GameRules::privateAssets).
+    std::optional<character::PrivateAssets> privateAssets;
     character::CharacterTable characters;
     // What the monsters think with (brains/brains.json, in its order; world/Brains.hpp).
     std::vector<sim::Brain> brains;

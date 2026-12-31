@@ -5,6 +5,7 @@
 #include "editor/data/SaveAll.hpp"
 
 #include "RecordsExample.hpp"
+#include "SoundsExample.hpp"
 #include "TestSupport.hpp"
 
 #include <algorithm>
@@ -55,7 +56,7 @@ struct DataGame final {
         };
         return session;
     }
-    [[nodiscard]] Workspace Kept() const { return {Utf8(example.root / "user"), "example", Utf8(example.root)}; }
+    [[nodiscard]] Workspace Kept() const { return {Utf8(example.root / "user"), "example", Utf8(example.root), Utf8(example.root / "content")}; }
     [[nodiscard]] std::string Text(const std::string& path) const { return ReadFile(example.root / "content" / path); }
     [[nodiscard]] bool Has(const std::string& path) const { return fs::exists(example.root / "content" / path); }
     [[nodiscard]] bool HasDraft(const std::string& path) const { return Need(Kept().Read(KeptKind::Draft, path)).has_value(); }
@@ -66,11 +67,12 @@ struct DataGame final {
         Savable* const part = &session.documents;
         return session.save->Begin({&part, 1}, ask, {}).has_value();
     }
-    // Every file of the content and what it says.
+    // Every file of the content and what it says; the editor's own beside it are not the game's.
     [[nodiscard]] std::map<std::string, std::string> All() const {
         std::map<std::string, std::string> all;
         for (const auto& one : fs::recursive_directory_iterator(example.root / "content")) {
-            if (one.is_regular_file()) all.emplace(Utf8(one.path()), ReadFile(one.path()));
+            const std::string path = Utf8(one.path().lexically_relative(example.root / "content"));
+            if (one.is_regular_file() && !path.starts_with("_editor/")) all.emplace(path, ReadFile(one.path()));
         }
         return all;
     }
@@ -382,6 +384,50 @@ TEST_CASE("each step of an index has the record it is about as it was then, also
         REQUIRE(open.Remove(Need(open.Find("loot_tables", "inn"))).has_value());
         Save(session);
     }
+}
+
+TEST_CASE("the one file of a kind is changed, taken back, brought again and saved; it is not copied or removed") {
+    const DataGame project("documents-one-file");
+    AddSounds(project.example.root / "editor/description.json", project.example.root / "content");
+    const auto others = [&] {
+        auto all = project.All();
+        std::erase_if(all, [](const auto& one) { return one.first.ends_with(kSounds); });
+        return all;
+    };
+    const auto rest = others();
+    Session session = project.Open();
+    Documents& open = session.documents;
+    const auto holds = [&](const std::string& text) { return Need(open.Find("played", kSounds)).content->Text().find(text) != std::string::npos; };
+    REQUIRE(open.Set(kSounds, "door.volume", "3.5").has_value());
+    REQUIRE(open.Set(kSounds, "door.clip", "\"sample.step\"").has_value());
+    CHECK(open.Unkept() == Said{kSounds});
+    CHECK(open.Undo(kSounds));
+    CHECK(holds("sample.door"));
+    CHECK(open.Undo(kSounds));
+    CHECK(open.Unkept() == Said{});
+    CHECK(open.Redo(kSounds));
+    CHECK(open.Redo(kSounds));
+    CHECK((holds("sample.step") && holds("3.5")));
+    CHECK_FALSE(open.Copy(Need(open.Find("played", kSounds)), "second").has_value());
+    CHECK_FALSE(open.Remove(Need(open.Find("played", kSounds))).has_value());
+
+    const auto saved = Save(session);
+    REQUIRE(saved.size() == 1);
+    CHECK(saved.at(kSounds).state == SaveState::Saved);
+    CHECK(project.Text(kSounds) == PlayedText(R"({"clip": "sample.step", "volume": 3.5, "group": "effects"})"));
+    CHECK_FALSE(project.HasDraft(kSounds));
+    CHECK(others() == rest);
+
+    // A group that need not be there goes and comes, and one that is wrong waits as a draft for the next time.
+    REQUIRE(open.Set(kSounds, "door", "null").has_value());
+    CHECK_FALSE(holds("door"));
+    REQUIRE(open.Undo(kSounds));
+    REQUIRE(open.Set(kSounds, "door.volume", "9").has_value());
+    CHECK(Save(session).at(kSounds).state != SaveState::Saved);
+    CHECK(project.HasDraft(kSounds));
+    CHECK(project.Text(kSounds).find("3.5") != std::string::npos);
+    Session again = project.Open();
+    CHECK(Need(again.documents.Find("played", kSounds)).content->Text().find("\"volume\":9") != std::string::npos);
 }
 
 TEST_CASE("one that is used, or of a kind that takes no new ones, is not removed") {

@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_post_process/src/dof/dof.wesl, mod.rs; bevy_post_process/src/gaussian_blur.wesl; 6a911653f),
+// modified. MIT License: engine/modules/render/licenses/Bevy-LICENSE-MIT.txt.
 #pragma once
 
 // The tests' CPU reference of the depth of field (render-pipeline G declaration 1.3, G1-1 and G1-4): Bevy's depth of

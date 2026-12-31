@@ -56,11 +56,13 @@ add_executable(gyo_object_fps_pvp_logic_tests
     SoundCuesTests.cpp)
 # SoundCuesTests loads the shipped sounds with the Engine's WavLoader.
 target_link_libraries(gyo_object_fps_pvp_logic_tests PRIVATE ${object_fps_pvp_logic} ${object_fps_pvp_world} GYO::Audio doctest::doctest)
-# The game's own content files the parsers are checked against.
+# The game's own content files the parsers are checked against; the sounds and the controls, whose values are their
+# authors' to change, are the tests' own (data/content).
 target_compile_definitions(gyo_object_fps_pvp_logic_tests PRIVATE
     PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
     PVP_HIT_FEEDBACK_PATH="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp/ui/hit_feedback.json"
-    PVP_SOUND_SETTINGS_PATH="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp/audio/sfx.json"
+    PVP_SOUND_SETTINGS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/content/audio/sfx.json"
+    PVP_CONTROLS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/content/controls/controls.json"
     PVP_ADMISSION_VECTORS="${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/services/token/testdata/admission_vectors.txt"
     PVP_ROSTER_VECTOR="${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/services/matches/testdata/roster_line.txt")
 if(MSVC)
@@ -73,18 +75,22 @@ add_test(NAME object_fps_pvp.logic COMMAND gyo_object_fps_pvp_logic_tests)
 set_tests_properties(object_fps_pvp.logic PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The content the game's World and Client tests play (PVP_CONTENT_ROOT): the shipped content with the files of data/content
-# in place of the shipped ones -- the weapons, the items and the loot tables, whose values are their authors' to change,
-# not a test's to know, and the monster of the shipped scene, without the brain that would hunt every test's player. The
+# in place of the shipped ones -- the weapons, the items, the loot tables, the sounds and the controls, whose values are
+# their authors' to change, not a test's to know, and the monster of the shipped scene, without the brain that would hunt every test's player. The
 # lists stay the shipped ones: a new weapon or item is there, as shipped. What is checked of the shipped data itself reads
 # it where it is (PVP_SHIPPED_ROOT). The list of the files is written to a file of its own: the content is laid out again
-# when one goes, too.
+# when one goes, too. The editor's drafts are no content: _editor is left out by the pattern, not from the list after it,
+# which would configure the build again for every draft.
 set(object_fps_pvp_shipped "${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp")
 set(object_fps_pvp_tested "${CMAKE_CURRENT_BINARY_DIR}/content")
-file(GLOB_RECURSE object_fps_pvp_tested_files CONFIGURE_DEPENDS "${object_fps_pvp_shipped}/*" "${CMAKE_CURRENT_SOURCE_DIR}/data/content/*")
+file(GLOB object_fps_pvp_top_files LIST_DIRECTORIES false CONFIGURE_DEPENDS "${object_fps_pvp_shipped}/*")
+file(GLOB_RECURSE object_fps_pvp_tested_files CONFIGURE_DEPENDS "${object_fps_pvp_shipped}/[^_]*/*" "${CMAKE_CURRENT_SOURCE_DIR}/data/content/*")
+list(APPEND object_fps_pvp_tested_files ${object_fps_pvp_top_files})
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/content-files.txt" CONTENT "${object_fps_pvp_tested_files}" @ONLY)
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/content.stamp"
     COMMAND "${CMAKE_COMMAND}" -E rm -rf "${object_fps_pvp_tested}"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${object_fps_pvp_shipped}" "${CMAKE_CURRENT_SOURCE_DIR}/data/content" "${object_fps_pvp_tested}"
+    COMMAND "${CMAKE_COMMAND}" -E rm -rf "${object_fps_pvp_tested}/_editor"
     COMMAND "${CMAKE_COMMAND}" -E touch "${CMAKE_CURRENT_BINARY_DIR}/content.stamp"
     DEPENDS ${object_fps_pvp_tested_files} "${CMAKE_CURRENT_BINARY_DIR}/content-files.txt"
     COMMENT "Laying out the content the object_fps_pvp tests play" VERBATIM)
@@ -107,7 +113,7 @@ add_dependencies(gyo_object_fps_pvp_world_tests gyo_object_fps_pvp_tested_conten
 target_compile_definitions(gyo_object_fps_pvp_world_tests PRIVATE
     PVP_CONTENT_ROOT="${object_fps_pvp_tested}"
     PVP_SHIPPED_ROOT="${object_fps_pvp_shipped}"
-    PVP_MAPS_SOURCE="${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/maps-src"
+    PVP_MAPS_SOURCE="${object_fps_pvp_shipped}/maps-src"
     PVP_DESCRIPTION="${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/editor/description.json"
     PVP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 if(MSVC)

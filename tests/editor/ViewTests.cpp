@@ -254,7 +254,7 @@ TEST_CASE("the language, the games opened and where one was looked at are rememb
     WriteFile(user + "/settings.json", "{}");
     CHECK(ReadSettings(user).error().code == ErrorCode::InvalidFormat);
 
-    const Workspace workspace(user, "sample", "/games/5");
+    const Workspace workspace(user, "sample", "/games/5", "/assets/5");
     CHECK_FALSE(ReadLastView(workspace).has_value());
     REQUIRE(WriteLastView(workspace, {"town", {1.25, -2, 3}, 0.5, -0.25, "/builds/one"}).has_value());
     const auto view = ReadLastView(workspace);
@@ -273,7 +273,7 @@ TEST_CASE("the language, the games opened and where one was looked at are rememb
     CHECK(std::isfinite(recalled.eye.x));
     CHECK(std::abs(recalled.pitch) <= Gui::kMaxPitch);
     CHECK(recalled.yaw == doctest::Approx(7 - 2 * std::numbers::pi));
-    CHECK_FALSE(ReadLastView(Workspace(user, "sample", "/elsewhere/5")).has_value());
+    CHECK_FALSE(ReadLastView(Workspace(user, "sample", "/elsewhere/5", "/assets/5")).has_value());
     const std::string file = workspace.Folder() + "/view.json";
     for (const std::string text : {R"("map": "town")", R"("eye": [1, 2, 3])"}) { // one without the other
         WriteFile(file, R"({"schema": "gyo.editor_view", "version": 1, "yaw": 0, "pitch": 0, )" + text + "}");

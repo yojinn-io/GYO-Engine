@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_post_process/src/bloom/bloom.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 #ifndef GYO_RENDER_BLOOM_INCLUDED
 #define GYO_RENDER_BLOOM_INCLUDED
 // The bloom passes' shared ABI (render-pipeline D declaration 1.3 point 2; ShaderAbi.hpp's kBloom* and BloomParameters):

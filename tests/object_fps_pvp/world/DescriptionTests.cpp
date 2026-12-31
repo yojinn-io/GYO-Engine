@@ -7,6 +7,8 @@
 #include "SceneFieldSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/present/Controls.hpp"
+#include "object_fps_pvp/present/SoundCues.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
@@ -608,6 +610,10 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         {"monster_spawns", {3, {{"character", "\"monster\""}}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseMonsterSpawn(text, characters, brains, tables.loot, error).has_value();
          }}},
+        {"sound_settings", {7, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseSoundSettings(text, error).has_value(); }}},
+        // The ring of a hold comes before the hold ends.
+        {"controls", {2, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseControlsSettings(text, error).has_value(); },
+                      "is not under pick_up_hold_seconds"}},
     };
     for (const Json::ObjectView& record : Records()) {
         const std::string name = Text(record, "name");
@@ -616,7 +622,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         for (const Tried& tried : GroupsOf(Fields(record), file->second.raw, name)) {
             const bool other = tried.unlistedIn && file->second.others.contains(*tried.unlistedIn);
             std::string text = tried.value;
-            if (text.front() == '{') text.insert(1, "\"version\": " + std::to_string(file->second.version) + ", ");
+            if (text.front() == '{') text.insert(1, "\"version\": " + std::to_string(file->second.version) + (text.starts_with("{}") ? "" : ", "));
             std::string error;
             const bool taken = file->second.read(text, error);
             if (!taken && tried.taken && !file->second.between.empty() && error.ends_with(file->second.between)) continue;
@@ -832,6 +838,67 @@ TEST_CASE("world: description: every kind names its icon") {
         const auto icon = kind.Find("icon");
         CHECK_MESSAGE((icon && icon->AsString() && !icon->AsString().value().empty()), "[pvp-description-icon] " << Text(kind, "kind") << " names no icon");
     }
+}
+
+TEST_CASE("world: description: a kind of one file says which, where the game reads it, and nothing of new ones") {
+    std::map<std::string, std::string> files;
+    for (const Json::ObjectView& record : Records()) {
+        const Json::ObjectView where = Object(The(record, "files"));
+        if (!where.Find("file")) continue;
+        files[Text(record, "name")] = Text(where, "file");
+        CHECK_MESSAGE((!where.Find("index") && !where.Find("new") && !record.Find("id") && !record.Find("register")), "[pvp-description-one-file] " << Text(record, "name"));
+        CHECK_MESSAGE(std::filesystem::exists(Content() / Text(where, "file")), "[pvp-description-one-file] " << Text(where, "file"));
+    }
+    const std::map<std::string, std::string> settings{{"controls", "controls/controls.json"}, {"sound_settings", "audio/sfx.json"}};
+    CHECK_MESSAGE(files == settings, "[pvp-description-one-file]");
+}
+
+// (The other kinds' words are the next change's.)
+TEST_CASE("world: description: each value of the sounds and the controls says what it does, and a number what it is counted in") {
+    std::size_t values = 0;
+    const std::function<void(const FieldList&, const std::string&)> each = [&](const FieldList& fields, const std::string& at) {
+        for (const Json::ObjectView& field : fields) {
+            const std::string where = at + "." + Text(field, "name");
+            const std::string type = Text(field, "type");
+            CHECK_MESSAGE(field.Find("help"), "[pvp-description-help] " << where);
+            if (type == "group") {
+                each(Fields(field), where);
+                continue;
+            }
+            ++values;
+            if (type == "number") CHECK_MESSAGE((field.Find("unit") && !Text(field, "unit").empty()), "[pvp-description-unit] " << where);
+        }
+    };
+    each(FieldsOfRecord("sound_settings"), "sound_settings");
+    each(FieldsOfRecord("controls"), "controls");
+    CHECK(values > 0U);
+}
+
+TEST_CASE("world: description: each sound that is chosen can be heard: as loud as the field beside it says, times its group's size") {
+    const Json::ObjectView groups = Object(The(Object(Description().Root()), "sound_groups"));
+    const Json::ObjectView sizes = Field(FieldsOfRecord(Text(groups, "record")), Text(groups, "field"));
+    std::set<std::string> known;
+    for (const Json::ObjectView& size : Fields(sizes)) {
+        CHECK(Text(size, "type") == "number");
+        known.insert(Text(size, "name"));
+    }
+    std::size_t sounds = 0;
+    const std::function<void(const FieldList&, const std::string&)> each = [&](const FieldList& fields, const std::string& at) {
+        for (const Json::ObjectView& field : fields) {
+            const std::string where = at + "." + Text(field, "name");
+            if (Text(field, "type") == "group") each(Fields(field), where);
+            if (Text(field, "type") != "reference" || Text(field, "list") != "sounds") continue;
+            ++sounds;
+            REQUIRE_MESSAGE(field.Find("listen"), "[pvp-description-listen] " << where);
+            const Json::ObjectView listen = Object(The(field, "listen"));
+            CHECK_MESSAGE(Text(Field(fields, Text(listen, "volume")), "type") == "number", "[pvp-description-listen] " << where);
+            for (const Json::ObjectView& choice : Objects(The(Field(fields, Text(listen, "group")), "choices"))) {
+                CHECK_MESSAGE(known.contains(Text(choice, "value")), "[pvp-description-listen] " << where << " is of a group without a size: " << Text(choice, "value"));
+            }
+        }
+    };
+    for (const Json::ObjectView& record : Records()) each(Fields(record), Text(record, "name"));
+    CHECK_MESSAGE(sounds == object_fps_pvp::present::SoundCueCount - 2U, "[pvp-description-listen] " << sounds); // the two shots' sounds are their weapons'
 }
 
 TEST_CASE("world: description: every word is in both languages") {

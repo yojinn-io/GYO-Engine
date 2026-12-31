@@ -195,6 +195,12 @@ class InstalledCheckTests(unittest.TestCase):
                 self.run_checks()
             path.unlink()
 
+    def test_a_build_with_private_animations_is_not_a_package(self):
+        # Its catalog has the animations as well, so only the marker beside it tells.
+        (self.write_declared_content() / "private_assets.json").write_text('{"version": 1, "code": "3f9a1c27"}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Unregistered file.*private_assets.json"):
+            self.run_checks()
+
     def test_undeclared_programs_outside_runtime_directories_are_rejected(self):
         for relative in ("rogue", "share/extra/rogue.exe"):
             path = self.stage / relative

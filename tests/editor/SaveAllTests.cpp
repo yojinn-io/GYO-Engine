@@ -41,7 +41,7 @@ std::string Replaced(std::string text, const std::string& written, const std::st
 struct Game final {
     explicit Game(const std::string& name)
         : example(name), project(std::make_shared<const Project>(Need(OpenProject(Utf8(example.root))))),
-          workspace(Utf8(example.root / "user"), "sample", Utf8(example.root)) {
+          workspace(Utf8(example.root / "user"), "sample", Utf8(example.root), Utf8(example.root / "content")) {
         example.Write("asset_catalog.json", R"({"version": 1, "assets": [{"id": "example.loot.kit", "type": "text", "path": "loot/kit.json"}]})");
     }
 
