@@ -193,8 +193,8 @@ const Table<FileFields>& FileTable() {
                 .Help({"タイトルと、出発する前の画面で流れます。空なら環境音なし", "Plays on the title screen and until departure. Empty: no ambience"})
                 .Integer("placed_voices", &Ambience::placedVoices, {"「音」が同時に鳴る数", "Placed sounds at once"}, SoundSettings::kPlacedVoices,
                          {.min = 0.0, .max = 16.0})
-                .Help({"マップに置いた「音」のうち、大きく聞こえるものからこの数だけ鳴ります。未入力なら 8。多いほど、銃声や足音に使える数が減ります",
-                       "Of the sounds placed in a map, this many are played, the loudest first. If empty, 8. The more, the fewer are left for shots and steps"});
+                .Help({"マップに置いた「音」のうち、大きく聞こえるものからこの数だけ鳴ります。未入力なら " + std::to_string(SoundSettings::kPlacedVoices) + "。多いほど、銃声や足音に使える数が減ります",
+                       "Of the sounds placed in a map, this many are played, the loudest first. If empty, " + std::to_string(SoundSettings::kPlacedVoices) + ". The more, the fewer are left for shots and steps"});
         return Table<FileFields>()
             .Version(7)
             .Group("cues", &FileFields::cues, {"いつ鳴る音", "When they are heard"}, CueTable())

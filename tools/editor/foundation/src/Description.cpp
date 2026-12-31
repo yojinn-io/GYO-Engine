@@ -618,7 +618,10 @@ private:
         if (object->Find("rings")) {
             if (auto read = Strings(*object, "rings", where, kind.rings); !read) return read;
             for (const std::string& ring : kind.rings) {
-                if (auto read = Names(kind, ring, FieldType::Number, Join(where, "rings")); !read) return read;
+                // Of its own, as starts is: what is drawn is read from the thing itself.
+                const auto field = std::ranges::find(kind.fields, ring, &Field::name);
+                if (field == kind.fields.end() || field->type != FieldType::Number) return Base::Err(Invalid("names no number of the kind: " + ring, Join(where, "rings")));
+                if (std::ranges::count(kind.rings, ring) > 1) return Base::Err(Invalid("a name is written twice", Join(where, "rings")));
             }
         }
         result_.kinds.push_back(std::move(kind));

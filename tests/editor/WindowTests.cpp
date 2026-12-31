@@ -719,45 +719,41 @@ TEST_CASE("the chosen thing has a frame of its edges where it is seen") {
 
 TEST_CASE("around the chosen thing a ring shows how far it reaches: the first whole, the next of dashes") {
     const auto root = MakeTown("window-rings");
-    std::string description = ReadFile(kContract / "description.json");
+    const auto change = [](const fs::path& file, const std::string& after, const std::string& more) {
+        std::string text = ReadFile(file);
+        REQUIRE(text.find(after) != std::string::npos);
+        WriteFile(file, text.insert(text.find(after) + after.size(), more));
+    };
+    // Two chests of one size: 801 says how far it reaches, 803 does not.
+    change(ContentFolder(root) / kPath, "\"slots\": 12,", " \"reach\": 1.5,");
+    const fs::path description = DescriptionPath(ProjectFolder(root));
     const std::string icon = "\"icon\": \"chest\",";
-    REQUIRE(description.find(icon) != std::string::npos);
-    // Two number fields of the example's chest: one a chest of the town has, one it has not.
-    const auto withRings = [&](const std::string& rings) {
-        std::string changed = description;
-        WriteFile(DescriptionPath(ProjectFolder(root)), changed.replace(changed.find(icon), icon.size(), icon + rings));
-    };
-    std::string reach;
-    std::size_t sides = 0;
-    SUBCASE("whole") {
-        withRings(R"( "rings": ["reach"],)");
-        sides = 96;
-    }
-    SUBCASE("of dashes, where the first is not written") {
-        const std::string field = R"({"name": "slots", )";
-        REQUIRE(description.find(field) != std::string::npos);
-        description.replace(description.find(field), field.size(), R"({"name": "wide", "type": "number", "label": {"ja": "幅", "en": "Wide"}, "optional": true}, )" + field);
-        withRings(R"( "rings": ["wide", "reach"],)");
-        sides = 48;
-    }
-    // Two chests of one size: one that says how far it reaches, one that does not.
-    const auto scene = ContentFolder(root) / kPath;
-    std::string objects = ReadFile(scene);
-    const std::string slots = "\"slots\": 12,";
-    REQUIRE(objects.find(slots) != std::string::npos);
-    WriteFile(scene, objects.replace(objects.find(slots), slots.size(), slots + " \"reach\": 1.5,"));
-    User user(root, ProjectFolder(root));
-    user.Settle();
-    LookDown(user);
-    const auto drawnOf = [&](const std::uint64_t id) {
-        user.Map().Choose({id});
+    // How many corners 801's ring has.
+    const auto cornersOfRing = [&] {
+        User user(root, ProjectFolder(root));
         user.Settle();
-        return Drawn(Gui::color::kChosen).size();
+        LookDown(user);
+        user.Map().Choose({803});
+        user.Settle();
+        const std::size_t frame = Drawn(Gui::color::kChosen).size();
+        user.Map().Choose({801});
+        user.Settle();
+        const auto drawn = Drawn(Gui::color::kChosen);
+        for (const Math::Vec3 way : {Math::Vec3{1.5F, 0, 0}, Math::Vec3{-1.5F, 0, 0}, Math::Vec3{0, 0, 1.5F}, Math::Vec3{0, 0, -1.5F}}) {
+            user.MoveTo(Math::Vec3{2, 1, 3} + way);
+            CHECK(std::ranges::any_of(drawn, [&](const ImVec2 one) { return std::hypot(one.x - user.Mouse().x, one.y - user.Mouse().y) < 4; }));
+        }
+        REQUIRE(drawn.size() > frame);
+        return drawn.size() - frame;
     };
-    const std::size_t frame = drawnOf(803);
-    REQUIRE(frame > 0);
-    // As many corners for each side of a ring as for each of the frame's twelve edges.
-    CHECK((drawnOf(801) - frame) * 12 == sides * frame);
+    const std::string before = ReadFile(description);
+    change(description, icon, R"( "rings": ["reach"],)");
+    const std::size_t whole = cornersOfRing();
+    // The first has no size here, and is not drawn: the other is the second all the same.
+    WriteFile(description, before);
+    change(description, icon, R"( "rings": ["wide", "reach"],)");
+    change(description, R"("initial": [0.45, 0.32, 0.18]},)", R"( {"name": "wide", "type": "number", "label": {"ja": "幅", "en": "Wide"}, "optional": true},)");
+    CHECK(cornersOfRing() < whole);
 }
 
 TEST_CASE("the keys and the mouse move the eye as the hints say") {

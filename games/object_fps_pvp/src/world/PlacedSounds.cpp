@@ -16,23 +16,23 @@ namespace {
 struct SoundFields final {
     Math::Vec3 at{};
     float yaw = 0.0F; // every kind the editor places has one; a sound goes every way alike
-    std::string clip;
-    float volume = 0.0F;
+    data::Ambience played;
     float fullWithin = 0.0F;
     float heardWithin = 0.0F;
 };
 
 const FieldTable<SoundFields>& SoundTable() {
-    static const FieldTable<SoundFields> table = [] {
-        FieldTable<SoundFields> fields;
-        fields.Position("at", &SoundFields::at, {"位置", "Position"})
+    static const FieldTable<SoundFields> table =
+        FieldTable<SoundFields>()
+            .Position("at", &SoundFields::at, {"位置", "Position"})
             .Angle("yaw", &SoundFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
-            .Help({"音には影響しません。どの向きにも同じように聞こえます", "Of no effect: it is heard alike all around"});
-        data::AddAmbienceClip(fields, {"「素材」の環境音から選びます。終わりと始まりがつながる、モノラルの音にしてください。ステレオだと、横に立ったとき片側の音が聞こえません",
-                                       "Picked from the ambience in Assets. Its end should run into its start. Use mono: beside a stereo one, one of its sides is not heard"});
-        data::AddAmbienceVolume(fields, {"ここで流すときだけの大きさ。1＝元の音。「効果音と環境音」の全体の音量も掛かります",
-                                         "Only when played here. 1 = as recorded. The overall volume of the ambience applies too"});
-        fields
+            .Help({"音には影響しません。どの向きにも同じように聞こえます", "Of no effect: it is heard alike all around"})
+            .Part(&SoundFields::played,
+                  data::AmbienceTable<SceneTables>(
+                      {"「素材」の環境音から選びます。終わりと始まりがつながる、モノラルの音にしてください。ステレオだと、横に立ったとき片側の音が聞こえません",
+                       "Picked from the ambience in Assets. Its end should run into its start. Use mono: beside a stereo one, one of its sides is not heard"},
+                      {"ここで流すときだけの大きさ。1＝元の音。「効果音と環境音」の全体の音量も掛かります",
+                       "Only when played here. 1 = as recorded. The overall volume of the ambience applies too"}))
             .Number("near", &SoundFields::fullWithin, {"元の大きさで聞こえる距離", "Full volume within"},
                     {.range = {.min = 0.0}, .initial = 2.0, .unit = "m", .refusal = "is negative",
                      .help = Words{"これより近づいても、もう大きくなりません", "Any nearer, it is no louder"}})
@@ -44,8 +44,6 @@ const FieldTable<SoundFields>& SoundTable() {
                       if (read.heardWithin > read.fullWithin) return std::nullopt;
                       return "far is not over near";
                   });
-        return fields;
-    }();
     return table;
 }
 
@@ -55,7 +53,8 @@ std::optional<SceneData> ReadSound(const Json::ObjectView& data, const SceneTabl
         HashValue(h, std::string("gyo.object_fps_pvp.sound/1"));
         return SceneData{.digest = Digest64(h),
                          .put = [](K::World&, K::EntityId) {},
-                         .sound = data::PlacedSound{read.at, read.clip, read.volume, read.fullWithin, read.heardWithin}};
+                         .sound = data::PlacedSound{.at = read.at, .clip = read.played.clip, .volume = read.played.volume,
+                                                    .fullWithin = read.fullWithin, .heardWithin = read.heardWithin}};
     });
 }
 
