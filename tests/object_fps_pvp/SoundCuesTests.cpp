@@ -4,7 +4,6 @@
 
 #include "object_fps_pvp/present/MonsterVoice.hpp"
 #include "object_fps_pvp/present/SoundCues.hpp"
-#include "object_fps_pvp/sim/Brain.hpp"
 #include "object_fps_pvp/sim/CharacterList.hpp"
 
 #include "engine/asset/LoadContext.hpp"
@@ -391,28 +390,23 @@ TEST_CASE("PvP sound settings: a character's file says what its moods and its st
     }
 }
 
-// (pvp-monster-notice declaration 6.1: N5. Behind a block the player hears only by this that it goes, before it looks back.)
-TEST_CASE("PvP sound settings: the shipped stalker breathes once at least between leaving and looking back, and is heard so through a wall") {
-    const std::string root = PVP_CONTENT_ROOT;
+// (pvp-monster-notice declaration 6.1: N5. Behind a block the player hears only by this that it goes, before it looks back.
+// How long the shipped one breathes and walks is its author's to change: tools-data-characters declaration 6.)
+TEST_CASE("PvP sound settings: a monster that breathes more often than it takes to look back is heard to as it leaves, and through a wall") {
     std::string error;
-    const auto brain = object_fps_pvp::sim::ParseBrain(FileText(root + "/brains/stalker.json"), error);
-    REQUIRE_MESSAGE(brain, error);
-    const auto leaves = std::find_if(brain->states.begin(), brain->states.end(), [](const auto& state) { return state.name == "walk_off"; });
-    REQUIRE(leaves != brain->states.end());
-    REQUIRE((leaves->to.size() == 1U && leaves->to[0].when.size() == 1U && leaves->to[0].when[0].is == object_fps_pvp::sim::BrainConditionKind::InState));
     const SoundSettings settings = ProductSettings();
-    const auto cues = ParseMonsterCues(FileText(root + "/characters/hooded_spirit/character.json"), settings, error);
+    const auto cues = ParseMonsterCues(FileText(std::string(PVP_TEST_DATA_DIR) + "/content/characters/hooded_spirit/character.json"), settings, error);
     REQUIRE_MESSAGE(cues, error);
-    const auto mood = cues->moods.find(leaves->mood);
+    const auto mood = cues->moods.find("calm");
     REQUIRE((mood != cues->moods.end() && mood->second.again));
-    const double leaving = leaves->to[0].when[0].value;
-    CHECK_MESSAGE(mood->second.again->toSeconds < leaving, "[mn-breath]");
+    constexpr double leaving = 3.5;
+    REQUIRE(mood->second.again->toSeconds < leaving);
     for (std::uint64_t monster = 1; monster <= 20; ++monster) {
         MonsterVoiceWatch voice(monster);
         static_cast<void>(voice.Observe(*cues, {.mood = "wary"}, 0.0, std::nullopt));
         std::size_t breaths = 0;
         for (int frame = 0; frame < static_cast<int>(leaving * 60.0); ++frame) {
-            breaths += voice.Observe(*cues, {.mood = leaves->mood}, 0.1 + static_cast<double>(frame) / 60.0, std::nullopt).size();
+            breaths += voice.Observe(*cues, {.mood = "calm"}, 0.1 + static_cast<double>(frame) / 60.0, std::nullopt).size();
         }
         CHECK_MESSAGE(breaths >= 1U, "[mn-breath] of " << monster);
     }
