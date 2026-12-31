@@ -22997,7 +22997,8 @@ TEST_CASE("client: inventory: the quick slot on the page: an item dragged in and
     // Pressed again it asks nothing: the use goes on to its end.
     use();
     CHECK_MESSAGE(FramesUntil(setup, [&] { return RowText(setup, "inv_pocket", "所持品 1") == "test_bandage ×2"; }, 300), "[pvp-invui-use] one used: " << RowsOf(setup, "inv_pocket"));
-    CHECK_MESSAGE(match.Get<PW::PlayerCombat>(game.own)->hp == 70'000U, "[pvp-invui-use] " << match.Get<PW::PlayerCombat>(game.own)->hp);
+    // The page says it ahead of the Match, by the Client's prediction.
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::PlayerCombat>(game.own)->hp == 70'000U; }, 60), "[pvp-invui-use] " << match.Get<PW::PlayerCombat>(game.own)->hp);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return !shown("inv_use_running") && text("inv_use_label") == "使う"; }, 60), "[pvp-invui-use] over");
     CHECK_MESSAGE(text("inv_refused").empty(), "[pvp-invui-use] " << text("inv_refused"));
 }
@@ -23078,6 +23079,8 @@ TEST_CASE("client: inventory: in the safehouse 使う does not show, whether the
     OpenInventoryPage(setup);
     ClickAt(setup, RowCentre(setup, "inv_quick_cell", 0));
     REQUIRE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_detail_name") == "test_bandage ×2"; }, 60));
+    // (The name may be what the stash's page left: the click has its frames.)
+    setup.Frames(5);
     CHECK_MESSAGE(shown() == allowed, "[pvp-invui-use-where] in the safehouse");
 }
 
