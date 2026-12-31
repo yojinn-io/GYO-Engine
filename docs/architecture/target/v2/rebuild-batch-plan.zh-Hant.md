@@ -452,6 +452,7 @@ Engine 機制
 | net 對新東西分兩次寫：會回滾的欄位先寫，不回滾的欄位（是什麼物品、在哪一格）晚一個 frame，中間那個 frame Client 算錯。從倉庫換槍時手閃一格先在 `ClientWorld.cpp` 以旗標沿用舊畫面 | 存檔 5(a) 的 L11，2026-12-31 | 再有一處因為這個算錯或閃一下時：改成在 net／rollback 一次寫齊，並拿掉 `ClientWorld.cpp` 的 `WeaponArriving` |
 | 客戶端測試分段又偏長：Windows 上 `client.21` 186 秒、`client.17` 153 秒、`client.1` 151 秒（目標 133，硬上限 200） | #736 的 L1，2026-12-31 | 下一次有 PR 改客戶端分段清單時，或任一段超過 190 秒 |
 | 角色有兩個 Q 格時，背包頁兩格都標 Q；出貨的角色只有一格 | 受傷與用藥 F2 的審查，2026-12-31 | 任何角色的 `equipment_slots` 出現第二個 `kind` 是 `quick` 的格子時：背包頁只在 Q 鍵真正會用的那一格標 Q |
+| `doctest::Approx` 的容許誤差是「比例 ×（1＋數值）」，比很小的數（例如一個 frame 走多遠，約 0.05 公尺）時太寬，差一倍也可能算相等。`PortalRoomTests.cpp:87` 比每一步的長度，容許約 0.01 公尺（一步的兩成左右）；`MonsterMindTests.cpp` 的同類由怪物行為 1b 改成比每秒的速度 | 怪物行為 1b 的手寫突變，2026-12-31（全部測試查過寫明 `epsilon` 的，其餘比的數夠大或本來就比 0） | 下一次改 `PortalRoomTests.cpp` 時（改成比每秒的速度）；card-flow 下次規則類 PR 寫進設計審查：比小數值先換成每秒或加 `.scale(0)` |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
