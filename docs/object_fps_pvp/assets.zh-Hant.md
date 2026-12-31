@@ -365,7 +365,7 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 `characters/characters.json` 依序列出每個角色的檔案（相對 `characters/`），`player` 寫玩家用的角色的代號：
 
 ```json
-{ "version": 1, "player": "player", "characters": ["player/character.json", "hooded_spirit/character.json"] }
+{ "version": 2, "player": "player", "characters": ["player/character.json", "hooded_spirit/character.json"] }
 ```
 
 順序要兩端相同：傳輸上只送第幾個。每個角色檔都有的值：
@@ -381,7 +381,7 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 所有的值、範圍與預設在 `games/object_fps_pvp/src/sim/CharacterFile.cpp` 的一張表裡，遊戲與檢查讀同一張；version 17 的檔案讀不進去。
 
-version 17 改成 18 時搬的地方：`blocks` 的顏色到每個部位的 `color`；`sounds.attacks.<招式>` 到那一招；`sounds.moods.<名字>` 到那一種樣子；招式不再寫 `shape`；多了 `id` 與 `hitbox`。
+`characters.json` 從 version 1（寫資料夾的名字）改成 2。`character.json` 從 version 17 改成 18 時搬的地方：`blocks` 的顏色到每個部位的 `color`；`sounds.attacks.<招式>` 到那一招；`sounds.moods.<名字>` 到那一種樣子；招式不再寫 `shape`；多了 `id` 與 `hitbox`。
 
 ## 4. 命名
 

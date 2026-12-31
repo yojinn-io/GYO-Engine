@@ -25,6 +25,7 @@
 #include "engine/world_asset/WorldAssetModule.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <deque>
 #include <filesystem>
@@ -147,7 +148,7 @@ inline void Generate(O::Product& product, const std::string_view world = "Game")
     REQUIRE_MESSAGE(!product.Generating(world), (load != nullptr ? load->failure : std::string("no MapLoad")));
 }
 
-// The content the tests play: the shipped one, with the tests' own weapons, items and loot tables (data/content) in place
+// The content the tests play: the shipped one, with the tests' own characters, weapons, items and loot tables (data/content) in place
 // of the shipped ones of the same names. A test may count on their values.
 inline std::shared_ptr<const PW::GameContent> ShippedContent() {
     static const std::shared_ptr<const PW::GameContent> content = [] {
@@ -157,13 +158,25 @@ inline std::shared_ptr<const PW::GameContent> ShippedContent() {
             // The shipped data alone reads: it is not wrong, the tests' own has fallen behind it.
             std::string shippedError;
             const bool behind = PW::LoadGameContent(PVP_SHIPPED_ROOT, shippedError).has_value();
-            REQUIRE_MESSAGE(false, error << (behind ? std::string("\n  The shipped content reads; with the tests' own weapons, items and loot tables it does not: they have fallen "
+            REQUIRE_MESSAGE(false, error << (behind ? std::string("\n  The shipped content reads; with the tests' own characters, weapons, items and loot tables it does not: they have fallen "
                                                                  "behind. Change them in tests/object_fps_pvp/data/content (its README.md). It may be a member the readers now "
                                                                  "want, or a shipped scene that gives more than their magazine or stack holds.")
                                                    : std::string()));
         }
         return std::make_shared<const PW::GameContent>(std::move(*loaded));
     }();
+    return content;
+}
+
+// The same, its hooded spirit with the brain the shipped one has: the tests' own has none (data/content/README.md).
+inline std::shared_ptr<const PW::GameContent> ContentWithBrain() {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    const auto spirit = [](auto& spawns) {
+        const auto found = std::find_if(spawns.begin(), spawns.end(), [](const PW::MonsterSpawn& one) { return one.id == "hooded_spirit"; });
+        REQUIRE(found != spawns.end());
+        return found;
+    };
+    spirit(content->monsterSpawns)->brain = spirit(ContentAsShipped()->monsterSpawns)->brain;
     return content;
 }
 
@@ -1044,7 +1057,7 @@ struct ContentFolder {
     void Characters(const std::vector<std::string>& names) const {
         std::string list;
         for (const std::string& name : names) list += (list.empty() ? "\"" : ", \"") + name + "/character.json\"";
-        Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": [)" + list + "]}");
+        Write("characters/characters.json", R"({"version": 2, "player": "player", "characters": [)" + list + "]}");
     }
     // A kind of character's two files, for Characters to list: the character as CharacterHead begins one, its id its name.
     void Kind(const std::string& name, const std::string& character, const std::string& hits) const {

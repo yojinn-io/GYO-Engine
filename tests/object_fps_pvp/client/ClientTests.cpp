@@ -13884,8 +13884,8 @@ TEST_CASE("client: monster loot: the timeline back before the death (a jump, the
     CHECK_MESSAGE(drawn == "SL", "[ml-client-back] " << drawn);
 }
 
-TEST_CASE("client: monster loot: the shipped monster lies in the box E meets, no part more than 0.1 m out of it") {
-    const auto& kinds = object_fps_pvp::test::ContentAsShipped()->characters.kinds;
+TEST_CASE("client: monster loot: the hooded spirit lies in the box E meets, no part more than 0.1 m out of it") {
+    const auto& kinds = ShippedContent()->characters.kinds;
     const auto kind = std::ranges::find(kinds, "hooded_spirit", &object_fps_pvp::character::CharacterDefinition::name);
     REQUIRE(kind != kinds.end());
     const float r = kind->bodySize.radius, height = kind->bodySize.height;
@@ -21599,7 +21599,7 @@ TEST_CASE("client: light: without surfaces.json the presentation reads, told onc
 TEST_CASE("client: monster sounds: a list of characters that may not be read is an error naming it") {
     ContentFolder folder;
     CopyPresentationFiles(folder);
-    folder.Write("characters/characters.json", R"({"version": 2, "player": "player", "characters": ["player/character.json"]})");
+    folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player/character.json"]})");
     std::string error;
     CHECK_FALSE_MESSAGE(PC::LoadPresentation(folder.root.string(), error).has_value(), "[boss-sound-list]");
     CHECK_MESSAGE(error == folder.root.string() + "/characters/characters.json: unsupported version", "[boss-sound-list] " << error);

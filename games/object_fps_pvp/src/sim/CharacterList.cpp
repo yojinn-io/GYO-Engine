@@ -14,7 +14,7 @@ std::optional<CharacterList> ParseCharacterList(const std::string_view text, std
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the character list");
         data::OnlyMembers(json, {"version", "player", "characters"}, "the character list");
-        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
         const auto characters = data::Member(json, "characters").AsArray();
         if (!characters) throw std::runtime_error("characters is not an array");
         if (characters->Size() == 0 || characters->Size() > kMaxCharacterKinds) {

@@ -40,10 +40,13 @@ Table<BodyFields> BodyTable() {
         .Number("crouch_height", &BodyFields::crouchHeight, {"しゃがんだ高さ", "Height crouched"}, Above0(1.2, "m"))
         .Number("crouch_eye_height", &BodyFields::crouchEyeHeight, {"しゃがんだ目の高さ", "Eye height crouched"}, Above0(1.0, "m"))
         // It would crouch with the eyes of one who stands, or the other way about.
-        .Rule("crouch_eye_height", {"しゃがんだ高さと目の高さは、両方書くか、両方なしにしてください", "Both heights crouched, or neither"},
-              [](const BodyFields& read, const data::NoTables&) -> std::optional<std::string> {
-                  if (read.crouchHeight.has_value() == read.crouchEyeHeight.has_value()) return std::nullopt;
-                  return std::string("missing member ") + (read.crouchHeight ? "crouch_eye_height" : "crouch_height");
+        .Rule("crouch_eye_height", {"しゃがんだ高さを書くなら、目の高さも必要です", "With a height crouched it needs an eye height crouched"},
+              [](const BodyFields& read, const data::NoTables&) {
+                  return read.crouchHeight && !read.crouchEyeHeight ? std::optional<std::string>("missing member crouch_eye_height") : std::nullopt;
+              })
+        .Rule("crouch_height", {"しゃがんだ目の高さを書くなら、しゃがんだ高さも必要です", "With an eye height crouched it needs a height crouched"},
+              [](const BodyFields& read, const data::NoTables&) {
+                  return !read.crouchHeight && read.crouchEyeHeight ? std::optional<std::string>("missing member crouch_height") : std::nullopt;
               })
         .Rule("eye_height", {"目が体より上にあります", "The eye is above the top of the body"},
               [](const BodyFields& read, const data::NoTables&) {

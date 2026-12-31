@@ -12,17 +12,18 @@
 #include <algorithm>
 #include <filesystem>
 #include <string>
+#include <tuple>
 
 using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
 
 // The tests' own data must not fall behind in silence: a file the game no longer reads, or one no list names any more (its
 // shipped file renamed or gone), stops here.
-TEST_CASE("world: content: each weapon, item, loot table and monster of the tests' own is read, and is the one the tests play") {
+TEST_CASE("world: content: each character, weapon, item, loot table and monster of the tests' own is read, and is the one the tests play") {
     const std::filesystem::path own = std::filesystem::path(PVP_TEST_DATA_DIR) / "content";
     const PW::GameContent& content = *ShippedContent();
     std::string error;
-    std::size_t weapons = 0, items = 0, tables = 0, spawns = 0;
+    std::size_t characters = 0, weapons = 0, items = 0, tables = 0, spawns = 0;
     const auto itemFiles = sim::ParseItemList(ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "items" / "items.json"), error);
     REQUIRE_MESSAGE(itemFiles.has_value(), error);
     const std::string lootList = ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "loot" / "loot.json");
@@ -32,7 +33,15 @@ TEST_CASE("world: content: each weapon, item, loot table and monster of the test
         const std::string path = file.path().lexically_relative(own).generic_string();
         CAPTURE(path);
         const std::string text = ContentFolder::ReadText(file.path());
-        if (path.starts_with("weapons/")) {
+        if (path.starts_with("characters/")) {
+            const auto played = std::ranges::find(content.characters.kinds, path.substr(std::string("characters/").size()), &object_fps_pvp::character::CharacterDefinition::file);
+            REQUIRE_MESSAGE(played != content.characters.kinds.end(), "[pvp-own-content-played] characters.json does not list it");
+            const auto kind = object_fps_pvp::character::ParseCharacter(text, &*played == &content.characters.Player(), error);
+            REQUIRE_MESSAGE(kind.has_value(), "[pvp-own-content-read] " << error);
+            const auto said = [](const auto& one) { return std::tie(one.name, one.bodySize, one.movementAbility, one.attacks, one.moods, one.remainsSeconds, one.corpseSlots); };
+            CHECK_MESSAGE(said(*played) == said(*kind), "[pvp-own-content-played]");
+            ++characters;
+        } else if (path.starts_with("weapons/")) {
             auto weapon = sim::ParseWeapon(text, error);
             REQUIRE_MESSAGE(weapon.has_value(), "[pvp-own-content-read] " << error);
             weapon->path = path.substr(std::string("weapons/").size());
@@ -69,8 +78,8 @@ TEST_CASE("world: content: each weapon, item, loot table and monster of the test
             ++tables;
         }
     }
-    CHECK_MESSAGE((weapons > 0 && items > 0 && tables > 0 && spawns > 0),
-                  "[pvp-own-content-played] " << weapons << " weapons, " << items << " items, " << tables << " tables, " << spawns << " monsters");
+    CHECK_MESSAGE((characters > 0 && weapons > 0 && items > 0 && tables > 0 && spawns > 0),
+                  "[pvp-own-content-played] " << characters << " characters, " << weapons << " weapons, " << items << " items, " << tables << " tables, " << spawns << " monsters");
 }
 
 TEST_CASE("world: the character digest follows the body model's id, the body, the movement, the skeleton, the clips, the profile, the masks, the animation rules and the hit shapes") {

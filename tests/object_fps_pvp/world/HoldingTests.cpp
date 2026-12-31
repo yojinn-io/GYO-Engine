@@ -109,7 +109,7 @@ struct CharacterFolder {
             std::filesystem::create_directories((root / file).parent_path());
             std::filesystem::copy_file(shipped / file, root / file);
         }
-        std::ofstream(root / "characters/characters.json", std::ios::binary) << R"({"version": 1, "player": "player", "characters": ["player/character.json"]})";
+        std::ofstream(root / "characters/characters.json", std::ios::binary) << R"({"version": 2, "player": "player", "characters": ["player/character.json"]})";
     }
     // character.json's animation_binding.unanimated_nodes replaced (the text of the member's value).
     void Unanimated(const std::string& nodes) const {

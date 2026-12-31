@@ -14,7 +14,7 @@ namespace object_fps_pvp::sim {
 // by its place in the list while the game runs and on the wire, and by its id in every file: a kind added to the list
 // moves no other file's words.
 //
-//   { "version": 1, "player": "player", "characters": ["player/character.json", "hooded_spirit/character.json"] }
+//   { "version": 2, "player": "player", "characters": ["player/character.json", "hooded_spirit/character.json"] }
 struct CharacterList final {
     // Each kind's character.json, under characters/, in order.
     std::vector<std::string> files;

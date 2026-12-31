@@ -25,7 +25,7 @@ namespace Math = GYO::Engine::Math;
 std::string ListOf(const std::size_t count) {
     std::string names;
     for (std::size_t i = 0; i < count; ++i) names += (i == 0 ? "\"c" : ", \"c") + std::to_string(i) + "/character.json\"";
-    return R"({"version": 1, "player": "c0", "characters": [)" + names + "]}";
+    return R"({"version": 2, "player": "c0", "characters": [)" + names + "]}";
 }
 bool Is(const Math::Vec3& color, const float red, const float green, const float blue) {
     return color.x == red && color.y == green && color.z == blue;
@@ -34,7 +34,7 @@ bool Is(const Math::Vec3& color, const float red, const float green, const float
 
 TEST_CASE("PvP characters: the list of the kinds and which of them the players play") {
     std::string error;
-    const auto list = ParseCharacterList(R"({"version": 1, "player": "player", "characters": ["slime/character.json", "player/character.json", "bat.json"]})", error);
+    const auto list = ParseCharacterList(R"({"version": 2, "player": "player", "characters": ["slime/character.json", "player/character.json", "bat.json"]})", error);
     REQUIRE_MESSAGE(list.has_value(), error);
     CHECK(list->files == std::vector<std::string>{"slime/character.json", "player/character.json", "bat.json"});
     CHECK_MESSAGE(list->player == "player", "[mb-list-player] by its id: " << list->player);
@@ -48,16 +48,16 @@ TEST_CASE("PvP characters: the list of the kinds and which of them the players p
 
 TEST_CASE("PvP characters: a list that is refused, and why") {
     const std::vector<std::pair<std::string, std::string>> refused{
-        {R"({"version": 2, "player": "a", "characters": ["a"]})", "unsupported version"},
-        {R"({"version": 1, "characters": ["a"]})", "missing member player"},
-        {R"({"version": 1, "player": "a"})", "missing member characters"},
-        {R"({"version": 1, "player": "a", "characters": "a"})", "characters is not an array"},
-        {R"({"version": 1, "player": "a", "characters": []})", "characters does not have 1 to 255 files"},
-        {R"({"version": 1, "player": "a", "characters": ["a", "b", "a"]})", "characters has 'a' twice"},
-        {R"({"version": 1, "player": "", "characters": ["a", "b"]})", "player is empty"},
-        {R"({"version": 1, "player": "a", "characters": ["a", "../b"]})", "a character file is not a path inside the content: ../b"},
-        {R"({"version": 1, "player": "a", "characters": ["a", ""]})", "a character file is not a path inside the content: "},
-        {R"({"version": 1, "player": "a", "characters": ["a"], "monsters": []})", "the character list takes no 'monsters'"},
+        {R"({"version": 1, "player": "a", "characters": ["a"]})", "unsupported version"},
+        {R"({"version": 2, "characters": ["a"]})", "missing member player"},
+        {R"({"version": 2, "player": "a"})", "missing member characters"},
+        {R"({"version": 2, "player": "a", "characters": "a"})", "characters is not an array"},
+        {R"({"version": 2, "player": "a", "characters": []})", "characters does not have 1 to 255 files"},
+        {R"({"version": 2, "player": "a", "characters": ["a", "b", "a"]})", "characters has 'a' twice"},
+        {R"({"version": 2, "player": "", "characters": ["a", "b"]})", "player is empty"},
+        {R"({"version": 2, "player": "a", "characters": ["a", "../b"]})", "a character file is not a path inside the content: ../b"},
+        {R"({"version": 2, "player": "a", "characters": ["a", ""]})", "a character file is not a path inside the content: "},
+        {R"({"version": 2, "player": "a", "characters": ["a"], "monsters": []})", "the character list takes no 'monsters'"},
     };
     for (const auto& [text, why] : refused) {
         CAPTURE(text);

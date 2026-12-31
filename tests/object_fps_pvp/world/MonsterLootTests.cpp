@@ -626,7 +626,8 @@ TEST_CASE("world: monster loot: the shipped training ground's monster is killed,
         const K::EntityId corpse = match.Fell();
         match.Run(2);
         CHECK_MESSAGE(In(world, corpse) == Rolled(world, table, KeyOf(world, 701, 0)), "[ml-shipped] its table's");
-        CHECK_MESSAGE(PW::SlotsOf(*world.Resource<PW::GameRules>(), *world.Get<PW::Container>(corpse)).size() == 6U, "[ml-shipped] its slots");
+        CHECK_MESSAGE(PW::SlotsOf(*world.Resource<PW::GameRules>(), *world.Get<PW::Container>(corpse)).size() == content->characters.kinds.at(spawn->character).corpseSlots,
+                      "[ml-shipped] its slots");
         const K::EntityId player = match.Carrying({}, stood + Math::Vec3{std::sin(yaw), 0.0F, std::cos(yaw)});
         match.Run(2);
         match.SearchWhole(player, corpse);

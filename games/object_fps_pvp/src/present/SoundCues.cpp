@@ -9,9 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <initializer_list>
 #include <numbers>
-#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -54,12 +52,8 @@ SoundSettings::Cue ReadLoudness(const Json::ObjectView& entry) {
 }
 
 // A cue with its clip (none: read whole, then left out, for without the groups no grouped sound is played).
-// more: the members beside a cue's, which the caller reads.
-std::optional<SoundSettings::Cue> ReadClipCue(const Json::ObjectView& entry, const std::string_view what, const SoundSettings& settings,
-                                              const std::initializer_list<std::string_view> more = {}) {
-    std::vector<std::string_view> members{"clip", "volume", "maximum_distance", "group"};
-    members.insert(members.end(), more);
-    data::OnlyMembers(entry, std::span<const std::string_view>(members), what);
+std::optional<SoundSettings::Cue> ReadClipCue(const Json::ObjectView& entry, const std::string_view what, const SoundSettings& settings) {
+    data::OnlyMembers(entry, {"clip", "volume", "maximum_distance", "group"}, what);
     SoundSettings::Cue cue = ReadLoudness(entry);
     cue.clip = data::String(data::Member(entry, "clip"), "clip");
     if (cue.clip.empty()) throw std::runtime_error("a cue names its clip");

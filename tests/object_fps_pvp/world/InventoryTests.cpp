@@ -196,19 +196,21 @@ TEST_CASE("world: the shipped content: the weapons and items as their files say,
     }
     // No item gives the character's default weapon; an empty hand fires it.
     CHECK_MESSAGE(content.weapons.at(content.defaultWeapon).path == content.characters.Player().defaultWeapon, "[pvp-shipped-default-weapon] resolved to the table's index");
-    CHECK_MESSAGE(content.characters.Player().stats == sim::CharacterStats{100'000}, "[pvp-shipped-health]");
+    // (Its health and its parts are its author's to change: they are read off the tests' own file.)
+    const sim::BodyParts& parts = ShippedContent()->characters.Player().parts;
+    CHECK_MESSAGE(ShippedContent()->characters.Player().stats == sim::CharacterStats{100'000}, "[pvp-shipped-health]");
     // The numbers are exchanged and recorded: the body 1, the head 2, the leg 3, the arm 4. None has HP of its own.
-    const auto number = [&](const std::string_view name) { return static_cast<int>(content.characters.Player().parts.Named(name)); };
+    const auto number = [&](const std::string_view name) { return static_cast<int>(parts.Named(name)); };
     CHECK_MESSAGE(number("body") == 1, "[lt-part-number]");
     CHECK_MESSAGE(number("head") == 2, "[lt-part-number]");
     CHECK_MESSAGE(number("leg") == 3, "[lt-part-number]");
     CHECK_MESSAGE(number("arm") == 4, "[lt-part-number]");
-    CHECK_MESSAGE(content.characters.Player().parts.Find(sim::HitPart{2}) == &content.characters.Player().parts.list[1], "[lt-part-number]");
-    CHECK_MESSAGE(content.characters.Player().parts.Find(sim::HitPart::None) == nullptr, "[lt-part-number] no part");
-    CHECK_MESSAGE(content.characters.Player().parts == (sim::BodyParts{{{.name = "body", .permille = 1000, .rank = 2},
-                                                               {.name = "head", .permille = 2000, .rank = 3, .critical = true},
-                                                               {.name = "leg", .permille = 750, .rank = 1},
-                                                               {.name = "arm", .permille = 1000, .rank = 1}}}),
+    CHECK_MESSAGE(parts.Find(sim::HitPart{2}) == &parts.list[1], "[lt-part-number]");
+    CHECK_MESSAGE(parts.Find(sim::HitPart::None) == nullptr, "[lt-part-number] no part");
+    CHECK_MESSAGE(parts == (sim::BodyParts{{{.name = "body", .permille = 1000, .rank = 2},
+                                            {.name = "head", .permille = 2000, .rank = 3, .critical = true},
+                                            {.name = "leg", .permille = 750, .rank = 1},
+                                            {.name = "arm", .permille = 1000, .rank = 1}}}),
                   "[pvp-shipped-health]");
     const std::vector<sim::EquipmentSlot> slots = {{"primary", "weapon", true}, {"secondary", "weapon", true}, {"pocket_1", "pocket"},
                                                    {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"},

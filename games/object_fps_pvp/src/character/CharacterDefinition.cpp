@@ -337,9 +337,12 @@ std::optional<CharacterTable> LoadCharacters(const std::string& root, const std:
         const sim::CharacterList list = Taken(sim::ParseCharacterList(ReadText(fs, root + "/characters/characters.json"), error), error);
         std::vector<ListedCharacter> read;
         // Of the folder of the file: the rig's and the hit shapes' files are wrong there too.
-        const auto of = [&refusal](const std::string& path) { refusal.path = "characters/" + SplitPath(path).first; refusal.path.pop_back(); };
+        const auto blame = [&refusal](const std::string& path) {
+            refusal.path = "characters/" + SplitPath(path).first;
+            refusal.path.pop_back();
+        };
         for (const std::string& path : list.files) {
-            of(path);
+            blame(path);
             std::string text = ReadText(fs, root + "/characters/" + path);
             sim::CharacterFile file = ReadingFile(path, [&] {
                 sim::CharacterFile one = sim::ReadCharacterFile(text);
@@ -356,9 +359,9 @@ std::optional<CharacterTable> LoadCharacters(const std::string& root, const std:
         }
         CharacterTable table;
         table.player = static_cast<std::uint8_t>(played - read.begin());
-        for (const ListedCharacter& one : read) {
-            of(one.path);
-            table.kinds.push_back(LoadCharacter(fs, root, one, &one == &*played, weapons, refusal));
+        for (std::size_t i = 0; i < read.size(); ++i) {
+            blame(read[i].path);
+            table.kinds.push_back(LoadCharacter(fs, root, read[i], i == table.player, weapons, refusal));
         }
         return table;
     });

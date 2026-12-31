@@ -293,7 +293,7 @@ TEST_CASE("world: kinds: a kind that does not load stops the content, naming it 
         CHECK_FALSE_MESSAGE(C::LoadCharacters(folder.root.string(), {}, error).has_value(), "[mb-kinds-refused] " << why);
         CHECK_MESSAGE(error.find(why) != std::string::npos, "[mb-kinds-refused] " << error);
     };
-    refused([](const ContentFolder& f) { f.Write("characters/characters.json", R"({"version": 2})"); }, "characters/characters.json: unsupported version");
+    refused([](const ContentFolder& f) { f.Write("characters/characters.json", R"({"version": 1})"); }, "characters/characters.json: unsupported version");
     refused([](const ContentFolder& f) { std::filesystem::remove(f.root / "characters/cube/character.json"); }, "characters/cube: ");
     refused([](const ContentFolder& f) { f.Write("characters/cube/character.json", R"({"version": 8})"); },
             "characters/cube: character.json: unsupported version");
@@ -302,7 +302,7 @@ TEST_CASE("world: kinds: a kind that does not load stops the content, naming it 
     // Which is which: by their ids, whatever their folders are called.
     refused([](const ContentFolder& f) { f.Write("characters/post/character.json", ContentFolder::ReadText(f.root / "characters/cube/character.json")); },
             "characters/post: character.json: another character is 'cube'");
-    refused([](const ContentFolder& f) { f.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["cube/character.json"]})"); },
+    refused([](const ContentFolder& f) { f.Write("characters/characters.json", R"({"version": 2, "player": "player", "characters": ["cube/character.json"]})"); },
             "characters/characters.json: player names 'player', none of the characters");
     // Without a model only boxes are drawn, and there is no bone to hang a shape on.
     refused([](const ContentFolder& f) {
