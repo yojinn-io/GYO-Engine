@@ -6,8 +6,12 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/present/Controls.hpp"
+#include "object_fps_pvp/present/SoundCues.hpp"
 #include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
+
+#include "engine/base/Log.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -22,7 +26,7 @@ TEST_CASE("world: content: each weapon, item, loot table and monster of the test
     const std::filesystem::path own = std::filesystem::path(PVP_TEST_DATA_DIR) / "content";
     const PW::GameContent& content = *ShippedContent();
     std::string error;
-    std::size_t weapons = 0, items = 0, tables = 0, spawns = 0;
+    std::size_t weapons = 0, items = 0, tables = 0, spawns = 0, settings = 0;
     const auto itemFiles = sim::ParseItemList(ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "items" / "items.json"), error);
     REQUIRE_MESSAGE(itemFiles.has_value(), error);
     const std::string lootList = ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "loot" / "loot.json");
@@ -57,6 +61,13 @@ TEST_CASE("world: content: each weapon, item, loot table and monster of the test
             REQUIRE_MESSAGE(played != content.monsterSpawns.end(), "[pvp-own-content-played] no monster has its file's name");
             CHECK_MESSAGE(*played == *spawn, "[pvp-own-content-played]");
             ++spawns;
+        } else if (path == object_fps_pvp::present::kSoundSettingsFile || path == object_fps_pvp::present::kControlsFile) {
+            const bool isRead = path == object_fps_pvp::present::kControlsFile ? object_fps_pvp::present::ParseControlsSettings(text, error).has_value()
+                                                                              : object_fps_pvp::present::ParseSoundSettings(text, error).has_value();
+            REQUIRE_MESSAGE(isRead, "[pvp-own-content-read] " << error);
+            // A World is made without them; a Client reads them from its content.
+            CHECK_MESSAGE(ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / path) == text, "[pvp-own-content-played]");
+            ++settings;
         } else {
             REQUIRE_MESSAGE(path.starts_with("loot/"), "[pvp-own-content-played] a file of no kind the tests have");
             REQUIRE_MESSAGE(lootList.find('"' + path.substr(std::string("loot/").size()) + '"') != std::string::npos, "[pvp-own-content-played] loot.json does not list it");
@@ -69,8 +80,8 @@ TEST_CASE("world: content: each weapon, item, loot table and monster of the test
             ++tables;
         }
     }
-    CHECK_MESSAGE((weapons > 0 && items > 0 && tables > 0 && spawns > 0),
-                  "[pvp-own-content-played] " << weapons << " weapons, " << items << " items, " << tables << " tables, " << spawns << " monsters");
+    CHECK_MESSAGE((weapons > 0 && items > 0 && tables > 0 && spawns > 0 && settings == 2),
+                  "[pvp-own-content-played] " << weapons << " weapons, " << items << " items, " << tables << " tables, " << spawns << " monsters, " << settings << " settings");
 }
 
 TEST_CASE("world: the character digest follows the body model's id, the body, the movement, the skeleton, the clips, the profile, the masks, the animation rules and the hit shapes") {
@@ -255,13 +266,13 @@ TEST_CASE("world: a character's clips come from public and private models at onc
     CHECK_MESSAGE(mixed->characterDigest == ShippedContent()->characterDigest, "[pvp-private-mixed] the same clips: the same characters");
 }
 
-TEST_CASE("world: the character's body is read from its file into the rig: the body, the model's scale; version 1 is refused") {
+TEST_CASE("world: the character's body is read from its file and leaves the model as large as it is made; version 1 is refused") {
     ContentFolder folder;
     std::string error;
     const auto shipped = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK(shipped->characters.Player().bodySize == ShippedContent()->characters.Player().bodySize);
-    CHECK(shipped->characters.Player().rig->scale == ShippedContent()->characters.Player().rig->scale);
+    CHECK_MESSAGE(shipped->characters.Player().rig->modelHeight == doctest::Approx(1.8F), "[rs-size]");
     folder.Character(CharacterVersion(), R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
     const auto tall = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(tall.has_value(), error);
@@ -271,8 +282,38 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     CHECK(body.eyeHeight == 2.4F);
     CHECK(body.crouchHeight == 1.5F);
     CHECK(body.crouchEyeHeight == 1.3F);
-    // The model is scaled to the body's height: 1.5 times the shipped scale.
-    CHECK_MESSAGE(tall->characters.Player().rig->scale == doctest::Approx(ShippedContent()->characters.Player().rig->scale * 1.5F), "[pvp-character-scale] " << tall->characters.Player().rig->scale);
+    CHECK_MESSAGE(tall->characters.Player().rig->modelHeight == shipped->characters.Player().rig->modelHeight, "[rs-size] whatever the body's height");
+    // Nor is it struck any larger: the shipped body is as tall as its model, so only another height shows it.
+    const auto placed = [](const object_fps_pvp::character::CharacterDefinition& kind) {
+        return object_fps_pvp::character::PlaceHitShapes(kind, object_fps_pvp::character::RestNodes(*kind.rig->body), {1.0F, 2.0F, 3.0F}, 0.5F);
+    };
+    const auto as = placed(shipped->characters.Player());
+    const auto same = placed(tall->characters.Player());
+    REQUIRE((!as.empty() && as.size() == same.size()));
+    for (std::size_t i = 0; i < as.size(); ++i) {
+        CAPTURE(i);
+        CHECK_MESSAGE(as[i].radius == same[i].radius, "[rs-size-struck]");
+        CHECK_MESSAGE(GYO::Engine::Math::Length(as[i].a - same[i].a) == 0.0F, "[rs-size-struck]");
+        CHECK_MESSAGE(GYO::Engine::Math::Length(as[i].b - same[i].b) == 0.0F, "[rs-size-struck]");
+    }
+    // Twice as tall as the model and more: told once, and drawn as it is made all the same.
+    {
+        static std::vector<std::string> told;
+        told.clear();
+        const auto before = GYO::Engine::Base::SetLogHandler([](const GYO::Engine::Base::LogMessage& message) noexcept {
+            if (message.text.find("in its body.height") != std::string_view::npos) told.emplace_back(message.text);
+        });
+        folder.Character(CharacterVersion(), R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
+        const auto quiet = PW::LoadGameContent(folder.root.string(), error);
+        const std::size_t atHalfAgain = told.size();
+        folder.Character(CharacterVersion(), R"({"height": 4.0, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
+        const auto apart = PW::LoadGameContent(folder.root.string(), error);
+        GYO::Engine::Base::SetLogHandler(before);
+        REQUIRE_MESSAGE((quiet.has_value() && apart.has_value()), error);
+        CHECK_MESSAGE(atHalfAgain == 0, "[rs-size-told] a hat's difference");
+        CHECK_MESSAGE(told.size() == 1, "[rs-size-told] " << told.size());
+        CHECK_MESSAGE(apart->characters.Player().rig->modelHeight == shipped->characters.Player().rig->modelHeight, "[rs-size]");
+    }
     CHECK(tall->characterDigest != ShippedContent()->characterDigest);
     // A body the reader refuses, and a character file of version 1 (no body), do not load.
     folder.Character(CharacterVersion(), R"({"height": 1.8, "radius": 0.25, "eye_height": 2})");
@@ -336,6 +377,10 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     // Version 16 had no moods: not read as version 17.
     folder.Character("16", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 16 loaded");
+    CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
+    // Version 17 had animation_binding, its translation_scale among it: not read as version 18.
+    folder.Character("17", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 17 loaded");
     CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
 }
 

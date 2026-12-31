@@ -1,12 +1,18 @@
 #include "EditorWindow.hpp"
 
+#include "audio_preview/PreviewPort.hpp"
 #include "editor/data/SaveAll.hpp"
+#include "editor/foundation/Files.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 #include "editor/foundation/gui/Look.hpp"
 
+#include "engine/asset/LoadContext.hpp"
+#include "engine/audio/AudioFormat.hpp"
+#include "engine/audio/WavLoader.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/orchestration/Orchestration.hpp"
+#include "engine/time/MonotonicClock.hpp"
 #include "plugins/imgui_tool_window/DialogWidgets.hpp"
 #include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
@@ -15,11 +21,14 @@
 #include <iterator>
 #include <chrono>
 #include <functional>
+#include <span>
 #include <utility>
 
 namespace editor::app {
 namespace {
 
+namespace Asset = GYO::Engine::Asset;
+namespace Audio = GYO::Engine::Audio;
 namespace Base = GYO::Engine::Base;
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
@@ -46,7 +55,8 @@ const Words& AllWords() {
 
 } // namespace
 
-EditorWindow::EditorWindow(EditorPaths paths) : paths_(std::move(paths)) {
+EditorWindow::EditorWindow(EditorPaths paths, audio_preview::PreviewPlayer preview)
+    : paths_(std::move(paths)), preview_(std::move(preview)) {
     if (auto settings = ReadSettings(paths_.userFolder)) settings_ = std::move(*settings);
     else settingsError_ = settingsUnread_ = Base::Describe(settings.error());
     if (!paths_.game.empty()) OpenGame(paths_.game);
@@ -202,6 +212,23 @@ void EditorWindow::GoTo(const Problem& problem) {
     if (map == project_->maps.end()) return;
     if (map_ && map_->Document().Map().id == map->id) return Show(false);
     leaving_ = Leaving{.to = Leaving::To::Map, .name = map->id, .at = problem};
+}
+
+void EditorWindow::Listen(const data::gui::DataWindow::Sound& sound) {
+    std::string path;
+    for (const Asset::Catalog& catalog : project_->catalogs.value_or(Asset::Content{}).catalogs) {
+        for (const Asset::CatalogEntry& asset : catalog.assets) {
+            if (asset.id.Text() == sound.id) path = asset.path;
+        }
+    }
+    if (path.empty()) return data_->NotHeard(sound.id);
+    const auto file = ReadText(project_->PathOf(path));
+    if (!file) return data_->NotHeard(Base::Describe(file.error()));
+    Asset::LoadContext context(Asset::AssetId(sound.id), path, Audio::WavLoader::kDefaultMaxBytes);
+    auto clip = Audio::WavLoader{}.Load(std::as_bytes(std::span(*file)), Audio::WavSettings{}, context);
+    if (!clip) return data_->NotHeard(path + ": " + Audio::ToString(clip.error().code) + " " + clip.error().detail);
+    preview_.Play(std::move(*clip), std::min(static_cast<float>(sound.gain), Audio::kMaxGain), GYO::Engine::Time::Now());
+    if (preview_.Problem()) data_->NotHeard(*preview_.Problem());
 }
 
 void EditorWindow::KeepSettings() {
@@ -574,6 +601,8 @@ void EditorWindow::Draw(Frame& frame) {
     HearGame(now);
     if (map_) map_->Update(now);
     if (data_) data_->Update(ImGui::GetIO().DeltaTime);
+    if (data_) data_->CanListen(preview_.CanPlay());
+    preview_.Update(GYO::Engine::Time::Now());
     ShareRecords();
     AskGame(now);
     UseKeys();
@@ -895,6 +924,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
             // The button to the list is under it, not on its rows.
             ImGui::BeginChild("page", {0, height - ImGui::GetFrameHeight() - 2 * kSideMargin}, ImGuiChildFlags_AlwaysUseWindowPadding);
             if (const auto use = data_->DrawPage(speech)) GoTo({.path = use->path, .object = use->object, .member = use->member});
+            if (const auto sound = data_->TakeSound()) Listen(*sound);
             ImGui::EndChild();
         } else if (wanted_) {
             ImGui::TextUnformatted(speech("level.loading").c_str());
@@ -961,6 +991,7 @@ O::ProductDescription DescribeEditor(const EditorPaths& paths, const bool window
         options.renderBackend = {"sdl_gpu"};
     }
     options.documentBuild = [paths](O::WorldSetup& setup) {
+        audio_preview::PreviewPort* const port = setup.ProductBuffer().Find<audio_preview::PreviewPort>();
         K::Registrar& registrar = setup.Registrar();
         registrar.Resource<EditorState>({.name = "editor.State"});
         K::SystemOptions window;
@@ -972,12 +1003,14 @@ O::ProductDescription DescribeEditor(const EditorPaths& paths, const bool window
         window.mounts.push_back(std::move(mount));
         registrar.AddSystem<&DrawWindow>(std::move(window));
         level::gui::AddPicture(setup);
-        setup.Prepare([paths](K::World& world) -> Base::Result<void, O::OrchestrationError> {
-            world.SetResource(EditorState{std::make_unique<EditorWindow>(paths)});
+        setup.Prepare([paths, port](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+            world.SetResource(EditorState{std::make_unique<EditorWindow>(paths, port != nullptr ? port->Take() : audio_preview::PreviewPlayer(std::nullopt, nullptr))});
             return {};
         });
     };
-    return TW::DescribeToolProduct(options);
+    O::ProductDescription description = TW::DescribeToolProduct(options);
+    description.configure = &audio_preview::OfferPreview;
+    return description;
 }
 
 } // namespace editor::app

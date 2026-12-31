@@ -105,7 +105,7 @@ NameFields ReadNames(const Json::ObjectView& character) {
 
 // Whether the file names a model: every one of the members of a model, or none.
 bool NamesModel(const Json::ObjectView& character) {
-    constexpr std::array<std::string_view, 4> kMembers{"model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id", "animation_binding"};
+    constexpr std::array<std::string_view, 3> kMembers{"model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id"};
     const auto written = [&character](const std::string_view member) { return data::HasMember(character, member); };
     if (std::none_of(kMembers.begin(), kMembers.end(), written)) return false;
     const auto missing = std::find_if_not(kMembers.begin(), kMembers.end(), written);
@@ -195,7 +195,7 @@ std::optional<HitShapes> ParseHitShapes(const std::string_view text, const sim::
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the hit shapes");
         data::OnlyMembers(json, {"version", "character_asset_id", "shapes", "label_part"}, "the file");
-        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported version");
         const auto list = data::Member(json, "shapes").AsArray();
         if (!list) throw std::runtime_error("shapes is not an array");
         HitShapes hits;
@@ -227,9 +227,9 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
         std::string error;
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the character");
-        if (data::Integer(data::Member(json, "version"), "version") != 17) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 18) throw std::runtime_error("unsupported version");
         // A member left out has a meaning (it does not move, does not crouch, has no slots): a misspelt one is refused.
-        data::OnlyMembers(json, {"version", "model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id", "animation_binding", "body", "movement",
+        data::OnlyMembers(json, {"version", "model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id", "body", "movement",
                                  "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds", "corpse_slots", "corpse_name", "attacks",
                                  "solid_part", "health_bar", "name", "moods", "sounds"}, "the character");
         CharacterDefinition kind;
