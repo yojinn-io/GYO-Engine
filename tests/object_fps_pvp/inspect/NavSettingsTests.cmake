@@ -37,6 +37,8 @@ if(NOT written STREQUAL shipped)
     message(FATAL_ERROR "[nr-command-writes] what is written is not the file that ships")
 endif()
 run(0 "not_needed" "a map without a scene" "${CONTENT}" "maps/biome.json")
+# (Its terrain is an arena's before it that has no scene: it is not that one's.)
+run(0 "not_needed" "a map no monster walks on" "${CONTENT}" "maps/portal_trial.json")
 run(2 "" "an arena that is not listed" "${CONTENT}" "maps/none.json")
 
 # Content of the test's own, without the table of bodies (nor what this command does not read, the terrains above all).

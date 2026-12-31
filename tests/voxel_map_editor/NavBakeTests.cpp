@@ -259,6 +259,7 @@ TEST_CASE("nav settings: a solid is its boxes, or a shape's, at each of its pose
     const auto with = [&](const std::string& shapes) { return Replaced(named, "\"solids\"", "\"shapes\": " + shapes + ", \"solids\""); };
     CHECK_MESSAGE(SettingsRefusal(named) == "solids[0].shape", "[nr-shape] no shapes");
     CHECK_MESSAGE(SettingsRefusal(with(R"({"roof.b": [{"min": [0, 0, 0], "max": [1, 1, 1]}]})")) == "solids[0].shape", "[nr-shape] another");
+    CHECK_MESSAGE(SettingsRefusal(with(R"({"A": [{"min": [0, 0, 0], "max": [1, 1, 1]}]})")) == "shapes.A", "[nr-shape] not a name");
     CHECK_MESSAGE(SettingsRefusal(with(R"({"roof.a": []})")) == "shapes.roof.a", "[nr-shape] of no box");
     CHECK_MESSAGE(SettingsRefusal(Replaced(kSettings, boxes, boxes + R"(, "shape": "roof.a")")) == "solids[0]", "[nr-shape] both");
     CHECK_MESSAGE(SettingsRefusal(Replaced(kSettings, ", " + boxes, "")) == "solids[0]", "[nr-shape] neither");

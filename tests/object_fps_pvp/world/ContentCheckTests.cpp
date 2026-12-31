@@ -1025,13 +1025,17 @@ TEST_CASE("world: check: a kind of monster no size fits is said at the first of 
     content.folder.Write(kBodies, content.With(kBodies, "\"bodies\": [", R"("bodies": [{"name": "large", "radius": 1, "height": 2.5, "max_step": 0.5}, )").text);
     Calculated(content.folder);
     CHECK_MESSAGE(Warned(content.Read({})) == kChanged, "[nr-bodies] calculated for another body than the arena's surface");
+    CHECK_MESSAGE(Settings(content.folder).find("medium") == std::string::npos, "[nr-bodies] only what its monsters need: " << Settings(content.folder));
     content.folder.Write(kBodies, bodies);
+    CHECK_MESSAGE(Warned(content.Read({})) == kChanged + kFitsNone, "[nr-fits-none] beside a map that changed");
     // Without one, there is nothing to calculate for it.
     WithoutSurface(content.folder);
     CHECK_MESSAGE(Warned(content.Read({})) == kFitsNone, "[nr-fits-none] its map has none");
     const auto answer = PW::AskNavSettings(content.folder.root.string(), PW::SceneKinds(), kArena);
     REQUIRE(answer.has_value());
-    CHECK_MESSAGE((answer->notNeeded && answer->leftOut.size() == 1U), "[nr-fits-none] " << PW::NavAnswerText(*answer));
+    const std::string text = PW::NavAnswerText(*answer);
+    CHECK_MESSAGE((answer->notNeeded && answer->leftOut.size() == 1U && text.find("\"left_out\"") != std::string::npos && text.find("701") != std::string::npos),
+                  "[nr-fits-none] " << text);
 }
 
 TEST_CASE("world: check: of a scene on more than one terrain each is asked after, and the same is said once") {
