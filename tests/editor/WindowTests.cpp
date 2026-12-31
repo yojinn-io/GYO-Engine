@@ -6471,6 +6471,8 @@ TEST_CASE("a file that is there and not registered is a problem that leads to it
 TEST_CASE("in both languages what is said of assets has its room") {
     const auto root = MakeTownWithAssets("window-assets-room");
     OnAsset on(root, "example.model.bow");
+    // From the folder the test runs in: where a path is broken into lines is not to depend on where the tests were built.
+    on.outside = fs::relative(on.outside);
     const auto fits = [&](const std::string& part) {
         CAPTURE(part);
         CHECK(PartOf({part}).ScrollMax.x == 0);
