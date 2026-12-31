@@ -190,12 +190,23 @@ TEST_CASE("world: patrol: it goes from where it comes out to each point of its r
     // As its brain says, when the route does not.
     RestedBetween(walks("back", "", 4), 2.0, 5.0);
     CHECK_MESSAGE(walks("back", brief, 6) == back, "[mp2-same]");
+    // There it looks about from the way it came, not as it did where it rested before.
+    const float came = std::atan2(kFirst.x - kHome.x, kFirst.z - kHome.z);
+    PatrolMatch match(Point(701, "stalker", kHome, came - 2.0F, Route({kFirst}, "back")));
+    REQUIRE(match.Until([&] { return match.Does() == "rest" && OverGround(match.Feet(), kFirst) <= sim::kArriveMetres + 0.01F; }, 40.0));
+    CHECK_MESSAGE(std::abs(Math::WrapRadians(match.Patrol().restYaw - came)) < 0.2F, "[mp2-looks-from] " << match.Patrol().restYaw << " " << came);
 }
 
 TEST_CASE("world: patrol: one that rests twice where it is passes no point over") {
     PatrolMatch match(Point(701, "twice", kHome, 0.0F, Route({kFirst, kSecond}, "loop")));
     const auto stops = match.Stops(4, 60.0);
     CHECK_MESSAGE(Order(stops, {kHome, kFirst, kSecond}) == (std::vector<int>{0, 1, 2, 0}), "[mp2-twice] " << Said(Order(stops, {kHome, kFirst, kSecond})));
+    // Sent home between its rests, and never to its post: that stays the same.
+    PatrolMatch homely(Point(701, "twice", kHome, 0.0F, Route({kFirst, kSecond}, "loop")));
+    sim::Brain& brain = homely.World().ResourceMut<PW::GameRules>()->brains[homely.Mind(homely.monster).brain];
+    std::get<sim::GoTo>(std::ranges::find(brain.states, "stroll", &sim::BrainState::name)->action).place = sim::BrainPlace::Home;
+    REQUIRE(homely.Until([&] { return homely.Does() == "again"; }, 10.0));
+    CHECK_MESSAGE(homely.Patrol().stop == 0U, "[mp2-not-set-out] " << homely.Patrol().stop);
 }
 
 TEST_CASE("world: patrol: to a point nobody can stand near it does not set out, nor on along the way it was on") {
@@ -457,6 +468,23 @@ TEST_CASE("world: patrol: without a route, one that finds nowhere to go next goe
     REQUIRE_MESSAGE(stops.size() == 2U, "[mp2-gives-up] " << stops.size());
     CHECK_MESSAGE(OverGround(stops[0].feet, home) > 1.0F, "[mp2-gives-up] where it was going");
     CHECK_MESSAGE(OverGround(stops[1].feet, home) <= sim::kArriveMetres + 0.01F, "[mp2-gives-up] and home");
+
+    // At home it draws eight, one a step, and rests to the end before it draws again.
+    PatrolMatch there(Point(701, "stalker", home, 0.0F));
+    sim::Wander& wander = *there.World().ResourceMut<PW::GameRules>()->brains[there.Mind(there.monster).brain].wander;
+    wander.way = 0.1F;
+    REQUIRE(there.Until([&] { return there.Patrol().postState == PW::PostState::Looking; }, 10.0));
+    there.Run(6);
+    CHECK_MESSAGE(there.Patrol().postState == PW::PostState::Looking, "[mp2-eight-draws]");
+    there.Run(1);
+    CHECK_MESSAGE(there.Patrol().postState == PW::PostState::Nowhere, "[mp2-eight-draws]");
+    there.Run(static_cast<int>(Ticks(0.5)));
+    CHECK_MESSAGE(there.Patrol().postState == PW::PostState::Nowhere, "[mp2-eight-draws] it rests on");
+    // Where it can stand beside each place it draws is farther from home than it may go.
+    wander = {.radius = 0.5F, .least = 0.1F, .way = 10.0F};
+    there.World().ResourceMut<PW::WalkableGround>()->surfaces = {DrawnOver({{{7.7F, 0.0F, 7.7F}, {8.3F, 2.0F, 8.3F}}})};
+    there.Run(static_cast<int>(Ticks(12.0)));
+    CHECK_MESSAGE(Same(there.Patrol().post, home), "[mp2-too-far-aside] " << OverGround(there.Patrol().post, home));
 }
 
 TEST_CASE("world: patrol: without a route, where it goes next is about its home, wherever it stands") {

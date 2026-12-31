@@ -541,6 +541,11 @@ TEST_CASE("PvP brains: what a brain may not say of its behaviours, its rest and 
     refused(R"(, "behaviours": {"patrol": true, "search": true})",
             Standing("a", To("b", Is("sees_target"))) + ", " + Standing("b", To("a", kHas) + ", " + To("a", Is("has", R"("behaviour": "patrol")"))),
             "state 'b': with 'patrol', 'search' off", "states");
+    // One it never comes to with both off, and does not get out of with one.
+    refused(R"(, "behaviours": {"patrol": true, "search": true})",
+            Standing("a", To("b", Is("has", R"("behaviour": "patrol")")) + ", " + To("c", Is("no_target"))) + ", " + Standing("b", To("a", kHas)) + ", " +
+                Standing("c", To("a", Is("no_target"))),
+            "state 'b': with 'search' off", "states");
     std::string error;
     CHECK_MESSAGE(ParseBrain(Patrolling(search, asks), error).has_value(), "[mp2-refused] b never has a way out: " << error);
     const std::string around = R"({"name": "a", "steps": [)" + Standing("in", To("next", kHas)) + ", " + Standing("next") + R"(], "to": [)" + To("b", Is("hurt")) + "]}, " + Standing("b");
@@ -563,4 +568,7 @@ TEST_CASE("PvP brains: what a brain may not say of its behaviours, its rest and 
     wander(R"("radius_metres": 5, "least_metres": 5, "way_metres": 10)", "least_metres is not under radius_metres", "least_metres");
     wander(R"("radius_metres": 5, "least_metres": 2, "way_metres": 4.9)", "way_metres is under radius_metres", "way_metres");
     wander(R"("radius_metres": 5, "least_metres": 2, "way_metres": 40.1)", "at most 40", "way_metres");
+    CHECK_MESSAGE(ParseBrain(Patrolling(R"(, "wander": {"radius_metres": 5, "least_metres": 2, "way_metres": 5})",
+                                        R"({"name": "a", "do": {"action": "rest", "degrees": [60], "hold_seconds": 1, "seconds": 2, "to_seconds": 2}})"), error).has_value(),
+                  "[mp2-refused] the two the same: " << error);
 }

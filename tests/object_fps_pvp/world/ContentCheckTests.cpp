@@ -783,11 +783,22 @@ TEST_CASE("world: check: a stretch of a route that cannot be walked is a warning
     CHECK_MESSAGE(at(Route({here, there, beside}, "back")) == "route.points[1].at; ", "[mp2-warning] into the next room");
     CHECK_MESSAGE(at(Route({there, here}, "back")) == "route.points[0].at; route.points[1].at; ", "[mp2-warning] there and back: two");
     CHECK_MESSAGE(at(Route({there, beside}, "loop")) == "route.points[0].at; route.at_end; ", "[mp2-warning] and home from there");
+    CHECK_MESSAGE(at(Route({"[5, 5, 8]", here}, "back")) == "route.points[0].at; route.points[1].at; ", "[mp2-warning] to and from where nobody can stand");
     CHECK_MESSAGE(at(R"(, "patrol": false)" + Route({there}, "back")) == "route.points[0].at; ", "[mp2-warning] off");
     const auto words = warned(Spirit(701, Route({here, there}, "back")));
     REQUIRE(words.size() == 1U);
     CHECK_MESSAGE(words[0].what.message->ja == "地点 1 から 2 へは歩いて行けません", "[mp2-warning] " << words[0].what.message->ja);
     CHECK_MESSAGE(warned(Spirit(701, Route({there}, "back")) + ", " + Spirit(702, Route({there}, "back"))).size() == 2U, "[mp2-warning] each point's");
+
+    // Two maps of the scene: once. The second's own scene is looked at too.
+    const std::string map = "maps/pvp_arena.json", arena = ContentFolder::ReadText(content.folder.root / map);
+    std::string other = content.With(map, "\"pvp_training_v1\"", "\"other_arena\"").text;
+    content.folder.Arenas({{"pvp_arena.json", arena}, {"other.json", other}});
+    CHECK_MESSAGE(at(Route({there}, "back")) == "route.points[0].at; ", "[mp2-warning] for two maps once");
+    other.replace(other.find(kScene), std::string(kScene).size(), "scenes/other.json");
+    content.folder.Arenas({{"pvp_arena.json", arena}, {"other.json", other}});
+    const auto second = content.Read({{kScene, SceneOf("")}, {"scenes/other.json", SceneOf(Spirit(701, Route({there}, "back")))}}).warnings;
+    CHECK_MESSAGE((second.size() == 1U && second[0].path == "scenes/other.json"), "[mp2-warning] the second map's: " << second.size());
 }
 
 TEST_CASE("world: check: a map without a surface is said once, of no object, when a monster patrols it") {
@@ -806,6 +817,9 @@ TEST_CASE("world: check: a map without a surface is said once, of no object, whe
     REQUIRE_MESSAGE(said.size() == 1U, "[mp2-no-surface] " << said.size());
     CHECK_MESSAGE((said[0].path == kScene && !said[0].what.object && said[0].what.member.empty() && said[0].what.message), "[mp2-no-surface]");
     CHECK_MESSAGE(warnings(Spirit(701, R"(, "patrol": false)")).empty(), "[mp2-no-surface] none patrols");
+    content.folder.Write("brains/stalker.json", R"({"version": 4, "id": "stalker", "think_seconds": 0.1, "hearing": 0,
+        "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "states": [{"name": "calm", "do": {"action": "stand"}}]})");
+    CHECK_MESSAGE(warnings(Spirit(701, "")).empty(), "[mp2-no-surface] its brain has no patrol");
 }
 
 TEST_CASE("world: check: of one without legs, whatever its brain says it has, no route is asked after") {
