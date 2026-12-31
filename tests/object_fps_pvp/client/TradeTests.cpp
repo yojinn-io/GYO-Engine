@@ -1,6 +1,6 @@
 // What a merchant has, asks and pays (client/Trade.hpp; pvp-merchant-rules declaration 3.2, 3.6). The numbers are the
 // tests' own merchant's and items': the shipped ones are their authors' to change. And the order it is paid in
-// (client/TakeOrder.hpp), which others take items by too.
+// (client/TakeOrder.hpp).
 #include <doctest/doctest.h>
 
 #include "WorldTestSupport.hpp"

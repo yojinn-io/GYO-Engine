@@ -1,7 +1,7 @@
 #pragma once
 
-// Which of a player's stacks so many pieces of an item are taken from, whatever they are handed over for (a merchant's price,
-// a quest's delivery): one order for all, so a player learns it once. Which places may be taken from is the caller's to say.
+// Which of a player's stacks so many pieces of an item are taken from when the player does not choose them (a merchant's
+// price). Which places may be taken from is the caller's to say.
 
 #include <cstddef>
 #include <cstdint>
