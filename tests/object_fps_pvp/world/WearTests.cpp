@@ -36,10 +36,10 @@ List operator+(List list, const List& more) {
     return list;
 }
 
-// A lone Match on a shipped stage; a test puts a list as TakeWornLists does.
+// A lone Match on a shipped stage, the safehouse's players wearing a copy of the save's items; a test puts a list as TakeWornLists does.
 struct WearMatch : PlayedMatch {
     K::EntityId player = 0;
-    explicit WearMatch(const std::string& stage = "safehouse", const List& list = {}) : PlayedMatch(ShippedContent(), Survival(), 0, &WithItemDriver, Stage(stage)) {
+    explicit WearMatch(const std::string& stage = "safehouse", const List& list = {}) : PlayedMatch(SafehouseEntering(sim::CarriedEntry::Worn), Survival(), 0, &WithItemDriver, Stage(stage)) {
         Run(3);
         player = AddPlayer({6.5F, 0.0F, 4.0F}, 0.0F, list);
         Run(1);
@@ -120,6 +120,7 @@ TEST_CASE("world: wear: what the list does not change stays as it is: a box boug
     CHECK_MESSAGE(match.At(kPrimary) == nailer, "[pvp-wear-same] the same gun");
     CHECK_MESSAGE(match.Hand() == hand, "[pvp-wear-still] the hand as it was: " << match.Hand().readyTick << " for " << hand.readyTick);
     CHECK_MESSAGE(match.At(kPocket1) == nails, "[pvp-wear-count] the same stack");
+    REQUIRE_MESSAGE((nails != 0 && match.At(kPocket1 + 1) != 0), "[pvp-wear-count] both stacks are there");
     CHECK_MESSAGE(match.World().Get<PW::Stack>(nails)->count == 55U, "[pvp-wear-count] with its new count");
     CHECK_MESSAGE(match.World().Get<PW::Stack>(match.At(kPocket1 + 1))->count == 60U, "[pvp-wear-count] the box bought");
     // A second gun beside the one in hand: the hand stays.
@@ -447,12 +448,12 @@ struct WearSession {
             links.push_back(N::MemoryLink::Pair(settings));
             serverEnds.push_back(links.back().first);
         }
-        match = BuildMatch(ShippedContent(), std::make_shared<HubLink>(serverEnds), std::make_shared<PW::Seats>(4), [c = clock] { return *c; }, 0, {}, 60, 0,
+        match = BuildMatch(SafehouseEntering(sim::CarriedEntry::Worn), std::make_shared<HubLink>(serverEnds), std::make_shared<PW::Seats>(4), [c = clock] { return *c; }, 0, {}, 60, 0,
                            {}, {}, [this](PW::WorldOptions& options) { options.stage = stage; }, WithPeerLists);
         clients.resize(static_cast<std::size_t>(endpoints));
     }
     void Connect(const std::size_t endpoint, const std::uint64_t user) {
-        clients[endpoint] = BuildClient(ShippedContent(), std::make_shared<N::MemoryLink>(links[endpoint].second), user, [c = clock] { return *c; }, 0, 0,
+        clients[endpoint] = BuildClient(SafehouseEntering(sim::CarriedEntry::Worn), std::make_shared<N::MemoryLink>(links[endpoint].second), user, [c = clock] { return *c; }, 0, 0,
                                         AddWearDriver, stage);
     }
     K::World& Match() { return GameWorld(*match); }

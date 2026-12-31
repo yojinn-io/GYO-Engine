@@ -2387,6 +2387,16 @@ void TakeItemOps(ClientExchange& exchange, K::World& world) {
     asked.insert(asked.end(), ops.begin(), ops.end());
 }
 
+// Whether a weapon new to this World is here without its item yet: net writes what rolls back of a new entity (its
+// timing) a frame before what does not (its item and place: Replication's waitingDirect). Until then the hand that
+// weapon goes to looks empty, so for that frame the picture keeps the hands it shows (ApplySnapshot).
+bool WeaponArriving(K::World& world) {
+    // A player keeps the timing of its default weapon, which is no item.
+    return std::ranges::any_of(world.Keys<PW::WeaponTiming>(), [&](const K::EntityId state) {
+        return world.Get<PW::Item>(state) == nullptr && world.Get<PW::Owner>(state) == nullptr;
+    });
+}
+
 // The weapon a player holds as the picture needs it (HeldView): its final values, and what this World has of it
 // (another player's magazine and stacks are private: not here, so not known).
 std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
@@ -2434,6 +2444,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
         if (world.Types().ComponentIdOf<PW::PlayerName>()) copy(player.name);
         snapshot.players.push_back(std::move(player));
     }
+    snapshot.weaponArriving = WeaponArriving(world);
     snapshot.doors = DoorsOf(world);
     snapshot.targets = TargetsOf(world);
     snapshot.monsters = MonstersOf(world);
@@ -2579,7 +2590,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
         // The name does not change in a match: every player's as it is (none until the Match's NamePlayers gave it).
         putOptional(player.id, player.name);
         if (player.owner.userId == localUser) {
-            putOptional(player.id, player.held);
+            if (!snapshot->weaponArriving || world.Get<HeldView>(player.id) == nullptr) putOptional(player.id, player.held);
             putOptional(player.id, player.body);
             putOptional(player.id, player.combat);
             putOptional(player.id, player.hits);
@@ -2590,7 +2601,8 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
         RemoteHistory<RemoteSample>& history = remote.players[player.id];
         history.goneAt.reset();
         if (confirmed && (history.samples.empty() || history.samples.back().tick < *confirmed)) {
-            history.samples.push_back(RemoteSample{*confirmed, player.held, player.body, player.combat, player.hits, player.shot, player.pickup});
+            const std::optional<HeldView>& held = snapshot->weaponArriving && !history.samples.empty() ? history.samples.back().held : player.held;
+            history.samples.push_back(RemoteSample{*confirmed, held, player.body, player.combat, player.hits, player.shot, player.pickup});
         }
     }
     for (const K::EntityId gone : mirror.players) {

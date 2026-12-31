@@ -182,8 +182,9 @@ RoundSummary EndSoloGame(const present::UiLines& lines, const GameOrigin& origin
         round.seconds = sim.report->seconds;
         round.playersKilled = sim.report->playersKilled;
     }
-    // A game that took nothing from the save writes nothing into it.
-    if (!origin.takesCarried) return round;
+    // A game that took nothing from the save writes nothing into it; nor does one left on a stage whose games are not in the
+    // record: what the player did there since the last write is not kept, so it is not said to be recorded.
+    if (!origin.takesCarried || (result == PW::RoundResult::Failed && !origin.counts)) return round;
     const PlayerRecord game = GameInRecord(origin.counts, sim.deaths);
     const auto settled = RewriteSave(origin.savePath, [&](PlayerSave& save) {
         if (result == PW::RoundResult::Failed) {

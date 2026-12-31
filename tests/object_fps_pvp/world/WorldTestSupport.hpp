@@ -440,6 +440,20 @@ inline std::size_t Field() {
     return *stage;
 }
 
+// The shipped content with its safehouse taking the save's items another way than the shipped one does, and nothing done
+// there with what one has, as before it took them (pvp-save-safehouse-taken declaration 6): Worn, a copy of them; None,
+// nothing of them.
+inline std::shared_ptr<PW::GameContent> SafehouseEntering(const object_fps_pvp::sim::CarriedEntry entry,
+                                                          const std::shared_ptr<const PW::GameContent>& content = ShippedContent()) {
+    auto other = std::make_shared<PW::GameContent>(*content);
+    const auto stage = other->FindStage("safehouse");
+    REQUIRE(stage.has_value());
+    PW::RuleTables& tables = other->rules.stages[*stage].layer.tables;
+    tables.entry.carried = entry;
+    tables.playerActions = {.dropAndTakeItems = false, .fireGuns = false, .useItems = false};
+    return other;
+}
+
 // The shipped content with other rules than the shipped (a second more to come back after a death, on every stage: the
 // death rules are each stage's): a Client of it cannot play with a Match of the shipped.
 inline std::shared_ptr<PW::GameContent> OtherRules() {

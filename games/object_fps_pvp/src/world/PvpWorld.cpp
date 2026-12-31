@@ -1591,6 +1591,7 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
         state.pending.erase(gone->peer);
         // Also a connection that ended before its Peer was made (peer 0): its admission took a seat too.
         if (seats->seats) seats->seats->Release(gone->userId);
+        if (seats->seats && gone->reason == N::DisconnectReason::ClosedByRemote) seats->seats->Quit(gone->userId);
     }
     std::vector<sim::UprightBody> living = LivingBodies(*rules, around.monsters, players);
     for (const N::PeerConnected* joined : connected.Read()) {
@@ -1875,7 +1876,12 @@ K::SystemResult MoveOnTogether(K::Res<GameRules> rules, K::Res<WT::Tick> tick, K
                 std::vector<std::uint64_t> along = next.Read().expect;
                 for (const auto& [user, seat] : seated->vacant) along.push_back(user);
                 std::set<std::uint64_t> out;
-                for (const auto& [user, settlement] : seated->settledBefore) out.insert(user);
+                // Settled in the leg before and not back yet: the team went on without waiting for it, and it still may come,
+                // unless it went by itself.
+                for (const auto& [user, settlement] : seated->settledBefore) {
+                    out.insert(user);
+                    if (!seats->seats->HasQuit(user)) along.push_back(user);
+                }
                 for (const auto& [user, settlements] : seated->settled) out.insert(user);
                 seats->seats->LeaveAllBut(along, std::move(out));
             }
@@ -2878,7 +2884,18 @@ std::optional<match::AdmissionRefusal> Seats::Take(const std::uint64_t userId) {
     const bool seated = connections_.contains(userId) || held_.contains(userId);
     if (!seated && Count() >= capacity_) return match::AdmissionRefusal::MatchFull;
     ++connections_[userId];
+    quit_.erase(userId);
     return std::nullopt;
+}
+
+void Seats::Quit(const std::uint64_t userId) {
+    const std::lock_guard lock(mutex_);
+    if (!connections_.contains(userId)) quit_.insert(userId);
+}
+
+bool Seats::HasQuit(const std::uint64_t userId) const {
+    const std::lock_guard lock(mutex_);
+    return quit_.contains(userId);
 }
 
 void Seats::Release(const std::uint64_t userId) {

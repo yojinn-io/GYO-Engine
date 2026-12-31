@@ -31,9 +31,9 @@ constexpr std::uint32_t kSecondary = kPrimary + 1;
 constexpr ItemRefusal kFirstReason = ItemRefusal::NotEmpty;
 constexpr ItemRefusal kSecondReason = ItemRefusal::TooDeep;
 
-PW::GameRules RulesOn(const std::string& stage) {
-    PW::GameRules rules = MatchRules(*ShippedContent());
-    rules.tables = MatchTables(*ShippedContent(), Survival(), Stage(stage));
+PW::GameRules RulesOn(const std::string& stage, const std::shared_ptr<const PW::GameContent>& content = ShippedContent()) {
+    PW::GameRules rules = MatchRules(*content);
+    rules.tables = MatchTables(*content, Survival(), Stage(stage));
     return rules;
 }
 
@@ -66,11 +66,12 @@ TEST_CASE("world: player actions: the shipped rules answer each action on every 
     const sim::WeaponRules gun = Gun();
     const sim::WeaponRules fists;
     REQUIRE(!fists.magazine);
-    // training reads nothing of the save, field takes the carried items, the safehouse's players wear a copy.
-    for (const char* stage : {"training", "field", "safehouse"}) {
+    // training reads nothing of the save, field and the safehouse take the carried items; a safehouse whose players wear a
+    // copy of them.
+    for (const std::string stage : {"training", "field", "safehouse", "worn"}) {
         CAPTURE(stage);
-        const PW::GameRules rules = RulesOn(stage);
-        const bool worn = std::string(stage) == "safehouse";
+        const bool worn = stage == "worn";
+        const PW::GameRules rules = worn ? RulesOn("safehouse", SafehouseEntering(sim::CarriedEntry::Worn)) : RulesOn(stage);
         REQUIRE(rules.tables.entry.Wears() == worn);
         for (const PlayerAction action : kActions) {
             CAPTURE(static_cast<int>(action));
@@ -80,10 +81,11 @@ TEST_CASE("world: player actions: the shipped rules answer each action on every 
             CHECK_MESSAGE(judge(false, true, gun) == ItemRefusal::NotPlaying, "[pvp-act-table] before the start");
             CHECK_MESSAGE(judge(true, false, gun) == ItemRefusal::NotAlive, "[pvp-act-table] dead");
             CHECK_MESSAGE(judge(false, false, gun) == ItemRefusal::NotPlaying, "[pvp-act-table] both: the start is told");
-            // What is the save's is told so wherever it is worn; the rest is the shipped safehouse's own to refuse.
+            // What is the save's is told so wherever it is worn. In the shipped safehouse no gun fires and nothing is used.
             const bool saves = action == PlayerAction::Move || action == PlayerAction::Reload || action == PlayerAction::Use || action == PlayerAction::Stash;
             // A player that came with nothing has nothing of its own to put away.
-            const bool refused = worn || (action == PlayerAction::Stash && !rules.tables.entry.Takes());
+            const bool safehouses = stage == "safehouse" && (action == PlayerAction::Fire || action == PlayerAction::Use);
+            const bool refused = worn || safehouses || (action == PlayerAction::Stash && !rules.tables.entry.Takes());
             const std::optional<ItemRefusal> alive = !refused ? std::nullopt : std::optional(worn && saves ? ItemRefusal::WornFromSave : ItemRefusal::NotAllowedHere);
             CHECK_MESSAGE(judge(true, true, gun) == alive, "[pvp-act-table] playing");
             // A weapon without a magazine spends nothing: it fires there too.
@@ -118,7 +120,7 @@ TEST_CASE("world: player actions: the rules are asked in order and the first ref
 }
 
 TEST_CASE("world: player actions: with no rule of the stage's what holds in every game still refuses: the start, the dead, a move, a reload or a use of what is worn") {
-    PW::GameRules rules = RulesOn("safehouse");
+    PW::GameRules rules = RulesOn("safehouse", SafehouseEntering(sim::CarriedEntry::Worn));
     rules.actionRules.clear();
     const sim::WeaponRules gun = Gun();
     const auto judge = [&](const PlayerAction action, const bool playing, const bool alive) {
@@ -131,8 +133,8 @@ TEST_CASE("world: player actions: with no rule of the stage's what holds in ever
         const bool saves = action == PlayerAction::Move || action == PlayerAction::Reload || action == PlayerAction::Use || action == PlayerAction::Stash;
         CHECK_MESSAGE(judge(action, true, true) == (saves ? std::optional(ItemRefusal::WornFromSave) : std::nullopt), "[pvp-act-always-worn]");
     }
-    // In a Match of the safehouse: neither kind of move is done, nor a reload.
-    PlayedMatch match(ShippedContent(), Survival(), 0, &WithItemDriver, Stage("safehouse"));
+    // In a Match of such a safehouse: neither kind of move is done, nor a reload.
+    PlayedMatch match(SafehouseEntering(sim::CarriedEntry::Worn), Survival(), 0, &WithItemDriver, Stage("safehouse"));
     match.World().ResourceMut<PW::GameRules>()->actionRules.clear();
     const K::EntityId player = match.AddPlayer({6.5F, 0.0F, 4.0F}, 0.0F, {Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 40), Entry("pack_basic", "backpack", 0, 0)});
     match.Run(130);
@@ -176,6 +178,35 @@ TEST_CASE("world: player actions: in a Match a rule only the test has keeps one 
     *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kSecondary);
     match.Tap(player, PW::kPressFire);
     CHECK_MESSAGE((match.Combat(player).shots > 0U && match.Rounds(player) < 30U), "[pvp-act-added-fire] the other gun fires");
+}
+
+// What the players of the shipped safehouse carry is their own there (pvp-save-safehouse-taken declaration, L2).
+TEST_CASE("world: player actions: in the shipped safehouse a reload takes its rounds from what is carried, a teammate picks up what is dropped, no gun fires, and a respawn fills none") {
+    ItemMatch match(ShippedContent(), SafehouseArena(), Stage("safehouse"));
+    const K::EntityId player = match.Carrying({Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 40)});
+    const K::EntityId mate = match.Carrying({}, {6.5F, 0.0F, 5.5F});
+    *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
+    match.Run(130);
+    match.Tap(player, PW::kPressFire);
+    CHECK_MESSAGE((match.Combat(player).shots == 0U && match.Rounds(player) == 5U), "[pvp-safe-own] no shot");
+    match.Tap(player, PW::kPressReload);
+    match.Run(300);
+    const std::uint32_t loaded = match.Rounds(player);
+    CHECK_MESSAGE(loaded > 5U, "[pvp-safe-own] reloaded: " << loaded);
+    const K::EntityId nails = match.InSlot(player, kPocket1);
+    REQUIRE(nails != 0);
+    CHECK_MESSAGE(match.CountOf(nails) == 45U - loaded, "[pvp-safe-own] as many fewer in the pocket: " << match.CountOf(nails));
+    CHECK_MESSAGE(!match.Ask(player, Drop(nails)).refused, "[pvp-safe-own] dropped");
+    match.Run(60);
+    match.Use(mate, nails);
+    CHECK_MESSAGE((match.InSlot(player, kPocket1) == 0 && match.World().Get<PW::ItemIn>(nails) != nullptr && match.World().Get<PW::ItemIn>(nails)->holder == mate),
+                  "[pvp-safe-own] the teammate's");
+    match.World().GetMut<PW::Magazine>(match.InSlot(player, kPrimary))->rounds = 5;
+    const std::uint32_t lives = match.Combat(player).lives;
+    match.World().GetMut<PW::PlayerBody>(player)->feet.y = -1000.0F;
+    for (int i = 0; i < 1000 && match.Combat(player).lives == lives; ++i) match.Run(1);
+    REQUIRE(match.Combat(player).lives == lives + 1);
+    CHECK_MESSAGE(match.Rounds(player) == 5U, "[pvp-safe-own] back with what it had: " << match.Rounds(player));
 }
 
 TEST_CASE("world: player actions: the fists ask too: before the start, or where a rule keeps every weapon still, no punch") {
