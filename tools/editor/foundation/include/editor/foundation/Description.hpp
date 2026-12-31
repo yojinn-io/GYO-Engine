@@ -60,6 +60,8 @@ struct Field final {
     LocalText help;
     std::string unit;
     bool optional = false;
+    // Boolean, an optional one: what the game takes where it is not written. None: it is not said.
+    std::optional<bool> unwritten;
     // The value a new one starts with, as JSON text.
     std::optional<std::string> initial;
     // Number, Integer, Angle, both of a Span; of a List how many. above itself is not taken.
@@ -181,6 +183,7 @@ struct RecordKind final {
     std::string registerType;        // how a new one is registered in the catalog; empty as newFile is
     std::string registerId;
     bool referencedFirst = false;    // the index has one before those that refer to it
+    bool hasPage = true;             // else it is read, for what refers to it and for a when, and never shown
     std::vector<Field> fields;
 
     [[nodiscard]] bool IsOneFile() const noexcept { return !file.empty(); }

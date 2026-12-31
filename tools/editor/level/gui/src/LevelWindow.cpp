@@ -284,7 +284,10 @@ void LevelWindow::Refresh() {
     thingsChanged_ = true;
     std::erase_if(chosen_, [&](const std::uint64_t id) { return !scene.Find(id); });
     wires_.Follow(Document(), chosen_);
-    problems_ = Together(own_, games_);
+    Problems said = games_;
+    const bool isAsAsked = warnedOf_ == followed_;
+    std::ranges::copy_if(warnings_, std::back_inserter(said), [&](const Problem& one) { return isAsAsked || one.path != *Document().Map().scene; });
+    problems_ = Together(own_, said);
 }
 
 // ---- the game's answers and the saves, which the window has for all workspaces
@@ -293,8 +296,16 @@ bool LevelWindow::WantsCheck() const {
     return still_ >= kStill && session_.checked != Document().StepNumber() && !editing_;
 }
 
+void LevelWindow::WarnsOfNow() {
+    const auto& now = Document().Objects().objects;
+    if (warnedOf_ == now) return; // until there is another answer it is still said
+    warnedOf_ = now;
+    warnings_.clear();
+}
+
 std::optional<Candidate> LevelWindow::Asked() {
     session_.checked = Document().StepNumber();
+    WarnsOfNow();
     auto written = Document().Written();
     hears_ = written.has_value();
     if (hears_) return std::move(*written);
@@ -305,6 +316,7 @@ std::optional<Candidate> LevelWindow::Asked() {
 void LevelWindow::Hear(const Result<CheckAnswer>& answer) {
     if (!std::exchange(hears_, false)) return;
     games_ = answer ? answer->problems : Problems{};
+    warnings_ = answer ? answer->warnings : Problems{};
     checked_ = false;
     unheard_.reset();
     if (!answer) {
@@ -326,6 +338,7 @@ Savable& LevelWindow::SaveBegins() {
     Unsay();
     others_.clear();
     session_.saving = Document().StepNumber();
+    WarnsOfNow();
     return session_.level;
 }
 
@@ -502,6 +515,7 @@ void LevelWindow::Another() {
     hears_ = false;
     checked_ = false;
     games_.clear();
+    warnings_.clear();
     unheard_.reset();
     Unsay();
     pressed_.reset(); // on what may be there no more

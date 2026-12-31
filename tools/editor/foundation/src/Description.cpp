@@ -175,6 +175,7 @@ private:
                 continue;
             }
             record.referencedFirst = order.has_value();
+            if (auto flag = detail::Optional(*object, "page", record.name, record.hasPage); !flag) return flag;
             if (object->Find("id")) {
                 if (auto text = Text(*object, "id", record.name, record.id); !text) return text;
             }
@@ -738,6 +739,10 @@ private:
         for (std::size_t from = 0, dot = 0; when && dot != std::string::npos; from = dot + 1) {
             dot = when->find('.', from);
             field.when.push_back({when->substr(from, dot == std::string::npos ? dot : dot - from), {}});
+        }
+        if (field.type == FieldType::Boolean) {
+            if (auto read = detail::Optional(*object, "unwritten", where, field.unwritten); !read) return read;
+            if (field.unwritten && !field.optional) return Base::Err(Invalid("says what it is unwritten and has to be written", Join(where, "unwritten")));
         }
         if (field.type == FieldType::Group) {
             auto fields = Fields(*object, where);

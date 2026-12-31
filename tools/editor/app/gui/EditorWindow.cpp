@@ -202,7 +202,7 @@ Workspace EditorWindow::WorkspaceOf(const Project& project) const { return {path
 void EditorWindow::ReadData() {
     const std::string place = data_ ? data_->Place() : std::string();
     data_.reset();
-    if (!project_->description.records.empty()) data_.emplace(project_, *workspace_);
+    if (std::ranges::any_of(project_->description.records, &RecordKind::hasPage)) data_.emplace(project_, *workspace_);
     if (data_) data_->GoTo(place);
     else if (ShowsData()) shown_ = Part::Maps;
 }
@@ -477,11 +477,14 @@ void EditorWindow::BeginSave(const SharedSave::Clock::time_point now) {
 void EditorWindow::HearGame(const SharedSave::Clock::time_point now) {
     // What the game says of the data's files is said there.
     const auto isData = [&](const Problem& problem) { return data_ && data_->Has(problem.path); };
+    const auto without = [](CheckAnswer& answer, const auto& those) {
+        for (Problems* const said : {&answer.problems, &answer.warnings}) std::erase_if(*said, those);
+    };
     if (const auto answer = check_.Poll(now)) {
         Result<CheckAnswer> ofMap = *answer;
         Result<CheckAnswer> ofData = *answer;
-        if (ofMap) std::erase_if(ofMap->problems, isData);
-        if (ofData && map_) std::erase_if(ofData->problems, std::not_fn(isData));
+        if (ofMap) without(*ofMap, isData);
+        if (ofData && map_) without(*ofData, std::not_fn(isData));
         if (map_) map_->Hear(ofMap);
         if (data_) data_->Hear(ofData);
     }
@@ -493,7 +496,7 @@ void EditorWindow::HearGame(const SharedSave::Clock::time_point now) {
     isAllSaved_ = std::ranges::all_of(*outcomes, [](const auto& one) { return one.second && one.second->state == SaveState::Saved; });
     if (data_) data_->Saved(*outcomes);
     for (auto& [path, outcome] : *outcomes) {
-        if (outcome && outcome->answer && *outcome->answer) std::erase_if((*outcome->answer)->problems, isData);
+        if (outcome && outcome->answer && *outcome->answer) without(**outcome->answer, isData);
     }
     if (map_) map_->Saved(*outcomes);
 }

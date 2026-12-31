@@ -150,6 +150,8 @@ private:
     void LookOutside(Session::Clock::time_point now);
     void LookOutside();
     void TakeOutside();
+    // The game is asked about the things as they are now: what it warned of when they were others is not said again.
+    void WarnsOfNow();
     // Asks for one of the two versions.
     void AskWhich(Level::Theirs theirs);
     // Follows the document, the cut and the hand.
@@ -235,6 +237,9 @@ private:
     Problems problems_;
     // What the game was last heard to say about the map, and why it said nothing.
     Problems games_;
+    // What it only warned of, and the things as they were when it was asked: of this map it is said while they are so.
+    Problems warnings_;
+    std::vector<std::shared_ptr<const SceneObject>> warnedOf_;
     std::optional<Phrase> unheard_;
     float still_ = 0; // seconds since the last change
     bool thingsChanged_ = true;

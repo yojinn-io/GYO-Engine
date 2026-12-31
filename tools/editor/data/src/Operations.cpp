@@ -198,6 +198,7 @@ int Checked(const Session& session, std::ostream& out, std::ostream& err) {
     if (!*session.answer) return Failed(err, Base::Describe(session.answer->error()), 5);
     const CheckAnswer& answer = **session.answer;
     Print(out, answer.problems, AllWords());
+    Print(out, answer.warnings, AllWords());
     bool isRead = answer.unread.empty();
     for (const CheckAnswer::Unread& one : answer.unread) out << "the game did not get to " << one.path << '\n';
     for (const Candidate& one : session.documents.Changed()) {

@@ -146,6 +146,14 @@ float ValuesAt(const Speech& speech, const std::vector<Field>& fields) {
 
 using Value = std::optional<Json::Value>;
 
+// A value written, or what the game takes in its place.
+Value AsTaken(const Field& field, const Value& value) {
+    static const Json::Document kYes = *Json::Parse("true");
+    static const Json::Document kNo = *Json::Parse("false");
+    if (value || !field.unwritten) return value;
+    return (*field.unwritten ? kYes : kNo).Root();
+}
+
 std::string TextOf(const Value& value) { return value ? detail::TextOf(*value) : "null"; }
 
 // A number of another writing is no other number.
@@ -393,12 +401,14 @@ private:
     }
 
     void Row(const Field& field, const std::vector<Cell>& cells, const std::string& path, const Head& head) {
+        std::vector<Cell> taken = cells;
+        for (Cell& one : taken) one.now = AsTaken(field, one.now);
         const auto holds = [&](const Cell& one) { return Holds(field, one.now); };
         // What there is to go on from, whichever of them has it.
-        const auto usable = std::ranges::find_if(cells, holds);
-        const bool isUsable = usable != cells.end();
+        const auto usable = std::ranges::find_if(taken, holds);
+        const bool isUsable = usable != taken.end();
         const Value& value = isUsable ? usable->now : cells.front().now;
-        mixed_ = IsMixed(cells);
+        mixed_ = IsMixed(taken);
         // What is in it has rows of its own.
         const bool isGroup = field.type == FieldType::Group;
         const bool isList = field.type == FieldType::List;
@@ -426,7 +436,7 @@ private:
         if (head.isRow) buttons.push_back({"field.remove", "close", Everyones("null"), FieldEdits::Act::RemoveRow});
         else if (head.canGo && field.type != FieldType::Raw && isThere) buttons.push_back({"field.take_out", "close", Everyones("null")});
         const bool names = field.type == FieldType::Reference && isUsable && !mixed_ && IsListed(field, *value->AsString());
-        const bool goes = names && shown_.goes && !field.listen;
+        const bool goes = names && Goes(field) && !field.listen;
         const bool isSound = names && shown_.notHeard && field.listen;
         const float each = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
         const float wide = each * static_cast<float>(buttons.size() + (goes || isSound ? 1 : 0));
@@ -487,7 +497,7 @@ private:
             const bool isWhole = field.type == FieldType::Span || field.type == FieldType::Line;
             const bool isShown = isGroup || isList || isOneOf || field.type == FieldType::Mark || isFixed;
             const bool isEdited = isUsable && !isShown && !(isWhole && mixed_);
-            if (isEdited) Edit(field, *value, path);
+            if (isEdited) Edit(field, *value, path, isThere);
             else AsWritten(field, cells, path, right - wide, drawButtons);
             if (isEdited) drawButtons();
         }
@@ -701,7 +711,7 @@ private:
         columns.left = ImGui::GetCursorPosX();
         const float room = ImGui::GetContentRegionAvail().x;
         for (std::size_t i = 0; i < rows.size(); ++i) {
-            const bool goes = shown_.goes && NamedBy(of, rows[i])->type == FieldType::Reference;
+            const bool goes = Goes(*NamedBy(of, rows[i]));
             const float wide = ImGui::CalcTextSize(NameOfWhat(of, rows[i]).c_str()).x + inner + ImGui::CalcTextSize(speech_("field.new").c_str()).x + (goes ? inner + side : 0);
             columns.name = std::min(std::max(columns.name, wide), kWidestName);
             if (!beside[i].all.empty()) columns.besideWide = std::max(columns.besideWide, ImGui::CalcTextSize(speech_(beside[i].all.front()->label).c_str()).x + inner + 2 * kNumberWide + 2 * inner + ImGui::CalcTextSize("~").x);
@@ -725,7 +735,7 @@ private:
         const Field& by = *NamedBy(of, row);
         const float inner = ImGui::GetStyle().ItemInnerSpacing.x;
         const auto named = row.AsObject()->Find(by.name);
-        const bool goes = shown_.goes && by.type == FieldType::Reference && Holds(by, named) && IsListed(by, *named->AsString());
+        const bool goes = Goes(by) && Holds(by, named) && IsListed(by, *named->AsString());
         const std::string name = NameOfWhat(of, row);
         const std::string isNewSaid = isNew ? speech_("field.new") : std::string();
         const float after = (isNew ? inner + ImGui::CalcTextSize(isNewSaid.c_str()).x : 0) + (goes ? inner + ImGui::GetFrameHeight() : 0);
@@ -959,6 +969,7 @@ private:
         return R"({"line": )" + Quoted(WithId(field.line, shown_.id)) + R"(, "text": ""})";
     }
 
+    [[nodiscard]] bool Goes(const Field& field) const { return shown_.goes && field.type == FieldType::Reference && shown_.goes(field.list); }
     [[nodiscard]] std::vector<std::string> Listed(const Field& reference) const {
         const auto list = shown_.lists.find(ListKey(reference.list, reference.byFile));
         return list != shown_.lists.end() ? list->second : std::vector<std::string>{};
@@ -1190,8 +1201,8 @@ private:
         return isChanged;
     }
 
-    // A value it Holds.
-    void Edit(const Field& field, const Json::Value& value, const std::string& path) {
+    // A value it Holds. isWritten: else it is what the field is without one.
+    void Edit(const Field& field, const Json::Value& value, const std::string& path, const bool isWritten = true) {
         switch (field.type) {
         case FieldType::Number:
         case FieldType::Angle: {
@@ -1240,7 +1251,14 @@ private:
         case FieldType::Boolean: {
             bool yes = *value.AsBool() && !mixed_; // the first click is a yes
             const std::string says = mixed_ ? several_ : speech_(yes ? "field.yes" : "field.no");
+            if (!isWritten) {
+                for (const ImGuiCol which : {ImGuiCol_Text, ImGuiCol_CheckMark}) ImGui::PushStyleColor(which, color::kMuted);
+            }
             if (ImGui::Checkbox((says + "###value").c_str(), &yes)) Change(path, yes ? "true" : "false");
+            if (isWritten) return;
+            ImGui::PopStyleColor(2);
+            ImGui::SameLine();
+            Colored(color::kMuted, speech_("field.unwritten"));
             return;
         }
         case FieldType::Text:
