@@ -51,7 +51,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 每一張都有 `label`。東西從哪裡來，二選一，不能兩個都寫：
 
 - **一份清單檔**：`index` 是檔，`member` 是裡面的陣列，陣列的每一筆是一個檔名（相對於 `index` 所在的資料夾），那個檔的 `id` 成員是代號。
-- **catalog 的一種**：`catalog_type`，catalog 裡這個 `type` 的每一筆的 `id`。選填的 `asset_kind` 再縮小：一個以上原始素材的種類（第 2.4 節的 `name`），只列路徑與 `id` 都照其中一種寫的。它是附加的條件，單獨寫、沒有 `catalog_type` 是錯；名字不在 `assets.kinds` 裡也是錯。不認得 `asset_kind` 的舊工具會略過它，列出全部。
+- **catalog 的一種**：`catalog_type`，catalog 裡這個 `type` 的每一筆的 `id`。選填的 `asset_kind` 再縮小：一個以上原始素材的種類（第 2.4 節的 `name`），只列路徑與 `id` 都照其中一種寫的。它是附加的條件，單獨寫、沒有 `catalog_type` 是錯；名字不在 `assets.kinds` 裡，或那一種放的（`holds`）登記起來不是這個 `type`（`sound` 是 `sound`，`model` 與 `clips` 是 `model`），也是錯。不認得 `asset_kind` 的舊工具會略過它，列出全部。
 
 ### 2.2 能擺的一種
 
