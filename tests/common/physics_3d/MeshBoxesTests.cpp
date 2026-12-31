@@ -324,8 +324,9 @@ TEST_CASE("mesh_boxes: more flat heights than it cuts at are still covered") {
     }
     const auto boxes = BoxesOf(stairs);
     CHECK(IsSame(Around(boxes), {{0.0F, 0.0F, 0.0F}, {kSteps / 64.0F, kSteps / 64.0F, 1.0F}}));
+    // The stairs are on whole units; only the points between their corners are rounded.
     for (const M::Vec3 point : OnSurface(stairs)) {
-        if (!Covers(boxes, point)) FAIL_CHECK("a point of the stairs is in no box");
+        if (Outside(boxes, point) > 1.0e-6F) FAIL_CHECK("a point of the stairs is in no box");
     }
     // And by no more than two of the coarser cells, which are under 0.06.
     for (float x = 0.1F; x < 4.0F; x += 0.1F) CHECK_FALSE(Covers(boxes, {x, x + 0.14F, 0.5F}));
