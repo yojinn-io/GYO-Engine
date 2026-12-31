@@ -654,8 +654,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (sim->refused.empty()) {",
-   "replace": "    if (!sim->refused.empty()) {",
+   "find": "    StashRefused(*save, entry.Read().entered, sim->refused);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the save's carried list is the player's*",
    "expect": "sv-solo-refused-moved"
@@ -986,19 +986,6 @@
    "expect": "another user's token"
   },
   {
-   "id": "sv-solo-stash-not-retried",
-   "what": "refused entries the entry could not stash are not stashed by the evacuation",
-   "guards": [
-    "save-loadout-declaration 8.2"
-   ],
-   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    entry->stashed = stashed.has_value();",
-   "replace": "    entry->stashed = true;",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: single player: refused entries that cannot be moved*",
-   "expect": "sv-solo-stash-retried"
-  },
-  {
    "id": "ks-leave-keeps-entry",
    "what": "the leave (or a ResumeMatch over) does not clear the entry",
    "guards": [
@@ -1208,19 +1195,6 @@
    "expect": "mc-give-to-save"
   },
   {
-   "id": "mc-shop-carried-stage-given",
-   "what": "a merchant gives where the stage takes the carried items (the game end then overwrites them)",
-   "guards": [
-    "merchant declaration 4.3 (B3), 10.2 (design review 4, pure Code Review 1)"
-   ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        } else if (take && origin->takesCarried) {\n            v.result = \"ここでは受け取れません\";\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: merchant: where the stage takes*",
-   "expect": "mc-shop-carried-stage"
-  },
-  {
    "id": "pvp-stash-put-loses-state",
    "what": "a carried item put away loses its state (its rounds and count)",
    "guards": [
@@ -1284,19 +1258,6 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: what does not fit*",
    "expect": "st-take-refused"
-  },
-  {
-   "id": "pvp-stash-takes-carried-edits",
-   "what": "where the stage takes the carried items, the stash page moves them",
-   "guards": [
-    "safehouse-phase1-declaration 4.4"
-   ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    if (origin.takesCarried) {",
-   "replace": "    if (false) {",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: stash: where the stage takes*",
-   "expect": "st-page-carried-stage"
   },
   {
    "id": "pvp-stash-put-drops-contents",

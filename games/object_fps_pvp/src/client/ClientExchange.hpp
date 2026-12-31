@@ -3,6 +3,7 @@
 // What the Sim World (or the Solo World) and the Frame World hand each other: one object of the Product
 // (ConfigureClient makes it), shared by every screen.
 
+#include "client/StashRequests.hpp"
 #include "object_fps_pvp/client/ActionFace.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/InventoryView.hpp"
@@ -262,6 +263,10 @@ public:
         return std::exchange(itemOps_, {});
     }
 
+    // What is asked between the World and the stash (its own lock). A screen change does not clear them here: SettleStash does
+    // what is to be done with each.
+    [[nodiscard]] StashRequests& Stash() noexcept { return stash_; }
+
     // Whether the game is paused (single player's pause: the Frame World's out sets it, the Solo World's in reads it).
     void SetPaused(const bool paused) noexcept { paused_.store(paused, std::memory_order_relaxed); }
     [[nodiscard]] bool Paused() const noexcept { return paused_.load(std::memory_order_relaxed); }
@@ -320,6 +325,7 @@ private:
     ItemRequestsInFlight itemRequests_;
     std::mutex itemOpsLock_;
     std::vector<world::ItemOp> itemOps_;
+    StashRequests stash_;
 };
 
 } // namespace object_fps_pvp::client
