@@ -202,9 +202,9 @@ Workspace EditorWindow::WorkspaceOf(const Project& project) const { return {path
 void EditorWindow::ReadData() {
     const std::string place = data_ ? data_->Place() : std::string();
     data_.reset();
-    if (std::ranges::any_of(project_->description.records, &RecordKind::hasPage)) data_.emplace(project_, *workspace_);
+    if (!project_->description.records.empty()) data_.emplace(project_, *workspace_);
     if (data_) data_->GoTo(place);
-    else if (ShowsData()) shown_ = Part::Maps;
+    if (!HasDataPages() && ShowsData()) shown_ = Part::Maps;
 }
 
 void EditorWindow::ReadAssets() {
@@ -256,7 +256,7 @@ void EditorWindow::ShareRecords() {
 }
 
 void EditorWindow::Show(const Part part) {
-    if (part == shown_ || (part == Part::Data && !data_) || (part == Part::Assets && !assets_)) return;
+    if (part == shown_ || (part == Part::Data && !HasDataPages()) || (part == Part::Assets && !assets_)) return;
     if (map_ && shown_ == Part::Maps) map_->LookAway();
     if (part == Part::Assets) assets_->LookAgain();
     if (ShowsAssets()) preview_.Stop(GYO::Engine::Time::Now()); // nothing there would stop it
@@ -815,7 +815,7 @@ void EditorWindow::DrawBar(const gui::Speech& speech, Frame& frame) {
 }
 
 void EditorWindow::DrawWorkspaces(const gui::Speech& speech) {
-    if (!data_ && !assets_) { // there is nothing to choose
+    if (!HasDataPages() && !assets_) { // there is nothing to choose
         ImGui::AlignTextToFramePadding();
         gui::Colored(color::kGreen, speech("window.map"));
         return;
@@ -825,7 +825,7 @@ void EditorWindow::DrawWorkspaces(const gui::Speech& speech) {
         if (gui::ChoiceButton(speech(word) + "###" + word, shown_ == part, color)) Show(part);
     };
     workspace("window.map", color::kGreen, Part::Maps);
-    if (data_) workspace("window.data", color::kBlue, Part::Data);
+    if (HasDataPages()) workspace("window.data", color::kBlue, Part::Data);
     if (assets_) workspace("window.assets", color::kOrange, Part::Assets);
     if (!ShowsData()) return;
     const auto arrow = [&](const char* icon, const char* word, const bool can) {

@@ -5299,6 +5299,23 @@ TEST_CASE("a kind of data without a page is not listed, not opened, and nothing 
     CHECK(DataOf(user).Place() == "items/items.json");
 }
 
+TEST_CASE("a game whose data has no page anywhere shows none, and what refers to it is as it was") {
+    const auto root = MakeTownWithGuns("window-data-unseen");
+    const fs::path description = DescriptionPath(ProjectFolder(root));
+    std::string text = ReadFile(description);
+    const std::string away = R"( "page": false,)";
+    text.erase(text.find(away), away.size()); // the guns' kind has it already
+    const std::string files = "\"files\":";
+    for (std::size_t at = text.find(files); at != std::string::npos; at = text.find(files, at + away.size() + files.size())) text.insert(at, away);
+    WriteFile(description, text);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK_FALSE(Says("データ"));
+    user.Map().Choose({801});
+    user.Settle();
+    CHECK(Says("音を聞きつける")); // it leads through a gun
+}
+
 TEST_CASE("a record's rows change it: a range, a row more and one less, another case, and what goes with a reference") {
     const auto root = MakeTownWithData("window-record-rows");
     OnRecord on(root, "loot/crate.json");

@@ -7,6 +7,7 @@
 
 #include "engine/json/Writer.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -69,6 +70,8 @@ public:
     bool GoTo(std::string_view path, std::string member = {});
     // Its path, for GoTo.
     [[nodiscard]] const std::string& Place() const;
+    // Else the records are only read, for what refers to them.
+    [[nodiscard]] bool HasPages() const { return std::ranges::any_of(Document().All().Kinds().records, &RecordKind::hasPage); }
     // What people call the record or the kind whose file that is; empty for another file.
     [[nodiscard]] std::string NameAt(const editor::gui::Speech& speech, std::string_view path) const;
     // What was looked at before and after; one that is no more is left out.
@@ -102,6 +105,8 @@ private:
     void GiveUpEdit(); // as it was before it
     [[nodiscard]] const RecordKind* IndexOf(std::string_view path) const;
     [[nodiscard]] const Entry* Shown() const { return Document().All().EntryAt(visited_[at_].path); }
+    // Of a file that is none of these records' it is not known here.
+    [[nodiscard]] bool MayLead(std::string_view path) const;
     [[nodiscard]] const RecordKind& ShownKind() const { return *Document().All().Kinds().FindRecord(visited_[at_].kind); }
     // The file whose step is taken back or brought again; empty: there is none.
     [[nodiscard]] std::string UndoneIn() const;
