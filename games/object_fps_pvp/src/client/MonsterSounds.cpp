@@ -4,7 +4,12 @@
 #include "client/MonsterView.hpp"
 #include "client/RemoteView.hpp"
 #include "client/SystemMounts.hpp"
+#include "object_fps_pvp/present/MonsterVoice.hpp"
 #include "object_fps_pvp/sim/MeleeAttack.hpp"
+#include "object_fps_pvp/sim/Moods.hpp"
+#include "object_fps_pvp/world/MonsterMind.hpp"
+
+#include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
 #include <map>
@@ -15,6 +20,7 @@ namespace object_fps_pvp::client {
 
 namespace Base = GYO::Engine::Base;
 namespace Math = GYO::Engine::Math;
+namespace WT = GYO::Engine::WorldTime;
 
 std::vector<MonsterMoment> MonsterSoundWatch::Observe(const character::CharacterDefinition& kind, const PW::ActMoment& moment) {
     const PW::MonsterAct& act = moment.act;
@@ -72,19 +78,30 @@ std::vector<Math::Vec3> StruckPlaces(const sim::MeleeAttack& attack, const Math:
 }
 
 struct MonsterEars final {
-    std::map<K::EntityId, MonsterSoundWatch> watches;
+    struct Watch final {
+        MonsterSoundWatch attacks;
+        present::MonsterVoiceWatch voice;
+    };
+    std::map<K::EntityId, Watch> watches;
 };
 
 K::SystemResult HearMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules, K::Res<RemoteView> remote, K::Res<ClientView> sim,
-                             K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>, K::Read<PW::MonsterHealth>, K::Read<PW::MonsterAct>> monsters, K::Local<MonsterEars> ears,
-                             K::ResMut<MonsterSounds> sounds) {
+                             K::Res<WT::ActiveTime> time,
+                             K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>, K::Read<PW::MonsterHealth>, K::Read<PW::MonsterAct>,
+                                      K::Read<PW::MonsterMood>> monsters,
+                             K::Local<MonsterEars> ears, K::ResMut<MonsterSounds> sounds) {
     const auto& cues = screen->presentation->monsterCues;
+    const double seconds = static_cast<double>(time->elapsed) / 1e9;
+    // Beyond what a player does not walk either (none: the content has no footsteps, nor a monster's).
+    const auto& steps = screen->presentation->sound.footsteps;
+    const std::optional<float> farthestStep = steps ? std::optional(steps->teleportDistance) : std::nullopt;
     std::vector<PlacedSound> now;
     monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kindId, const PW::MonsterBody& body, const PW::MonsterHealth& health,
-                         const PW::MonsterAct& act) {
+                         const PW::MonsterAct& act, const PW::MonsterMood& mood) {
         const character::CharacterDefinition& kind = PW::KindOf(*rules, kindId);
         const PW::ActMoment moment = MomentTold(*remote, *sim, id, kind, act, health);
-        const std::vector<MonsterMoment> moments = ears->watches[id].Observe(kind, moment);
+        MonsterEars::Watch& watch = ears->watches.try_emplace(id, MonsterEars::Watch{{}, present::MonsterVoiceWatch(id)}).first->second;
+        const std::vector<MonsterMoment> moments = watch.attacks.Observe(kind, moment);
         const auto written = cues.find(kind.name);
         if (written == cues.end()) return;
         const Math::Vec3 middle = body.feet + Math::Vec3{0.0F, 0.5F * kind.bodySize.height, 0.0F};
@@ -97,6 +114,9 @@ K::SystemResult HearMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
             if (struck.empty()) now.push_back({**cue, middle});
             for (const Math::Vec3& at : struck) now.push_back({**cue, at});
         }
+        // (Dead from the step its fall is told: one breath after it would be one too many.)
+        const present::MonsterLook look{.mood = sim::MoodName(kind.moods, mood.mood), .alive = !moment.stopped, .feet = body.feet};
+        for (const present::SoundSettings::Cue* cue : watch.voice.Observe(written->second, look, seconds, farthestStep)) now.push_back({*cue, middle});
     });
     std::erase_if(ears->watches, [&](const auto& entry) { return !monsters.Contains(entry.first); });
     if (!now.empty() || !sounds.Read().now.empty()) sounds->now = std::move(now);
@@ -104,20 +124,6 @@ K::SystemResult HearMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
 }
 
 } // namespace
-
-std::vector<std::string> MonsterClips(const present::MonsterCues& cues) {
-    std::vector<std::string> clips;
-    const auto add = [&clips](const std::optional<present::SoundSettings::Cue>& cue) {
-        if (cue) clips.push_back(cue->clip);
-    };
-    for (const auto& [name, attack] : cues.attacks) {
-        add(attack.begins);
-        add(attack.strikes);
-        add(attack.covers);
-    }
-    add(cues.falls);
-    return clips;
-}
 
 void RegisterMonsterSoundTypes(O::WorldSetup& setup) { setup.Registrar().Resource<MonsterSounds>({.name = "object_fps_pvp.MonsterSounds"}); }
 

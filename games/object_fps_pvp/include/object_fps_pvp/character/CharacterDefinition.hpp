@@ -11,6 +11,7 @@
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/MeleeAttack.hpp"
+#include "object_fps_pvp/sim/Moods.hpp"
 #include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
@@ -107,6 +108,8 @@ struct CharacterDefinition final {
     std::vector<sim::EquipmentSlot> equipmentSlots;
     // The blows it deals with its own body (character.json's attacks; none: it deals none).
     std::vector<sim::MeleeAttack> attacks;
+    // The moods its brain may say it is in, by name (character.json's moods; sim/Moods.hpp).
+    std::vector<std::string> moods;
     // The weapon it fights with when its hand holds no item (character.json's default_weapon: a weapon file, relative
     // to weapons/ as the weapon table names it; the table resolves it, world::LoadGameContent; empty: none). It is no
     // item: no entity, no slot.
@@ -146,12 +149,12 @@ struct CharacterDefinition final {
 // (monster-body declaration 4.4).
 inline constexpr double kLeastRemainsSeconds = 0.5;
 
-// Reads a character.json (version 16) but for its model and its sounds (present::ParseMonsterCues'): all of a
+// Reads a character.json (version 17) but for its model and its sounds (present::ParseMonsterCues'): all of a
 // CharacterDefinition save its name, its hit shapes and its rig. player: whether it is the kind the players play. nullopt with refusal: another version; the body, the movement
 // (absent: it does not move), the attacks (absent: it has none) or the health not read (sim::ParseBodySize,
-// ParseMovementAbility, ParseAttacks, ParseHealth); some of the members of a model (model_asset_id,
+// ParseMovementAbility, ParseAttacks, ParseHealth), nor its moods (sim::ParseMoods); some of the members of a model (model_asset_id,
 // animation_profile_asset_id, bone_masks_asset_id, animation_binding) without the others; blocks with a model, or neither
-// (sim::ParseBlockColors); for the players' kind, blocks, remains_seconds or attacks, no equipment slots or no default
+// (sim::ParseBlockColors); for the players' kind, blocks, remains_seconds, attacks or moods, no equipment slots or no default
 // weapon; for another, no remains_seconds or one under kLeastRemainsSeconds; corpse_slots not of 1 to
 // sim::kMaxNumberedSlots, or of a kind with equipment slots (which are its corpse's); a corpse_name that is no line and
 // text (as an item's name), or none for a kind whose corpse has slots; a solid_part of a kind that moves or has a model,

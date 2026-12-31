@@ -7,6 +7,7 @@
 #include <cmath>
 #include <doctest/doctest.h>
 
+#include "CharacterFileSupport.hpp"
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"

@@ -360,6 +360,9 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
     for (const sim::EquipmentSlot& slot : kind.equipmentSlots) HashValue(h, slot);
     HashValue(h, static_cast<std::uint64_t>(kind.attacks.size()));
     for (const sim::MeleeAttack& attack : kind.attacks) HashValue(h, attack);
+    // In their order: a Client is told the place of one (world::MonsterMood).
+    HashValue(h, static_cast<std::uint64_t>(kind.moods.size()));
+    for (const std::string& mood : kind.moods) HashValue(h, mood);
     HashValue(h, kind.defaultWeapon);
     HashValue(h, static_cast<std::uint8_t>(kind.remainsSeconds.has_value()));
     if (kind.remainsSeconds) HashValue(h, *kind.remainsSeconds);
@@ -375,7 +378,7 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
 
 std::uint64_t CharacterDigest(const character::CharacterTable& characters) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.characters/6"));
+    HashValue(h, std::string("gyo.object_fps_pvp.characters/7"));
     HashValue(h, characters.player);
     HashValue(h, static_cast<std::uint64_t>(characters.kinds.size()));
     for (const character::CharacterDefinition& kind : characters.kinds) HashKind(h, kind);

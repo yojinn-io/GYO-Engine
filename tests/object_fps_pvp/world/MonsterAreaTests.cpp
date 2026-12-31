@@ -39,7 +39,7 @@ const std::string kTap = R"({"name": "tap", "damage": 10, "shape": "circle", "ra
     "moves": [{"part": "arm", "landing": 1, "offset": [0, 1, 0], "above_metres": 1, "drop_seconds": 0.25, "return_seconds": 0.25}]})";
 // A trunk that is as wide as it is deep, and an arm. more: other members of its file.
 std::string TrunkText(const std::string& more) {
-    return R"({"version": 16, "body": {"height": 3, "radius": 0.75, "eye_height": 2}, "attacks": [)" + kTap + R"(], "health": {"maximum_hp": 1000,
+    return CharacterHead() + R"("body": {"height": 3, "radius": 0.75, "eye_height": 2}, "attacks": [)" + kTap + R"(], "health": {"maximum_hp": 1000,
         "parts": [{"name": "trunk", "permille": 1000}, {"name": "arm", "permille": 500}]}, "remains_seconds": 2, "corpse_slots": 4,
         "corpse_name": {"line": "character.trunk.corpse_name", "text": "幹の残骸"},
         "blocks": {"trunk": [1, 1, 1], "arm": [1, 1, 1]})" + more + "}";
@@ -47,11 +47,11 @@ std::string TrunkText(const std::string& more) {
 const std::string kTrunkHits = R"({"version": 2, "shapes": [{"part": "trunk", "kind": "box", "offset": [0, 1.5, 0], "half": [0.75, 1.5, 0.75]},
     {"part": "arm", "kind": "box", "offset": [1.2, 1.5, 0], "half": [0.2, 0.2, 0.2]}]})";
 // Deals its one attack whenever it may.
-const std::string kDeals = R"({"version": 1, "id": "deals", "think_seconds": 0.1, "sight": {"metres": 20, "degrees": 360}, "hearing": 1, "states": [
+const std::string kDeals = R"({"version": 2, "id": "deals", "think_seconds": 0.1, "sight": {"metres": 20, "degrees": 360}, "hearing": 1, "states": [
     {"name": "guard", "choices": [{"name": "deal", "score": 1, "when": [{"is": "attack_ready", "attack": "tap"}], "do": {"action": "attack", "attack": "tap"}},
         {"name": "wait", "score": 0, "do": {"action": "stand"}}]}]})";
 // Says by its state what it perceived, and does nothing.
-const std::string kWatches = R"({"version": 1, "id": "watches", "think_seconds": 0.1, "sight": {"metres": 20, "degrees": 360}, "hearing": 1, "states": [
+const std::string kWatches = R"({"version": 2, "id": "watches", "think_seconds": 0.1, "sight": {"metres": 20, "degrees": 360}, "hearing": 1, "states": [
     {"name": "still", "do": {"action": "stand"},
      "to": [{"state": "struck", "when": [{"is": "hurt"}]}, {"state": "startled", "when": [{"is": "heard"}]}]},
     {"name": "startled", "do": {"action": "stand"}, "to": [{"state": "struck", "when": [{"is": "hurt"}]}]},

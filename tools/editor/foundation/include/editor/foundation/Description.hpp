@@ -4,6 +4,7 @@
 #include "editor/foundation/Words.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -109,6 +110,20 @@ struct Box final {
 // The largest id a scene's object can have (the scene format, section 2).
 inline constexpr std::uint64_t kMaxObjectId = 99'999;
 
+// What happens to a kind's things, and what they can be asked to do: a scene's object names both.
+struct KindEvent final {
+    std::string name;
+    LocalText label;
+};
+struct KindAction final {
+    std::string name;
+    LocalText label;
+    bool usedOnly = false; // someone has to use the thing: it follows from kUsedEvent only, one of them from one
+};
+inline constexpr std::string_view kUsedEvent = "used";
+// Of a kind that is on or off the first actions are these: turn over, turn on, turn off.
+inline constexpr std::size_t kOnOffActions = 3;
+
 struct Kind final {
     std::string kind; // the scene file's "set"
     LocalText label;
@@ -119,6 +134,11 @@ struct Kind final {
     Box box;
     bool againstWall = false;
     std::vector<Field> fields;
+    std::vector<KindEvent> events;
+    // The first is what a used thing does when the scene says nothing else.
+    std::vector<KindAction> actions;
+    // Its things are on or off, and two of such can always be the same.
+    bool onOff = false;
 
     // '.' goes into a group.
     [[nodiscard]] const Field* FindField(std::string_view path) const noexcept;
