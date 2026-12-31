@@ -365,7 +365,6 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
     const K::EntityId monster = match.Out();
     match.Shoot({5.0F, 1.6F, 19.9F});
     match.Put(match.shooter, kAway);
-    const float most = 240.0F * kDegree / 64.0F;
     float turned = 0.0F, round = 0.0F, farthest = 0.0F, looking = 0.0F;
     bool backwards = false, lookedBack = false;
     for (int step = 0; step < 28 * 64; ++step) {
@@ -383,12 +382,13 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
         backwards = backwards || (match.Doing(monster) == "check" && now.feet.z < before.feet.z - 1e-4F) ||
                     (lookedBack && now.feet.z > before.feet.z + 1e-4F);
     }
-    CHECK_MESSAGE(turned == doctest::Approx(most).epsilon(0.01), "[mm-turn] " << turned);
+    // By the second: Approx allows its epsilon of the number and of 1 more, which of one step's is half of it.
+    CHECK_MESSAGE(64.0F * turned == doctest::Approx(240.0F * kDegree).epsilon(0.01), "[mm-turn] " << 64.0F * turned);
     REQUIRE((lookedBack && match.Doing(monster) == "calm"));
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) <= 0.26F, "[mm-turn] home");
     CHECK_MESSAGE(!backwards, "[mm-turn] it does not walk away from what it turns to");
-    CHECK_MESSAGE(farthest == doctest::Approx(2.5F / 64.0F).epsilon(0.02), "[mm-walk-speed] " << farthest);
-    CHECK_MESSAGE(looking == doctest::Approx(0.5F * 2.5F / 64.0F).epsilon(0.02), "[mn-pace] " << looking);
+    CHECK_MESSAGE(64.0F * farthest == doctest::Approx(2.5F).epsilon(0.02), "[mm-walk-speed] " << 64.0F * farthest);
+    CHECK_MESSAGE(64.0F * looking == doctest::Approx(0.5F * 2.5F).epsilon(0.02), "[mn-pace] " << 64.0F * looking);
     CHECK_MESSAGE(round == doctest::Approx((70.0F + 140.0F + 110.0F) * kDegree).epsilon(0.03), "[mm-look-round] " << round);
 }
 
