@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_pbr/src/ssao/preprocess_depth.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt. Bevy's is after Intel's XeGTAO (MIT: licenses/XeGTAO-LICENSE.txt).
 // SSAO's first pass (Bevy's preprocess_depth.wesl): the camera's depth over its viewport into a chain of five levels,
 // each thread group 16 x 16 pixels of level 0. Level 0 holds each pixel's view-space depth (Ssao.hlsli); each next
 // level a weighted average of four of the level above (McGuire et al., Scalable Ambient Obscurance, section 2.2), shared

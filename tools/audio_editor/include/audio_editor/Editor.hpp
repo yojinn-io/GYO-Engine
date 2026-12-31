@@ -1,11 +1,11 @@
 #pragma once
 
 #include "audio_editor/Error.hpp"
-#include "audio_editor/PreviewPlayer.hpp"
 #include "audio_editor/ProjectFile.hpp"
 #include "audio_editor/SoundExport.hpp"
 #include "audio_editor/Wav.hpp"
 #include "audio_editor/Waveform.hpp"
+#include "audio_preview/PreviewPlayer.hpp"
 
 #include "engine/time/MonotonicClock.hpp"
 #include "engine/window/Window.hpp"
@@ -43,7 +43,7 @@ enum class DialogPurpose : std::uint8_t {
 // reply or error).
 class Editor final {
 public:
-    explicit Editor(PreviewPlayer player);
+    explicit Editor(audio_preview::PreviewPlayer player);
 
     // ---- files
     // A project or a source by ClassifyPath; UnknownFileKind for another path. UTF-8. The message says what opened.
@@ -98,7 +98,7 @@ public:
     [[nodiscard]] double SourcePeak() const noexcept { return sourcePeak_; }
     // One lane per channel, columns wide (kept until the source or the width changes).
     [[nodiscard]] const std::vector<std::vector<WaveColumn>>& Lanes(std::size_t columns);
-    [[nodiscard]] const PreviewPlayer& Player() const noexcept { return player_; }
+    [[nodiscard]] const audio_preview::PreviewPlayer& Player() const noexcept { return player_; }
     // The trim start and frames of the clip last played (to place the playhead on the source).
     [[nodiscard]] std::uint64_t PlayedTrimStart() const noexcept { return playedTrimStart_; }
     [[nodiscard]] std::size_t PlayedFrames() const noexcept { return playedFrames_; }
@@ -108,7 +108,7 @@ public:
 private:
     void Saved();
 
-    PreviewPlayer player_;
+    audio_preview::PreviewPlayer player_;
     AudioProject project_;
     AudioProject saved_;
     bool olderVersion_{}; // the project was read from an older version and not saved since

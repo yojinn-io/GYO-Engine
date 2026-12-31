@@ -2282,7 +2282,9 @@ K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rul
         reason = "team rule '" + leg.teamRulesId + "' on stage '" + leg.stageId + "' differs from the Match's (rules digest)";
     } else if (match.characterDigest != own.characterDigest) {
         kind = MismatchKind::Character;
-        reason = "the character differs from the Match's (character digest: skeleton, clips, hit shapes)";
+        // The Match says only its digest: of what each carries, this end knows its own.
+        reason = "the character differs from the Match's (character digest: skeleton, clips, hit shapes); this end has " +
+                 character::Describe(own.privateAssets);
     } else if (match.arenaDigest != own.arenaDigest) {
         kind = MismatchKind::ArenaData;
         reason = "arena '" + leg.arenaId + "' differs from the Match's (arena digest: map, bounds, floor, kill height, spawns)";
@@ -2662,6 +2664,7 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.loot = content.loot;
     rules.effects = content.effects;
     rules.characters = content.characters;
+    rules.privateAssets = content.privateAssets;
     rules.monsterSpawns = content.monsterSpawns;
     rules.brains = content.brains;
     rules.characterDigest = content.characterDigest;
@@ -2698,6 +2701,10 @@ bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameCon
 bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& list, GameContent& content, sim::LineTexts& lines) {
     const std::string& root = reading.Root();
     data::FileRefusal refusal;
+    if (!character::ReadPrivateAssets(root, content.privateAssets, refusal)) {
+        reading.Refuse(refusal.path, std::move(refusal.what));
+        return reading.Stop();
+    }
     auto characters = character::LoadCharacters(root, content.weapons, refusal);
     if (!characters) {
         reading.Refuse(refusal.path, std::move(refusal.what));
@@ -2785,7 +2792,8 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
     }
 }
 
-// Everything a World is made with. withClientContent: the merchants and the quests too, which the Client alone reads. False: the reading stopped.
+// Everything a World is made with. withClientContent: the merchants and the quests too, which the Client alone reads.
+// False: the reading stopped.
 bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<std::string>& list, GameContent& content) {
     // The arenas first: they name the scenes. The weapons before the characters: each weapon's third_person names an
     // equipment of the players' profile.
@@ -2822,6 +2830,7 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
     content.kinds = kinds;
     std::vector<std::string> list;
     (void)ReadAll(reading, withClientContent, list, content);
+    if (withClientContent) ReadClientSettings(reading);
     std::optional<std::set<std::string>> scenes;
     if (!list.empty() && content.arenas.size() == list.size()) {
         scenes.emplace();

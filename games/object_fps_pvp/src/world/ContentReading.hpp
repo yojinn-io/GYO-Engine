@@ -83,6 +83,10 @@ private:
 // The lines of the game's content, for what the Client reads on its own: they were found right among themselves.
 [[nodiscard]] sim::LineTexts LinesOf(const GameContent& game);
 
+// The sounds' and the controls' settings, which only a Client reads as it starts and nothing else names: wherever the
+// reading of the others stopped.
+void ReadClientSettings(ContentReading& reading);
+
 // effects/effects.json and the effects it lists. False: the reading stopped, for the first that is wrong.
 [[nodiscard]] bool ReadEffects(ContentReading& reading, std::vector<sim::EffectDefinition>& effects, sim::LineTexts& lines);
 
