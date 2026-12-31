@@ -3754,16 +3754,17 @@ TEST_CASE("client: a gun held by its own grip node: in the hand, before the eye,
         CHECK_MESSAGE(Math::Length(PC::ViewmodelPlacement(drawn.viewmodels[0]).translation) < 1e-6F, "[rs-kick-idle] still before the eye as it was made");
     }
 
-    // An adjustment: in the hand's space, before the grip is taken off; and the whole before the eye.
+    // An adjustment: in the hand's space, before the grip is taken off; and the whole before the eye. Turned about no axis
+    // alone: each of the four numbers is its own.
     write("nailer_v2/world/character.json", R"({"version": 2, "model_asset_id": "object_fps_pvp.model.weapon.nailer_v2.world",)"
-                                            R"( "grip": {"translation": [0.1, 0.2, 0.3], "rotation_xyzw": [0, 0, 0.70710678, 0.70710678]}})");
+                                            R"( "grip": {"translation": [0.1, 0.2, 0.3], "rotation_xyzw": [0.1, 0.3, 0.5, 0.80622577]}})");
     first("2", R"(, "offset_meters": [0.01, 0.02, 0.03], "rotation_degrees": [0, 90, 0])");
     // A model without the node: held at its origin.
     write("patchwood_ak/world/character.json", R"({"version": 2, "model_asset_id": "object_fps_pvp.model.character.player_v20"})");
     const LogNotes notes("object_fps_pvp.model.character.");
     const auto moved = load();
     CHECK_MESSAGE(notes.Lines() == std::vector<std::string>{"player_v20 has no node 'grip': it is held at its origin"}, "[rs-grip-none] told");
-    const Math::Matrix4 adjusted = Math::ComposeTRS({0.1F, 0.2F, 0.3F}, Math::Quaternion{0, 0, 0.70710678F, 0.70710678F}, {1, 1, 1});
+    const Math::Matrix4 adjusted = Math::ComposeTRS({0.1F, 0.2F, 0.3F}, Math::Quaternion{0.1F, 0.3F, 0.5F, 0.80622577F}, {1, 1, 1});
     CHECK_MESSAGE(apart(Math::Multiply(moved.viewmodels[0].held->grip, grip), adjusted) < 1e-5F, "[rs-grip-moved]");
     const T::Transform turned = PC::ViewmodelPlacement(moved.viewmodels[0]);
     CHECK_MESSAGE(Math::Length(turned.translation - Math::Vec3{0.01F, 0.02F, 0.03F}) < 1e-6F, "[rs-eye-moved]");
