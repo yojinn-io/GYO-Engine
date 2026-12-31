@@ -55,7 +55,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     SurfacesTests.cpp
     SoundCuesTests.cpp)
 # SoundCuesTests loads the shipped sounds with the Engine's WavLoader.
-target_link_libraries(gyo_object_fps_pvp_logic_tests PRIVATE ${object_fps_pvp_logic} ${object_fps_pvp_world} GYO::Audio doctest::doctest)
+target_link_libraries(gyo_object_fps_pvp_logic_tests PRIVATE ${object_fps_pvp_logic} ${object_fps_pvp_world} GYO::Audio GYO::Json doctest::doctest)
 # The game's own content files the parsers are checked against; the sounds and the controls, whose values are their
 # authors' to change, are the tests' own (data/content).
 target_compile_definitions(gyo_object_fps_pvp_logic_tests PRIVATE
@@ -133,7 +133,7 @@ endif()
 # In three entries, cut as the Client's below: as one it took 290 s of its 300 on the Windows runner (802 cases, #739,
 # 2026-12-30). By the cases' time on a macOS machine (813 cases, 74, 78 and 73 s) each is about a third, so under 105 s
 # there. Each starts with a file's first case. A case marked skip is not counted by --first and --last.
-gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:147" "148:516" "517:")
+gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:149" "150:519" "520:")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
 gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)

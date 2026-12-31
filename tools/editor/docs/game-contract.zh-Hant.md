@@ -43,6 +43,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `lists` | 欄位能指到的東西，名字 → 清單（第 2.1 節）；沒有 `reference` 時是 `{}` |
 | `placeable` | 能擺進地圖的每一種（第 2.2 節），名字不能重複 |
 | `assets` | 選填：有哪幾種原始素材（第 2.4 節）。沒有時，工具不能匯入素材 |
+| `new_map` | 選填：一張新地圖要寫哪些檔（第 2.5 節）。沒有時，工具不能開新地圖 |
 
 `maps` 那個檔有一個陣列 `arenas`，每一筆是一個檔名（相對於 `maps` 所在的資料夾）。那個檔是一張圖，工具讀它的 `id`、`map`（catalog 裡 `voxel_map` 的 id）、`width` 與 `depth`（公尺）、`spawns`（出生點，每一筆有 `position` 與 `yaw`），還有選填的 `scene`（場景檔的 `path`）、`floor`（地面的高度；沒有時，地面是地圖自己的方塊）。這是遊戲本來的內容格式。工具只寫說明檔列出來的成員：地圖是一種資料時（`records` 裡 `files.index` 就是 `maps` 那個檔的那一種，見 [data-contract.zh-Hant.md](data-contract.zh-Hant.md) 第 1 節），作者改得了它的 `fields`；其他成員照原樣留著。沒有那一種時，工具只讀不寫。
 
@@ -145,6 +146,24 @@ gyo_<product>-inspect describe <寫到哪個檔>
 
 - `id` 是素材的代號，照代號排，不能重複；`made_by` 一定要寫。
 - `license`（授權）與 `from`（網址）要嘛都寫，要嘛都不寫。都不寫：`made_by` 那個人自己做的。
+
+### 2.5 一張新地圖：`new_map`
+
+```json
+"new_map": {
+  "files": [
+    { "path": "maps/{id}.json", "register": {"type": "text", "id": "example.arena.{id}"},
+      "index": {"file": "maps/arenas.json", "member": "arenas"},
+      "content": {"version": 5, "id": "{id}", "width": "{width}", "depth": "{depth}", "map": "example.map.{id}", "spawns": "{spawns}"} }
+  ],
+  "terrain": { "map": "example.map.{id}", "region": "example.map.{id}.{file}", "folder": "maps/{id}", "source": "maps-src/{id}", "cell": 0.5 }
+}
+```
+
+- `files`：要寫的檔，照寫的順序，被指到的在前。`register` 是它在 catalog 的登記。`index` 選填：它的檔名加在哪張清單的最後面；`path` 要在那張清單的資料夾裡。
+- `content` 是檔的內容。字串裡的 `{id}`、`{name}` 換成代號與名字，換進去的字不再換。整個字串就是 `"{width}"`、`"{depth}"`、`"{spawns}"` 時，換成數字（公尺）與一串出生點 `{"position": [x, y, z], "yaw"}`。
+- `terrain`：`map` 是烘好的地形的登記 id；`region` 是其中一塊的，`{file}` 是那一塊的檔名（不含 `.json`，帶內容的 hash），換了內容就是另一個 id。`folder` 放烘好的，`source` 放烘之前的，`cell` 是一格幾公尺。
+- 路徑與登記 id 都要有 `{id}`，`region` 還要有 `{file}`。少了就整份說明檔不收：第二張地圖會蓋掉第一張。
 
 ## 3. 只檢查
 
