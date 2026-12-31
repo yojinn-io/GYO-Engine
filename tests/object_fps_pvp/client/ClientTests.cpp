@@ -23822,6 +23822,36 @@ TEST_CASE("client: quest board: what is in the basket changed under it goes out 
     SUBCASE("a Match") { run(true); }
 }
 
+TEST_CASE("client: quest board: refused with all of it still there, the basket is as it was and says why; pressed again, it is delivered") {
+    const auto run = [](const bool overNet) {
+        BoardStage stage(overNet, PapersStart());
+        Setup& setup = *stage.setup;
+        stage.GoToBoard();
+        stage.OpenBoard();
+        ClickOn(setup, "act");
+        OpenBasket(setup);
+        FillWithPapers(setup);
+        const PC::PlayerSave before = stage.Now();
+        // The authority answers a number it knows with what it kept: the next one's is a refusal, whatever is asked.
+        PC::StashRequests& requests = setup.client->Buffer().Find<PC::ClientExchange>()->Stash();
+        const std::uint64_t next = requests.Ask({}) + 1;
+        requests.Clear();
+        stage.World().ResourceMut<PW::ItemRequestRecord>()->Keep(stage.World().Get<PW::Owner>(stage.own)->userId,
+                                                                 PW::ItemRequestRecord::Kept{next, PW::ItemRefusal::NotAllowedHere});
+        ClickOn(setup, "deliver");
+        const std::string why = Line(setup, UiLine::RefusalNotAllowedHere);
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return Said(setup) == why; }, 400), "[qb-basket-refused] " << Said(setup));
+        setup.Frames(5);
+        CHECK_MESSAGE((CanvasShown(setup, "basket") && Said(setup) == why && PageBinding<std::string>(setup, "said_tone") == "bad"), "[qb-basket-refused] " << Said(setup));
+        CHECK_MESSAGE((InRow(setup, "row_0_entries") == 3U && Full(setup)), "[qb-basket-refused] the basket as it was");
+        CHECK_MESSAGE((stage.Now().body.items == before.body.items && stage.Now().stash == before.stash), "[qb-basket-refused] everything where it was");
+        ClickOn(setup, "deliver");
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return Said(setup) == Line(setup, UiLine::QuestDelivered); }, 400), "[qb-basket-refused] again: " << Said(setup));
+    };
+    SUBCASE("single player") { run(false); }
+    SUBCASE("a Match") { run(true); }
+}
+
 TEST_CASE("client: quest board: the basket's gestures: Shift asks how many, X and a drag out take back, a pack in the stash opens; Esc undoes one thing at a time") {
     const auto run = [](const bool overNet) {
         PC::PlayerSave start;
