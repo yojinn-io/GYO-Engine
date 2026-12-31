@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-math-foundation -->
 # Math 基礎統一：交接
 
 更新：2026-10-04。**全部批次完成並合併：B6a 為 #24（`507daa7`）、B6b 為 #25（`bd7e1c3`）、B6c 為 #26（`fb9b012`）、B7 為 #27（`fdc72e9`）。後續：純量 Min／Max／Clamp 的統一為 #28（`574ae32`）。**

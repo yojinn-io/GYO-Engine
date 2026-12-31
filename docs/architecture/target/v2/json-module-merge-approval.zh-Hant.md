@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 合併前核准：JSON Module（`v8-arch-gyo2-json-module`）
 
 件數の突き合わせ：一致（數字向量：送 210,050＝重生的六個檔的筆數常數＝比對 210,050，另最短寫出 50,000，L1 linux-x64／windows-x64 與本機各 260,050；JSONTestSuite 318＋GYO 補充 24＝判定 3 的件數總和 342；往返 200,000；情境 1,000 行；突變 103 killed／103，修剪後）。

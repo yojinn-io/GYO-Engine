@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # 資產工具鏈的規劃（`v8-tool-assets-plan`，草稿）
 
 狀態：**已核准**（2026-10-31，使用者：「OK，這樣也行，開始。」）。audio-tool-line 由本會話開始；anim-events-line 提議另開會話並行（`v8-tool-assets-line-order`）。

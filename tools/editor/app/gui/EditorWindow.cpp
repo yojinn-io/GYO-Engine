@@ -1,14 +1,13 @@
 #include "EditorWindow.hpp"
 
 #include "audio_preview/PreviewPort.hpp"
+#include "editor/assets/Shown.hpp"
 #include "editor/data/SaveAll.hpp"
 #include "editor/foundation/Files.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 #include "editor/foundation/gui/Look.hpp"
 
-#include "engine/asset/LoadContext.hpp"
 #include "engine/audio/AudioFormat.hpp"
-#include "engine/audio/WavLoader.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/base/Log.hpp"
@@ -22,13 +21,11 @@
 #include <iterator>
 #include <chrono>
 #include <functional>
-#include <span>
 #include <utility>
 
 namespace editor::app {
 namespace {
 
-namespace Asset = GYO::Engine::Asset;
 namespace Audio = GYO::Engine::Audio;
 namespace Base = GYO::Engine::Base;
 namespace K = GYO::Kernel;
@@ -48,6 +45,7 @@ constexpr float kSideMargin = 14; // of the buttons that show and hide the sides
 const Words& AllWords() {
     static const Words words = [] {
         auto all = level::AllWords().With(data::OwnWords());
+        if (all) all = all->With(assets::OwnWords());
         GYO_ASSERT(all.has_value()); // part of the program
         return std::move(*all);
     }();
@@ -96,8 +94,14 @@ void EditorWindow::OpenGame(const std::string& folder) {
     const auto last = ReadLastView(*workspace_);
     chosenBuild_ = last ? last->build : std::nullopt;
     ReadData();
-    showsData_ = data_ && last && last->data;
-    if (showsData_) data_->GoTo(*last->data);
+    ReadAssets();
+    if (data_ && last && last->data) {
+        data_->GoTo(*last->data);
+        Show(Part::Data);
+    } else if (assets_ && last && last->asset) {
+        static_cast<void>(assets_->GoTo(*last->asset));
+        Show(Part::Assets);
+    }
     LookAtBuild();
     const auto canOpen = [&](const MapEntry& map) { return map.scene.has_value() && (!last || map.id == last->map); };
     auto map = std::ranges::find_if(project_->maps, canOpen);
@@ -140,8 +144,9 @@ void EditorWindow::Remember() {
     if (!workspace_) return;
     LastView last = ReadLastView(*workspace_).value_or(LastView{});
     const bool hasLooked = map_ && map_->WriteView(last);
-    if (!hasLooked && !data_) return;
-    last.data = showsData_ ? std::optional(data_->Place()) : std::nullopt;
+    if (!hasLooked && !data_ && !assets_) return;
+    last.data = ShowsData() ? std::optional(data_->Place()) : std::nullopt;
+    last.asset = ShowsAssets() ? std::optional(assets_->Place()) : std::nullopt;
     // Not kept, the next time begins with the whole map: nothing of the game's is lost.
     static_cast<void>(WriteLastView(*workspace_, last));
 }
@@ -179,6 +184,9 @@ void EditorWindow::CloseMap() {
     Closed();
     map_.reset();
     data_.reset();
+    assets_.reset();
+    preview_.Stop(GYO::Engine::Time::Now());
+    shown_ = Part::Maps;
     // What goes on is about what was open.
     save_.reset();
     wantsSave_ = false;
@@ -196,7 +204,33 @@ void EditorWindow::ReadData() {
     data_.reset();
     if (!project_->description.records.empty()) data_.emplace(project_, *workspace_);
     if (data_) data_->GoTo(place);
-    else showsData_ = false;
+    else if (ShowsData()) shown_ = Part::Maps;
+}
+
+void EditorWindow::ReadAssets() {
+    noAssets_.clear();
+    if (project_->description.assets.empty()) {
+        assets_.reset();
+    } else if (assets_) {
+        // The game was read a moment ago, with these: what does not go is read again with the next change.
+        const auto followed = assets_->Follow(project_);
+        noAssets_ = followed ? std::string() : Base::Describe(followed.error());
+    } else {
+        assets::gui::AssetsWindow::Elsewhere elsewhere;
+        elsewhere.open = [this] {
+            std::vector<Candidate> open = data_ ? data_->Document().Changed() : std::vector<Candidate>();
+            if (auto map = map_ ? std::optional(map_->Document().Written()) : std::nullopt; map && *map) open.push_back(std::move(**map));
+            return open;
+        };
+        elsewhere.nameOf = [this](const gui::Speech& speech, const assets::Use& use) {
+            const auto map = std::ranges::find(project_->maps, std::optional(use.path), &MapEntry::scene);
+            return map != project_->maps.end() ? map->id : data_ ? data_->NameAt(speech, use.path) : std::string();
+        };
+        auto assets = assets::gui::AssetsWindow::Open(project_, *workspace_, std::move(elsewhere), settings_.author);
+        if (assets) assets_.emplace(std::move(*assets));
+        else noAssets_ = Base::Describe(assets.error());
+    }
+    if (!assets_ && ShowsAssets()) shown_ = Part::Maps;
 }
 
 void EditorWindow::ShareRecords() {
@@ -221,37 +255,37 @@ void EditorWindow::ShareRecords() {
     if (map_) map_->Follow(project_);
 }
 
-void EditorWindow::Show(const bool data) {
-    if (data == showsData_ || (data && !data_)) return;
-    if (map_ && data) map_->LookAway();
-    showsData_ = data;
+void EditorWindow::Show(const Part part) {
+    if (part == shown_ || (part == Part::Data && !data_) || (part == Part::Assets && !assets_)) return;
+    if (map_ && shown_ == Part::Maps) map_->LookAway();
+    if (part == Part::Assets) assets_->LookAgain();
+    if (ShowsAssets()) preview_.Stop(GYO::Engine::Time::Now()); // nothing there would stop it
+    shown_ = part;
 }
 
 void EditorWindow::GoTo(const Problem& problem) {
-    if (data_ && data_->GoTo(problem.path, problem.member)) return Show(true);
+    if (data_ && data_->GoTo(problem.path, problem.member)) return Show(Part::Data);
+    if (assets_ && assets_->GoTo(problem.path)) {
+        showsProperties_ = true;
+        return Show(Part::Assets);
+    }
     if (map_ && map_->GoTo(problem)) {
         showsProperties_ = true; // what is wrong is at the field
-        return Show(false);
+        return Show(Part::Maps);
     }
     const auto map = std::ranges::find_if(project_->maps, [&](const MapEntry& any) { return any.scene && *any.scene == problem.path; });
     if (map == project_->maps.end()) return;
-    if (map_ && map_->Document().Map().id == map->id) return Show(false);
+    if (map_ && map_->Document().Map().id == map->id) return Show(Part::Maps);
     leaving_ = Leaving{.to = Leaving::To::Map, .name = map->id, .at = problem};
 }
 
 void EditorWindow::Listen(const data::gui::DataWindow::Sound& sound) {
-    std::string path;
-    for (const Asset::Catalog& catalog : project_->catalogs.value_or(Asset::Content{}).catalogs) {
-        for (const Asset::CatalogEntry& asset : catalog.assets) {
-            if (asset.id.Text() == sound.id) path = asset.path;
-        }
-    }
-    if (path.empty()) return data_->NotHeard(sound.id);
-    const auto file = ReadText(project_->PathOf(path));
+    const auto path = project_->PathOfId(sound.id);
+    if (!path) return data_->NotHeard(sound.id);
+    const auto file = ReadText(project_->PathOf(*path));
     if (!file) return data_->NotHeard(Base::Describe(file.error()));
-    Asset::LoadContext context(Asset::AssetId(sound.id), path, Audio::WavLoader::kDefaultMaxBytes);
-    auto clip = Audio::WavLoader{}.Load(std::as_bytes(std::span(*file)), Audio::WavSettings{}, context);
-    if (!clip) return data_->NotHeard(path + ": " + Audio::ToString(clip.error().code) + " " + clip.error().detail);
+    auto clip = assets::ReadSound(*file);
+    if (!clip) return data_->NotHeard(*path + ": " + Base::Describe(clip.error()));
     preview_.Play(std::move(*clip), std::min(static_cast<float>(sound.gain), Audio::kMaxGain), GYO::Engine::Time::Now());
     if (preview_.Problem()) data_->NotHeard(*preview_.Problem());
 }
@@ -299,6 +333,8 @@ void EditorWindow::LookOutside(const Watch::Clock::time_point now) {
     workspace_ = WorkspaceOf(*project_);
     CompareDescription();
     if (!data_ || data_->Document().IsUntouched()) ReadData();
+    else data_->Follow(*project_);
+    ReadAssets();
     if (map_) map_->Follow(project_);
     else if (notOpened_) OpenMap(notOpened_->map);
 }
@@ -367,16 +403,26 @@ Problems EditorWindow::GameProblems() const {
     for (const auto& one : {notReread_, notOfBuild_}) {
         if (one) all.push_back(*one);
     }
+    if (!noAssets_.empty()) all.push_back({.message = Phrase{"asset.none_read", {}}, .detail = noAssets_});
     all.insert(all.end(), playProblems_.begin(), playProblems_.end());
     return all;
 }
 
-void EditorWindow::AskFolder(Frame& frame, const Purpose purpose) {
+void EditorWindow::AskFolder(Frame& frame, const Purpose::Of of) {
     W::ShowFileDialog request;
     request.kind = W::FileDialogKind::OpenFolder;
     dialogError_.reset();
     notABuild_.reset();
-    frame.dialogs.Send(dialogs_.Ask(frame.tags, purpose, std::move(request)));
+    frame.dialogs.Send(dialogs_.Ask(frame.tags, {of}, std::move(request)));
+}
+
+void EditorWindow::AskFile(const gui::Speech& speech, Frame& frame, assets::gui::AssetsWindow::Wish wish) {
+    W::ShowFileDialog request;
+    request.kind = wish.to == assets::gui::AssetsWindow::Wish::To::Export ? W::FileDialogKind::SaveFile : W::FileDialogKind::OpenFile;
+    request.filters = {{speech("asset.files", {{"extension", wish.extension}}), {wish.extension}}};
+    request.defaultLocation = wish.name;
+    dialogError_.reset();
+    frame.dialogs.Send(dialogs_.Ask(frame.tags, {Purpose::Of::Asset, std::move(wish)}, std::move(request)));
 }
 
 void EditorWindow::Answer(const W::FileDialogResult& result) {
@@ -384,8 +430,15 @@ void EditorWindow::Answer(const W::FileDialogResult& result) {
     if (!answer) return;
     dialogError_ = answer->outcome == W::FileDialogOutcome::Failed ? std::optional(answer->error) : std::nullopt;
     if (answer->outcome != W::FileDialogOutcome::Chosen) return;
-    if (answer->purpose == Purpose::GameFolder) leaving_ = Leaving{Leaving::To::Game, answer->path};
-    else ChooseBuild(OneSpelling(answer->path));
+    if (answer->purpose.of == Purpose::Of::GameFolder) {
+        leaving_ = Leaving{Leaving::To::Game, answer->path};
+    } else if (answer->purpose.of == Purpose::Of::BuildFolder) {
+        ChooseBuild(OneSpelling(answer->path));
+    } else if (assets_) {
+        assets_->Give(*answer->purpose.wish, answer->path);
+        showsProperties_ = true; // who made it is asked there
+        Show(Part::Assets);
+    }
 }
 
 // ---- saving, and what the game says
@@ -418,7 +471,7 @@ void EditorWindow::BeginSave(const SharedSave::Clock::time_point now) {
     if (map_) map_->NotSaved(begun.error());
     if (data_) data_->NotSaved(begun.error());
     // Which of the two versions of the map's draft is asked there.
-    if (begun.error().code == ErrorCode::ChangedOutside) Show(false);
+    if (begun.error().code == ErrorCode::ChangedOutside) Show(Part::Maps);
 }
 
 void EditorWindow::HearGame(const SharedSave::Clock::time_point now) {
@@ -573,7 +626,7 @@ void EditorWindow::Leave(TW::CloseGuard& guard) {
     if (to.to == Leaving::To::Game) return OpenGame(to.name);
     OpenMap(to.name);
     wanted_->at = std::move(to.at);
-    Show(false);
+    Show(Part::Maps);
 }
 
 void EditorWindow::Guard(const gui::Speech& speech, TW::CloseGuard& guard) {
@@ -600,7 +653,7 @@ void EditorWindow::Guard(const gui::Speech& speech, TW::CloseGuard& guard) {
 void EditorWindow::UseKeys() {
     const ImGuiIO& io = ImGui::GetIO();
     // Not of what one does not see.
-    if (!(map_ || data_) || refused_ || !(io.KeyCtrl || io.KeySuper)) return;
+    if (!(map_ || data_ || assets_) || refused_ || !(io.KeyCtrl || io.KeySuper)) return;
     const auto pressed = [](const ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
     if (pressed(ImGuiKey_S)) Save();
     const bool isAsked = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
@@ -611,8 +664,9 @@ void EditorWindow::UseKeys() {
         if (pressed(ImGuiKey_Y) || (io.KeyShift && pressed(ImGuiKey_Z))) shown.Redo();
         else if (pressed(ImGuiKey_Z)) shown.Undo();
     };
-    if (showsData_) step(*data_);
-    else if (map_) step(*map_);
+    if (ShowsData()) step(*data_);
+    else if (ShowsAssets() && !Saving()) step(*assets_);
+    else if (shown_ == Part::Maps && map_) step(*map_);
 }
 
 // ---- the window
@@ -637,7 +691,8 @@ void EditorWindow::Draw(Frame& frame) {
     BeginPlay();
     Leave(frame.guard);
     ReadWanted(frame.picture);
-    frame.picture.eye.reset();
+    for (gui::CameraPicture* const picture : {static_cast<gui::CameraPicture*>(&frame.picture), &frame.stage.before, &frame.stage.after}) picture->eye.reset();
+    pictures_.Update();
     const ImGuiViewport& all = *ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(all.WorkPos);
     ImGui::SetNextWindowSize(all.WorkSize);
@@ -682,7 +737,7 @@ void EditorWindow::DrawStart(const gui::Speech& speech, Frame& frame) {
         gui::Title(speech("start.title"));
         gui::ColoredWrapped(color::kMuted, speech("start.what"));
     }
-    if (ImGui::Button(speech("start.choose").c_str())) AskFolder(frame, Purpose::GameFolder);
+    if (ImGui::Button(speech("start.choose").c_str())) AskFolder(frame, Purpose::Of::GameFolder);
     static_cast<void>(TW::DrawDialogWaiting(dialogs_, speech("start.waiting").c_str(), speech("start.stop").c_str()));
     if (dialogError_) gui::ColoredWrapped(color::kError, speech("start.dialog_failed", {{"why", *dialogError_}}));
     if (!settingsError_.empty()) gui::ColoredWrapped(color::kWarning, SettingsTrouble(speech));
@@ -757,20 +812,19 @@ void EditorWindow::DrawBar(const gui::Speech& speech, Frame& frame) {
 }
 
 void EditorWindow::DrawWorkspaces(const gui::Speech& speech) {
-    if (!data_) { // there is nothing to choose
+    if (!data_ && !assets_) { // there is nothing to choose
         ImGui::AlignTextToFramePadding();
         gui::Colored(color::kGreen, speech("window.map"));
         return;
     }
-    const auto workspace = [&](const char* word, const ImU32 color, const bool isData) {
-        ImGui::PushStyleColor(ImGuiCol_Text, showsData_ == isData ? color : color::kMuted);
-        if (ImGui::Button((speech(word) + "###" + word).c_str())) Show(isData);
-        ImGui::PopStyleColor();
+    const auto workspace = [&](const char* word, const ImU32 color, const Part part) {
+        if (part != Part::Maps) ImGui::SameLine();
+        if (gui::ChoiceButton(speech(word) + "###" + word, shown_ == part, color)) Show(part);
     };
-    workspace("window.map", color::kGreen, false);
-    ImGui::SameLine();
-    workspace("window.data", color::kBlue, true);
-    if (!showsData_) return;
+    workspace("window.map", color::kGreen, Part::Maps);
+    if (data_) workspace("window.data", color::kBlue, Part::Data);
+    if (assets_) workspace("window.assets", color::kOrange, Part::Assets);
+    if (!ShowsData()) return;
     const auto arrow = [&](const char* icon, const char* word, const bool can) {
         ImGui::SameLine();
         ImGui::BeginDisabled(!can);
@@ -792,17 +846,17 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
         return std::ranges::any_of(problems, [](const Problem& problem) { return problem.severity == Severity::Error; });
     };
     const Problems game = GameProblems();
-    const std::size_t count = game.size() + (map_ ? map_->Wrong().size() : 0) + (data_ ? data_->Wrong().size() : 0);
+    const std::size_t count = game.size() + (map_ ? map_->Wrong().size() : 0) + (data_ ? data_->Wrong().size() : 0) + (assets_ ? assets_->Wrong().size() : 0);
     const std::string problems = count == 0 ? speech("window.no_problems") : speech("window.problems", {{"count", std::to_string(count)}});
     const KeptIn kept = WhereKept();
-    const bool isOpen = map_ || data_;
+    const bool isOpen = map_ || data_ || assets_;
     const char* const now = Saving() ? "window.saving" : Starting() ? "play.starting" : kept == KeptIn::File ? "save.done" : kept == KeptIn::Draft ? "window.draft" : "window.unsaved";
     const std::string where = isOpen ? speech(now) : std::string();
     // At the right, or after what is said at the left when that reaches so far.
     ImGui::SameLine(0, kStateApart);
     ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - stateWidth_ - ImGui::GetStyle().WindowPadding.x));
     ImGui::BeginGroup();
-    const bool isSevere = severe(game) || (map_ && severe(map_->Wrong())) || (data_ && severe(data_->Wrong()));
+    const bool isSevere = severe(game) || (map_ && severe(map_->Wrong())) || (data_ && severe(data_->Wrong())) || (assets_ && severe(assets_->Wrong()));
     ImGui::PushStyleColor(ImGuiCol_Text, count == 0 ? color::kGreen : isSevere ? color::kError : color::kWarning);
     const std::string shown = problems + "###problems";
     if (count == 0 ? gui::IconTextButton("check", shown) : ImGui::Button(shown.c_str())) showsProblems_ = !showsProblems_;
@@ -817,10 +871,10 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
             ImGui::EndDisabled();
             return pressed;
         };
-        const bool undoes = button("window.undo", showsData_ ? data_->CanUndo() : map_ && map_->CanUndo());
-        const bool redoes = button("window.redo", showsData_ ? data_->CanRedo() : map_ && map_->Document().CanRedo());
-        if (undoes) showsData_ ? data_->Undo() : map_->Undo();
-        if (redoes) showsData_ ? data_->Redo() : map_->Redo();
+        const bool undoes = button("window.undo", ShowsData() ? data_->CanUndo() : ShowsAssets() ? !Saving() && assets_->CanUndo() : map_ && map_->CanUndo());
+        const bool redoes = button("window.redo", ShowsData() ? data_->CanRedo() : ShowsAssets() ? !Saving() && assets_->CanRedo() : map_ && map_->Document().CanRedo());
+        if (undoes) ShowsData() ? data_->Undo() : ShowsAssets() ? assets_->Undo() : map_->Undo();
+        if (redoes) ShowsData() ? data_->Redo() : ShowsAssets() ? assets_->Redo() : map_->Redo();
         // A draft may have become what the game takes, by a change to another file.
         if (button("window.save", kept != KeptIn::File && !Saving())) Save();
         ImGui::SameLine();
@@ -839,10 +893,13 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
 void EditorWindow::DrawProblems(const gui::Speech& speech) {
     ImGui::BeginChild("problems", {0, kProblemsHeight}, ImGuiChildFlags_AlwaysUseWindowPadding);
     DrawProjectProblems(speech);
-    if (GameProblems().empty() && (!map_ || map_->Wrong().empty()) && (!data_ || data_->Wrong().empty())) gui::Colored(color::kMuted, speech("window.no_problems"));
+    if (GameProblems().empty() && (!map_ || map_->Wrong().empty()) && (!data_ || data_->Wrong().empty()) && (!assets_ || assets_->Wrong().empty())) gui::Colored(color::kMuted, speech("window.no_problems"));
     const Problem* clicked = map_ ? map_->DrawProblems(speech) : nullptr;
     if (data_) {
         if (const Problem* const ofData = data_->DrawProblems(speech, !map_)) clicked = ofData;
+    }
+    if (assets_) {
+        if (const Problem* const ofAssets = assets_->DrawProblems(speech)) clicked = ofAssets;
     }
     if (clicked != nullptr) GoTo(Problem(*clicked)); // the list it is in may become another
     ImGui::EndChild();
@@ -862,7 +919,7 @@ void EditorWindow::DrawGameMenu(const gui::Speech& speech, Frame& frame) {
         // The open one is the last opened; a save may ask to open it again.
         if (ImGui::Selectable(folder.c_str(), folder == settings_.recent.front())) leaving_ = Leaving{Leaving::To::Game, folder};
     }
-    if (ImGui::Selectable(speech("window.open_other").c_str())) AskFolder(frame, Purpose::GameFolder);
+    if (ImGui::Selectable(speech("window.open_other").c_str())) AskFolder(frame, Purpose::Of::GameFolder);
     ImGui::Separator();
     DrawBuild(speech, frame);
     ImGui::Separator();
@@ -875,7 +932,7 @@ void EditorWindow::DrawBuild(const gui::Speech& speech, Frame& frame) {
     gui::Colored(color::kMuted, speech("build.title"));
     ImGui::SetItemTooltip("%s", speech("build.what").c_str());
     if (ImGui::MenuItem((speech("build.newest") + "###newest").c_str(), nullptr, !chosenBuild_)) ChooseBuild(std::nullopt);
-    if (ImGui::MenuItem((speech("build.choose") + "###choose").c_str(), nullptr, chosenBuild_.has_value())) AskFolder(frame, Purpose::BuildFolder);
+    if (ImGui::MenuItem((speech("build.choose") + "###choose").c_str(), nullptr, chosenBuild_.has_value())) AskFolder(frame, Purpose::Of::BuildFolder);
     gui::Colored(color::kMuted, build_ ? speech("build.in_use", {{"folder", build_->directory}}) : speech("build.none"));
 }
 
@@ -887,7 +944,7 @@ void EditorWindow::DrawBuildGone(const gui::Speech& speech, Frame& frame) {
     ImGui::SameLine(0, 18);
     const bool newest = ImGui::Button((speech("build.newest") + "###newest").c_str());
     ImGui::SameLine();
-    if (ImGui::Button((speech("build.choose") + "###choose").c_str())) AskFolder(frame, Purpose::BuildFolder);
+    if (ImGui::Button((speech("build.choose") + "###choose").c_str())) AskFolder(frame, Purpose::Of::BuildFolder);
     if (newest) ChooseBuild(std::nullopt);
     ImGui::EndChild();
 }
@@ -918,7 +975,7 @@ void EditorWindow::DrawNoMap(const gui::Speech& speech) const {
 
 void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
     const float width = ImGui::GetContentRegionAvail().x;
-    const std::size_t lines = showsData_ ? gui::HintLines(data_->Hints(speech), width) : map_ ? level::gui::LevelWindow::HintLines(speech, width) : 1;
+    const std::size_t lines = ShowsData() ? gui::HintLines(data_->Hints(speech), width) : ShowsAssets() ? gui::HintLines(assets_->Hints(speech), width) : map_ ? level::gui::LevelWindow::HintLines(speech, width) : 1;
     const float hints = kHintsHeight + static_cast<float>(lines - 1) * ImGui::GetTextLineHeightWithSpacing();
     const float height = ImGui::GetContentRegionAvail().y - hints -
                          (showsProblems_ ? kProblemsHeight + ImGui::GetStyle().ItemSpacing.y : 0);
@@ -929,11 +986,15 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
         ImGui::TableSetupColumn("view", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("properties", ImGuiTableColumnFlags_WidthFixed, kPropertiesWidth);
         ImGui::TableSetColumnEnabled(0, showsList_);
-        ImGui::TableSetColumnEnabled(2, showsProperties_ && !showsData_);
+        ImGui::TableSetColumnEnabled(2, showsProperties_ && !ShowsData());
         if (ImGui::TableNextColumn()) {
             ImGui::BeginChild("list", {0, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
-            if (showsData_) {
+            if (ShowsData()) {
                 data_->DrawList(speech);
+            } else if (ShowsAssets()) {
+                ImGui::BeginDisabled(Saving()); // which writes the same catalogs
+                assets_->DrawList(speech);
+                ImGui::EndDisabled();
             } else {
                 DrawMaps(speech);
                 if (map_) map_->DrawList(speech);
@@ -942,15 +1003,20 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
         }
         ImGui::TableNextColumn();
         // The picture goes to the edges, text does not.
-        const ImGuiChildFlags edges = (map_ && !wanted_) || showsData_ ? ImGuiChildFlags_None : ImGuiChildFlags_AlwaysUseWindowPadding;
+        const ImGuiChildFlags edges = (map_ && !wanted_) || shown_ != Part::Maps ? ImGuiChildFlags_None : ImGuiChildFlags_AlwaysUseWindowPadding;
         ImGui::BeginChild("view", {0, height}, edges, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         if (wanted_) wanted_->said = true; // the data's page has nothing to say of it
-        if (showsData_) {
+        if (ShowsData()) {
             // The button to the list is under it, not on its rows.
             ImGui::BeginChild("page", {0, height - ImGui::GetFrameHeight() - 2 * kSideMargin}, ImGuiChildFlags_AlwaysUseWindowPadding);
             if (const auto use = data_->DrawPage(speech)) GoTo({.path = use->path, .object = use->object, .member = use->member});
             if (const auto sound = data_->TakeSound()) Listen(*sound);
             ImGui::EndChild();
+        } else if (ShowsAssets()) {
+            assets::gui::Tools tools{frame.stage, pictures_, preview_};
+            ImGui::BeginDisabled(Saving());
+            assets_->DrawView(speech, tools);
+            ImGui::EndDisabled();
         } else if (wanted_) {
             ImGui::TextUnformatted(speech("level.loading").c_str());
         } else if (map_) {
@@ -962,15 +1028,29 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
         ImGui::EndChild();
         if (ImGui::TableNextColumn()) {
             ImGui::BeginChild("properties", {0, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
-            if (map_) map_->DrawProperties(speech, data_ ? data_->Referred() : gui::Referred{});
+            if (ShowsAssets()) {
+                ImGui::BeginDisabled(Saving());
+                assets_->DrawProperties(speech, pictures_);
+                ImGui::EndDisabled();
+            } else if (map_) {
+                map_->DrawProperties(speech, data_ ? data_->Referred() : gui::Referred{});
+            }
             ImGui::EndChild();
         }
         ImGui::EndTable();
     }
+    if (assets_) {
+        if (auto wish = assets_->TakeWish()) AskFile(speech, frame, std::move(*wish));
+        if (const auto use = assets_->TakeUse()) GoTo({.path = use->path, .member = use->member});
+        if (assets_->Author() != settings_.author) {
+            settings_.author = assets_->Author();
+            KeepSettings();
+        }
+    }
     if (showsProblems_) DrawProblems(speech);
-    if (!map_ && !showsData_) return;
+    if (!map_ && shown_ == Part::Maps) return;
     ImGui::SetCursorPos({0, ImGui::GetCursorPosY() + 9});
-    gui::DrawHints(showsData_ ? data_->Hints(speech) : map_->Hints(speech));
+    gui::DrawHints(ShowsData() ? data_->Hints(speech) : ShowsAssets() ? assets_->Hints(speech) : map_->Hints(speech));
 }
 
 void EditorWindow::DrawSideButtons(const gui::Speech& speech) {
@@ -983,7 +1063,7 @@ void EditorWindow::DrawSideButtons(const gui::Speech& speech) {
         ImGui::SetItemTooltip("%s", speech(shows ? "window.hide_side" : "window.show_side").c_str());
     };
     button("##list", low.x + kSideMargin, ImGuiDir_Left, ImGuiDir_Right, showsList_);
-    if (showsData_) return; // it has none there
+    if (ShowsData()) return; // it has none there
     button("##properties", low.x + size.x - side - kSideMargin, ImGuiDir_Right, ImGuiDir_Left, showsProperties_);
 }
 
@@ -991,12 +1071,12 @@ void EditorWindow::DrawSideButtons(const gui::Speech& speech) {
 
 namespace {
 
-K::SystemResult DrawWindow(K::ResMut<EditorState> state, K::ResMut<level::gui::Picture> picture, K::MessageReader<W::FileDialogResult> answers,
+K::SystemResult DrawWindow(K::ResMut<EditorState> state, K::ResMut<level::gui::Picture> picture, K::ResMut<assets::gui::Stage> stage, K::MessageReader<W::FileDialogResult> answers,
                            K::MessageReader<W::WindowCloseRequested> closes,
                            K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TW::DialogTags> tags, K::ResMut<TW::CloseGuard> guard) {
     EditorWindow& window = *state.Get().window;
     for (const W::FileDialogResult* answer : answers.Read()) window.Answer(*answer);
-    EditorWindow::Frame frame{dialogs, tags.Get(), picture.Get(), guard.Get()};
+    EditorWindow::Frame frame{dialogs, tags.Get(), picture.Get(), stage.Get(), guard.Get()};
     window.Draw(frame);
     // Windows gives a program whose console was closed a few seconds: no time for a question.
     if (std::ranges::any_of(closes.Read(), [](const auto* close) { return close->source == W::CloseSource::Shutdown; })) {
@@ -1034,6 +1114,7 @@ O::ProductDescription DescribeEditor(const EditorPaths& paths, const bool window
         window.mounts.push_back(std::move(mount));
         registrar.AddSystem<&DrawWindow>(std::move(window));
         level::gui::AddPicture(setup);
+        assets::gui::AddStage(setup, level::gui::WindowSystem{});
         setup.Prepare([paths, port](K::World& world) -> Base::Result<void, O::OrchestrationError> {
             world.SetResource(EditorState{std::make_unique<EditorWindow>(paths, port != nullptr ? port->Take() : audio_preview::PreviewPlayer(std::nullopt, nullptr))});
             return {};

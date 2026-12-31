@@ -42,6 +42,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `player` | 人的大小寫在哪：`file` 是檔，`height`、`radius` 是成員，用 `.` 走進裡面 |
 | `lists` | 欄位能指到的東西，名字 → 清單（第 2.1 節）；沒有 `reference` 時是 `{}` |
 | `placeable` | 能擺進地圖的每一種（第 2.2 節），名字不能重複 |
+| `assets` | 選填：有哪幾種原始素材（第 2.4 節）。沒有時，工具不能匯入素材 |
 
 `maps` 那個檔有一個陣列 `arenas`，每一筆是一個檔名（相對於 `maps` 所在的資料夾）。那個檔是一張圖，工具讀它的 `id`、`map`（catalog 裡 `voxel_map` 的 id）、`width` 與 `depth`（公尺）、`spawns`（出生點，每一筆有 `position` 與 `yaw`），還有選填的 `scene`（場景檔的 `path`）、`floor`（地面的高度；沒有時，地面是地圖自己的方塊）。這是遊戲本來的內容格式，工具只讀不寫。
 
@@ -104,6 +105,47 @@ gyo_<product>-inspect describe <寫到哪個檔>
 - 不認得的 `type` 當成 `raw`。所以遊戲加了新型別，舊的工具照樣打得開；只有 `at`、`yaw`、`box` 指到的欄位，一定要是上表的型別。
 - 跨欄位的規則不寫在這裡，只有遊戲知道，由 `check` 說。
 
+### 2.4 原始素材：`assets`
+
+`{"kinds": [...]}`，一筆說一種素材：檔放哪裡、登記成什麼。素材不寫「給誰用」。
+
+| 成員 | 意思 |
+|---|---|
+| `name`、`label` | 種類的名字（不能重複）、給人看的名字 |
+| `help` | 選填：寫在那一種每個素材旁邊的一句，例「遊戲還不播」 |
+| `holds` | `model`（模型）、`clips`（只有骨架與動作）、`sound`（聲音）。**別的值：工具略過那一種**，之後加的種類（例：字型、介面的圖片）舊工具照樣打得開 |
+| `owner` | 選填：好幾個檔合成一套時，那一套叫什麼，例「武器」。沒寫就是不分套 |
+| `path`、`id` | 檔放哪裡、登記成什麼，都是樣板 |
+| `new` | 選填，`false`：只能看和換，不能匯入新的 |
+| `private` | 選填，`true`：不能放進公開的 repo。能匯入新的 `clips` 一定要寫，沒寫就整份不收 |
+| `pictures` | 選填：模型的貼圖，`path` 與 `id` |
+| `moves` | 選填，`clips` 用：播在哪幾種模型上，全部一起播 |
+| `markers` | 選填，`clips` 用：片段的記號（`gyo.anim_events`），一套一個檔。`path`、`id`、`events` |
+| `sounds` | 選填，要先有 `markers`：哪一刻放哪個聲音（`gyo.event_sounds`），一套一個檔。`path`、`id`；`groups` 是音量的組；`events` 是不在片段上的時刻，例：開槍；`from` 見下 |
+
+- 樣板裡：`{owner}` 是那一套的名字，在路徑裡第一次出現時是一整個資料夾名，之後都要相同；`{file}` 是檔名，在路徑的最後；`{name}` 是代號裡分辨同一種的那一段。有 `owner` 的，每個路徑都要有 `{owner}`；沒有的，路徑和代號都不能有。一套一個檔的（`markers`、`sounds`），代號只能用 `{owner}`。
+- 一個現有的檔，路徑與代號都合樣板才算那一種。貼圖（`pictures`）只看路徑，代號的樣板只用在新的圖。`.json` 是資料，在同一個資料夾裡也不算模型、動作、貼圖或聲音。`{file}` 與 `{name}` 各自比，不必對應。
+- `moves`、`markers`、`sounds` 只有 `clips` 能寫。
+- `events` 的一筆：`event`（檔裡寫的字，不能重複）、`label`、選填的 `help`，和選填的 `once`（一個片段裡最多一次）。
+- `from`：遊戲從哪個檔找到記號與配的聲音。`path` 是那個檔，`markers`、`sounds` 是它的哪兩個成員寫著代號。三個檔要一起寫進遊戲（`data-contract` 第 4 節）。
+- 登記的 `type`：模型與動作 `model`，貼圖 `image`，聲音 `sound`，記號與配的聲音 `text`。`type` 不對的不算那一種。
+
+**誰做的**：內容資料夾的 `LICENSES/sources.json`，由工具寫。不登記，遊戲不讀，沒有也可以。
+
+```json
+{
+  "schema": "gyo.asset_credits",
+  "version": 1,
+  "assets": [
+    { "id": "example.audio.step", "made_by": "Mika" },
+    { "id": "example.audio.rain", "made_by": "Aki", "license": "CC0", "from": "https://example.com/rain" }
+  ]
+}
+```
+
+- `id` 是素材的代號，照代號排，不能重複；`made_by` 一定要寫。
+- `license`（授權）與 `from`（網址）要嘛都寫，要嘛都不寫。都不寫：`made_by` 那個人自己做的。
+
 ## 3. 只檢查
 
 ```text
@@ -118,7 +160,7 @@ gyo_<product>-inspect check <問的檔> <答的檔>
 |---|---|
 | `checked` | `replace` 裡真的讀到底、檢查過的 `path`。前面的檔壞了、輪不到的不在裡面 |
 | `unread` | 選填：因為別的檔壞了，沒有查完的檔或物件（`data-contract` 第 4 節） |
-| `unlisted` | 選填：`replace` 裡種類認得、但沒有任何總清單或地圖提到的 `path`。沒有查，也不在 `checked` 裡 |
+| `unlisted` | 選填：`replace` 裡種類認得、但沒有任何總清單或地圖提到的 `path`，和遊戲在這裡從來不讀的素材的檔。沒有查，也不在 `checked` 裡 |
 | `problems[].path` | 選填：哪個檔。場景的錯一定寫；其他檔的錯，認得出是哪個檔才寫，只認得出資料夾時寫資料夾。沒有時工具直接顯示 `detail` |
 | `problems[].object` | 選填：場景裡那個東西的編號 |
 | `problems[].member` | 選填：哪一欄。`group` 裡面用 `.`，例 `respawn.seconds`。可以是說明檔沒有的名字：遊戲說「不收這個成員」時，指的就是它 |
@@ -132,7 +174,7 @@ gyo_<product>-inspect check <問的檔> <答的檔>
 
 結束碼：0＝檢查跑完了，有沒有問題看答的檔；1＝沒跑成，不寫答的檔，原因在 stderr；2＝參數或問的檔不對。
 
-工具的用法：`checked` 有這個檔、`problems` 沒有它的錯，才寫進遊戲讀的那一份。`unread`、`unlisted` 裡的，和三處都沒有的，留成草稿。
+工具的用法：`checked` 有這個檔、`problems` 沒有它的錯，才寫進遊戲讀的那一份。`unread`、`unlisted` 裡的，和三處都沒有的，留成草稿。例外：素材的檔在 `unlisted` 時照樣寫入（`data-contract` 第 4 節）。
 
 ## 4. 從某處開始玩
 

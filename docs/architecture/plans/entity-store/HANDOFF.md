@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-entity-store -->
 # 實體容器（entity store）：交接
 
 更新：2026-11-05。**狀態：batch 2 核准（2026-11-05，§7 全照建議）；batch 3a `v8-arch-entity-store-impl-3a` 完成（判定 1～7 全部通過）；PR #156 已轉正式（使用者「轉正式並合併」），待 CI 後合併；（2026-11-12 圖書管理員補註：後續：#156 已合併，`6c0cc42c`）3b 待第一個非玩家批。** 分支 `claude/v8-arch-entity-store`（自 master `318b4e66` 切出）。
