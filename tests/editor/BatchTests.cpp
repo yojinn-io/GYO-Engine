@@ -432,6 +432,15 @@ TEST_CASE("the files a clip sounds by go into the game together or stay together
     CHECK(Held(given.Of({from(silent, named)})).empty()); // silent again
 }
 
+TEST_CASE("a file of a clip's sounds that goes is not registered on its way out") {
+    const Given given("batch-sounding-goes");
+    const std::string sounds = "weapons/nailer/held/sounds.json";
+    given.example.Write(sounds, "{}");
+    Said written;
+    for (const Part& one : given.Of({{sounds, std::nullopt}}).Writes()) written.push_back(one.path);
+    CHECK(written == Said{sounds});
+}
+
 TEST_CASE("one no index has does not wait for the index of others, and a draft that stays puts nothing in order") {
     const Given given("batch-stays");
     const Batch odd = given.Of({{"loot/odd.json", Table("odd", R"("item": "pack")")}}, {given.Tables({"kit.json", "crate.json"})});
