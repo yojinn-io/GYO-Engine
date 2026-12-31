@@ -93,10 +93,17 @@ std::string Metres(const double number) {
 
 ImU32 ColorOf(const Severity severity) noexcept { return severity == Severity::Error ? color::kError : color::kWarning; }
 
-void Title(const std::string_view text) {
+void Title(const std::string_view text, const float width) {
     ImGui::PushFont(nullptr, kTitleSize);
-    ImGui::TextUnformatted(text.data(), End(text));
+    ImGui::TextUnformatted(Shortened(std::string(text), width).c_str());
     ImGui::PopFont();
+}
+
+bool ChoiceButton(const std::string& label, const bool isChosen, const ImU32 color) {
+    ImGui::PushStyleColor(ImGuiCol_Text, isChosen ? color : color::kMuted);
+    const bool pressed = ImGui::Button(label.c_str());
+    ImGui::PopStyleColor();
+    return pressed;
 }
 
 bool WrappedChoice(const std::string& text) {
