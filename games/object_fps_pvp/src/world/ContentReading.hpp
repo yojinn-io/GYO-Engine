@@ -5,6 +5,7 @@
 
 #include "data/ContentList.hpp"
 #include "object_fps_pvp/data/Refusal.hpp"
+#include "object_fps_pvp/sim/Brain.hpp"
 #include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
@@ -84,6 +85,9 @@ private:
 
 // effects/effects.json and the effects it lists. False: the reading stopped, for the first that is wrong.
 [[nodiscard]] bool ReadEffects(ContentReading& reading, std::vector<sim::EffectDefinition>& effects, sim::LineTexts& lines);
+
+// brains/brains.json and the brains it lists. False: as ReadEffects.
+[[nodiscard]] bool ReadBrains(ContentReading& reading, std::vector<sim::Brain>& brains);
 
 struct LootTablesRead final {
     std::vector<LootTable> tables;

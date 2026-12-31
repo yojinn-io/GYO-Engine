@@ -65,7 +65,7 @@ constexpr Math::Vec3 kFarCorner{19.5F, 0.0F, 0.5F};
 // ---- Between the tests' own boxes
 
 // Thinks so seldom that it does what the test says (Send).
-const std::string kPuppetBrain = R"({"version": 3, "id": "puppet", "think_seconds": 1000, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 0, "states": [
+const std::string kPuppetBrain = R"({"version": 4, "id": "puppet", "think_seconds": 1000, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 0, "states": [
     {"name": "go", "do": {"action": "go", "to": "last_known"}}]})";
 
 const PW::GameContent& Walkers() {
@@ -248,7 +248,7 @@ TEST_CASE("world: ways: it goes round a door, shut or open") {
 
 TEST_CASE("world: ways: below a place it cannot get up to it stands as near as it can, turned to it, and looks for no other way") {
     const Math::Aabb ledge{{8.0F, 0.0F, 8.0F}, {12.0F, 1.5F, 12.0F}};
-    RouteMatch match(Point(701, "stalker", kHome, 0.0F), {ledge});
+    RouteMatch match(Stalker(701, kHome, 0.0F), {ledge});
     const K::EntityId monster = match.Out();
     match.Disarm(monster);
     match.Put(match.shooter, {9.2F, 1.5F, 10.0F});
@@ -279,7 +279,7 @@ TEST_CASE("world: ways: below a place it cannot get up to it stands as near as i
 
 TEST_CASE("world: ways: two below a place they cannot get up to stand beside one another, turned to it, and look for no other way") {
     const Math::Aabb ledge{{8.0F, 0.0F, 8.0F}, {12.0F, 1.5F, 12.0F}};
-    RouteMatch match(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "stalker", {6.5F, 0.0F, 4.0F}, 0.0F), {ledge});
+    RouteMatch match(Stalker(701, kHome, 0.0F) + ", " + Stalker(702, {6.5F, 0.0F, 4.0F}, 0.0F), {ledge});
     const std::vector<K::EntityId> monsters{match.Out(701), match.Out(702)};
     for (const K::EntityId monster : monsters) match.Disarm(monster);
     match.Put(match.shooter, {9.2F, 1.5F, 10.0F});
@@ -394,7 +394,7 @@ TEST_CASE("world: ways: when who stands before it goes or dies, the next comes u
 }
 
 TEST_CASE("world: ways: who comes after another does not push him into whom he stands before") {
-    RouteMatch match(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "stalker", {5.2F, 0.0F, 2.5F}, 0.0F), kNothing);
+    RouteMatch match(Stalker(701, kHome, 0.0F) + ", " + Stalker(702, {5.2F, 0.0F, 2.5F}, 0.0F), kNothing);
     const std::vector<K::EntityId> monsters{match.Out(701), match.Out(702)};
     for (const K::EntityId monster : monsters) match.Disarm(monster);
     const Math::Vec3 prey{5.0F, 0.0F, 9.0F};
@@ -425,7 +425,7 @@ TEST_CASE("world: ways: who comes after another does not push him into whom he s
 
 TEST_CASE("world: ways: a shot from a place it cannot get up to: it goes near, gives up after a second, looks round and goes home") {
     const Math::Aabb ledge{{8.0F, 0.0F, 8.0F}, {12.0F, 2.0F, 12.0F}};
-    RouteMatch match(Point(701, "stalker", kHome, kHalfTurn), {ledge}, {ledge}, {10.0F, 2.0F, 10.0F});
+    RouteMatch match(Stalker(701, kHome, kHalfTurn), {ledge}, {ledge}, {10.0F, 2.0F, 10.0F});
     const K::EntityId monster = match.Out();
     match.Shoot({10.0F, 9.0F, 11.0F});
     match.Put(match.shooter, kAway);
@@ -730,7 +730,7 @@ TEST_CASE("world: ways: off the surface it goes straight, and finds its way once
 }
 
 TEST_CASE("world: ways: two that go to one place do not stand in one another, nor in a wall") {
-    RouteMatch match(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "stalker", {6.0F, 0.0F, 4.0F}, 0.0F), kNothing);
+    RouteMatch match(Stalker(701, kHome, 0.0F) + ", " + Stalker(702, {6.0F, 0.0F, 4.0F}, 0.0F), kNothing);
     const K::EntityId first = match.Out(701), second = match.Out(702);
     match.Disarm(first);
     match.Disarm(second);
@@ -798,7 +798,7 @@ TEST_CASE("world: ways: how far one steps toward another") {
 
 TEST_CASE("world: ways: the same inputs give the same steps") {
     const auto play = [] {
-        RouteMatch match(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "stalker", {8.0F, 0.0F, 4.0F}, 0.0F), {kBlock}, {kBlock}, kAway, Limits(4096, 64));
+        RouteMatch match(Stalker(701, kHome, 0.0F) + ", " + Stalker(702, {8.0F, 0.0F, 4.0F}, 0.0F), {kBlock}, {kBlock}, kAway, Limits(4096, 64));
         std::vector<std::uint64_t> digests;
         for (int step = 0; step < 512; ++step) {
             const float angle = 0.01F * static_cast<float>(step);

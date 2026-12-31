@@ -237,7 +237,7 @@ TEST_CASE("world: check: the shipped files are right, the merchants, the quests 
     const Checked content;
     Paths all;
     std::vector<PW::ReplacedFile> given;
-    for (const char* kind : {"weapons", "effects", "items", "loot", "merchants", "quests", "spawns"}) {
+    for (const char* kind : {"weapons", "effects", "items", "loot", "merchants", "quests", "brains", "spawns"}) {
         for (const auto& file : std::filesystem::recursive_directory_iterator(content.folder.root / kind)) {
             const std::string name = file.path().filename().string();
             if (name != "weapon.json" && name != "item.json" && name != "merchant.json" && name != "quest.json" && file.path().parent_path().filename() != kind) continue;
@@ -397,7 +397,7 @@ TEST_CASE("world: check: a monster's spawn that is wrong says in words what to c
         "corpse_name": {"line": "character.walker.corpse_name", "text": "walker"})"), hits);
     content.folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "post", "walker"]})");
     const auto brain = [](const std::string& id, const std::string& action, const std::string& more = "") {
-        return R"({"version": 3, "id": ")" + id + R"(", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [{"name": "only", "do": )" + action + more + "}]}";
+        return R"({"version": 4, "id": ")" + id + R"(", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [{"name": "only", "do": )" + action + more + "}]}";
     };
     content.folder.Write("brains/goes.json", brain("goes", R"({"action": "go", "to": "home"})"));
     content.folder.Write("brains/bites.json", brain("bites", R"({"action": "attack", "attack": "bite"})"));

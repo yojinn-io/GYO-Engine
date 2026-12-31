@@ -6,7 +6,8 @@
 //   FixedUpdate/Update      ThinkMonsters   after MovePlayers: every think_seconds, by its entity's number, not all in one
 //                                           step: whom it notices, then sim::Decide, then what its legs are to do or which
 //                                           attack it begins; in an attack it sees, and decides nothing until it is over
-//                           (RouteMonsters: the way there, world/MonsterRoute.hpp)
+//                           (PickPosts: where a patrol goes next, world/MonsterPatrol.hpp; RouteMonsters: the way there,
+//                           world/MonsterRoute.hpp)
 //                           WalkMonsters    each step: it turns and walks along its way, out of the others (MonsterCrowd.hpp);
 //                                           one that falls out dies
 //   FixedUpdate/PostUpdate  SenseMonsters   each step, after StrikePlayers: who shot this step, and whether at it
@@ -39,6 +40,8 @@ struct MonsterNotice final {
 struct MonsterBrain final {
     // Its brain: an index into GameRules::brains.
     std::uint32_t brain = 0;
+    // Those its point has on (MonsterHabits): of the point it came from, as it was brought out.
+    sim::BehaviourSet behaviours = sim::UnsaidBehaviours();
     // Where it was brought out, and the way it faced.
     Math::Vec3 home{};
     float homeYaw = 0.0F;

@@ -38,7 +38,7 @@ std::string KindText(const std::string& speed) {
 
 // Stands where it was put. It says by its state what it perceived: struck comes before startled.
 std::string WatchText(const std::string& id, const std::string& think, const std::string& hearing, const std::string& zones = "") {
-    return R"({"version": 3, "id": ")" + id + R"(", "think_seconds": )" + think + R"(, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8})" + zones + R"(]}, "hearing": )" + hearing +
+    return R"({"version": 4, "id": ")" + id + R"(", "think_seconds": )" + think + R"(, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8})" + zones + R"(]}, "hearing": )" + hearing +
            R"(, "states": [
         {"name": "still", "do": {"action": "stand"},
          "to": [{"state": "struck", "when": [{"is": "hurt"}]}, {"state": "startled", "when": [{"is": "heard"}]}]},
@@ -46,13 +46,13 @@ std::string WatchText(const std::string& id, const std::string& think, const std
         {"name": "struck", "do": {"action": "stand"}}]})";
 }
 // Another temper of the same parts: it never comes nearer, only turns to whom it sees, and goes home once it is weak.
-const std::string kSentryBrain = R"({"version": 3, "id": "sentry", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
+const std::string kSentryBrain = R"({"version": 4, "id": "sentry", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
     {"name": "guard", "choices": [
         {"name": "turn", "score": 1, "do": {"action": "face_target"}},
         {"name": "flee", "score": {"base": 0, "add": [{"of": "health_share", "from": [0.6, 0], "to": [0.4, 2]}]}, "do": {"action": "go", "to": "home"}}]}]})";
 
 // Goes where it heard something and home again, and is all but blind.
-const std::string kErrandBrain = R"({"version": 3, "id": "errand", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 1, "states": [
+const std::string kErrandBrain = R"({"version": 4, "id": "errand", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 1, "states": [
     {"name": "wait", "do": {"action": "go", "to": "home"}, "to": [{"state": "go", "when": [{"is": "heard"}]}]},
     {"name": "go", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "wait", "when": [{"is": "arrived"}]}]}]})";
 
@@ -266,7 +266,7 @@ TEST_CASE("world: minds: a shot that strikes it tells more than one it hears; wh
 
 TEST_CASE("world: minds: the stalker suspects whom it sees, hunts him, stops short of it, looks for it where it was, and goes home") {
     // (How it strikes whom it has come to is MonsterStrikeTests.cpp's.)
-    MindMatch match(Furnished(Point(701, "stalker", kHome, 0.0F)), {});
+    MindMatch match(Furnished(Stalker(701, kHome, 0.0F)), {});
     const K::EntityId monster = match.Out();
     match.Disarm(monster);
     match.Run(32);
@@ -294,7 +294,7 @@ TEST_CASE("world: minds: the stalker suspects whom it sees, hunts him, stops sho
 
 TEST_CASE("world: minds: a monster's mood is what its brain says of what it does, by its character's numbers, and written only as it changes") {
     // (Not a MindMatch: the count is the test's own System in the Match's World.)
-    const auto content = Furnished(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "none", {1.0F, 0.0F, 1.0F}, 0.0F));
+    const auto content = Furnished(Stalker(701, kHome, 0.0F) + ", " + Point(702, "none", {1.0F, 0.0F, 1.0F}, 0.0F));
     PlayedMatch match(content, Survival(), 0, &CountingMoods);
     const K::EntityId player = match.AddPlayer(kAway);
     match.Run(static_cast<int>(Ticks(1.0)));
@@ -331,7 +331,7 @@ TEST_CASE("world: minds: a brain that names a mood its character has not is refu
         folder.BareArena();
         folder.Kind("walker", KindText("2.5"), kHits);
         folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "walker"]})");
-        folder.Write("brains/stalker.json", R"({"version": 3, "id": "still", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
+        folder.Write("brains/stalker.json", R"({"version": 4, "id": "still", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
             {"name": "calm", "mood": "calm", "do": {"action": "stand"}, "to": [{"state": "up", "when": [{"is": "heard"}]}]},
             {"name": "up", "mood": ")" + mood + R"(", "do": {"action": "stand"}}]})");
         folder.Write("spawns/walker.json", R"({"version": 3, "id": "hooded_spirit", "character": "walker", "brain": "still"})");
@@ -347,7 +347,7 @@ TEST_CASE("world: minds: a brain that names a mood its character has not is refu
 
 TEST_CASE("world: minds: the stalker stares to where it heard a shot, then goes there; held by a block on the way it looks about where it is, and goes home") {
     const Math::Aabb block{{3.0F, 0.0F, 8.0F}, {7.0F, 2.0F, 12.0F}};
-    MindMatch match(Furnished(Point(701, "stalker", kHome, kHalfTurn)), {block}, {5.0F, 0.0F, 17.0F});
+    MindMatch match(Furnished(Stalker(701, kHome, kHalfTurn)), {block}, {5.0F, 0.0F, 17.0F});
     const K::EntityId monster = match.Out();
     match.Shoot({5.0F, 1.6F, 19.9F});
     match.Put(match.shooter, kAway);
@@ -361,7 +361,7 @@ TEST_CASE("world: minds: the stalker stares to where it heard a shot, then goes 
 }
 
 TEST_CASE("world: minds: it turns no faster than its kind does, on the spot until what it goes to is before it, looks into a shot at half its pace, and there to one side, the other and behind") {
-    MindMatch match(Furnished(Point(701, "stalker", kHome, kHalfTurn)), {}, {5.0F, 0.0F, 17.0F});
+    MindMatch match(Furnished(Stalker(701, kHome, kHalfTurn)), {}, {5.0F, 0.0F, 17.0F});
     const K::EntityId monster = match.Out();
     match.Shoot({5.0F, 1.6F, 19.9F});
     match.Put(match.shooter, kAway);
@@ -394,7 +394,7 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
 
 TEST_CASE("world: minds: a monster is not hurt by a landing, and one that falls out of the arena dies by nobody's hand and comes again") {
     // A ledge 6 m up, and the ground under it as far as z 12; then nothing.
-    auto content = Furnished(Point(701, "stalker", {5.0F, 6.0F, 4.0F}, 0.0F, RespawnAfter(1.0)));
+    auto content = Furnished(Stalker(701, {5.0F, 6.0F, 4.0F}, 0.0F, RespawnAfter(1.0)));
     content->arenas.front().floor.reset();
     MindMatch match(content, {{{0.0F, 5.0F, 0.0F}, {20.0F, 6.0F, 7.0F}}, {{0.0F, -1.0F, 7.0F}, {20.0F, 0.0F, 12.0F}}, {{0.0F, -1.0F, 16.0F}, {20.0F, 0.0F, 20.0F}}},
                     {5.0F, 0.0F, 17.0F});
@@ -472,7 +472,7 @@ TEST_CASE("world: minds: shots are sensed before what moves the shooter and its 
 }
 
 TEST_CASE("world: minds: before the start nothing is seen, heard or done; one without a brain never does anything") {
-    MindMatch match(Furnished(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "none", {10.0F, 0.0F, 4.0F}, 0.0F)), {});
+    MindMatch match(Furnished(Stalker(701, kHome, 0.0F) + ", " + Point(702, "none", {10.0F, 0.0F, 4.0F}, 0.0F)), {});
     const K::EntityId monster = match.Out(701), plain = match.Out(702);
     CHECK_MESSAGE((match.World().Get<PW::MonsterBrain>(plain) == nullptr && match.World().Get<PW::MonsterIntent>(plain) == nullptr &&
                    match.World().Get<PW::MonsterFooting>(plain) == nullptr),
@@ -498,7 +498,7 @@ TEST_CASE("world: minds: before the start nothing is seen, heard or done; one wi
 
 TEST_CASE("world: minds: the same inputs give the same steps, and two monsters do not think in one step") {
     const auto play = [](std::vector<std::vector<std::uint64_t>>* thoughts) {
-        MindMatch match(Furnished(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "stalker", {8.0F, 0.0F, 4.0F}, 0.0F)), {});
+        MindMatch match(Furnished(Stalker(701, kHome, 0.0F) + ", " + Stalker(702, {8.0F, 0.0F, 4.0F}, 0.0F)), {});
         const std::vector<K::EntityId> monsters{match.Out(701), match.Out(702)};
         std::vector<std::uint64_t> digests;
         match.Put(match.shooter, {6.5F, 0.0F, 10.0F});

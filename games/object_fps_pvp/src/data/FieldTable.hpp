@@ -82,6 +82,8 @@ struct FieldNote final {
     std::optional<Words> help{};
     std::string unit{};
     bool optional = false;
+    // A boolean's that may be left out: what it is then.
+    std::optional<bool> unwritten{};
     FieldInitial initial{};
     // A number's, each of a span's, or how many a list has.
     FieldRange range{};
@@ -126,6 +128,8 @@ struct RecordNote final {
         std::string id;
     };
     std::optional<New> added{};
+    // Whether the editor has a page of them; without one it only reads them, for what is named of them.
+    bool page = true;
     // The field that is its id; empty: its file is what names it.
     std::string id{};
     // The field that is what an author reads it as; or that of the record whose field names it.
@@ -269,6 +273,11 @@ void RefusingAt(const std::string& at, Reader&& read) {
 void ReadListField(const ListSpec& spec, const Json::Value& value, const std::string& at,
                    const std::function<void(const Json::Value& each, const std::string& eachAt)>& read);
 
+[[nodiscard]] inline bool IsFalse(const Json::Value& value) {
+    const auto says = value.AsBool();
+    return says && !says.value();
+}
+
 namespace detail {
 template <typename Member>
 struct FieldValueOf final {
@@ -398,11 +407,21 @@ public:
                        return FieldValue<Member>{least, most};
                    });
     }
-    // Only true: a member that says by being there, so it has nothing to be read into.
-    FieldTable& Mark(std::string name, Words label) {
-        AddEntry({.name = std::move(name), .type = FieldType::Mark, .label = std::move(label)},
-                 [](const Json::Value& value, const std::string& at, const Tables&, Fields&) {
+    // On or off, and unwritten when the file does not say: into is given what it says. With a When it may be off all the
+    // same: what is not there is off.
+    FieldTable& Switch(std::string name, std::function<void(Fields&, bool)> into, Words label, const bool unwritten) {
+        AddEntry({.name = std::move(name), .type = FieldType::Boolean, .label = std::move(label), .optional = true, .unwritten = unwritten, .initial = unwritten},
+                 [into = std::move(into)](const Json::Value& value, const std::string& at, const Tables&, Fields& read) { into(read, data::Boolean(value, at)); });
+        return *this;
+    }
+    // Only true: a member that says by being there, so it has nothing to be read into; or, with into, one that may be left
+    // out, and into is given the fields when it is not.
+    FieldTable& Mark(std::string name, Words label, std::function<void(Fields&)> into = {}) {
+        const bool optional = static_cast<bool>(into);
+        AddEntry({.name = std::move(name), .type = FieldType::Mark, .label = std::move(label), .optional = optional},
+                 [into = std::move(into)](const Json::Value& value, const std::string& at, const Tables&, Fields& read) {
                      if (!data::Boolean(value, at)) throw std::runtime_error(at + " is not true");
+                     if (into) into(read);
                  });
         return *this;
     }
@@ -505,12 +524,13 @@ public:
 
     // The last field added is only there with something else: when, the way the editor walks to it (data-contract 2.2); has,
     // whether the fields before it have it; without, what is said of the field written all the same. Without it, a file may
-    // not write the field; with it, the field is as any.
-    FieldTable& When(std::string when, std::function<bool(const Fields&, const Tables&)> has, std::string without) {
+    // not write the field; with it, the field is as any. message: without for the author, when there are words for it.
+    FieldTable& When(std::string when, std::function<bool(const Fields&, const Tables&)> has, std::string without, std::optional<Words> message = {}) {
         GYO_ASSERT(!entries_.empty() && "there is a field to say it of");
         entries_.back().note.when = std::move(when);
         entries_.back().has = std::move(has);
         entries_.back().without = std::move(without);
+        entries_.back().message = std::move(message);
         return *this;
     }
 
@@ -603,6 +623,7 @@ private:
         // When.
         std::function<bool(const Fields&, const Tables&)> has{};
         std::string without{};
+        std::optional<Words> message{};
     };
     struct CaseEntry final {
         FieldNote::Case note;
@@ -623,7 +644,7 @@ private:
             const std::string at = under + entry.note.name;
             const bool written = HasMember(data, entry.note.name);
             if (entry.has && !entry.has(read, tables)) {
-                if (written) throw FieldRefused(at, of(entry.without));
+                if (written && !(entry.note.unwritten && IsFalse(Member(data, entry.note.name)))) throw FieldRefused(at, of(entry.without), entry.message);
                 continue;
             }
             if (entry.has && !written && !entry.note.optional) throw FieldRefused(at, at + " is missing");

@@ -11,6 +11,7 @@
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/GroundItems.hpp"
 #include "object_fps_pvp/world/MonsterCrowd.hpp"
+#include "object_fps_pvp/world/MonsterPatrol.hpp"
 #include "object_fps_pvp/world/MonsterRoute.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
@@ -56,6 +57,7 @@ void HashFlag(K::Hasher& h, const bool v) { HashValue(h, static_cast<std::uint8_
 
 void HashValue(K::Hasher& h, const MonsterBrain& v) {
     HashValue(h, v.brain);
+    HashValue(h, static_cast<std::uint64_t>(v.behaviours.to_ullong()));
     HashPlace(h, v.home);
     HashValue(h, v.homeYaw);
     HashFlag(h, v.standing.has_value());
@@ -155,7 +157,8 @@ K::SystemResult SenseMonsters(Minds minds, Shooters shooters, Areas areas, Activ
     if (shots.empty()) return {};
     minds.ForEach([&](const K::EntityId id, K::Mut<MonsterBrain> mind, const MonsterBody& body, const MonsterHealth& health) {
         if (!health.Alive()) return;
-        const sim::Brain& brain = rules->brains[mind.Read().brain];
+        // With what it does about sounds off, a shot it hears does not even tell it where somebody is.
+        const float hearing = sim::HearingOf(rules->brains[mind.Read().brain], mind.Read().behaviours);
         const Area* const area = AreaAt(areas, mind.Read().home);
         // The nearest of those that struck it, and of those it hears.
         std::optional<Math::Vec3> struckFrom, heard;
@@ -169,7 +172,7 @@ K::SystemResult SenseMonsters(Minds minds, Shooters shooters, Areas areas, Activ
                 nearer(struckFrom, shot.from);
                 strikers.push_back(shot.shooter);
             }
-            if (shot.noiseMetres > 0.0F && Math::Distance(shot.from, body.feet) <= shot.noiseMetres * brain.hearing) nearer(heard, shot.from);
+            if (shot.noiseMetres > 0.0F && Math::Distance(shot.from, body.feet) <= shot.noiseMetres * hearing) nearer(heard, shot.from);
         }
         if (!struckFrom && !heard) return;
         MonsterBrain& knows = mind.Get();
@@ -180,7 +183,7 @@ K::SystemResult SenseMonsters(Minds minds, Shooters shooters, Areas areas, Activ
         } else if (!knows.seesTarget && !knows.hurt) {
             knows.lastKnown = heard;
         }
-        if (sim::TakesTime(brain.sight)) {
+        if (sim::TakesTime(rules->brains[knows.brain].sight)) {
             for (const K::EntityId striker : strikers) NoticeIn(knows.notices, striker).struckTick = tick->value;
         }
         knows.heard = knows.heard || heard.has_value();
@@ -288,40 +291,52 @@ void ChooseTarget(const Seen& players, const std::vector<Prey>& seen, const Mons
 
 // ---- What it decides
 
+// To look about from yaw.
+MonsterIntent GlancesFrom(const float yaw, const sim::Glance& glance) {
+    MonsterIntent glances{.aim = MonsterAim::Glance, .holdSeconds = glance.holdSeconds};
+    for (const float degrees : glance.degrees) glances.glances.push_back(Math::WrapRadians(yaw + Math::DegreesToRadians(degrees)));
+    return glances;
+}
+
 // What its legs are to do for the action decided.
-MonsterIntent IntentOf(const sim::BrainDecision& decision, const MonsterBrain& mind, const float yaw, const MonsterIntent& before) {
-    const auto toLastKnown = [&](const MonsterAim aim) { return mind.lastKnown ? MonsterIntent{.aim = aim, .place = *mind.lastKnown} : MonsterIntent{}; };
+MonsterIntent IntentOf(const sim::BrainDecision& decision, const MonsterBrain& mind, const MonsterPatrol& patrol, const float yaw, const MonsterIntent& before) {
+    const auto goesTo = [&](const sim::BrainPlace place) {
+        switch (place) {
+            case sim::BrainPlace::LastKnown: return mind.lastKnown ? MonsterIntent{.aim = MonsterAim::Go, .place = *mind.lastKnown} : MonsterIntent{};
+            case sim::BrainPlace::Home: return MonsterIntent{.aim = MonsterAim::Go, .place = mind.home, .yaw = mind.homeYaw};
+            case sim::BrainPlace::Post: return MonsterIntent{.aim = MonsterAim::Go, .place = patrol.post};
+        }
+        GYO_ASSERT(false && "every place is above");
+        return MonsterIntent{};
+    };
     return std::visit(Overloaded{[](const sim::Stand&) { return MonsterIntent{}; },
                                  // Turned as it is until the attack is over: who steps aside in its windup is not struck.
                                  [](const sim::Attack&) { return MonsterIntent{}; },
                                  [&](const sim::GoTo& go) {
-                                     MonsterIntent goes = go.place == sim::BrainPlace::LastKnown
-                                                              ? toLastKnown(MonsterAim::Go)
-                                                              : MonsterIntent{.aim = MonsterAim::Go, .place = mind.home, .yaw = mind.homeYaw};
+                                     MonsterIntent goes = goesTo(go.place);
                                      goes.speedScale = go.speedScale;
                                      return goes;
                                  },
-                                 [&](const sim::FaceTarget&) { return toLastKnown(MonsterAim::Face); },
-                                 [&](const sim::Glance& glance) {
-                                     // Under way it goes on from where it is.
-                                     if (!decision.begins) return before;
-                                     MonsterIntent glances{.aim = MonsterAim::Glance, .holdSeconds = glance.holdSeconds};
-                                     for (const float degrees : glance.degrees) glances.glances.push_back(Math::WrapRadians(yaw + Math::DegreesToRadians(degrees)));
-                                     return glances;
+                                 [&](const sim::FaceTarget&) { return mind.lastKnown ? MonsterIntent{.aim = MonsterAim::Face, .place = *mind.lastKnown} : MonsterIntent{}; },
+                                 // Under way it goes on from where it is.
+                                 [&](const sim::Glance& glance) { return decision.begins ? GlancesFrom(yaw, glance) : before; },
+                                 // And over and over.
+                                 [&](const sim::Rest& rest) {
+                                     return decision.begins || before.glances.empty() ? GlancesFrom(patrol.restYaw, rest.looks) : before;
                                  }},
                       decision.action);
 }
 
-using Thinkers = K::Query<K::Write<MonsterBrain>, K::Write<MonsterIntent>, K::Write<MonsterAct>, K::Write<MonsterMood>, K::Read<MonsterFooting>, K::Read<MonsterRoute>, K::Read<MonsterBody>,
+using Thinkers = K::Query<K::Write<MonsterBrain>, K::Write<MonsterIntent>, K::Write<MonsterAct>, K::Write<MonsterMood>, K::Write<MonsterPatrol>, K::Read<MonsterFooting>, K::Read<MonsterRoute>, K::Read<MonsterBody>,
                           K::Read<MonsterHealth>, K::Read<CharacterKindId>>;
 
-K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Areas areas, Sightlines walls, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
+K::SystemResult ThinkMonsters(Thinkers thinkers, K::Query<K::Read<MonsterHabits>> habits, Seen players, Areas areas, Sightlines walls, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
                               K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const auto nanos = static_cast<std::uint64_t>(time->delta);
     if (nanos == 0 || !IsPlaying(*info, now)) return {};
     std::optional<P::Physics3dError> failure;
-    thinkers.ForEach([&](const K::EntityId id, K::Mut<MonsterBrain> cell, K::Mut<MonsterIntent> intent, K::Mut<MonsterAct> act, K::Mut<MonsterMood> mood,
+    thinkers.ForEach([&](const K::EntityId id, K::Mut<MonsterBrain> cell, K::Mut<MonsterIntent> intent, K::Mut<MonsterAct> act, K::Mut<MonsterMood> mood, K::Mut<MonsterPatrol> patrol,
                          const MonsterFooting& footing, const MonsterRoute& route, const MonsterBody& body, const MonsterHealth& health, const CharacterKindId& kindId) {
         const sim::Brain& brain = rules->brains[cell.Read().brain];
         if (failure || !health.Alive() || (now + id) % sim::TicksFor(brain.thinkSeconds, nanos) != 0) return;
@@ -362,10 +377,22 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Areas areas, Sigh
         const float height = sim::BodyHeight(kind.bodySize, false);
         facts.atLastKnown = !mind.lastKnown || HasArrived(route, body.feet, height, *mind.lastKnown);
         facts.atHome = HasArrived(route, body.feet, height, mind.home);
+        facts.atPost = HasArrived(route, body.feet, height, patrol.Read().post);
+        facts.rested = now >= patrol.Read().restUntil && !patrol.Read().search;
+        facts.behaviours = mind.behaviours;
         facts.progressTick = footing.progressTick;
         const sim::BrainDecision decision = sim::Decide(brain, mind.standing, facts);
         mind.standing = decision.standing;
-        *intent = IntentOf(decision, mind, body.yaw, intent.Read());
+        if (const auto* const rest = std::get_if<sim::Rest>(&decision.action)) {
+            const MonsterHabits* const says = habits.Get<MonsterHabits>(patrol.Read().point);
+            GYO_ASSERT(says != nullptr && "every point has its habits (ReadMonsterPoint)");
+            const Resting resting{id, *rest, mind.home, mind.homeYaw, facts.atHome, body.feet, body.yaw, now, nanos};
+            (decision.begins ? &BeginRest : &KeepResting)(patrol.Get(), says->route, resting);
+        } else if (patrol.Read().search) {
+            // Called away before it found one: it goes back to the post it was at.
+            patrol->search.reset();
+        }
+        *intent = IntentOf(decision, mind, patrol.Read(), body.yaw, intent.Read());
         const MonsterMood said{sim::MoodNumber(kind.moods, decision.mood)};
         GYO_ASSERT((said.mood != 0 || decision.mood.empty()) && "a spawn's character has every mood its brain names (ParseMonsterSpawn)");
         if (!(mood.Read() == said)) *mood = said;
