@@ -89,7 +89,8 @@
         {"name": "open", "label": {"ja": "開ける", "en": "Open"}},
         {"name": "close", "label": {"ja": "閉める", "en": "Shut"}}
       ],
-      "state": true
+      "state": true,
+      "starts": "open"
     },
     {
       "kind": "targets",
@@ -404,7 +405,8 @@
         {"name": "turn_on", "label": {"ja": "オンにする", "en": "Turn on"}},
         {"name": "turn_off", "label": {"ja": "オフにする", "en": "Turn off"}}
       ],
-      "state": true
+      "state": true,
+      "starts": "starts_on"
     },
     {
       "kind": "areas",

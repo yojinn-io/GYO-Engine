@@ -136,6 +136,7 @@ struct SceneKind final {
     // Its things are on or off (world/OnOff.hpp), and one may have another's state (its object's "state"): MakeOnOff
     // says so.
     bool onOff = false;
+    std::string starts{}; // the field startsOn is read from
 };
 
 // Makes a kind one whose things are on or off: its events and actions begin with these, in OnOffEvent's and OnOffAction's
@@ -143,6 +144,7 @@ struct SceneKind final {
 struct OnOffWords final {
     KindEvent turnedOn, turnedOff;
     KindAction toggle, turnOn, turnOff;
+    std::string starts{};
 };
 void MakeOnOff(SceneKind& kind, OnOffWords words);
 
