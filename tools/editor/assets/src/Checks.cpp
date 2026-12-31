@@ -55,15 +55,21 @@ std::optional<std::vector<std::int16_t>> SamplesAsTheyAre(const audio_editor::De
 
 // The chunks that say what the picture is, those of its colours with them.
 constexpr std::array<std::string_view, 10> kPictureChunks{"IHDR", "PLTE", "tRNS", "IDAT", "IEND", "sRGB", "gAMA", "cHRM", "iCCP", "sBIT"};
+constexpr std::size_t kMegabyte = std::size_t{1024} * 1024U;
 constexpr std::size_t kSignatureBytes = 8;
 constexpr std::size_t kChunkBytes = 12; // its length, its name and its checksum
+
+std::size_t NumberAt(const std::string_view png, const std::size_t at) {
+    std::size_t number = 0;
+    for (std::size_t index = 0; index < 4; ++index) number = number << 8U | static_cast<unsigned char>(png[at + index]);
+    return number;
+}
 
 // None when its chunks do not go through to the end.
 std::optional<std::string> PictureAlone(const std::string_view png) {
     std::string alone(png.substr(0, kSignatureBytes));
     for (std::size_t at = kSignatureBytes; at + kChunkBytes <= png.size();) {
-        std::size_t length = 0;
-        for (std::size_t index = 0; index < 4; ++index) length = length << 8U | static_cast<unsigned char>(png[at + index]);
+        const std::size_t length = NumberAt(png, at);
         if (length > png.size() - at - kChunkBytes) return std::nullopt;
         const std::string_view name = png.substr(at + 4, 4);
         if (std::ranges::find(kPictureChunks, name) != kPictureChunks.end()) alone += png.substr(at, length + kChunkBytes);
@@ -75,15 +81,34 @@ std::optional<std::string> PictureAlone(const std::string_view png) {
 
 } // namespace
 
+const Words& OwnWords() {
+    static const Words words = [] {
+        auto own = Words::Parse(detail::AssetWordsText());
+        GYO_ASSERT(own.has_value()); // part of the program
+        return std::move(*own);
+    }();
+    return words;
+}
+
 const Words& AllWords() {
     static const Words words = [] {
-        const auto own = Words::Parse(detail::AssetWordsText());
-        GYO_ASSERT(own.has_value()); // part of the program
-        auto both = Words::Foundation().With(*own);
+        auto both = Words::Foundation().With(OwnWords());
         GYO_ASSERT(both.has_value());
         return std::move(*both);
     }();
     return words;
+}
+
+std::size_t MostBytesOf(const AssetHolds holds, const bool isPicture) {
+    if (isPicture) return Image::PngLoader::kDefaultMaxBytes;
+    return holds == AssetHolds::Sound ? Audio::WavLoader::kDefaultMaxBytes : std::size_t{100} * kMegabyte - 1;
+}
+
+Problems CheckSize(const std::uint64_t bytes, const std::size_t most) {
+    if (bytes < kLargeBytes) return {};
+    const std::string size = std::to_string(bytes / kMegabyte);
+    if (bytes < most + std::uint64_t{1}) return {{.severity = Severity::Warning, .message = Phrase{"asset.big", {{"size", size}}}}};
+    return Wrong({"asset.too_big", {{"size", size}, {"most", std::to_string((most + kMegabyte / 2) / kMegabyte)}}}).problems;
 }
 
 Checked CheckSound(const std::string_view wav, const std::string_view name) {
@@ -95,6 +120,11 @@ Checked CheckSound(const std::string_view wav, const std::string_view name) {
             return Wrong({"asset.not_wav", {}}, "a sample is not a number");
         }
     }
+    // Before it is made: a source can say that a few samples are hours.
+    const double bytesToBe = static_cast<double>(source->Frames()) * Audio::kSampleRate / source->sampleRate * static_cast<double>(source->planes.size() * 2);
+    Problems problems = CheckSize(static_cast<std::uint64_t>(bytesToBe), MostBytesOf(AssetHolds::Sound, false));
+    if (HasErrorIn(problems, {})) return {.problems = std::move(problems)};
+    if (audio_editor::Peak(*source) > 1.0) problems.push_back({.severity = Severity::Warning, .message = Phrase{"asset.too_loud", {}}});
     auto samples = SamplesAsTheyAre(*source);
     if (!samples) {
         auto clip = audio_editor::RenderClip(*source, {}, audio_editor::DitherSeed(name));
@@ -103,9 +133,9 @@ Checked CheckSound(const std::string_view wav, const std::string_view name) {
     }
     const auto channels = static_cast<std::uint16_t>(source->planes.size());
     const std::vector<std::byte> bytes = audio_editor::EncodePcm16Wav(channels, Audio::kSampleRate, *samples);
-    Checked checked{.bytes = std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size())};
+    Checked checked{.bytes = std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()), .problems = std::move(problems)};
     if (const auto clip = Load<Audio::WavLoader>(checked.bytes); !clip) return refuse(clip.error());
-    checked.sound = {static_cast<double>(samples->size() / channels) / Audio::kSampleRate, channels};
+    checked.sound = {static_cast<double>(samples->size() / channels) / Audio::kSampleRate, channels, Load<Audio::WavLoader>(wav).has_value()};
     return checked;
 }
 
@@ -113,16 +143,19 @@ Checked CheckPicture(const std::string_view png) {
     if (png.starts_with("\xFF\xD8\xFF")) return Wrong({"asset.is_jpeg", {}});
     const auto before = Load<Image::PngLoader>(png);
     if (!before) {
-        const bool isTooLarge = before.error().code == Image::PngLoaderCode::TooLarge;
-        return Wrong(isTooLarge ? Phrase{"asset.too_wide", {{"most", std::to_string(Image::PngLoader::kMaxDimension)}}} : Phrase{"asset.not_png", {}},
-                     Base::Describe(before.error()));
+        if (before.error().code != Image::PngLoaderCode::TooLarge) return Wrong({"asset.not_png", {}}, Base::Describe(before.error()));
+        // They are the first two of the header, which has been read by then.
+        return Wrong({"asset.too_wide", {{"size", std::to_string(NumberAt(png, 16)) + "×" + std::to_string(NumberAt(png, 20))},
+                                         {"most", std::to_string(Image::PngLoader::kMaxDimension)}}});
     }
     auto alone = PictureAlone(png);
     if (!alone) return Wrong({"asset.not_png", {}}, "it is cut off");
     if (const auto after = Load<Image::PngLoader>(*alone); !after || *after != *before) {
         return Wrong({"asset.not_png", {}}, "it is another picture without its other chunks");
     }
-    return {.bytes = std::move(*alone), .picture = PictureFacts{before->Width(), before->Height()}};
+    Problems problems = CheckSize(alone->size(), MostBytesOf(AssetHolds::Model, true));
+    if (HasErrorIn(problems, {})) return {.problems = std::move(problems)};
+    return {.bytes = std::move(*alone), .problems = std::move(problems), .picture = PictureFacts{before->Width(), before->Height()}};
 }
 
 std::string LowerCase(const std::string_view text) {
@@ -138,6 +171,10 @@ std::optional<std::string> AssetName(const std::string_view written) {
         return (one >= 'a' && one <= 'z') || (one >= 'A' && one <= 'Z') || (one >= '0' && one <= '9') || one == '_' || one == '-' || one == '.';
     };
     if (name.empty() || !std::ranges::all_of(name, isTaken) || name.find_first_not_of("._-") == std::string::npos) return std::nullopt;
+    // A device to Windows whatever comes after the '.', so that no checkout there would have the file.
+    const std::string device = LowerCase(std::string_view(name).substr(0, name.find('.')));
+    if (device == "con" || device == "prn" || device == "aux" || device == "nul") return std::nullopt;
+    if (device.size() == 4 && (device.starts_with("com") || device.starts_with("lpt")) && device[3] >= '1' && device[3] <= '9') return std::nullopt;
     return name;
 }
 

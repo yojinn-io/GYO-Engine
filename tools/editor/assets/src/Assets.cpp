@@ -12,6 +12,7 @@
 #include "engine/os/Files.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <set>
 
 namespace editor::assets {
@@ -23,9 +24,6 @@ namespace Json = GYO::Engine::Json;
 namespace Os = GYO::Engine::OS;
 
 constexpr std::string_view kModelType = "model";
-// A source can be larger than what becomes of it: more bits, more samples a second.
-constexpr std::size_t kMostSourceBytes = std::size_t{512} * 1024U * 1024U;
-constexpr std::size_t kMegabyte = std::size_t{1024} * 1024U;
 // Kept with the content by the editor, for whoever has no repository: no game reads it.
 constexpr std::string_view kEditorsFolder = "_editor/";
 constexpr std::string_view kLicensesFolder = "LICENSES/";
@@ -75,14 +73,6 @@ Problem OfFile(std::string path, Phrase message, const Severity severity = Sever
     return {.severity = severity, .path = std::move(path), .message = std::move(message), .detail = std::move(detail)};
 }
 
-// What it would be to GitHub.
-void AddSize(const std::string& path, const std::size_t bytes, const std::size_t most, Problems& problems) {
-    if (bytes < most / 2) return;
-    const bool isRefused = bytes >= most;
-    problems.push_back(OfFile(path, {isRefused ? "asset.too_big" : "asset.big", {{"size", std::to_string(bytes / kMegabyte)}}},
-                              isRefused ? Severity::Error : Severity::Warning));
-}
-
 std::string FileNameOf(const std::string_view path) {
     return std::string(path.substr(path.find_last_of("/\\") + 1)); // npos + 1 is 0
 }
@@ -93,10 +83,25 @@ std::string SizeOf(const PictureFacts& facts) {
 
 } // namespace
 
+std::vector<SavePlan::Write> InOrder(const std::vector<SavePlan::Write>& files, const std::vector<SavePlan::Write>& registrations) {
+    std::vector<SavePlan::Write> writes;
+    std::ranges::copy_if(files, std::back_inserter(writes), [](const SavePlan::Write& one) { return one.text.has_value(); });
+    writes.insert(writes.end(), registrations.begin(), registrations.end());
+    std::ranges::copy_if(files, std::back_inserter(writes), [](const SavePlan::Write& one) { return !one.text; });
+    return writes;
+}
+
 Result<Assets> Assets::Open(std::shared_ptr<const Project> project, Workspace workspace) {
     Assets assets(std::move(project), std::move(workspace));
     if (auto read = assets.ReadAgain(); !read) return Base::Err(std::move(read).error());
     return assets;
+}
+
+Result<void> Assets::Follow(std::shared_ptr<const Project> project) {
+    std::swap(project_, project);
+    auto read = ReadAgain();
+    if (!read) std::swap(project_, project);
+    return read;
 }
 
 Result<void> Assets::ReadAgain() {
@@ -162,14 +167,15 @@ std::vector<Use> Assets::UsesOf(const std::string_view id, const std::span<const
 }
 
 Result<std::vector<Asset>> Assets::SameAs(const Asset& asset) const {
-    const auto bytes = BytesOf(asset);
+    const auto bytes = FileAt(asset.path);
     if (!bytes) return Base::Err(bytes.error());
     std::vector<Asset> same;
+    if (!*bytes) return same;
     for (const Asset& one : all_) {
         if (one.id == asset.id || TypeOf(*one.kind, one.isPicture) != TypeOf(*asset.kind, asset.isPicture)) continue;
         const auto status = Os::Files::Stat(project_->PathOf(one.path));
-        if (!status || status->sizeBytes != bytes->size()) continue;
-        if (const auto others = BytesOf(one); others && *others == *bytes) same.push_back(one);
+        if (!status || status->sizeBytes != (*bytes)->size()) continue;
+        if (const auto others = BytesOf(one); others && *others == **bytes) same.push_back(one);
     }
     return same;
 }
@@ -212,18 +218,25 @@ Problems Assets::CheckAll(const std::string& base) const {
         if (!isOther && !known.contains(path) && !isAsBefore(path)) problems.push_back(OfFile(path, {"asset.not_registered", {}}, Severity::Warning));
     }
     for (const Asset& asset : all_) {
-        const auto bytes = ReadText(project_->PathOf(asset.path), kMostSourceBytes);
-        if (!bytes || isAsBefore(asset.path)) continue; // one that is not there has been said
-        AddSize(asset.path, bytes->size(), kMostBytes, problems);
-        if (!credits_.contains(asset.id)) problems.push_back(OfFile(asset.path, {"asset.no_credit", {}}, Severity::Warning));
-        if (!asset.isPicture && asset.kind->holds != AssetHolds::Sound) continue;
-        const Checked checked = asset.isPicture ? CheckPicture(*bytes) : CheckSound(*bytes, FileNameOf(asset.path));
-        for (Problem one : checked.problems) {
+        const auto status = Os::Files::Stat(project_->PathOf(asset.path));
+        if (!status || status->kind != Os::Files::FileKind::Regular || isAsBefore(asset.path)) continue; // that it is not there has been said
+        const std::size_t most = MostBytesOf(asset.kind->holds, asset.isPicture);
+        const Problems size = CheckSize(status->sizeBytes, most);
+        for (Problem one : size) {
             one.path = asset.path;
             problems.push_back(std::move(one));
         }
-        if (HasErrorIn(checked.problems, {}) || checked.bytes == *bytes) continue;
-        if (asset.isPicture) {
+        if (!credits_.contains(asset.id)) problems.push_back(OfFile(asset.path, {"asset.no_credit", {}}, Severity::Warning));
+        const auto bytes = status->sizeBytes > most || (!asset.isPicture && asset.kind->holds != AssetHolds::Sound) ? std::nullopt : std::optional(BytesOf(asset));
+        if (!bytes || !*bytes) continue;
+        const Checked checked = asset.isPicture ? CheckPicture(**bytes) : CheckSound(**bytes, FileNameOf(asset.path));
+        for (Problem one : checked.problems) {
+            if (!size.empty() && std::get<Phrase>(one.message).word == std::get<Phrase>(size.front().message).word) continue;
+            one.path = asset.path;
+            problems.push_back(std::move(one));
+        }
+        if (HasErrorIn(checked.problems, {}) || checked.bytes == **bytes) continue;
+        if (asset.isPicture || checked.sound->isRead) {
             problems.push_back(OfFile(asset.path, {"asset.has_extras", {}}, Severity::Warning));
         } else {
             problems.push_back(OfFile(asset.path, {"asset.not_as_played", {}}));
@@ -244,7 +257,7 @@ Problems Assets::PlaceProblems(const Incoming& incoming) const {
     const std::string folder = incoming.path.substr(0, incoming.path.find_last_of('/') + 1);
     for (const std::string& name : FilesUnder(project_->PathOf(folder.substr(0, folder.size() - (folder.empty() ? 0 : 1))))) {
         if (LowerCase(folder + name) != LowerCase(incoming.path)) continue;
-        const auto there = ReadText(project_->PathOf(folder + name), kMostSourceBytes);
+        const auto there = FileAt(folder + name);
         if (folder + name != incoming.path || !there || *there != incoming.checked.bytes) return taken();
     }
     return {};
@@ -270,7 +283,6 @@ Result<Incoming> Assets::LookAt(const std::string_view kind, const std::string& 
         const Problems wrong = PlaceProblems(incoming);
         problems.insert(problems.end(), wrong.begin(), wrong.end());
     }
-    AddSize(incoming.path, incoming.checked.bytes.size(), kMostBytes, problems);
     return incoming;
 }
 
@@ -288,7 +300,6 @@ Result<Incoming> Assets::LookAt(const Asset& instead, const std::string& file) c
             incoming.checked.problems.push_back(OfFile(instead.path, {"asset.new_size", {{"before", sizes[0]}, {"after", sizes[1]}}}, Severity::Warning));
         }
     }
-    AddSize(incoming.path, incoming.checked.bytes.size(), kMostBytes, incoming.checked.problems);
     return incoming;
 }
 
@@ -302,7 +313,10 @@ Result<void> Assets::Import(const std::string_view kind, std::vector<Incoming> i
         // Its place may have been taken since it was looked at.
         if (HasError(one) || !PlaceProblems(one).empty()) return Base::Err(Cannot("there is something wrong with it", one.path));
         if (!places.insert(LowerCase(one.path)).second) return Base::Err(Cannot("two would have the same name", one.path));
-        step.files[one.path].after = std::move(one.checked.bytes);
+        // One that was there, and only not registered, is there after going back too.
+        auto there = FileAt(one.path);
+        if (!there) return Base::Err(std::move(there).error());
+        step.files[one.path] = {std::move(*there), std::move(one.checked.bytes)};
         step.registrations[one.id].after = Registration{{}, std::string(TypeOf(*found, false)), one.path, {}};
         step.credits[one.id] = {CreditOf(one.id), credit};
     }
@@ -321,7 +335,7 @@ Result<void> Assets::Replace(const Asset& asset, const Incoming& incoming, const
     }
     Step step;
     for (const Asset& one : all) {
-        auto bytes = BytesOf(one);
+        auto bytes = FileAt(one.path); // one that is gone is replaced as well
         if (!bytes) return Base::Err(std::move(bytes).error());
         if (*bytes != incoming.checked.bytes) step.files[one.path] = {std::move(*bytes), incoming.checked.bytes};
         if (credit && CreditOf(one.id) != credit) step.credits[one.id] = {CreditOf(one.id), credit};
@@ -352,7 +366,7 @@ Result<void> Assets::Remove(const Asset& asset, const std::span<const Candidate>
             if (entry.id.Text() != asset.id) continue;
             // Going back could not register it as it was.
             if (entry.format || !entry.extra.empty()) return Base::Err(Cannot("its registration says more than the editor writes", asset.id));
-            auto bytes = BytesOf(asset);
+            auto bytes = FileAt(asset.path); // one that is gone is taken out of the catalog
             if (!bytes) return Base::Err(std::move(bytes).error());
             Step step;
             step.files[asset.path].before = std::move(*bytes);
@@ -387,6 +401,8 @@ Result<void> Assets::Redo(const std::span<const Candidate> open) {
 }
 
 Result<void> Assets::Write(const Step& step, const bool back, const std::span<const Candidate> open) {
+    // The game's data may have been saved since, with something new that uses one.
+    if (auto read = ReadAgain(); !read) return read;
     const auto to = [&](const auto& turn) -> const auto& { return back ? turn.before : turn.after; };
     const auto from = [&](const auto& turn) -> const auto& { return back ? turn.after : turn.before; };
     std::vector<asset_builder::RegistrationRequest> requests;
@@ -400,13 +416,11 @@ Result<void> Assets::Write(const Step& step, const bool back, const std::span<co
         removals.push_back(id);
     }
     for (const auto& [path, turn] : step.files) {
-        const auto there = ReadTextIfPresent(project_->PathOf(path), kMostSourceBytes);
+        const auto there = FileAt(path);
         if (!there) return Base::Err(there.error());
         // One that is as it is to be already was written by a step that did not get to its end.
         if (*there != from(turn) && *there != to(turn)) return Base::Err(Error::Make(ErrorCode::ChangedOutside, "the file is another one by now", path));
     }
-    // As the files are now: the game's data may have been saved since.
-    if (auto read = ReadAgain(); !read) return read;
     const auto plan = asset_builder::PlanCatalogEdits(content_, requests, removals);
     if (!plan) return Base::Err(Cannot("it cannot be registered", Base::Describe(plan.error())));
     Credits credits = credits_;
@@ -417,23 +431,15 @@ Result<void> Assets::Write(const Step& step, const bool back, const std::span<co
     const auto text = WriteCredits(credits);
     if (!text) return Base::Err(text.error());
 
-    // Wherever it stops, what a catalog has is there.
-    const auto writeFiles = [&](const bool goes) -> Result<void> {
-        for (const auto& [path, turn] : step.files) {
-            const auto& bytes = to(turn);
-            if (bytes.has_value() == goes) continue;
-            if (auto written = goes ? RemoveIfPresent(project_->PathOf(path)) : WriteTextReplacing(project_->PathOf(path), *bytes); !written) return written;
-        }
-        return {};
-    };
-    if (auto written = writeFiles(false); !written) return written;
-    if (credits != credits_) {
-        if (auto written = WriteTextReplacing(project_->PathOf(std::string(kCreditsPath)), *text); !written) return written;
+    std::vector<SavePlan::Write> files;
+    for (const auto& [path, turn] : step.files) files.push_back({path, to(turn)});
+    std::vector<SavePlan::Write> registrations;
+    if (credits != credits_) registrations.push_back({std::string(kCreditsPath), *text});
+    for (const asset_builder::CatalogEdit& edit : plan->edits) registrations.push_back({edit.contentPath, edit.text});
+    for (const SavePlan::Write& write : InOrder(files, registrations)) {
+        const std::string path = project_->PathOf(write.path);
+        if (auto written = write.text ? WriteTextReplacing(path, *write.text) : RemoveIfPresent(path); !written) return written;
     }
-    for (const asset_builder::CatalogEdit& edit : plan->edits) {
-        if (auto written = WriteTextReplacing(project_->PathOf(edit.contentPath), edit.text); !written) return written;
-    }
-    if (auto written = writeFiles(true); !written) return written;
     return ReadAgain();
 }
 

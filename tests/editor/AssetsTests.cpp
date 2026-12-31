@@ -195,6 +195,30 @@ TEST_CASE("[assets] what is no sound the game can play does not go in") {
         CHECK(WordsOf(checked.problems) == Said{"asset.not_wav"});
         CHECK(checked.bytes.empty());
     }
+    // A tiny file that says it is hours long is not made into hours.
+    CHECK(WordsOf(assets::CheckSound(Wav(1, 1, 16, 48000), "a.wav").problems) == Said{"asset.too_big"});
+    std::string loud = Wav(48000, 1, 32, 4, 3);
+    loud.replace(loud.size() - 4, 4, std::string("\x00\x00\x00\x40", 4)); // 2.0
+    CHECK(WordsOf(assets::CheckSound(loud, "a.wav").problems) == Said{"asset.too_loud"});
+}
+
+TEST_CASE("[assets] a file is as large as the game reads at most, and one that is hard to share is said") {
+    constexpr std::size_t kMega = std::size_t{1024} * 1024U;
+    const std::size_t sound = assets::MostBytesOf(AssetHolds::Sound, false);
+    CHECK(sound == Audio::WavLoader::kDefaultMaxBytes);
+    CHECK(assets::MostBytesOf(AssetHolds::Model, true) == GYO::Engine::Image::PngLoader::kDefaultMaxBytes);
+    CHECK(assets::CheckSize(50 * kMega - 1, sound).empty());
+    CHECK(WordsOf(assets::CheckSize(50 * kMega, sound)) == Said{"asset.big"});
+    CHECK(WordsOf(assets::CheckSize(sound, sound)) == Said{"asset.big"});
+    CHECK(WordsOf(assets::CheckSize(sound + 1, sound)) == Said{"asset.too_big"});
+    CHECK(WordsOf(assets::CheckSize(100 * kMega, assets::MostBytesOf(AssetHolds::Model, false))) == Said{"asset.too_big"});
+}
+
+TEST_CASE("[assets] files are there before a catalog has them, and go after it has not") {
+    const std::vector<SavePlan::Write> files{{"goes.wav", {}}, {"comes.wav", "a"}};
+    std::vector<std::string> paths;
+    for (const SavePlan::Write& one : assets::InOrder(files, {{"catalog.json", "b"}})) paths.push_back(one.path);
+    CHECK(paths == Said{"comes.wav", "catalog.json", "goes.wav"});
 }
 
 TEST_CASE("[assets] a PNG goes in with its picture alone") {
@@ -272,7 +296,17 @@ TEST_CASE("[assets] a sound comes in with its registration and who made it, and 
     const std::vector<Candidate> open{{"new.json", R"({"a": "example.audio.rack_slide"})"}};
     CHECK(all.Undo(open).error().code == ErrorCode::CannotPlace);
     CHECK(content.Has("audio/Rack_Slide.wav"));
+    // Or a file that was saved and registered after this was opened.
+    content.example.Write("latest.json", R"({"a": "example.audio.rack_slide"})");
+    content.example.Change("asset_catalog.json", R"("assets": [)", R"("assets": [
+  {"id": "example.latest", "type": "text", "path": "latest.json"},)");
+    CHECK(all.Undo().error().code == ErrorCode::CannotPlace);
+    CHECK(all.Remove(Need(all.Find("example.audio.rack_slide"))).error().code == ErrorCode::CannotPlace);
+    CHECK(content.Has("audio/Rack_Slide.wav"));
+    content.example.Write("latest.json", "{}");
+    REQUIRE(all.Follow(content.Game())); // the steps stay
     CHECK(all.Undo());
+    CHECK_FALSE(content.Has("audio/Rack_Slide.wav"));
 }
 
 TEST_CASE("[assets] a name that cannot be used, is taken, or comes twice is said and brings nothing in") {
@@ -295,6 +329,17 @@ TEST_CASE("[assets] a name that cannot be used, is taken, or comes twice is said
     CHECK(WordsOf(all.Check()) == Said{"asset.not_registered"});
     CHECK(ImportOne(all, Need(all.LookAt("noise", content.Outside("lost.wav", wav)))));
     CHECK(all.Check().empty());
+    REQUIRE(all.Undo());
+    CHECK(content.Has("audio/lost.wav")); // it was there before
+    CHECK_FALSE(all.Find("example.audio.lost"));
+
+    // Its name was free when it was looked at.
+    const Incoming late = Need(all.LookAt("noise", monster, "late"));
+    REQUIRE(ImportOne(all, late));
+    CHECK(ImportOne(all, late).error().code == ErrorCode::CannotPlace);
+    for (const std::string device : {"aux", "COM1.old", "nul"}) {
+        CHECK(WordsOf(Need(all.LookAt("noise", monster, device)).checked.problems) == Said{"asset.needs_name"});
+    }
 
     std::vector<Incoming> two;
     for (const std::string name : {"Run", "run"}) two.push_back(Need(all.LookAt("noise", monster, name)));
@@ -366,6 +411,28 @@ TEST_CASE("[assets] only what nothing uses is taken out, and it comes back as it
     CHECK(content.At(click.path) == bytes);
     CHECK(content.At("asset_catalog.json").find(R"("settings": {"a": 1})") != std::string::npos);
     CHECK(all.Remove(Need(all.Find("example.picture.bow"))).error().code == ErrorCode::Unknown); // its model has it
+
+    // What is written beside it could not be put back.
+    content.example.Change("asset_catalog.json", R"("settings": {"a": 1})", R"("settings": {"a": 1}, "note": "b")");
+    REQUIRE(all.Follow(content.Game()));
+    CHECK(all.Remove(click).error().code == ErrorCode::CannotPlace);
+    CHECK(content.Has(click.path));
+}
+
+TEST_CASE("[assets] one whose file is gone can be replaced and taken out") {
+    const Content content("assets-gone");
+    content.example.Write("audio/sounds.json", "{}");
+    Assets all = content.Open();
+    const assets::Asset click = Need(all.Find("example.audio.click"));
+    fs::remove(content.example.root / "content/audio/click.wav");
+    CHECK(WordsOf(all.Check()) == Said{"asset.no_file"});
+    const std::string wav = Wav(48000, 1, 16, 7);
+    REQUIRE(all.Replace(click, Need(all.LookAt(click, content.Outside("click.wav", wav)))));
+    CHECK(content.At(click.path) == wav);
+    REQUIRE(all.Undo());
+    CHECK_FALSE(content.Has(click.path));
+    REQUIRE(all.Remove(click));
+    CHECK_FALSE(all.Find(click.id));
 }
 
 TEST_CASE("[assets] a copy goes outside of the game, and over no file") {
@@ -392,10 +459,15 @@ TEST_CASE("[assets] what is wrong with the files there is said, and with a base 
     content.example.Write("weapons/bow/held/bow.blend", "with its animation");
     content.example.Write("_editor/drafts/audio/click.wav", "a draft");
     fs::remove(content.example.root / "content/weapons/axe/held/pictures/Sheet.png");
+    std::string named = Wav(48000, 1, 16, 10) + "LIST"; // the game goes past it
+    Put(named, 4, 4);
+    content.example.Write("audio/named.wav", named + "Mika");
+    content.example.Change("asset_catalog.json", R"("assets": [)", R"("assets": [
+  {"id": "example.audio.named", "type": "sound", "path": "audio/named.wav"},)");
     std::vector<std::string> said;
     for (const Problem& one : content.Open().CheckAll(Utf8(base))) said.push_back(one.path + " " + std::get<Phrase>(one.message).word);
     CHECK(said == Said{"weapons/axe/held/pictures/Sheet.png asset.no_file", "weapons/bow/held/bow.blend asset.not_registered",
-                       "audio/click.wav asset.no_credit", "audio/click.wav asset.not_as_played",
+                       "audio/named.wav asset.no_credit", "audio/named.wav asset.has_extras", "audio/click.wav asset.no_credit", "audio/click.wav asset.not_as_played",
                        "weapons/bow/held/pictures/Sheet.png asset.no_credit", "weapons/bow/held/pictures/Sheet.png asset.has_extras"});
 }
 

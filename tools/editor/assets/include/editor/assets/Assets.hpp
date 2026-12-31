@@ -42,17 +42,24 @@ struct Incoming final {
     Checked checked;  // with what is wrong with its place
 };
 
+// What is written, one after the other: wherever it stops, the game finds every file a catalog has. No text: the file goes.
+[[nodiscard]] std::vector<SavePlan::Write> InOrder(const std::vector<SavePlan::Write>& files, const std::vector<SavePlan::Write>& registrations);
+
 // Each change is written at once, and is one step to go back: it can be megabytes, which no draft holds, and nothing uses
 // a new one yet. Going back touches only the files and registrations of that step.
 class Assets final {
 public:
     [[nodiscard]] static Result<Assets> Open(std::shared_ptr<const Project> project, Workspace workspace);
 
+    // The project was opened again, or other files of it were saved: what there is and what uses it are read again. The steps
+    // back stay. With an error all of it is as it was.
+    [[nodiscard]] Result<void> Follow(std::shared_ptr<const Project> project);
+
     // In the order of the catalogs.
     [[nodiscard]] const std::vector<Asset>& All() const noexcept { return all_; }
     // Unknown when there is none.
     [[nodiscard]] Result<Asset> Find(std::string_view id) const;
-    [[nodiscard]] Result<std::string> BytesOf(const Asset& asset) const { return ReadText(project_->PathOf(asset.path), kMostBytes); }
+    [[nodiscard]] Result<std::string> BytesOf(const Asset& asset) const { return ReadText(project_->PathOf(asset.path), kMostSourceBytes); }
     // Who made it; none: nobody wrote it down.
     [[nodiscard]] std::optional<Credit> CreditOf(std::string_view id) const;
     // Every place that names it: in the game's files, in the drafts, and in what is open and saved nowhere. A name in a
@@ -86,8 +93,8 @@ public:
     [[nodiscard]] Result<void> Redo(std::span<const Candidate> open = {});
 
 private:
-    // GitHub takes no file of kMostBytes, and warns of one half as large.
-    static constexpr std::size_t kMostBytes = std::size_t{100} * 1024U * 1024U;
+    // A source can be larger than what becomes of it: more bits, more samples a second.
+    static constexpr std::size_t kMostSourceBytes = std::size_t{512} * 1024U * 1024U;
 
     template <class T>
     struct Turn final {
@@ -108,6 +115,7 @@ private:
 
     Assets(std::shared_ptr<const Project> project, Workspace workspace) : project_(std::move(project)), workspace_(std::move(workspace)) {}
     [[nodiscard]] Result<void> ReadAgain();
+    [[nodiscard]] Result<std::optional<std::string>> FileAt(const std::string& path) const { return ReadTextIfPresent(project_->PathOf(path), kMostSourceBytes); }
     [[nodiscard]] Problems PlaceProblems(const Incoming& incoming) const;
     [[nodiscard]] Result<void> Do(Step step, std::span<const Candidate> open);
     [[nodiscard]] Result<void> Write(const Step& step, bool back, std::span<const Candidate> open);
