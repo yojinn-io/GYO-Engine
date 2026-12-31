@@ -57,8 +57,9 @@ README = """GYO Editor  ({commit})
   （保存していない変更は下書きに残ります）。
 ・新しい版を受け取ったら、先に今の assets を渡してから、新しい版で始めてください。
   古い assets を新しい版にコピーしないでください。
-・道をふさぐ物を動かしたり、地形を変えたり、新しいマップを作ったりすると、モンスターはしばらく
-  障害物をよけられません。壊れたのではありません。受け取ったあと、こちらで直します。
+・道をふさぐ物（ドア、宝箱、撤離地点など）を動かしたり、地形を変えたり、新しいマップを作ったりすると、
+  試したときにモンスターが道を間違えたり、まっすぐ向かってきたりします。壊れたのではありません。
+  受け取ったあと、こちらで直します。
 
 ■ English
 
@@ -73,8 +74,8 @@ README = """GYO Editor  ({commit})
   (what you did not save is kept as a draft).
 - When you get a new version, first send back the assets you have, then start from the new one.
   Do not copy old assets into it.
-- After you move something that is in the way, change the terrain or make a new map, monsters do not find their way
-  around things for a while. You broke nothing: we put it right once you have sent it back.
+- After you move something that is in the way (a door, a chest, an extraction point), change the terrain or make a new map, monsters take
+  wrong ways or come straight at you when you try it. You broke nothing: we put it right once you have sent it back.
 """
 
 
