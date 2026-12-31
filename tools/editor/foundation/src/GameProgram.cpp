@@ -151,7 +151,7 @@ Result<GameBuild> ReadBuild(const std::string& buildDirectory, const std::string
             if (!file) return Base::Err(detail::Invalid("a program is not a path", path));
             // A package that is unpacked anywhere says where they are from here.
             auto at = Os::Files::IsAbsolutePath(*file) ? Io::IOResult<std::string>(std::string(*file)) : Io::FS::ResolveNativeReference(path, *file);
-            if (!at) return Base::Err(detail::Invalid("a program is not a path", path));
+            if (!at) return Base::Err(detail::Invalid("a program is not a path", Base::CauseDetail(at.error(), path)));
             build.programs.emplace(program.key, std::move(*at));
         }
     }

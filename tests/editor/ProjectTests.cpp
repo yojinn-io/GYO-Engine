@@ -178,6 +178,12 @@ TEST_CASE("a build that is unpacked anywhere says where its programs are from it
     CHECK(Need(ReadBuild(Utf8(root / "pack"), "object_fps_pvp")).Inspect() == Utf8(root / "bin/inspect.exe"));
     WriteBake(root / "pack", Utf8(root / "elsewhere/inspect"));
     CHECK(Need(ReadBuild(Utf8(root / "pack"), "object_fps_pvp")).Inspect() == Utf8(root / "elsewhere/inspect"));
+    WriteBake(root / "pack", "..\\inspect.exe");
+    CHECK_FALSE(ReadBuild(Utf8(root / "pack"), "object_fps_pvp").has_value());
+    // As tools/pack_editor.py puts it: found from the game's folder.
+    WriteBake(root / "bin/build/target/_build/pack", "../../../../../../inspect.exe");
+    WriteFile(root / "bin/inspect.exe", "program");
+    CHECK(Need(FindBuild(Utf8(root / "bin/games/object_fps_pvp"), "object_fps_pvp")).Inspect() == Utf8(root / "bin/inspect.exe"));
 }
 
 TEST_CASE("a build chosen by hand is asked though another is newer, and none is asked in its place") {

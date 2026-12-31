@@ -54,7 +54,7 @@ class PackEditorTests(unittest.TestCase):
         here.start()
         self.addCleanup(here.stop)
         self.tools = self.package("toolchain", {"editor.main": "bin/gyo_editor.exe", "audio_editor.main": "bin/gyo_audio.exe"},
-                                  {"share/licenses/tools.txt": b"fonts", "bin/SDL3.dll": b"the tools'"})
+                                  {**self.notice("toolchain"), "bin/SDL3.dll": b"the tools'"})
         self.game = self.package("sample", self.PROGRAMS, self.deployed())
 
     PROGRAMS = {"sample.main": "bin/sample.exe", "sample.inspect": "bin/sample-inspect.exe"}
@@ -64,8 +64,11 @@ class PackEditorTests(unittest.TestCase):
                               check=True, capture_output=True, text=True).stdout.strip()
 
     @staticmethod
-    def deployed(**changed):
-        return {"bin/SDL3.dll": b"the game's", **{f"bin/assets/sample/{name}": data for name, data in {**DEPLOYED, **changed}.items()}}
+    def notice(product):
+        return {f"share/gyo/products/{product}/THIRD_PARTY_NOTICES.txt": product.encode()}
+
+    def deployed(self, **changed):
+        return {"bin/SDL3.dll": b"the game's", **self.notice("sample"), **{f"bin/assets/sample/{name}": data for name, data in {**DEPLOYED, **changed}.items()}}
 
     def package(self, product, programs, files, commit=None):
         kind = "toolchain" if product == "toolchain" else "game"
@@ -102,7 +105,9 @@ class PackEditorTests(unittest.TestCase):
         self.assertEqual(files[content + "maps-src/town.gox"], b"voxels")
         self.assertEqual(json.loads(files[content + "_editor/version.json"])["source_revision"], self.commit)
         self.assertEqual(files["bin/SDL3.dll"], b"the game's")
-        self.assertIn("share/licenses/tools.txt", files)
+        for product in ("toolchain", "sample"):
+            self.assertEqual(files[f"share/gyo/products/{product}/THIRD_PARTY_NOTICES.txt"], product.encode())
+        self.assertIn(b"\r\ngyo_editor.exe open games/sample\r\n", files["Editor.cmd"])
         self.assertNotIn("bin/gyo_audio.exe", files)
         bake = json.loads(files["bin/build/target/_build/pack/content/sample/bake.json"])
         self.assertEqual(bake["programs"]["inspect"], "../../../../../../sample-inspect.exe")
@@ -121,10 +126,15 @@ class PackEditorTests(unittest.TestCase):
                      self.package("sample", self.PROGRAMS, self.deployed(), other))
         self.refused("no program sample.inspect", game=self.package("sample", {"sample.main": "bin/sample.exe"}, self.deployed()))
 
+    def test_without_the_licenses_nothing_is_made(self):
+        self.refused("licenses", self.package("toolchain", {"editor.main": "bin/gyo_editor.exe"}, {}))
+
     def test_content_that_is_not_the_commits_makes_nothing(self):
         self.refused("map.json", game=self.package("sample", self.PROGRAMS, self.deployed(**{"map.json": b"{}"})))
         # Said to be made by the build, and as it was.
         self.refused("sky.ibl", game=self.package("sample", self.PROGRAMS, self.deployed(**{"sky.ibl": CONTENT["sky.ibl"]})))
+        self.refused("catalog", game=self.package("sample", self.PROGRAMS, self.deployed(**{
+            "asset_catalog.json": DEPLOYED["asset_catalog.json"].replace(b'"id": "map"', b'"id": "other"')})))
 
 
 if __name__ == "__main__":

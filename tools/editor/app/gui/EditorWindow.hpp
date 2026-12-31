@@ -228,7 +228,7 @@ private:
     float besideGame_ = 0;  // what the bar has beside the name of the game, which gives way to it
     bool saidBelow_ = false; // what the bar says of trouble has a line of its own: there was no room beside the state
     bool looks_ = false; // the look is on
-    bool isBackupLast_ = false; // the map could not be kept as a draft
+    bool leavesBackup_ = false; // the map could not be kept as a draft
 };
 
 struct EditorState final {

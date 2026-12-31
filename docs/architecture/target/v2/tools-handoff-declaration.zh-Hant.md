@@ -123,7 +123,8 @@ gyo-editor/
 - 引擎已經有這條路：`InstallShutdownRequests` 之後，關主控台會變成一個關窗要求（`SDLWindowPlugin.cpp:392`），Windows 並等程式最多 4 秒。編輯器只是沒有安裝。
 - 編輯器安裝它；收到之後不問，把沒存的地圖與資料都寫成草稿，然後關閉。下次打開會接著草稿，和按 ⌘S 沒過檢查時一樣。
 - 4 秒內不問遊戲：只寫檔，不檢查。
-- 附帶的改變：在終端機按 Ctrl+C 結束編輯器，也會先留草稿。
+- 草稿寫不成時（那裡有別人的草稿、內容資料夾不能寫），地圖當場寫一份備份，下次打開會問。資料沒有備份，只在黑窗留一行。一個檔寫不成，其他的照寫。
+- 附帶的改變：在終端機按 Ctrl+C，或在 macOS／Linux 收到 SIGTERM，也會先留草稿再結束。編輯器卡死時，macOS／Linux 上按第二次 Ctrl+C 不會強制結束（引擎的處理就是這樣），要用 SIGKILL；Windows 第二次可以。
 
 ## 4. assets PR：做的東西都落在 `assets/`（分支 `claude/gyo2-tools-handoff-assets`）
 

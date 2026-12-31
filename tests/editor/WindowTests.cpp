@@ -4892,14 +4892,13 @@ TEST_CASE("when the process is to end, what is not saved is kept as drafts and t
     CHECK(DataOf(user).GoTo("loot/inn.json"));
 }
 
-TEST_CASE("when the process is to end and another's draft of the map is there, the backup stays and the data is kept") {
+TEST_CASE("when the process is to end and another's draft of the map is there, the map is backed up and the data is kept") {
     const auto root = MakeTownWithData("window-shut-down-draft");
     const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
     User user(root, ProjectFolder(root));
     user.Settle();
     user.Map().Choose({804});
     user.Tap(KeyCode::Delete);
-    alsoDraw = [&user] { user.Map().Update(level::Session::Clock::now() + std::chrono::minutes(3)); };
     user.Window().Show(true);
     CopyCrate(user, "inn");
     const Kept theirs{std::string(kScene) + "\n", {}};
@@ -4907,7 +4906,9 @@ TEST_CASE("when the process is to end and another's draft of the map is there, t
     user.EndProcess();
     user.Window().Closed();
     CHECK(Need(workspace.Read(KeptKind::Draft, kPath))->text == theirs.text);
-    CHECK_FALSE(workspace.AllOf(KeptKind::Backup, kPath).empty());
+    const auto backups = workspace.AllOf(KeptKind::Backup, kPath);
+    REQUIRE(backups.size() == 1);
+    CHECK(Need(workspace.Read(KeptKind::Backup, backups.front()))->text != kScene);
     CHECK(Need(workspace.Read(KeptKind::Draft, "loot/inn.json")).has_value());
 }
 

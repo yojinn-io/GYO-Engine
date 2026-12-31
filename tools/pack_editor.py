@@ -16,7 +16,6 @@ import re
 import subprocess
 import sys
 import tarfile
-import tempfile
 import time
 import zipfile
 
@@ -30,14 +29,14 @@ TOP = "gyo-editor"
 BUILD = "bin/build/target/_build/pack"
 
 LAUNCHER = """@echo off
-if not exist "%~dp0bin\\gyo_editor.exe" (
+if not exist "%~dp0bin\\{editor}" (
   echo Unzip the whole folder first, then open Editor.cmd in the unzipped folder.
   pause
   exit /b 1
 )
 pushd "%~dp0bin"
-gyo_editor.exe open games/{product}
-if errorlevel 1 pause
+{editor} open games/{product}
+if not "%errorlevel%"=="0" pause
 popd
 """
 
@@ -114,10 +113,10 @@ class Package:
         return executable["path"]
 
     def shared(self) -> dict[str, bytes]:
-        """What the programs need beside them, and the licenses."""
+        """What the programs need beside them, and the licenses of what they are made with (build/cmake/GyoLicenses.cmake)."""
         native = set(self.manifest["native_files"])
         return {path: data for path, data in self.files.items()
-                if path in native or (path.startswith("share/") and not path.startswith("share/gyo/products/"))}
+                if path in native or (path.startswith("share/") and path != manifest_path(self.product))}
 
 
 def as_committed(packed: bytes, source: bytes | None) -> bytes | None:
@@ -140,10 +139,14 @@ def catalog_entries(read) -> tuple[set[str], dict[str, dict]]:
 
 
 def processed_files(packed, source) -> tuple[set[str], set[str]]:
-    """The catalogs the build wrote again, and the files it made of the repository's (build/asset_processing.py)."""
+    """The catalogs, and the files the build made of the repository's (build/asset_processing.py): it writes their entries
+    again, each still of the same file."""
     catalogs, deployed = catalog_entries(packed)
     _, written = catalog_entries(source)
-    return catalogs, {entry["path"] for name, entry in deployed.items() if entry != written.get(name)}
+    if [(name, entry["type"], entry["path"]) for name, entry in deployed.items()] != \
+            [(name, entry["type"], entry["path"]) for name, entry in written.items()]:
+        raise PackError("the package's catalog does not list what the commit's does")
+    return catalogs, {entry["path"] for name, entry in deployed.items() if entry != written[name]}
 
 
 def text(value: str, *, mark: bool = False) -> bytes:
@@ -174,7 +177,7 @@ def compose(tools: Package, game: Package, source: dict[str, bytes]) -> tuple[di
     bake = f"{BUILD}/content/{product}/bake.json"
     where = {role: posixpath.relpath(path, posixpath.dirname(bake)) for role, path in sorted(programs.items())}
     files[bake] = document({"version": 1, "product": product, "programs": where})
-    files["Editor.cmd"] = text(LAUNCHER.format(product=product))
+    files["Editor.cmd"] = text(LAUNCHER.format(editor=posixpath.basename(editor), product=product))
     files["README.txt"] = text(README.format(commit=commit[:9]), mark=True)
     return files, (tools.programs | game.programs) & files.keys()
 
@@ -197,6 +200,8 @@ def check(output: Path, product: str, commit: str, source: dict[str, bytes]) -> 
         path = posixpath.normpath(posixpath.join(posixpath.dirname(bake), relative))
         if not files.get(path):
             raise PackError(f"bake.json's {role} is not in the package: {path}")
+    if missing := {f"share/gyo/products/{one}/THIRD_PARTY_NOTICES.txt" for one in ("toolchain", product)} - files.keys():
+        raise PackError(f"the licenses are not in the package: {sorted(missing)}")
     description = f"bin/games/{product}/editor/description.json"
     content = posixpath.normpath(posixpath.join(f"bin/games/{product}", json.loads(files[description])["content"]))
     if f"{content}/{CONTENT_JSON}" not in files:
@@ -227,13 +232,16 @@ def pack(tools_archive: Path, game_archive: Path, folder: Path) -> Path:
         if path.exists():
             raise PackError(f"it is there already: {path}")
     folder.mkdir(parents=True, exist_ok=True)
-    # Beside where they go, and there only once all of it is right.
-    with tempfile.TemporaryDirectory(dir=folder, prefix=".pack-") as work:
-        made, written = Path(work) / output.name, Path(work) / record.name
+    # Under another name until all of it is right.
+    made, written = (path.with_name(f"{path.name}.part") for path in (output, record))
+    try:
         write_zip(made, *compose(tools, game, source))
         written.write_bytes(document(check(made, game.product, game.commit, source)))
         written.rename(record)
         made.rename(output)
+    finally:
+        for path in (made, written):
+            path.unlink(missing_ok=True)
     return output
 
 
@@ -245,8 +253,8 @@ def main() -> int:
     arguments = parser.parse_args()
     try:
         print(pack(arguments.tools, arguments.game, arguments.output))
-    except PackError as error:
-        print(f"pack_editor: {error}", file=sys.stderr)
+    except (PackError, OSError, LookupError, ValueError, tarfile.TarError) as error:
+        print(f"pack_editor: {type(error).__name__}: {error}", file=sys.stderr)
         return 1
     return 0
 

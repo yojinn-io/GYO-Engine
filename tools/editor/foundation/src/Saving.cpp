@@ -41,12 +41,14 @@ std::string_view FolderOf(const KeptKind kind) {
 // Each question has a time of its own, and there are no more of them than files: this is for what nobody thought of.
 constexpr std::chrono::minutes kPlanLimit{10};
 
+// All that can be: one that cannot be written takes no other along. The first error.
 Result<void> WriteDrafts(const Workspace& workspace, const std::vector<SaveRequest>& requests) {
+    Result<void> all;
     for (const SaveRequest& request : requests) {
         if (request.isInFile) continue;
-        if (auto kept = workspace.Keep(KeptKind::Draft, request.contentPath, request.document); !kept) return kept;
+        if (auto kept = workspace.Keep(KeptKind::Draft, request.contentPath, request.document); !kept && all) all = std::move(kept);
     }
-    return {};
+    return all;
 }
 
 PendingSave::Ask EachInItsTime(PendingSave::Ask ask) {

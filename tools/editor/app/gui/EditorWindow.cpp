@@ -6,6 +6,7 @@
 
 #include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
+#include "engine/base/Log.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "plugins/imgui_tool_window/DialogWidgets.hpp"
 #include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
@@ -136,20 +137,27 @@ void EditorWindow::Remember() {
 }
 
 void EditorWindow::Closed() {
-    if (map_ && !isBackupLast_) map_->GiveUp();
+    if (map_ && !leavesBackup_) map_->GiveUp();
 }
 
 void EditorWindow::ShutDown() {
     save_.reset(); // its answer would come to what is written here
-    const auto keep = [&](Savable& part) { return KeepDrafts(part, WorkspaceOf(*GameOfOpen())).has_value(); };
+    wantsSave_ = false;
+    // There is no window to say it on any more.
+    const auto isDone = [](const Result<void>& done) {
+        if (!done) Base::Log(Base::LogLevel::Error, "editor", "not kept: " + Base::Describe(done.error()));
+        return done.has_value();
+    };
+    const auto keep = [&](Savable& part) { return isDone(KeepDrafts(part, WorkspaceOf(*GameOfOpen()))); };
     if (map_) {
         map_->LookAway(); // what is typed so far is kept as well
         Savable& part = map_->SaveBegins();
-        if (map_->Document().WhereKept() == KeptIn::Nowhere) isBackupLast_ = !keep(part);
+        // Another's draft may be there, or the content's folder be read only: the backup is in neither's way.
+        if (map_->Document().WhereKept() == KeptIn::Nowhere && !keep(part)) leavesBackup_ = isDone(map_->BackUpNow());
     }
     if (data_) {
         Savable& part = data_->SaveBegins();
-        if (!data_->Document().Unkept().empty()) static_cast<void>(keep(part)); // there is no window to say it on
+        if (!data_->Document().Unkept().empty()) static_cast<void>(keep(part));
     }
 }
 
