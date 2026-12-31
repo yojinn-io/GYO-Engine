@@ -20,6 +20,8 @@ enum class Physics3dErrorCode : std::uint8_t {
     // The query is not implemented for this pair of shapes (the table of section 4.3); no approximation is
     // returned.
     Unsupported = 4,
+    // The triangles given to BoxesOfMesh are not a mesh it takes (detail: the vertex or the index, where it is one).
+    InvalidMesh = 5,
 };
 
 [[nodiscard]] constexpr const char* ToString(const Physics3dErrorCode code) noexcept {
@@ -28,6 +30,7 @@ enum class Physics3dErrorCode : std::uint8_t {
     case Physics3dErrorCode::TooManyBoxes:     return "TooManyBoxes";
     case Physics3dErrorCode::UnsupportedScale: return "UnsupportedScale";
     case Physics3dErrorCode::Unsupported:      return "Unsupported";
+    case Physics3dErrorCode::InvalidMesh:      return "InvalidMesh";
     }
     return "Unknown";
 }
