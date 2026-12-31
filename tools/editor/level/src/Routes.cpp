@@ -164,17 +164,11 @@ Result<Object> WithRoute(const Project& project, const Scene& scene, const Scene
         change.Fail(Error::Make(ErrorCode::Unknown, "the route has no such point", std::to_string(index)));
         return false;
     };
-    const auto takeAll = [&] {
-        change.TakeOut(whole);
-        // Beside the points in the thing itself it is left behind.
-        if (!fields.loop.starts_with(whole + ".")) change.TakeOut(fields.loop);
-    };
     if (const auto* const add = std::get_if<AddPoint>(&edit); add != nullptr && isThere(add->index, points.size() + 1) && isReached(add->at)) {
         if (fields.most && points.size() >= *fields.most) return Base::Err(CannotPlace("the route has as many points as it can", std::to_string(*fields.most)));
         if (points.empty()) {
             change.TurnOn();
             if (!ValueIn(object, whole)) change.WriteStart(whole);
-            if (!fields.loop.starts_with(whole + ".") && !ValueIn(object, fields.loop)) change.WriteStart(fields.loop);
         }
         points.insert(points.begin() + static_cast<std::ptrdiff_t>(add->index), change.NewPoint(add->at));
         change.WritePoints(points);
@@ -184,11 +178,11 @@ Result<Object> WithRoute(const Project& project, const Scene& scene, const Scene
         if (at != now->points[move->index]) change.Write(PlaceOfPoint(fields, move->index), TextOfPlace(at));
     } else if (const auto* const take = std::get_if<TakePoint>(&edit); take != nullptr && isThere(take->index, points.size())) {
         points.erase(points.begin() + static_cast<std::ptrdiff_t>(take->index));
-        if (points.empty()) takeAll();
+        if (points.empty()) change.TakeOut(whole);
         else change.WritePoints(points);
     } else if (std::holds_alternative<TakeRoute>(edit)) {
-        takeAll();
-    } else if (const auto* const end = std::get_if<EndRoute>(&edit); end != nullptr && end->loops != now->loops) {
+        change.TakeOut(whole);
+    } else if (const auto* const end = std::get_if<EndRoute>(&edit); end != nullptr && isThere(0, points.size()) && end->loops != now->loops) {
         const Field& loop = FieldOf(*kind, object, fields.loop);
         const auto other = std::ranges::find_if(loop.choices, [&](const Choice& choice) { return choice.value != fields.loopValue; });
         change.Write(fields.loop, detail::Quoted(end->loops ? fields.loopValue : other->value));
