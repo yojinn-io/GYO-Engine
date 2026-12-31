@@ -74,7 +74,8 @@ repair or rebuild the editor.
   quantize. Export and the preview both call it with the same dither seed (the
   id's), so the preview's samples are export's data chunk (Design Invariant 6).
   The default settings give the bytes `convert` gave before.
-- **Preview** (`PreviewPlayer.hpp`): plays on a `GYO::Audio` mixer opened through
+- **Preview** (`tools/audio_preview/`, which `gyo_editor` plays its sounds with
+  too; `PreviewPort` hands the Product's mixer to the window): plays on a `GYO::Audio` mixer opened through
   `SdlAudioOutput`, one clip at a time, at gain 1; the preview volume is the
   mixer's master gain. The mixer has two clip slots and no schedule delay, so a
   stop and an unload take effect in the block that takes them and a new clip

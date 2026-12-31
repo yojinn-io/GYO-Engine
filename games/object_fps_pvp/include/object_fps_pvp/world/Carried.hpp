@@ -115,6 +115,11 @@ struct CarriedPlan final {
 // stack, or it has contents but is not a container. A refused entry is refused with what is inside it (one refusal).
 [[nodiscard]] CarriedPlan PlanCarried(const GameRules& rules, std::uint64_t userId, std::span<const CarriedItem> list);
 
+// One item with what is inside it, brought into the World by itself: the plan's first item, its slot whoever brings it
+// chooses (0 here), checked as an entry of a list is. nullopt: it or something inside it is refused (nothing of a brought
+// item is left out).
+[[nodiscard]] std::optional<CarriedPlan> PlanBrought(const GameRules& rules, const CarriedItem& item);
+
 // Whether a weapon in this slot of the character can be held in hand (EquipmentSlot::wield): the one rule for a select, a
 // weapon picked up, an entry and a respawn. A weapon in another slot (a pocket) is carried until it is moved. Slot 0 is no
 // slot: false.
@@ -126,13 +131,16 @@ struct CarriedPlan final {
 // (ItemTree::AllSlotsOf); on the ground it is in no holder and this is not asked.
 [[nodiscard]] bool HoldsIn(const GameRules& rules, const sim::ItemDefinition& item, const sim::EquipmentSlot* slot);
 
+// Whether an item goes out of the World as it is, to be kept outside it (a stash): empty, or a container that is open there
+// (HoldsIn in no slot) -- what is in a shut one could not be seen or taken out.
+[[nodiscard]] bool CanPutAway(const GameRules& rules, const sim::ItemDefinition& item, bool empty);
+
 // The first slot, in the character's order, among the slots given that holds a weapon and can wield it (0: none): a
 // player's ActiveItem when it is made and when it respawns. The slots given are the character's (what is inside a container is not held
 // in hand).
 [[nodiscard]] std::uint32_t FirstWeaponSlot(const GameRules& rules, std::span<const std::pair<std::uint32_t, Item>> held);
 
-// What a planned item's kind has, given to its entity (insert(entity, component)): the one place that says it. A new state
-// is one PlanWear tells two items of a kind apart by too (world/WearItems.cpp).
+// What a planned item's kind has, given to its entity (insert(entity, component)): the one place that says it.
 template <class Insert>
 void InsertStates(const PlannedItem& item, const K::EntityId id, Insert&& insert) {
     if (item.weapon) insert(id, WeaponTiming{});

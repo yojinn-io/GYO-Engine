@@ -73,8 +73,9 @@
 //                    OpenSettings   pvp.settings on the pause: the settings page (GamePage::Settings,
 //                                   client/SettingsPage.hpp), the single player's game still stopped; closed, the
 //                                   pause again (LeaveSettings)
-//                    StashRefusedEntries single player: once its player is made, the entries the entry refused move
-//                                   from the save's carried list to its stash (client/Save.hpp)
+//                    TakeOwnStash   single player: once its player is made, the save's stash is the game's (client/OwnStash.hpp),
+//                                   with the entries the entry refused; the file is written as the stash's page closes
+//                                   (WriteOwnSave) and as the player is taken out, not before
 //                    Evacuate       pvp.evacuate: single player gives the round up (where the stage takes the
 //                                   carried items: one more game and its deaths into the save, its carried list as it
 //                                   was), back to the expedition's safehouse; from the safehouse, from a stage that takes
@@ -209,8 +210,11 @@ struct ViewmodelDefinition final {
     // an event's): one, or several a shot picks from by sim::AnimationInput::shotClip. An event without a row plays
     // nothing (an abandoned event).
     std::map<std::string, std::vector<ViewmodelClip>, std::less<>> clips;
-    GYO::Engine::Math::Vec3 anchor{};                          // the anchor node at the Idle clip's start (no Idle: at rest)
-    GYO::Engine::Math::Vec3 offset{};                          // before the camera, in its space
+    // What a kick turns about: the weapon's grip node at the Idle clip's start (no Idle: at rest), and where that is before
+    // the camera, in its space. The models' origin is the eye; the definition writes only how far the whole is moved from
+    // where it was made (offset_meters, rotation_degrees; left out: not at all).
+    GYO::Engine::Math::Vec3 anchor{};
+    GYO::Engine::Math::Vec3 offset{};
     GYO::Engine::Math::Quaternion rotation{};
     float verticalFov = 0.96F;
     float nearClip = 0.01F;
@@ -222,11 +226,10 @@ struct ViewmodelDefinition final {
     float magazineInSeconds = 0.0F;                            // the event's time in the Reload clip
     present::EventSound reloadSound;                           // the sound of its magazine_in
     std::optional<present::EventSound> shotSound;              // its event sounds' shoot (none: its shots are silent)
-    // The third-person weapon: its weapon.json's world definition (none: nothing in the hand), its model's asset id, the
-    // character's socket it hangs from and its grip there (character::GripMatrix).
+    // The third-person weapon: its weapon.json's world definition (none: nothing in the hand), its model's asset id and
+    // its place in the space of the character's weapon node (its own grip node brought there, moved by its file).
     struct Held final {
         std::string model;
-        std::string socket;
         GYO::Engine::Math::Matrix4 grip{};
     };
     std::optional<Held> held;
@@ -247,9 +250,8 @@ struct ViewmodelDefinition final {
 void PoseViewmodelModel(const GYO::Engine::Model::ModelData& model, std::span<const GYO::Engine::Model::JointBinding> bindings,
                         std::span<const GYO::Engine::Model::LocalTransform> sampled, std::vector<GYO::Engine::Math::Matrix4>& out);
 
-// Where the first-person weapon sits under the viewmodel camera (its local Transform): the anchor node of the idle
-// pose's start at the offset, turned by the rotation, and by recoilRadians up about the camera's X axis (the anchor
-// stays where it is).
+// Where the first-person weapon sits under the viewmodel camera (its local Transform): the anchor at the offset, turned by
+// the rotation, and by recoilRadians up about the camera's X axis (the anchor stays where it is).
 [[nodiscard]] GYO::Engine::Transform::Transform ViewmodelPlacement(const ViewmodelDefinition& viewmodel, float recoilRadians = 0.0F);
 
 // The clip the first person samples, at seconds into it (none: nothing is sampled, the pose stays), and the events
@@ -281,7 +283,7 @@ private:
 
 // What the Client reads before it starts, besides the game's content: the sound, hit feedback and door picture
 // settings, the controls' settings, the interface's texts and the focus card's settings, every weapon's first- and
-// third-person definitions and every item's look.
+// third-person definitions, every item's look and every character's sounds.
 struct PresentationContent final {
     present::SoundSettings sound;
     present::ControlsSettings controls;
@@ -299,6 +301,8 @@ struct PresentationContent final {
     std::vector<ViewmodelDefinition> viewmodels;
     // Every item's look (items/items.json's files), found by the item's id.
     std::vector<sim::ItemLook> itemLooks;
+    // Every character's sounds (characters/characters.json's), by its name: the Match's content may list others.
+    std::map<std::string, present::MonsterCues, std::less<>> monsterCues;
     // What the files do not write and so does not show, one line each naming the file (a file not there, a part a
     // file does not have: the settings' LeftOut); the one who loads tells them.
     std::vector<std::string> leftOut;
@@ -306,7 +310,7 @@ struct PresentationContent final {
 
 // Reads it from the game's asset directory (audio/sfx.json, ui/hud.json, ui/hit_feedback.json, ui/doors.json, ui/block_bodies.json, ui/overhead.json,
 // ui/lines.json, ui/focus_card.json, ui/inventory.json, skies/skies.json, surfaces/surfaces.json, controls/controls.json, for each weapon of weapons/weapons.json the definitions its
-// weapon.json names: viewmodel and world, relative to its folder, through the catalog, and each item file's look);
+// weapon.json names: viewmodel and world, relative to its folder, through the catalog, each item file's look and each character.json's sounds);
 // nullopt with error naming the file. A presentation file
 // that is not there, or a part of one it does not have, is no error: what it gives does not show
 // (PresentationContent::leftOut). The controls are not presentation: controls/controls.json not there is an error.

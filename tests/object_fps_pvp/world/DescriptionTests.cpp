@@ -7,12 +7,15 @@
 #include "SceneFieldSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/present/Controls.hpp"
+#include "object_fps_pvp/present/SoundCues.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
+#include "object_fps_pvp/world/Quests.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
 #include "engine/json/Document.hpp"
@@ -584,6 +587,13 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         std::string between = {};
     };
     const OwnTables tables = ListedTables();
+    // Whom any brain and any table suits: what does not is a rule's to say (ContentCheckTests).
+    object_fps_pvp::character::CharacterTable characters;
+    characters.kinds.resize(2);
+    characters.kinds[1].name = "monster";
+    characters.kinds[1].corpseSlots = 1;
+    std::vector<PS::Brain> brains;
+    for (const std::string& id : ReadList("brains")) brains.emplace_back().id = id;
     const std::map<std::string, File> files{
         {"weapons", {3, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
         // Two of what a use does, so that either may be left out: one that does nothing is refused (InventoryRulesTests),
@@ -603,6 +613,17 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         {"merchants", {1, {{"gives", R"("cash")"}}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseMerchant(text, tables.Named().items, error).has_value();
          }, "' twice"}},
+        // Two objectives here ask for the first item, so the game refuses both whatever else they are: the case below tries one.
+        {"quests", {1, {}, {}, [&](const std::string& text, std::string& error) {
+             return PW::ParseQuest(text, tables.Named().items, error).has_value();
+         }, "' twice"}},
+        {"monster_spawns", {3, {{"character", "\"monster\""}}, {}, [&](const std::string& text, std::string& error) {
+             return PW::ParseMonsterSpawn(text, characters, brains, tables.loot, error).has_value();
+         }}},
+        {"sound_settings", {7, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseSoundSettings(text, error).has_value(); }}},
+        // The ring of a hold comes before the hold ends.
+        {"controls", {2, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseControlsSettings(text, error).has_value(); },
+                      "is not under pick_up_hold_seconds"}},
     };
     for (const Json::ObjectView& record : Records()) {
         const std::string name = Text(record, "name");
@@ -611,7 +632,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         for (const Tried& tried : GroupsOf(Fields(record), file->second.raw, name)) {
             const bool other = tried.unlistedIn && file->second.others.contains(*tried.unlistedIn);
             std::string text = tried.value;
-            if (text.front() == '{') text.insert(1, "\"version\": " + std::to_string(file->second.version) + ", ");
+            if (text.front() == '{') text.insert(1, "\"version\": " + std::to_string(file->second.version) + (text.starts_with("{}") ? "" : ", "));
             std::string error;
             const bool taken = file->second.read(text, error);
             if (!taken && tried.taken && !file->second.between.empty() && error.ends_with(file->second.between)) continue;
@@ -619,6 +640,22 @@ TEST_CASE("world: description: what it says a file of the content may be is what
                                                                           << std::string(tried.taken || other ? "taken" : "refused") << "; the game: " << (taken ? std::string("taken") : error));
         }
     }
+}
+
+TEST_CASE("world: description: what one objective of a quest may be is what the game takes") {
+    const OwnTables tables = ListedTables();
+    const Json::ObjectView objectives = Field(FieldsOfRecord("quests"), "objectives");
+    std::size_t taken = 0;
+    std::size_t refused = 0;
+    for (const Tried& tried : ValuesOf(Object(The(objectives, "of")), {})) {
+        const std::string text = R"({"version": 1, "id": "a", "name": {"line": "a", "text": "a"}, "text": {"line": "b", "text": "b"}, "after": [], "objectives": [)" +
+                                 tried.value + R"(], "reward": {"items": [{"item": "case_file"}]}})";
+        std::string error;
+        const bool read = PW::ParseQuest(text, tables.Named().items, error).has_value();
+        CHECK_MESSAGE(read == tried.taken, "[pvp-quest-objective] " << tried.value << ": " << (read ? std::string("taken") : error));
+        ++(tried.taken ? taken : refused);
+    }
+    CHECK_MESSAGE((taken > 2U && refused > 2U), "[pvp-quest-objective] both sides are tried");
 }
 
 TEST_CASE("world: description: a new file goes, and is registered, where the shipped ones of its kind are") {
@@ -688,8 +725,9 @@ TEST_CASE("world: description: every kind of the game the editor places is in it
     }
 }
 
-TEST_CASE("world: description: the box a monster point is drawn as holds every monster one can bring out") {
-    // The editor tells by it whether there is room.
+TEST_CASE("world: description: the box a monster point is drawn as holds every monster that walks one can bring out") {
+    // The editor tells by it whether there is room. (It has one size for them all: with one as large as what stands in its
+    // own hall, no room would do for the others. One that does not walk is told of by MonsterAreaTests.cpp if it is in a wall.)
     const PW::GameContent& content = *ShippedContent();
     REQUIRE_FALSE(content.monsterSpawns.empty());
     for (const Json::ObjectView& kind : Kinds()) {
@@ -698,11 +736,16 @@ TEST_CASE("world: description: the box a monster point is drawn as holds every m
         const auto along = The(Object(The(kind, "box")), "size").AsArray();
         for (const auto axis : along.value()) size.push_back(axis.AsDouble().value());
         REQUIRE(size.size() == 3);
+        std::size_t walk = 0;
         for (const PW::MonsterSpawn& spawn : content.monsterSpawns) {
-            const auto& body = content.characters.Of(spawn.character).bodySize;
+            const auto& comes = content.characters.Of(spawn.character);
+            if (!comes.movementAbility) continue;
+            ++walk;
+            const auto& body = comes.bodySize;
             const bool holds = size[0] >= 2.0F * body.radius && size[1] >= body.height && size[2] >= 2.0F * body.radius;
             CHECK_MESSAGE(holds, "[pvp-description-monster-box] '" << spawn.id << "' is larger than the box of Monsters.cpp's PlaceableMonster");
         }
+        REQUIRE_MESSAGE(walk > 0U, "[pvp-description-monster-box] none that walks is shipped: this tells nothing");
         return;
     }
     FAIL("no kind 'monsters'");
@@ -715,6 +758,9 @@ TEST_CASE("world: description: a list has what the shipped scenes name of it") {
     std::vector<std::string> spawns;
     for (const PW::MonsterSpawn& spawn : ShippedContent()->monsterSpawns) spawns.push_back(spawn.id);
     CHECK_MESSAGE(ReadList("monster_spawns") == spawns, "[pvp-description-list] the monsters' spawns are not the game's");
+    std::vector<std::string> brains;
+    for (const object_fps_pvp::sim::Brain& brain : ShippedContent()->brains) brains.push_back(brain.id);
+    CHECK_MESSAGE(ReadList("brains") == brains, "[pvp-description-list] the monsters' brains are not the game's");
 
     // By kind, the fields that name something of a list.
     std::map<std::string, std::vector<std::pair<std::string, std::string>>> references;
@@ -757,6 +803,7 @@ TEST_CASE("world: description: the fields a kind is placed and drawn by are ther
         };
         names("at", The(kind, "at"), "position");
         names("yaw", The(kind, "yaw"), "angle");
+        if (const auto starts = kind.Find("starts")) names("starts", *starts, "boolean");
         const Json::ObjectView box = Object(The(kind, "box"));
         const Json::Value size = The(box, "size");
         if (size.AsString()) names("box.size", size, "size");
@@ -791,6 +838,8 @@ TEST_CASE("world: description: what a kind sends and what it can be asked are th
         CHECK_MESSAGE(told("events") == events, "[pvp-description-connections] the events of " << played.name);
         CHECK_MESSAGE(told("actions") == actions, "[pvp-description-connections] the actions of " << played.name);
         CHECK_MESSAGE(Says(kind, "state") == played.onOff, "[pvp-description-connections] whether it is on or off: " << played.name);
+        // One that is on or off says which of its fields that begins with.
+        CHECK_MESSAGE(kind.Find("starts").has_value() == played.onOff, "[pvp-description-connections] how it starts: " << played.name);
     }
 }
 
@@ -799,6 +848,67 @@ TEST_CASE("world: description: every kind names its icon") {
         const auto icon = kind.Find("icon");
         CHECK_MESSAGE((icon && icon->AsString() && !icon->AsString().value().empty()), "[pvp-description-icon] " << Text(kind, "kind") << " names no icon");
     }
+}
+
+TEST_CASE("world: description: a kind of one file says which, where the game reads it, and nothing of new ones") {
+    std::map<std::string, std::string> files;
+    for (const Json::ObjectView& record : Records()) {
+        const Json::ObjectView where = Object(The(record, "files"));
+        if (!where.Find("file")) continue;
+        files[Text(record, "name")] = Text(where, "file");
+        CHECK_MESSAGE((!where.Find("index") && !where.Find("new") && !record.Find("id") && !record.Find("register")), "[pvp-description-one-file] " << Text(record, "name"));
+        CHECK_MESSAGE(std::filesystem::exists(Content() / Text(where, "file")), "[pvp-description-one-file] " << Text(where, "file"));
+    }
+    const std::map<std::string, std::string> settings{{"controls", "controls/controls.json"}, {"sound_settings", "audio/sfx.json"}};
+    CHECK_MESSAGE(files == settings, "[pvp-description-one-file]");
+}
+
+// (The other kinds' words are the next change's.)
+TEST_CASE("world: description: each value of the sounds and the controls says what it does, and a number what it is counted in") {
+    std::size_t values = 0;
+    const std::function<void(const FieldList&, const std::string&)> each = [&](const FieldList& fields, const std::string& at) {
+        for (const Json::ObjectView& field : fields) {
+            const std::string where = at + "." + Text(field, "name");
+            const std::string type = Text(field, "type");
+            CHECK_MESSAGE(field.Find("help"), "[pvp-description-help] " << where);
+            if (type == "group") {
+                each(Fields(field), where);
+                continue;
+            }
+            ++values;
+            if (type == "number") CHECK_MESSAGE((field.Find("unit") && !Text(field, "unit").empty()), "[pvp-description-unit] " << where);
+        }
+    };
+    each(FieldsOfRecord("sound_settings"), "sound_settings");
+    each(FieldsOfRecord("controls"), "controls");
+    CHECK(values > 0U);
+}
+
+TEST_CASE("world: description: each sound that is chosen can be heard: as loud as the field beside it says, times its group's size") {
+    const Json::ObjectView groups = Object(The(Object(Description().Root()), "sound_groups"));
+    const Json::ObjectView sizes = Field(FieldsOfRecord(Text(groups, "record")), Text(groups, "field"));
+    std::set<std::string> known;
+    for (const Json::ObjectView& size : Fields(sizes)) {
+        CHECK(Text(size, "type") == "number");
+        known.insert(Text(size, "name"));
+    }
+    std::size_t sounds = 0;
+    const std::function<void(const FieldList&, const std::string&)> each = [&](const FieldList& fields, const std::string& at) {
+        for (const Json::ObjectView& field : fields) {
+            const std::string where = at + "." + Text(field, "name");
+            if (Text(field, "type") == "group") each(Fields(field), where);
+            if (Text(field, "type") != "reference" || Text(field, "list") != "sounds") continue;
+            ++sounds;
+            REQUIRE_MESSAGE(field.Find("listen"), "[pvp-description-listen] " << where);
+            const Json::ObjectView listen = Object(The(field, "listen"));
+            CHECK_MESSAGE(Text(Field(fields, Text(listen, "volume")), "type") == "number", "[pvp-description-listen] " << where);
+            for (const Json::ObjectView& choice : Objects(The(Field(fields, Text(listen, "group")), "choices"))) {
+                CHECK_MESSAGE(known.contains(Text(choice, "value")), "[pvp-description-listen] " << where << " is of a group without a size: " << Text(choice, "value"));
+            }
+        }
+    };
+    for (const Json::ObjectView& record : Records()) each(Fields(record), Text(record, "name"));
+    CHECK_MESSAGE(sounds == object_fps_pvp::present::SoundCueCount - 2U, "[pvp-description-listen] " << sounds); // the two shots' sounds are their weapons'
 }
 
 TEST_CASE("world: description: every word is in both languages") {

@@ -1,6 +1,7 @@
 #include "object_fps_pvp/client/Save.hpp"
 
 #include "object_fps_pvp/client/LocalFiles.hpp"
+#include "object_fps_pvp/world/ItemPlans.hpp"
 
 #include "data/JsonFields.hpp"
 #include "gyo/GameConfig.hpp"
@@ -25,7 +26,6 @@ const char* ToString(const SaveFailureCode code) noexcept {
     case SaveFailureCode::ReadFailed: return "ReadFailed";
     case SaveFailureCode::BadSave: return "BadSave";
     case SaveFailureCode::WriteFailed: return "WriteFailed";
-    case SaveFailureCode::Unsettled: return "Unsettled";
     }
     return "Unknown";
 }
@@ -330,8 +330,33 @@ Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path, const
 
 bool Unsettled(const PlayerSave& save) noexcept { return save.body.match && !save.body.match->received; }
 
-void AddToStash(PlayerSave& save, const world::CarriedItem& item) {
-    save.stash.push_back(StashedItem{item.item, item.rounds, item.count, item.contents});
+namespace {
+
+// What the item is a stack of; null: not one that joins another (AddToStash).
+const sim::ItemDefinition* StackKind(const world::ItemTables& tables, const StashedItem& item) {
+    const std::optional<std::uint32_t> definition = world::FindItem(tables, item.item);
+    std::string reason;
+    if (!definition || !tables.items[*definition].stack || !item.contents.empty() ||
+        !world::PlanInstance(tables, *definition, item.rounds, item.count, reason)) {
+        return nullptr;
+    }
+    return &tables.items[*definition];
+}
+
+} // namespace
+
+void AddToStash(PlayerSave& save, const world::ItemTables& tables, const world::CarriedItem& item) {
+    StashedItem added{item.item, item.rounds, item.count, item.contents};
+    if (const sim::ItemDefinition* kind = StackKind(tables, added)) {
+        for (StashedItem& there : save.stash) {
+            if (StackKind(tables, there) != kind) continue;
+            const std::uint32_t joins = world::StackTakes(*kind, there.count, added.count);
+            there.count += joins;
+            added.count -= joins;
+        }
+        if (added.count == 0) return;
+    }
+    save.stash.push_back(std::move(added));
 }
 
 namespace {
@@ -381,8 +406,8 @@ SplitItems SplitRefused(const std::span<const world::CarriedItem> entered, const
     return split;
 }
 
-void StashAll(PlayerSave& save, const std::span<const world::CarriedItem> items) {
-    for (const world::CarriedItem& item : items) AddToStash(save, item);
+void StashAll(PlayerSave& save, const world::ItemTables& tables, const std::span<const world::CarriedItem> items) {
+    for (const world::CarriedItem& item : items) AddToStash(save, tables, item);
 }
 
 void AddToRecord(PlayerSave& save, const PlayerRecord& game) {
@@ -392,11 +417,12 @@ void AddToRecord(PlayerSave& save, const PlayerRecord& game) {
 
 } // namespace
 
-void StashRefused(PlayerSave& save, const std::span<const world::CarriedItem> entered, const std::span<const world::CarriedRefusal> refused) {
+void StashRefused(PlayerSave& save, const world::ItemTables& tables, const std::span<const world::CarriedItem> entered,
+                  const std::span<const world::CarriedRefusal> refused) {
     const std::vector<bool> isRefused = RefusedOf(entered, refused);
     if (std::find(isRefused.begin(), isRefused.end(), true) == isRefused.end()) return;
     SplitItems split = SplitRefused(entered, isRefused);
-    StashAll(save, split.refused);
+    StashAll(save, tables, split.refused);
     save.body.items = std::move(split.kept);
 }
 
@@ -407,9 +433,9 @@ void SettleSoloGame(PlayerSave& save, const std::span<const world::CarriedItem> 
 
 void FailSoloGame(PlayerSave& save, const PlayerRecord& game) { AddToRecord(save, game); }
 
-void TakeReceipt(PlayerSave& save, const std::uint64_t request, const std::span<const world::CarriedItem> entered,
+void TakeReceipt(PlayerSave& save, const world::ItemTables& tables, const std::uint64_t request, const std::span<const world::CarriedItem> entered,
                  const std::span<const world::RefusedEntry> refused, const EntryLeg& leg) {
-    StashAll(save, SplitRefused(entered, RefusedOf(entered, refused)).refused);
+    StashAll(save, tables, SplitRefused(entered, RefusedOf(entered, refused)).refused);
     save.body.items.clear();
     ReachLeg(save, request, leg);
     if (save.body.match && save.body.match->request == request) save.body.match->received = true;
@@ -423,12 +449,12 @@ void ReachLeg(PlayerSave& save, const std::uint64_t request, const EntryLeg& leg
     if (leg.counted) ++save.record.games;
 }
 
-void SettleMultiGame(PlayerSave& save, const bool receiptTaken, const std::span<const world::CarriedItem> entered,
+void SettleMultiGame(PlayerSave& save, const world::ItemTables& tables, const bool receiptTaken, const std::span<const world::CarriedItem> entered,
                      const world::CarriedOut& out, const std::uint64_t deaths) {
     if (!receiptTaken) {
-        StashAll(save, SplitRefused(entered, RefusedOf(entered, std::span(out.refused))).refused);
+        StashAll(save, tables, SplitRefused(entered, RefusedOf(entered, std::span(out.refused))).refused);
     } else {
-        StashAll(save, save.body.items);
+        StashAll(save, tables, save.body.items);
     }
     ReachLeg(save, out.request, EntryLeg{out.world, out.counted});
     save.body.items = out.items;
@@ -465,7 +491,6 @@ std::string SaveText(const present::UiLines& lines, const SaveFailure& failure) 
     case SaveFailureCode::ReadFailed: return present::Tell(lines, UiLine::SaveUnreadable, {{"detail", failure.detail}});
     case SaveFailureCode::BadSave: return present::Tell(lines, UiLine::SaveBad, {{"detail", failure.detail}});
     case SaveFailureCode::WriteFailed: return present::Tell(lines, UiLine::SaveUnwritable, {{"detail", failure.detail}});
-    case SaveFailureCode::Unsettled: return present::Tell(lines, UiLine::StashUnsettled);
     }
     return failure.message;
 }

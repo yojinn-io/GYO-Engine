@@ -7,6 +7,7 @@
 #include <cmath>
 #include <doctest/doctest.h>
 
+#include "CharacterFileSupport.hpp"
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
@@ -295,11 +296,9 @@ inline std::vector<object_fps_pvp::character::HitShape> PosedShapes(const object
     C::PoseBody(rig, poser, modelSpace);
     return C::PlaceHitShapes(kind, modelSpace, feet, yaw);
 }
-// The shipped character's hit shapes on a pose of a rig of its skeleton, standing at the origin.
-inline std::vector<object_fps_pvp::character::HitShape> ShapesOn(const object_fps_pvp::character::CharacterRig& rig,
-                                                                const std::vector<Math::Matrix4>& modelSpace) {
-    const object_fps_pvp::character::PosedBody posed{rig, modelSpace};
-    return object_fps_pvp::character::PlaceHitShapes(ShippedContent()->characters.Player().hitShapes, &posed, {}, 0.0F);
+// The shipped character's hit shapes on a pose of its skeleton, standing at the origin.
+inline std::vector<object_fps_pvp::character::HitShape> ShapesOn(const std::vector<Math::Matrix4>& modelSpace) {
+    return object_fps_pvp::character::PlaceHitShapes(ShippedContent()->characters.Player().hitShapes, &modelSpace, {}, 0.0F);
 }
 
 // The hit shapes on a player at a tick, posed as both ends pose it (PosedShapes) on its state in world, with a clip
@@ -438,6 +437,19 @@ inline std::size_t Field() {
     const auto stage = ShippedContent()->FindStage("field");
     REQUIRE(stage.has_value());
     return *stage;
+}
+
+// The shipped content with its safehouse taking the save's items another way than the shipped one does (None: nothing of
+// them), and nothing done there with what one has.
+inline std::shared_ptr<PW::GameContent> SafehouseEntering(const object_fps_pvp::sim::CarriedEntry entry,
+                                                          const std::shared_ptr<const PW::GameContent>& content = ShippedContent()) {
+    auto other = std::make_shared<PW::GameContent>(*content);
+    const auto stage = other->FindStage("safehouse");
+    REQUIRE(stage.has_value());
+    PW::RuleTables& tables = other->rules.stages[*stage].layer.tables;
+    tables.entry.carried = entry;
+    tables.playerActions = {.dropAndTakeItems = false, .fireGuns = false, .useItems = false};
+    return other;
 }
 
 // The shipped content with other rules than the shipped (a second more to come back after a death, on every stage: the
@@ -678,6 +690,15 @@ inline std::shared_ptr<const PW::GameContent> HoldContent(const std::optional<do
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
     content->rules.ends[static_cast<std::size_t>(PW::PlayEnd::Multi)].tables.seat.holdSeconds = seconds;
     return content;
+}
+
+// A content whose multiplayer end judges a shot at most so many milliseconds back (nullopt: without the lag compensation
+// rules).
+inline std::shared_ptr<PW::GameContent> Rewinding(const std::optional<std::uint32_t> milliseconds,
+                                                  const std::shared_ptr<const PW::GameContent>& content = ShippedContent()) {
+    auto copy = std::make_shared<PW::GameContent>(*content);
+    copy->rules.ends[static_cast<std::size_t>(PW::PlayEnd::Multi)].tables.lagCompensation.maxRewindMs = milliseconds;
+    return copy;
 }
 
 // The items of a World that nobody holds and that do not lie on the ground (disconnect-keep-seat declaration 4.9): a
@@ -986,8 +1007,13 @@ struct ContentFolder {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
         std::filesystem::create_directories(root / "maps");
         std::filesystem::create_directories(root / "expeditions");
-        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "effects", "loot", "merchants", "brains", "spawns"}) {
+        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "effects", "loot", "merchants", "quests", "brains", "spawns"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
+        }
+        // The check of the content reads these two of what the Client plays.
+        for (const char* file : {"audio/sfx.json", "controls/controls.json"}) {
+            std::filesystem::create_directories((root / file).parent_path());
+            std::filesystem::copy_file(shipped / file, root / file);
         }
         std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");
         Arenas({{"pvp_arena.json", ReadText(shipped / "maps" / "pvp_arena.json")}});
@@ -1083,7 +1109,7 @@ inline void AddHideout(const std::filesystem::path& root, const std::string& act
     write("scenes/hideout.json", replaced(ContentFolder::ReadText(shipped / "scenes/safehouse_team.json"), "\"id\": \"safehouse_team\"", "\"id\": \"hideout\""));
     write("rules/hideout_actions.json", actions);
     write("stages/hideout.json", R"({"version": 1, "id": "hideout", "rules": {"death": "rules/death_safehouse.json", "record": "rules/record_none.json", "harm": "rules/harm_none.json",)"
-                                 R"( "entry": "rules/entry_worn.json", "player_actions": "rules/hideout_actions.json"}})");
+                                 R"( "entry": "rules/entry_carried.json", "player_actions": "rules/hideout_actions.json"}})");
     write("expeditions/hideout.json", R"({"version": 4, "id": "hideout", "name": "隠れ家", "legs": [{"arena": "hideout", "stage": "hideout"}, {"arena": ")" +
                                           raidArena + R"(", "stage": "raid"}], "after_last": "first", "after_failure": {"leg": 0}})");
 }
@@ -1097,6 +1123,8 @@ struct PlayedMatch {
     std::unique_ptr<O::Product> product;
     K::EntityId next = 5'000'001;
     K::EntityId nextItem = 6'000'001;
+    // The connections SteerSeeing made, by player.
+    std::map<K::EntityId, K::EntityId> peers;
 
     // wrap: the test's own registrations around the Match's World; stage: the stage it plays (an index into the
     // content's stages).
@@ -1122,6 +1150,31 @@ struct PlayedMatch {
         return id;
     }
     void Steer(const K::EntityId id, const PW::PlayerInput& input) { *World().GetMut<PW::PlayerInput>(id) = input; }
+    // The player's input of the next step as a connection's, with the time (a Match tick and its fraction) its player saw
+    // as it gave it. From then on the player is the connection's: a step without an input of its own holds the last one
+    // (its presses dropped), and Steer is written over.
+    void SteerSeeing(const K::EntityId id, const PW::PlayerInput& input, const double seen) {
+        if (!peers.contains(id)) {
+            const K::EntityId peer = 7'000'001 + peers.size();
+            World().Insert(peer, N::PeerControls{id});
+            World().Insert(peer, N::PeerInput<PW::PlayerInput>{});
+            peers[id] = peer;
+        }
+        const double whole = std::floor(seen);
+        const N::ViewTime view{static_cast<std::uint32_t>(whole), static_cast<std::uint8_t>((seen - whole) * 256.0)};
+        World().GetMut<N::PeerInput<PW::PlayerInput>>(peers.at(id))->Set(static_cast<std::uint32_t>(TickOf(World()) + 1), input, view);
+    }
+    // One shot in the next step at a point, by a player who saw that time; its weapon is ready for it.
+    PW::ShotRecord FireSeeing(const K::EntityId id, const Math::Vec3& at, const double seen) {
+        const Math::Vec3 eye = Body(id).feet + Math::Vec3{0.0F, World().Resource<PW::GameRules>()->characters.Player().bodySize.eyeHeight, 0.0F};
+        PW::PlayerInput fire = LookFrom(eye, at);
+        fire.Press(PW::kPressFire, true);
+        SteerSeeing(id, fire, seen);
+        Run(1);
+        const PW::ShotRecord shot = *World().Get<PW::ShotRecord>(id);
+        REQUIRE_MESSAGE(shot.tick == TickOf(World()), "the premise: it fired in that step");
+        return shot;
+    }
     void Press(const K::EntityId id, const PW::PressKey key, const float yaw = 0.0F) {
         PW::PlayerInput input;
         input.present = 1;

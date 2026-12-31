@@ -20,6 +20,7 @@ enum class ErrorCode : std::uint8_t {
     Unknown,        // no such map, object, kind or field
     Busy,           // the same is being done already
     CannotPlace,    // no place, no id or no first value for a thing
+    CannotConnect,  // two things that cannot be connected, or not in this way
     ChangedOutside, // someone else's version is where one's own would go
 };
 
@@ -35,6 +36,7 @@ enum class ErrorCode : std::uint8_t {
     case ErrorCode::Unknown: return "Unknown";
     case ErrorCode::Busy: return "Busy";
     case ErrorCode::CannotPlace: return "CannotPlace";
+    case ErrorCode::CannotConnect: return "CannotConnect";
     case ErrorCode::ChangedOutside: return "ChangedOutside";
     }
     return "Unknown";

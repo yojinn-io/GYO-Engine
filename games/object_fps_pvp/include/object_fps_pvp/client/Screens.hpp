@@ -183,8 +183,10 @@ struct ScreenChange final {
 struct ScreenRequest final {
     static constexpr bool kInSummary = false;
     std::optional<ScreenChange> next;
-    // The change waits: this World's picture still has something to show (GamePage::TimeUp). What is asked for stays asked.
+    // The change waits, each for its own reason: this World's picture still has something to show (held, GamePage::TimeUp); what
+    // was asked of the Match for the stash is not answered yet (waitsForStash, WaitForStash). What is asked for stays asked.
     bool held = false;
+    bool waitsForStash = false;
 };
 
 // What the program reads after the runner returns, carried from screen to screen (a Resource of the Frame World,
@@ -250,7 +252,7 @@ struct ExpeditionChoice final {
     sim::EntryRules soloEntry{};
     std::optional<std::uint32_t> timeLimitSeconds{};
     bool hasExtraction = false;
-    // Some leg of it has the player with what the save carries (its entry takes it or wears it).
+    // Some leg of it has the player with what the save carries (its entry takes it).
     bool bringsCarried = false;
 };
 

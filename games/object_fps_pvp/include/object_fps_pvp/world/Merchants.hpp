@@ -35,13 +35,6 @@ namespace object_fps_pvp::world {
 
 struct GameContent;
 
-// A line a merchant says: its id and its words.
-struct MerchantLine final {
-    std::string line;
-    std::string text;
-    friend bool operator==(const MerchantLine&, const MerchantLine&) = default;
-};
-
 // So many of one item, as a price says it: any number, whatever a stack of it holds (a weapon's: how many).
 struct ItemPrice final {
     std::uint32_t definition = 0;
@@ -91,8 +84,8 @@ struct MerchantBuys final {
 struct Merchant final {
     std::string id;
     std::string name;
-    MerchantLine greeting;
-    MerchantLine noRoom;
+    sim::ItemLine greeting;
+    sim::ItemLine noRoom;
     std::vector<MerchantOffer> offers;
     // None: it buys nothing.
     std::optional<MerchantBuys> buys{};

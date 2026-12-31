@@ -12,8 +12,11 @@
 //                       ApplyEffects             both ends: the effects on the bodies (world/Effects.hpp)
 //                       RemoveEmptyStacks        Match only: a stack a reload or a use emptied is removed (MoveItems fills
 //                                                the quick slot again)
-//   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death, of a player or a
-//                                                monster (world/Monsters.hpp)
+//   FixedUpdate/PostUpdate RecordBodies          Match only, with the lag compensation rules: the step's bodies
+//                                                (world/BodyHistory.hpp)
+//                       JudgeShots               Match only: the shot's ray, the hit, the damage, death, of a player or a
+//                                                monster (world/Monsters.hpp), where the shooter saw them with the lag
+//                                                compensation rules
 //                       RespawnPlayers           Match only: the farthest free spawn after the respawn time, where the
 //                                                death rules respawn the dead
 //                       JudgeRounds              Match only: whose round is over (world/RoundEnd.hpp: extracted, or
@@ -73,6 +76,7 @@
 // without input in a step (a player the Client does not control) neither moves nor turns.
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/character/PrivateAssets.hpp"
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/world/ArenaLoad.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
@@ -80,6 +84,7 @@
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Expeditions.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
@@ -146,6 +151,8 @@ struct GameContent final {
     std::vector<LootTable> loot;
     // The effects a body can have, in effects/effects.json's order (world/Effects.hpp).
     std::vector<sim::EffectDefinition> effects;
+    // The private animations this build carries (GameRules::privateAssets).
+    std::optional<character::PrivateAssets> privateAssets;
     character::CharacterTable characters;
     // What the monsters think with (brains/brains.json, in its order; world/Brains.hpp).
     std::vector<sim::Brain> brains;
@@ -236,6 +243,10 @@ public:
     void Unhold(std::uint64_t userId);
     // The user left the match: a connection of theirs is refused from now on.
     void Leave(std::uint64_t userId);
+    // The user closed its last connection by itself (it was not cut off), and whether it has not come back since. It may
+    // come back still; who goes on without it (LeaveAllBut) reads this.
+    void Quit(std::uint64_t userId);
+    [[nodiscard]] bool HasQuit(std::uint64_t userId) const;
     // Everyone else left the match, also a user never seen: the match goes on with users only. One of settled has a
     // settlement kept that may not have come to it: its connection is taken all the same, to ask for it (TakeHandIns).
     void LeaveAllBut(const std::vector<std::uint64_t>& users, std::set<std::uint64_t> settled);
@@ -257,6 +268,7 @@ private:
     std::map<std::uint64_t, std::uint32_t> connections_;
     std::set<std::uint64_t> held_;
     std::set<std::uint64_t> left_;
+    std::set<std::uint64_t> quit_;
     // Set (LeaveAllBut): the users the match goes on with.
     std::optional<std::set<std::uint64_t>> stayed_;
     std::set<std::uint64_t> settled_;
@@ -381,6 +393,9 @@ struct ExpeditionProgress final {
     std::map<std::uint64_t, CarriedOn> carriedOn{};
     // Whether the leg before took the carried items (whichever leg it leads to: a failure's may be another than the next).
     bool cameCarrying = false;
+    // The item requests carried out in the earlier Worlds of the match, of every user: one whose answer was lost is asked
+    // again in the next World, and must not be carried out twice.
+    ItemRequestRecord requests{};
 };
 
 struct WorldOptions final {

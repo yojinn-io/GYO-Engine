@@ -9,20 +9,26 @@
 #include "world/Wielding.hpp"
 
 #include "engine/base/Log.hpp"
+#include "engine/net/Replication.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
-#include <random>
+#include <iterator>
 #include <string>
 #include <utility>
 
 namespace object_fps_pvp::client {
 
 namespace Base = GYO::Engine::Base;
+namespace N = GYO::Engine::Net;
 namespace O = GYO::Engine::Orchestration;
 namespace PW = object_fps_pvp::world;
 
 namespace {
+
+struct SendItemRequestsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.SendItemRequests";
+};
 
 using Players = K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerCombat>, K::Read<PW::ActiveItem>>;
 using Held = K::Query<K::Read<PW::HeldItems>>;
@@ -53,14 +59,18 @@ std::optional<PW::ItemOp> TakeDrop(ClientItemRequests& requests, const Players& 
     return PW::ItemOp{.kind = PW::ItemOpKind::Drop, .item = inHand};
 }
 
-// Each request's result comes here once, whether or not a page shows it: into the log too.
+// Each request's result comes here once, whether or not a page shows it: into the log too. One this World did not ask for
+// its pages is the stash's.
 void Note(ClientItemRequests& requests, const PW::ItemRequestResult& result) {
+    const std::string why = result.refused ? " refused: " + std::string(present::LineId(RefusalLine(*result.refused))) : " done";
     const auto sent = std::find_if(requests.pending.begin(), requests.pending.end(), [&](const PW::ItemRequest& each) { return each.request == result.request; });
-    if (sent != requests.pending.end()) {
-        const std::string why = result.refused ? " refused: " + std::string(present::LineId(RefusalLine(*result.refused))) : " done";
-        Base::Log(Base::LogLevel::Info, GYO_GAME_ID, "items: item " + std::to_string(sent->op.item) + why);
-        requests.pending.erase(sent);
+    if (sent == requests.pending.end()) {
+        Base::Log(Base::LogLevel::Info, GYO_GAME_ID, "items: the stash's request" + why);
+        requests.stashAnswered.push_back(result);
+        return;
     }
+    Base::Log(Base::LogLevel::Info, GYO_GAME_ID, "items: item " + std::to_string(sent->op.item) + why);
+    requests.pending.erase(sent);
     requests.recent.push_back(result);
     if (requests.recent.size() > kRecentItemResults) requests.recent.erase(requests.recent.begin());
 }
@@ -71,6 +81,10 @@ void Note(ClientItemRequests& requests, const PW::ItemRequestResult& result) {
 K::SystemResult SendItemRequests(K::ResMut<ClientItemRequests> requests, K::Res<PW::MatchInfo> info, K::Res<GYO::Engine::WorldTime::Tick> tick,
                                  K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, Players players, Held held, Items items,
                                  K::MessageWriter<PW::ItemRequest> messages) {
+    // Without a player here too: what came of one asked before is known to the Match all the same.
+    if (!requests.Read().stashAsked.empty()) {
+        for (const PW::ItemRequest& asked : std::exchange(requests->stashAsked, {})) messages.Send(asked);
+    }
     const K::EntityId player = OwnPlayer(players, user->userId);
     if (player == 0) {
         if (requests.Read().dropAsked) requests->dropAsked = false;
@@ -89,12 +103,18 @@ K::SystemResult SendItemRequests(K::ResMut<ClientItemRequests> requests, K::Res<
         state.carried.reset();
     }
     const auto send = [&](const PW::ItemOp& op) {
-        const PW::ItemRequest request{state.next++, op};
+        const PW::ItemRequest request{state.next++, op, state.leg};
         messages.Send(request);
         state.pending.push_back(request);
     };
     if (const auto drop = TakeDrop(state, players, held, items, *rules, PW::IsPlaying(*info, tick->value), player)) send(*drop);
     for (const PW::ItemOp& op : std::exchange(state.asked, {})) send(op);
+    return {};
+}
+
+// A Sim World, Main/Update before SendItemRequests: the Match World it mirrors.
+K::SystemResult NoteLeg(K::Res<N::NetReplicaState> replica, K::ResMut<ClientItemRequests> requests) {
+    if (const std::uint32_t leg = replica->generation.value_or(0); requests.Read().leg != leg) requests->leg = leg;
     return {};
 }
 
@@ -104,27 +124,25 @@ K::SystemResult NoteItemResults(K::MessageReader<PW::ItemRequestResult> results,
     return {};
 }
 
-std::uint64_t FirstNumber() {
-    std::random_device device;
-    return (static_cast<std::uint64_t>(device()) << 32) | device();
-}
-
 } // namespace
 
 void BuildItemRequests(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
     r.Resource<ClientItemRequests>({.name = "object_fps_pvp.ClientItemRequests"});
     r.AddSystem<&NoteItemResults>(InUpdate("object_fps_pvp.NoteItemResults"));
-    r.AddSystem<&SendItemRequests>(InUpdate("object_fps_pvp.SendItemRequests"));
+    r.AddSystem<&SendItemRequests>(InUpdate(std::string(SendItemRequestsSystem::kName)));
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         ClientItemRequests requests;
-        requests.next = FirstNumber();
+        requests.next = FirstRequestNumber();
         world.SetResource(std::move(requests));
         return {};
     });
 }
 
 void HandOverItemRequests(O::WorldSetup& setup, ClientExchange& exchange) {
+    K::SystemOptions leg = InUpdate("object_fps_pvp.NoteLeg");
+    leg.mounts.front().before = {SendItemRequestsSystem{}};
+    setup.Registrar().AddSystem<&NoteLeg>(std::move(leg));
     // After BuildItemRequests' prepare (a World's prepares run in the order they are added): the resource is there.
     setup.Prepare([exchange = &exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         if (auto inFlight = exchange->TakeItemRequests(); !inFlight.requests.empty()) {
@@ -137,6 +155,20 @@ void HandOverItemRequests(O::WorldSetup& setup, ClientExchange& exchange) {
         exchange->PutItemRequests(requests.carried ? *requests.carried : ClientExchange::ItemRequestsInFlight{requests.match, requests.pending});
         return {};
     });
+}
+
+void TakeStashRequests(ClientExchange& exchange, K::World& world, const bool ofMatch) {
+    const std::uint64_t match = world.Resource<PW::MatchInfo>()->matchId;
+    if (ofMatch && match == 0) return;
+    std::vector<PW::ItemRequest> asked = exchange.Stash().TakeToSend(match);
+    if (asked.empty()) return;
+    std::vector<PW::ItemRequest>& toSend = world.ResourceMut<ClientItemRequests>()->stashAsked;
+    toSend.insert(toSend.end(), std::make_move_iterator(asked.begin()), std::make_move_iterator(asked.end()));
+}
+
+void PutStashAnswers(ClientExchange& exchange, K::World& world) {
+    if (world.Resource<ClientItemRequests>()->stashAnswered.empty()) return;
+    exchange.Stash().Answer(std::exchange(world.ResourceMut<ClientItemRequests>()->stashAnswered, {}));
 }
 
 } // namespace object_fps_pvp::client

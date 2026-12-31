@@ -53,8 +53,8 @@ std::string ShippedText(const std::string& path) {
 }
 
 // What a corpse of the players' kind and a chest say of themselves (world/Containers.hpp).
-const PC::InventoryStandingSnapshot kCorpseStands{"corpse_player", true};
-const PC::InventoryStandingSnapshot kChestStands{"chest", false};
+const PC::InventoryStandingSnapshot kCorpseStands{{PW::OwnName{"死体"}}, true};
+const PC::InventoryStandingSnapshot kChestStands{{PW::NameId{"chest"}}, false};
 
 present::InventoryLayout ShippedLayout() {
     std::string error;
@@ -480,13 +480,11 @@ TEST_CASE("client: inventory: an item let go on a pack goes into it, worn or not
     REQUIRE(worn != inventory.own->slots.end());
     CHECK_MESSAGE(!PC::OverWrongKind(rules, inventory, gun, PC::InventoryRow{1, worn->slot, worn->item}), "[pvp-stow-said]");
     CHECK_MESSAGE(PC::OverWrongKind(rules, inventory, gun, PC::InventoryRow{1, worn->slot, std::nullopt}), "[pvp-stow-said] none worn");
-    // On the save's page alike.
+    // Between one's own and the stash alike; among one's own it is no drop of the stash's.
     constexpr GYO::Kernel::EntityId stash = 999;
     const PC::InventoryRow stashed{stash, 2, Shipped(rules, 0, "nail_ammo", 30U)};
-    CHECK_MESSAGE((PC::StashDropOf(rules, nails, pack, PC::InventoryList::Pocket, stash) == PC::StashDrop{PC::StashDropKind::Move, nails, pack, true}), "[pvp-stow-drop] the save's");
+    CHECK_MESSAGE(PC::StashDropOf(rules, nails, pack, PC::InventoryList::Pocket, stash).kind == PC::StashDropKind::Nothing, "[pvp-stow-drop] one's own");
     CHECK_MESSAGE((PC::StashDropOf(rules, stashed, pack, PC::InventoryList::Pocket, stash) == PC::StashDrop{PC::StashDropKind::TakeOut, stashed, pack, true}), "[pvp-stow-drop] the stash's");
-    CHECK_MESSAGE(PC::StashDropOf(rules, inside, pack, PC::InventoryList::Pocket, stash).kind == PC::StashDropKind::Nothing, "[pvp-stow-drop] in it already");
-    CHECK_MESSAGE((PC::StashDropOf(rules, other, pack, PC::InventoryList::Pocket, stash) == PC::StashDrop{PC::StashDropKind::Move, other, pack}), "[pvp-stow-drop] a pack on a pack");
 }
 
 // J4.
@@ -578,11 +576,12 @@ TEST_CASE("client: inventory: each refusal says its refusal.item line of the shi
         {PW::ItemRefusal::WrongKind, "refusal.item.wrong_kind"},     {PW::ItemRefusal::Cycle, "refusal.item.cycle"},
         {PW::ItemRefusal::TooDeep, "refusal.item.too_deep"},         {PW::ItemRefusal::SlotTaken, "refusal.item.slot_taken"},
         {PW::ItemRefusal::BadCount, "refusal.item.bad_count"},       {PW::ItemRefusal::NotRevealed, "refusal.item.not_revealed"},
-        {PW::ItemRefusal::WornFromSave, "refusal.item.worn_from_save"}, {PW::ItemRefusal::NotEmpty, "refusal.item.not_empty"},
+        {PW::ItemRefusal::NotEmpty, "refusal.item.not_empty"},
         {PW::ItemRefusal::NotAllowedHere, "refusal.item.not_allowed_here"}, {PW::ItemRefusal::HandsBusy, "refusal.item.hands_busy"},
-        {PW::ItemRefusal::UseDoesNothing, "refusal.item.use_does_nothing"},
+        {PW::ItemRefusal::UseDoesNothing, "refusal.item.use_does_nothing"}, {PW::ItemRefusal::OtherLeg, "refusal.item.other_leg"},
+        {PW::ItemRefusal::BadItem, "refusal.item.bad_item"},
     };
-    REQUIRE(said.size() == PW::kItemRefusals);
+    REQUIRE(said.size() == PW::kItemRefusals - 1);  // 12 is no reason any more
     for (const auto& [refusal, id] : said) {
         CHECK_MESSAGE(present::LineId(PC::RefusalLine(refusal)) == id, "[pvp-i4u-refusal-line] " << present::LineId(PC::RefusalLine(refusal)) << " for " << id);
     }
@@ -695,7 +694,7 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
     CHECK_MESSAGE(*bindingsAt(115.0).Find("inv_standing_name") == GYO::Engine::Ui::UiBindingValue{std::string("宝箱")}, "[pvp-chest-title]");
     CHECK_MESSAGE(*bindingsAt(115.0).Find("inv_corpse_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-chest-title] none of a corpse's parts");
     // A name the lines do not write: no title, rather than its id.
-    inventory.searched.front().standing = PC::InventoryStandingSnapshot{"no_such", false};
+    inventory.searched.front().standing = PC::InventoryStandingSnapshot{{PW::NameId{"no_such"}}, false};
     CHECK_MESSAGE(*bindingsAt(115.0).Find("inv_standing_name") == GYO::Engine::Ui::UiBindingValue{std::string()}, "[pvp-holder-title] not written");
     inventory.searched.front().standing.reset();
     CHECK_MESSAGE(*bindings.Find("inv_corpse_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-corpse-parts] none on the ground");
@@ -766,23 +765,18 @@ TEST_CASE("client: inventory: the shipped lines name every slot of the game; a s
     CHECK_MESSAGE(unplaced.front() == "places primry, which is no slot of the character", "[pvp-invui-place-unknown] " << unplaced.front());
 }
 
-TEST_CASE("client: inventory: the shipped lines name every holder of the game: its scenes' and the corpses of the kinds that have slots; one not named is told") {
+TEST_CASE("client: inventory: the shipped lines name every holder of the game's scenes; one not named is told") {
     CHECK_MESSAGE(PC::LeftOutHolderLines(*object_fps_pvp::test::ShippedContent(), ShippedLines()).empty(), "[pvp-holder-left-out] the shipped content");
     PW::GameContent content = *object_fps_pvp::test::ShippedContent();
-    // Two objects of one name, and a kind without a slot: it leaves no corpse.
+    // Two objects of one name. A corpse's name is its kind's own: the lines are not asked for it.
     content.scenes[0].objects.clear();
     PW::SceneData fridge;
     fridge.names = {"fridge"};
     for (const std::uint32_t id : {1U, 2U}) content.scenes[0].objects.push_back({id, "chests", fridge});
     content.scenes.resize(1);
-    object_fps_pvp::character::CharacterDefinition bare = content.characters.Player();
-    bare.name = "bare";
-    bare.equipmentSlots.clear();
-    content.characters.kinds.push_back(bare);
-    CHECK_MESSAGE(PC::LeftOutHolderLines(content, ShippedLines()) == std::vector<std::string>{"the line holder.fridge (the holder's name does not show)"}, "[pvp-holder-left-out]");
-    CHECK_MESSAGE(PC::LeftOutHolderLines(content, present::UiLines{}) ==
-                      (std::vector<std::string>{"the line holder.fridge (the holder's name does not show)", "the line holder.corpse_player (the holder's name does not show)"}),
-                  "[pvp-holder-left-out] each once");
+    for (const present::UiLines& lines : {ShippedLines(), present::UiLines{}}) {
+        CHECK_MESSAGE(PC::LeftOutHolderLines(content, lines) == std::vector<std::string>{"the line holder.fridge (the holder's name does not show)"}, "[pvp-holder-left-out] once");
+    }
 }
 
 TEST_CASE("client: inventory: a drag released asks what DropOf says: another slot a Move to it, Shift on a stack its count first, off the lists a Drop, else nothing") {
@@ -893,10 +887,9 @@ TEST_CASE("client: stash page: a drag released asks what StashDropOf says: onto 
     CHECK_MESSAGE(kind(stashed, head, PC::InventoryList::Pack) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] a head is no slot");
     CHECK_MESSAGE(kind(stashed, stashed, PC::InventoryList::Opened) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] back onto the stash");
     CHECK_MESSAGE(kind(stashed, std::nullopt, PC::InventoryList::Pocket) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] between rows");
-    // A carried item onto another carried slot: moved there; its own slot, a head, between rows or off the lists: nothing.
-    CHECK_MESSAGE((PC::StashDropOf(rules, box, packSlot, PC::InventoryList::Pack, stash) == PC::StashDrop{PC::StashDropKind::Move, box, packSlot}),
-                  "[pvp-i4u-stash-drop] moved into the pack");
-    CHECK_MESSAGE(kind(box, free, PC::InventoryList::Pocket) == PC::StashDropKind::Move, "[pvp-i4u-stash-drop] to a pocket");
+    // A carried item onto another carried slot is the inventory's to move; its own slot, a head, between rows or off the lists: nothing.
+    CHECK_MESSAGE(kind(box, packSlot, PC::InventoryList::Pack) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] into the pack");
+    CHECK_MESSAGE(kind(box, free, PC::InventoryList::Pocket) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] to a pocket");
     CHECK_MESSAGE(kind(box, box, PC::InventoryList::Pocket) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] its own slot");
     CHECK_MESSAGE(kind(box, head, PC::InventoryList::Pack) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] a head");
     CHECK_MESSAGE(kind(box, std::nullopt, PC::InventoryList::Pocket) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] between rows");

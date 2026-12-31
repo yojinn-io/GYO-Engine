@@ -65,7 +65,7 @@ enum class UiLine : std::uint8_t {
     ItemHolds,       // item.holds (others are in the item)
     ItemWindow,      // item.window: {item}, {place} (the title of the window of what is in it)
     ItemPlaceOf,     // item.place_of: {holder}, {slot} (a place there in another's)
-    ItemPutAway,     // item.put_away: ... on a page of the save (into the stash)
+    ItemPutAway,     // item.put_away: ... on the stash's page (into the stash)
     // refusal.item.*: one for each world::ItemRefusal, in its order (RefusalLine).
     RefusalNoPlayer,
     RefusalNotPlaying,
@@ -79,18 +79,15 @@ enum class UiLine : std::uint8_t {
     RefusalSlotTaken,
     RefusalBadCount,
     RefusalNotRevealed,
-    RefusalWornFromSave,
     RefusalNotEmpty,
     RefusalNotAllowedHere,
     RefusalHandsBusy,
     RefusalUseDoesNothing,
+    RefusalOtherLeg,
+    RefusalBadItem,
     // refusal.stash.*: why the stash page moved nothing, where no item's refusal says it.
     StashNoEntry,       // refusal.stash.no_entry
-    StashUnknownItem,   // refusal.stash.unknown_item: {item}
-    StashBadState,      // refusal.stash.bad_state: {item}, {reason}
-    StashNoSlot,        // refusal.stash.no_slot
-    StashNoRoom,        // refusal.stash.no_room
-    StashCarriedStage,  // refusal.stash.carried_stage (a stage that takes the carried items)
+    StashCarriedStage,  // refusal.stash.carried_stage (a stage the player carries nothing of the save's on)
     StashUnsettled,     // refusal.stash.unsettled (the carried items are in a Match still open)
     // stash.*: what a move of the stash page says, and how many items the stash has.
     StashPutAway,  // stash.put_away: {item}
@@ -148,10 +145,9 @@ enum class UiLine : std::uint8_t {
     RoundFailedRecorded,
     RoundFailedNotRecorded,
     RoundFailedRecordFailed,  // {why}
-    RoundRefusedNotStashed,  // {why}
     RoundItemsLost,
     StatusNote,  // {status}, {note}
-    // save.*: why the save was not read or written (SaveText; refusal.stash.unsettled is one of them).
+    // save.*: why the save was not read or written (SaveText).
     SaveNoDirectory,
     SaveUnreadable,  // {detail}
     SaveBad,  // {detail}
@@ -209,6 +205,7 @@ enum class UiLine : std::uint8_t {
     RoomAllReady,
     RoomWaitOthers,
     RoomNumberCopied,
+    RoomRules,  // {rules}
     // map.*, gear.*, record.*: what the screens before a game say of it (client/RoomWords.hpp); value.unknown: a value there is none of.
     MapAimExtract,
     MapAimExtractIn,  // {minutes}
@@ -228,10 +225,10 @@ enum class UiLine : std::uint8_t {
     PlayerUnnamed,  // {id}
     // merchant.*: a merchant, and where what it gave went.
     MerchantUnknown,  // {merchant}
-    MerchantNotHere,
     MerchantGiven,  // {item}, {slots}
     MerchantGivenAnd,  // {before}, {given}
     MerchantGivenSlot,  // {before}, {slot}
+    MerchantNothing,
     // settings.*: the settings page's rows, their values, and what applying them came to.
     SettingsPick,
     SettingsOn,
@@ -257,6 +254,21 @@ enum class UiLine : std::uint8_t {
     SettingsAppliedSaved,
     SettingsAppliedNotSaved,  // {why}
     SettingsAppliedNowhere,
+    // loading.*: where the loading is (the loading screen's one line, which says team.wait too).
+    LoadingMap,  // {done}, {total}
+    LoadingMapBuilding,
+    LoadingData,
+    LoadingDrawing,
+    LoadingPreparing,
+    LoadingReconnecting,
+    LoadingConnecting,
+    LoadingFirstPicture,
+    LoadingOthers,
+    LoadingDeparting,
+    PauseGoesOn,  // pause.goes_on: a multiplayer game under its menu (a single player's says the arena there)
+    // leave.*: what leaving the game means.
+    LeaveItemsLost,
+    LeaveGoesOn,
     Count,         // not a line: how many there are
 };
 inline constexpr std::size_t kUiLines = static_cast<std::size_t>(UiLine::Count);

@@ -1,10 +1,8 @@
 #pragma once
 
-// What a merchant's giving (merchant declaration 4.3; what each has is world/Merchants.hpp's) does to the player's save:
-// the carried list takes all of an offer or none of it. The stash is the player's alone: a merchant neither reads nor
-// writes it.
+// What a merchant's giving (merchant declaration 4.3; what each has is world/Merchants.hpp's) would make of what the player
+// carries: it takes all of an offer or none of it. The shop judges and says it by this before the World is asked.
 
-#include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ItemPlans.hpp"
@@ -20,7 +18,6 @@ namespace object_fps_pvp::client {
 
 using world::Merchant;
 using world::MerchantContent;
-using world::MerchantLine;
 using world::MerchantOffer;
 
 // Where an offered item went: the slots of the carried stacks it was added to, then the slot it took (by name).
@@ -51,11 +48,5 @@ struct GiveResult final {
 // character's) and takes no stack; one whose slot the character does not have takes none. The list's entries stay as
 // they are but for the stacks added to.
 [[nodiscard]] GiveResult GiveOffer(const world::GameRules& rules, std::span<const world::CarriedItem> carried, const MerchantOffer& offer);
-
-// The offer given to the save at path: the save read, its carried list given the offer (GiveOffer) and the save written
-// once when it was given, the rest of it as it was. Refused: the file is not written. A save that does not read, or
-// whose carried list is a Match's (Unsettled), is not written (its failure); a write that fails, its failure.
-[[nodiscard]] GYO::Engine::Base::Result<GiveResult, SaveFailure> GiveOfferToSave(const std::string& path, const world::GameRules& rules,
-                                                                                const MerchantOffer& offer);
 
 } // namespace object_fps_pvp::client

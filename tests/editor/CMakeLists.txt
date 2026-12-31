@@ -1,10 +1,11 @@
 # The editor (tools/editor). The foundation: the contract with a game (contract/, whose examples the game's tests read
 # too), a value's checks and a new thing's values, opening a project, asking the game's program (InspectProbe.cpp stands
-# for it) and playing (PlayTests.cpp), saving and undo. The objects of a map (LevelTests.cpp). The game's data other than its maps (ChancesTests.cpp;
+# for it) and playing (PlayTests.cpp), saving and undo. The objects of a map (LevelTests.cpp) and what connects them
+# (LinksTests.cpp). The game's data other than its maps (ChancesTests.cpp;
 # RecordDescriptionTests.cpp and RecordsTests.cpp, contract/data; DocumentsTests.cpp; with a map, TogetherTests.cpp). What a
 # window stands on (ViewTests.cpp), and in the gui variant the window (WindowTests.cpp; WindowGpuTests.cpp on a GPU). No
 # game is linked.
-add_executable(gyo_editor_tests BatchTests.cpp ChancesTests.cpp DescriptionTests.cpp DocumentsTests.cpp LevelTests.cpp PlayTests.cpp ProjectTests.cpp RecordDescriptionTests.cpp RecordsTests.cpp SaveAllTests.cpp SavingTests.cpp TestMain.cpp TogetherTests.cpp ViewTests.cpp)
+add_executable(gyo_editor_tests BatchTests.cpp ChancesTests.cpp DescriptionTests.cpp DocumentsTests.cpp LevelTests.cpp LinksTests.cpp PlayTests.cpp ProjectTests.cpp RecordDescriptionTests.cpp RecordsTests.cpp SaveAllTests.cpp SavingTests.cpp TestMain.cpp TogetherTests.cpp ViewTests.cpp)
 target_link_libraries(gyo_editor_tests PRIVATE gyo_editor_foundation_gui gyo_editor_data gyo_editor_level GYO::Json doctest::doctest)
 target_compile_definitions(gyo_editor_tests PRIVATE
     GYO_EDITOR_CONTRACT="${CMAKE_CURRENT_SOURCE_DIR}/contract"
@@ -27,7 +28,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     # The window without a backend: the editor's Product with world_imgui, imgui_render and mesh_render and no sdl_* unit.
     add_executable(gyo_editor_window_tests TestMain.cpp WindowTests.cpp)
     target_link_libraries(gyo_editor_window_tests PRIVATE
-        gyo_editor_window GYO::Camera GYO::Input GYO::Render GYO::RenderWorld GYO::WorldImgui gyo_test_support doctest::doctest)
+        gyo_editor_window GYO::Audio GYO::Camera GYO::Input GYO::Render GYO::RenderWorld GYO::WorldImgui gyo_test_support doctest::doctest)
     include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
     gyo_tool_product_units(gyo_editor_window_tests MODULES mesh_render)
     target_compile_definitions(gyo_editor_window_tests PRIVATE
@@ -63,3 +64,8 @@ foreach(_target IN LISTS _gyo_editor_test_targets)
 endforeach()
 add_test(NAME gyo_editor_tests COMMAND gyo_editor_tests)
 set_tests_properties(gyo_editor_tests PROPERTIES LABELS "cpu" TIMEOUT 120)
+
+# The folder for somebody without the repository (tools/pack_editor.py).
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME gyo_editor.pack COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}" -p "test_pack_editor.py" -v)
+set_tests_properties(gyo_editor.pack PROPERTIES LABELS "cpu" TIMEOUT 60)

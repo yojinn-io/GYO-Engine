@@ -1,4 +1,4 @@
-// The quests (client/Quests.hpp; quest-core declaration 2, 5.1): a file that may not be read is not, naming where; what
+// The quests (world/Quests.hpp, client/Quests.hpp; quest-core declaration 2, 5.1): a file that may not be read is not, naming where; what
 // counts for an objective and which of it is taken; a delivery is done whole or not at all, and makes and loses nothing.
 #include <doctest/doctest.h>
 
@@ -7,7 +7,9 @@
 
 #include "object_fps_pvp/client/Quests.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
+#include "object_fps_pvp/world/Merchants.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Quests.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -55,7 +57,7 @@ struct QuestText final {
 
 PC::Quest Read(const QuestText& text) {
     std::string error;
-    const auto quest = PC::ParseQuest(text.Text(), ShippedTables(), error);
+    const auto quest = PW::ParseQuest(text.Text(), ShippedTables(), error);
     REQUIRE_MESSAGE(quest.has_value(), error);
     return *quest;
 }
@@ -74,7 +76,8 @@ PC::Quest QuestFor(const std::vector<std::pair<std::string, std::uint32_t>>& wan
 
 const std::vector<PC::StashedItem> kRewardStashed{{"patchwood_ak", 30, 0}, {"rifle_ammo", 0, 60}};
 
-// The save after the quest's delivery, accepted first; the reward taken off the stash's end again.
+// The save after the quest's delivery, accepted first, the reward taken off the stash's end again (the save has no rifle
+// rounds in the stash it would join).
 PC::PlayerSave Delivered(PC::PlayerSave save, const PC::Quest& quest) {
     save.quests = {{quest.id, false}};
     const auto refused = PC::DeliverQuest(save, ShippedTables(), quest);
@@ -126,9 +129,17 @@ struct QuestFolder final {
         }
         Write("quests.json", R"({"version": 1, "quests": [)" + list + "]}");
     }
+    // As the Client loads them: beside the shipped content and its merchants.
+    [[nodiscard]] std::optional<PW::QuestContent> Load(std::string& error) const {
+        static const PW::MerchantContent merchants = [] {
+            std::string why;
+            return PW::LoadMerchants(PVP_CONTENT_ROOT, *ShippedContent(), why).value();
+        }();
+        return PW::LoadQuests(root.string(), *ShippedContent(), merchants, error);
+    }
     void Refused(const std::string& file, const std::string& expected) const {
         std::string error;
-        CHECK_FALSE_MESSAGE(PC::LoadQuests(root.string(), ShippedTables(), error).has_value(), "[qc-load-errors] " << expected);
+        CHECK_FALSE_MESSAGE(Load(error).has_value(), "[qc-load-errors] " << expected);
         CHECK_MESSAGE(error.find(file) != std::string::npos, "[qc-load-errors] names " << file << ": " << error);
         CHECK_MESSAGE(error.find(expected) != std::string::npos, "[qc-load-errors] " << error);
     }
@@ -175,12 +186,12 @@ TEST_CASE("client: quests: a quest's file reads: its words, what it comes after,
     CHECK_MESSAGE(quest.text == (sim::ItemLine{"quest.supplies.text", "Bring nails."}), "[qc-load]");
     CHECK_MESSAGE((quest.after == std::vector<std::string>{"first", "second"}), "[qc-load]");
     CHECK_MESSAGE((quest.objectives == std::vector<PC::QuestObjective>{{"nails", "nail_ammo", 50}}), "[qc-load]");
-    CHECK_MESSAGE(quest.reward == kRewardStashed, "[qc-load]");
+    CHECK_MESSAGE((quest.reward == std::vector<PW::QuestReward>{{"patchwood_ak", 30, 0}, {"rifle_ammo", 0, 60}}), "[qc-load]");
     // The set, in the list's order; a quest may come after one listed later.
     QuestFolder folder;
     folder.WriteAfter({{"b", R"(["a"])"}, {"a", "[]"}, {"c", R"(["a", "b"])"}});
     std::string error;
-    const auto quests = PC::LoadQuests(folder.root.string(), ShippedTables(), error);
+    const auto quests = folder.Load(error);
     REQUIRE_MESSAGE(quests.has_value(), "[qc-load] " << error);
     REQUIRE(quests->quests.size() == 3);
     CHECK_MESSAGE(quests->quests[0].id == "b", "[qc-load]");
@@ -215,7 +226,7 @@ TEST_CASE("client: quests: a file that may not be read is not, its error naming 
         // As written here it reads (each case below differs from it in one thing).
         folder.Write("a.json", QuestText{}.Text());
         std::string error;
-        REQUIRE_MESSAGE(PC::LoadQuests(folder.root.string(), ShippedTables(), error).has_value(), error);
+        REQUIRE_MESSAGE(folder.Load(error).has_value(), error);
 
         folder.Write("a.json", "{");
         folder.Refused("a.json", "");
@@ -225,20 +236,21 @@ TEST_CASE("client: quests: a file that may not be read is not, its error naming 
         folder.Write("a.json", missing);
         folder.Refused("a.json", "after");
         refused("price", [](QuestText& text) { text.extra = R"(, "price": 1)"; });
-        refused("id is not 1 to 64 bytes", [](QuestText& text) { text.id.clear(); });
-        refused("id is not 1 to 64 bytes", [](QuestText& text) { text.id = std::string(65, 'a'); });
+        refused("id is 1 to 64 bytes", [](QuestText& text) { text.id.clear(); });
+        refused("id is 1 to 64 bytes", [](QuestText& text) { text.id = std::string(65, 'a'); });
+        refused("id 'Lost-Papers' is not only a to z", [](QuestText& text) { text.id = "Lost-Papers"; });
         refused("name.text is empty", [](QuestText& text) { text.name = R"({"line": "a", "text": ""})"; });
         refused("after is not an array", [](QuestText& text) { text.after = "\"first\""; });
         refused("objectives is empty", [](QuestText& text) { text.objectives = "[]"; });
         refused("objectives[0].deliver.item 'no_such'",
                 [](QuestText& text) { text.objectives = R"([{"id": "a", "deliver": {"item": "no_such", "count": 1}}])"; });
-        refused("objectives[0].deliver.count is 0",
+        refused("objectives[0].deliver.count is not a whole number from 1",
                 [](QuestText& text) { text.objectives = R"([{"id": "a", "deliver": {"item": "nail_ammo", "count": 0}}])"; });
         refused("kill", [](QuestText& text) { text.objectives = R"([{"id": "a", "kill": {"count": 1}}])"; });
-        refused("two objectives have the id 'nails'", [](QuestText& text) {
+        refused("objectives: two are named 'nails'", [](QuestText& text) {
             text.objectives = std::string("[") + kNails + R"(, {"id": "nails", "deliver": {"item": "rifle_ammo", "count": 1}}])";
         });
-        refused("two objectives ask for 'nail_ammo'", [](QuestText& text) {
+        refused("the objectives ask for 'nail_ammo' twice", [](QuestText& text) {
             text.objectives = std::string("[") + kNails + R"(, {"id": "more", "deliver": {"item": "nail_ammo", "count": 1}}])";
         });
         refused("reward.items is empty", [](QuestText& text) { text.reward = "[]"; });
@@ -260,6 +272,21 @@ TEST_CASE("client: quests: a file that may not be read is not, its error naming 
         again.id = "a";
         folder.Write("again.json", again.Text());
         folder.Refused("again.json", "another quest has the id 'a'");
+    }
+    SUBCASE("a line id with another text: in an item, in a merchant, in a character, in the quest itself, in another") {
+        folder.Write("quests.json", R"({"version": 1, "quests": ["a.json"]})");
+        for (const char* taken : {"item.nail_ammo.name", "outfitter.greeting", "character.player.corpse_name", "character.inn_keeper.name", "quest.supplies.text"}) {
+            QuestText text;
+            text.name = std::string(R"({"line": ")") + taken + R"(", "text": "Supplies"})";
+            folder.Write("a.json", text.Text());
+            folder.Refused("a.json", taken);
+        }
+        folder.WriteAfter({{"a", "[]"}, {"b", "[]"}});
+        QuestText other;
+        other.id = "b";
+        other.name = R"({"line": "quest.supplies.name", "text": "Others"})";
+        folder.Write("b.json", other.Text());
+        folder.Refused("b.json", "quest.supplies.name");
     }
 }
 
@@ -325,6 +352,15 @@ TEST_CASE("client: quests: a delivery takes the carried items first, in their or
                   "[qc-take-weapon] the carried one and the stash's first, their rounds gone with them");
 }
 
+TEST_CASE("client: quests: a reward that stacks fills the stash's stacks of it; the gun is one of its own, with its rounds") {
+    const PC::Quest quest = QuestFor({{"nail_ammo", 5}});
+    PC::PlayerSave save = SaveOf({Carried("nail_ammo", "pocket_1", 0, 5)}, {{"rifle_ammo", 0, 20}, {"patchwood_ak", 30, 0}});
+    save.quests = {{quest.id, false}};
+    REQUIRE_FALSE(PC::DeliverQuest(save, ShippedTables(), quest).has_value());
+    CHECK_MESSAGE((save.stash == std::vector<PC::StashedItem>{{"rifle_ammo", 0, 60}, {"patchwood_ak", 30, 0}, {"patchwood_ak", 30, 0}, {"rifle_ammo", 0, 20}}),
+                  "[pvp-stash-every-way] a quest's reward");
+}
+
 TEST_CASE("client: quests: a container with something in it does not count and is not taken, nor an item in a state it cannot have") {
     const PW::ItemTables tables = ShippedTables();
     const auto have = [&](const PC::Quest& quest, const PC::PlayerSave& save) { return PC::StatusOf(quest, save, tables).have[0]; };
@@ -382,7 +418,7 @@ TEST_CASE("client: quests: over a thousand deliveries what leaves a save is what
     while (delivered < 1000) {
         PC::PlayerSave save = SaveOf({}, {});
         for (std::uint32_t i = below(8); i > 0; --i) save.body.items.push_back(anyTree("pocket_" + std::to_string(i)));
-        for (std::uint32_t i = below(8); i > 0; --i) PC::AddToStash(save, anyTree(""));
+        for (std::uint32_t i = below(8); i > 0; --i) PC::AddToStash(save, tables, anyTree(""));
         const std::uint32_t nails = 1 + below(150);
         const std::uint32_t guns = 1 + below(3);
         const PC::Quest quest = QuestFor({{"nail_ammo", nails}, {"nailer_v2", guns}});

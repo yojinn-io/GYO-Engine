@@ -335,20 +335,20 @@ TEST_CASE("world: safehouse: the shipped stage, team rule and expedition") {
     }
     const PW::PlayedRules safehouse = Multi(content, Stage("safehouse"));
     CHECK_MESSAGE(!safehouse.tables.harm.playersTakeDamage, "[pvp-safe-shipped] nobody is hurt in the safehouse");
-    // It takes nothing (the save stays the one place the items are): the player wears a copy (pvp-safehouse-body declaration
-    // 4.1), which a death leaves on it.
+    // It takes the carried items, as the raid does (pvp-save-safehouse-taken declaration 3.1): what a player has there is its
+    // own, and a death leaves it on the player.
     for (const PW::WorldEnd end : {PW::WorldEnd::Match, PW::WorldEnd::Local}) {
         const PW::RuleTables tables = content.RulesOf(end, 0, Stage("safehouse")).tables;
-        CHECK_MESSAGE(tables.entry.carried == sim::CarriedEntry::Worn, "[pvp-wear-shipped] the save's items are worn, not taken");
-        CHECK_MESSAGE(tables.death.onDeath == sim::ItemsOnDeath::Keep, "[pvp-wear-shipped] a death leaves them on the player");
+        CHECK_MESSAGE(tables.entry.Takes(), "[pvp-safe-shipped] the save's items are taken");
+        CHECK_MESSAGE(tables.death.onDeath == sim::ItemsOnDeath::Keep, "[pvp-safe-shipped] a death leaves them on the player");
     }
     CHECK(!content.RulesOf(PW::WorldEnd::Local, 0, Stage("safehouse")).tables.harm.playersTakeDamage);
-    // Nothing dropped or taken, no gun fired and no item used there; everywhere else all of it.
+    // Items are dropped and taken there, no gun is fired and no item used; everywhere else all of it.
     for (const char* stage : {"training", "field", "raid", "safehouse"}) {
         CAPTURE(stage);
         const bool allowed = std::string(stage) != "safehouse";
         for (const PW::WorldEnd end : {PW::WorldEnd::Match, PW::WorldEnd::Local}) {
-            CHECK_MESSAGE((content.RulesOf(end, 0, Stage(stage)).tables.playerActions == sim::PlayerActionRules{allowed, allowed, allowed}), "[pvp-act-shipped]");
+            CHECK_MESSAGE((content.RulesOf(end, 0, Stage(stage)).tables.playerActions == sim::PlayerActionRules{true, allowed, allowed}), "[pvp-act-shipped] [pvp-safe-shipped]");
         }
     }
     CHECK_MESSAGE(safehouse.tables.teammates.friendlyFire, "[pvp-safe-shipped] survival: a player's shot hurts another");
@@ -377,7 +377,7 @@ TEST_CASE("world: safehouse: a stage where players take no damage: a landing and
     const Shot field = ShootOnce(ShippedContent(), Stage("field"));
     CHECK(field.hp == full - 25'000);
     CHECK(field.hits == 1);
-    // In the shipped safehouse no gun fires (WearTests): the shot is on one where they do, nothing of the save's worn.
+    // In the shipped safehouse no gun fires (PlayerActionTests): the shot is on one where they do, nothing of the save taken.
     auto armed = std::make_shared<PW::GameContent>(*ShippedContent());
     PW::RuleTables& own = armed->rules.stages[Stage("safehouse")].layer.tables;
     own.entry.carried = sim::CarriedEntry::None;

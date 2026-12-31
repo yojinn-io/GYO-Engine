@@ -70,6 +70,7 @@ public:
         if (auto read = Player(root); !read) return Base::Err(std::move(read).error());
         if (auto read = Lists(root); !read) return Base::Err(std::move(read).error());
         if (auto read = Records(root); !read) return Base::Err(std::move(read).error());
+        if (auto read = ReadSoundGroups(root); !read) return Base::Err(std::move(read).error());
         const auto placeable = detail::RequireArray(root, "placeable", "");
         if (!placeable) return Base::Err(placeable.error());
         for (const Json::Value value : *placeable) {
@@ -165,7 +166,7 @@ private:
             std::optional<std::string> order;
             if (auto text = detail::Optional(*object, "order", record.name, order); !text) return text;
             // A way of keeping them that came after this editor.
-            if (!files->Find("index") || (order && *order != "referenced_first")) {
+            if ((!files->Find("index") && !files->Find("file")) || (order && *order != "referenced_first")) {
                 leftOut_.insert(record.name);
                 continue;
             }
@@ -185,6 +186,7 @@ private:
 
     Result<void> Files(const Json::ObjectView& files, RecordKind& record) {
         const std::string where = Join(record.name, "files");
+        if (files.Find("file")) return OneFile(files, record, where);
         if (auto read = Text(files, "index", where, record.index); !read) return read;
         if (auto read = Text(files, "member", where, record.member); !read) return read;
         if (auto read = ContentPath(record.index, Join(where, "index")); !read) return read;
@@ -201,6 +203,34 @@ private:
         }
         record.newFile = std::move(*newFile);
         return ContentPath(record.newFile, Join(where, "new"));
+    }
+
+    // Nothing tells one from others, or refers to one, where there is one.
+    Result<void> OneFile(const Json::ObjectView& files, RecordKind& record, const std::string& where) const {
+        if (auto read = Text(files, "file", where, record.file); !read) return read;
+        if (files.Find("index") || files.Find("new")) return Base::Err(Invalid("has both one file and an index", where));
+        if (record.referencedFirst || !record.id.empty()) return Base::Err(Invalid("the one file there is needs no id and no order", record.name));
+        if (std::ranges::find(result_.lists, record.name, &ListSource::name) != result_.lists.end()) {
+            return Base::Err(Invalid("the list of the same name is of other files", where));
+        }
+        return ContentPath(record.file, Join(where, "file"));
+    }
+
+    Result<void> ReadSoundGroups(const Json::ObjectView& root) {
+        if (!root.Find("sound_groups")) return {};
+        const std::string where = "sound_groups";
+        const auto object = detail::RequireObject(root, where, "");
+        if (!object) return Base::Err(object.error());
+        SoundGroups groups;
+        if (auto read = Text(*object, "record", where, groups.record); !read) return read;
+        if (auto read = Text(*object, "field", where, groups.field); !read) return read;
+        if (leftOut_.contains(groups.record)) return {};
+        const RecordKind* const record = result_.FindRecord(groups.record);
+        const Field* const field = record != nullptr && record->IsOneFile() ? FindIn(record->fields, groups.field) : nullptr;
+        if (field != nullptr && field->type == FieldType::Raw) return {};
+        if (field == nullptr || field->type != FieldType::Group) return Base::Err(Invalid("not a group of the one file of a kind", where));
+        result_.soundGroups = std::move(groups);
+        return {};
     }
 
     Result<void> ReadRecord(const Json::ObjectView& object, RecordKind& record) {
@@ -352,6 +382,35 @@ private:
         return true;
     }
 
+    static Result<void> ReadMore(const Json::ObjectView&, const std::string&, KindEvent&) { return {}; }
+    static Result<void> ReadMore(const Json::ObjectView& object, const std::string& where, KindAction& action) {
+        return detail::Optional(object, "used_only", where, action.usedOnly);
+    }
+
+    // A kind's events or actions, which need not be there.
+    template <class One>
+    Result<void> Named(const Json::ObjectView& object, const std::string_view key, const std::string& parent, std::vector<One>& into) {
+        if (!object.Find(key)) return {};
+        const auto list = detail::RequireArray(object, key, parent);
+        if (!list) return Base::Err(list.error());
+        for (const Json::Value value : *list) {
+            const std::string where = detail::JoinPlace(Join(parent, key), into.size());
+            const auto members = value.AsObject();
+            if (!members) return Base::Err(Invalid("not an object", where));
+            One one;
+            if (auto read = Text(*members, "name", where, one.name); !read) return read;
+            // '.' and [ ] are how a member inside another is said.
+            if (one.name.find_first_of(".[]") != std::string::npos) return Base::Err(Invalid("not a name a scene can say", where));
+            if (std::ranges::find(into, one.name, &One::name) != into.end()) return Base::Err(Invalid("a name is written twice", where));
+            auto label = Label(*members, "label", where, true);
+            if (!label) return Base::Err(std::move(label).error());
+            one.label = std::move(*label);
+            if (auto read = ReadMore(*members, where, one); !read) return read;
+            into.push_back(std::move(one));
+        }
+        return {};
+    }
+
     Result<void> ReadKind(const Json::Value& value) {
         Kind kind;
         const auto object = value.AsObject();
@@ -379,6 +438,15 @@ private:
         if (auto read = Names(kind, kind.at, FieldType::Position, Join(where, "at")); !read) return read;
         if (auto read = Names(kind, kind.yaw, FieldType::Angle, Join(where, "yaw")); !read) return read;
         if (auto read = ReadBox(*object, kind); !read) return read;
+        if (auto read = Named(*object, "events", where, kind.events); !read) return read;
+        if (auto read = Named(*object, "actions", where, kind.actions); !read) return read;
+        if (auto read = detail::Optional(*object, "state", where, kind.onOff); !read) return read;
+        if (object->Find("starts")) {
+            if (auto read = Text(*object, "starts", where, kind.starts); !read) return read;
+            // One of its own, not of a group in it: it is shown in a place of its own.
+            const auto field = std::ranges::find(kind.fields, kind.starts, &Field::name);
+            if (field == kind.fields.end() || field->type != FieldType::Boolean) return Base::Err(Invalid("names no yes or no of the kind: " + kind.starts, Join(where, "starts")));
+        }
         result_.kinds.push_back(std::move(kind));
         return {};
     }
@@ -460,7 +528,24 @@ private:
             }
             fields.push_back(std::move(*field));
         }
+        for (Field& field : fields) {
+            if (auto read = ResolveListen(field, fields, Join(where, field.name)); !read) return Base::Err(std::move(read).error());
+        }
         return fields;
+    }
+
+    // Not heard when how loud it is, is said in a way this editor does not know.
+    static Result<void> ResolveListen(Field& field, const std::vector<Field>& beside, const std::string& where) {
+        if (!field.listen) return {};
+        const Field* const volume = FindIn(beside, field.listen->volume);
+        const Field* const group = FindIn(beside, field.listen->group);
+        if (volume == nullptr || group == nullptr) return Base::Err(Invalid("names a field that is not beside it", Join(where, "listen")));
+        if (volume->type == FieldType::Raw || group->type == FieldType::Raw) {
+            field.listen.reset();
+        } else if (volume->type != FieldType::Number || (group->type != FieldType::Choice && group->type != FieldType::Text)) {
+            return Base::Err(Invalid("needs a number and a group's name", Join(where, "listen")));
+        }
+        return {};
     }
 
     Result<Field> ReadField(const Json::Value& value, const std::string& parent) {
@@ -546,6 +631,14 @@ private:
         const bool isList = std::ranges::find(result_.lists, field.list, &ListSource::name) != result_.lists.end();
         // A list of the same name still has the ids.
         if (leftOut_.contains(field.list) && (field.byFile || !isList)) return false;
+        if (record != nullptr && record->IsOneFile()) return Base::Err(Invalid("refers to the one file of a kind: " + field.list, where));
+        if (object.Find("listen")) {
+            const auto listen = detail::RequireObject(object, "listen", where);
+            if (!listen) return Base::Err(listen.error());
+            field.listen.emplace();
+            if (auto read = Text(*listen, "volume", Join(where, "listen"), field.listen->volume); !read) return Base::Err(std::move(read).error());
+            if (auto read = Text(*listen, "group", Join(where, "listen"), field.listen->group); !read) return Base::Err(std::move(read).error());
+        }
         if (record == nullptr && (!isList || field.byFile)) {
             return Base::Err(Invalid("refers to a list that is not there: " + field.list, where));
         }

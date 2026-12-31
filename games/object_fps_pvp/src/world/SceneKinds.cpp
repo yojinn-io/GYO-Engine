@@ -1,5 +1,6 @@
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
+#include "object_fps_pvp/world/Areas.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
@@ -14,6 +15,7 @@ namespace object_fps_pvp::world {
 
 void MakeOnOff(SceneKind& kind, OnOffWords words) {
     kind.onOff = true;
+    kind.starts = std::move(words.starts);
     kind.events.insert(kind.events.begin(), {std::move(words.turnedOn), std::move(words.turnedOff)});
     kind.actions.insert(kind.actions.begin(), {std::move(words.toggle), std::move(words.turnOn), std::move(words.turnOff)});
 }
@@ -29,7 +31,7 @@ const std::vector<GameKind>& GameKinds() {
         {MerchantsKind(), PlaceableMerchant()}, {StashKind(), PlaceableStash()},    {DeployKind(), PlaceableDeploy()},
         {ExtractsKind(), PlaceableExtract()},   {ChestsKind(), PlaceableChest()},   {MonstersKind(), PlaceableMonster()},
         {PortalShellsKind(), PlaceablePortalShell()}, {PortalRoomsKind(), PlaceablePortalRoom()},
-        {SwitchesKind(), PlaceableSwitch()},
+        {SwitchesKind(), PlaceableSwitch()},    {AreasKind(), PlaceableArea()},
     };
     return kinds;
 }

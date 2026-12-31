@@ -31,6 +31,7 @@
 #include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
+#include "object_fps_pvp/world/ItemTables.hpp"
 
 #include "engine/base/Result.hpp"
 #include "engine/save_version/SaveVersion.hpp"
@@ -57,7 +58,6 @@ enum class SaveFailureCode : std::uint8_t {
     ReadFailed,       // the file is there and could not be read (the IO error's text in the detail)
     BadSave,          // the file is not a save of this version (what was wrong in the detail)
     WriteFailed,      // the file could not be written, or the save is not one a file can hold; the file is as it was
-    Unsettled,        // the carried list was asked for and is not settled (Unsettled below)
 };
 [[nodiscard]] const char* ToString(SaveFailureCode code) noexcept;
 using SaveFailure = GYO::Engine::Base::Error<SaveFailureCode>;
@@ -165,11 +165,14 @@ struct PlayerSave final {
 // is inside them: the carried list becomes entered without them (a container whose entry was refused goes whole; one
 // whose content was refused stays, without it). None refused: the save is as it was. The refusals are the player's own (the World keeps every user's:
 // the caller gives this user's).
-void StashRefused(PlayerSave& save, std::span<const world::CarriedItem> entered, std::span<const world::CarriedRefusal> refused);
+void StashRefused(PlayerSave& save, const world::ItemTables& tables, std::span<const world::CarriedItem> entered, std::span<const world::CarriedRefusal> refused);
 
-// A carried item added to the end of the stash, its state and what is inside it with it (the stash's top has no slot
-// and no stack); the carried list is the caller's to change.
-void AddToStash(PlayerSave& save, const world::CarriedItem& item);
+// A carried item put in the stash, its state and what is inside it with it: the one way in (pvp-currency declaration 3.3).
+// What stacks fills the stacks of it that are there first, in the stash's order, and what is left goes to the end; no
+// other item changes its place, and what is there already is not put together. Joins none and is joined by none: an item
+// that does not stack, one the game does not know, a state it does not make (PlanInstance), one with something inside.
+// The carried list is the caller's to change. tables: the items the game reads, the same of all that take them here.
+void AddToStash(PlayerSave& save, const world::ItemTables& tables, const world::CarriedItem& item);
 
 // A single player's game settled (save-loadout declaration 6.2, 6.7): the game added to the record, and the carried
 // list is what the player has now. Only a game that took the carried items is settled (sim::EntryRules).
@@ -184,7 +187,7 @@ void FailSoloGame(PlayerSave& save, const PlayerRecord& game);
 // in the Match now (empty here), the entries of entered it refused (RefusedEntry::index, in pre-order as StashRefused;
 // one outside entered is no entry) go to the stash with their state and what is inside them, and, when the save's entry is
 // this request's, the receipt is written and the leg reached (ReachLeg).
-void TakeReceipt(PlayerSave& save, std::uint64_t request, std::span<const world::CarriedItem> entered,
+void TakeReceipt(PlayerSave& save, const world::ItemTables& tables, std::uint64_t request, std::span<const world::CarriedItem> entered,
                  std::span<const world::RefusedEntry> refused, const EntryLeg& leg);
 
 // The entry of this request is on leg: another than the one it names is a game more, if that leg is in the record (its
@@ -197,8 +200,8 @@ void ReachLeg(PlayerSave& save, std::uint64_t request, const EntryLeg& leg);
 // Clients on one directory) goes to the stash, not lost. The leg it was settled on is reached (ReachLeg: its receipt may
 // not have come). Then the carried list is what the player carried out; deaths, those in the record, are added; the entry
 // is cleared.
-void SettleMultiGame(PlayerSave& save, bool receiptTaken, std::span<const world::CarriedItem> entered, const world::CarriedOut& out,
-                     std::uint64_t deaths);
+void SettleMultiGame(PlayerSave& save, const world::ItemTables& tables, bool receiptTaken, std::span<const world::CarriedItem> entered,
+                     const world::CarriedOut& out, std::uint64_t deaths);
 
 // A multiplayer game given up for good (the menu's leave, or ResumeMatch judging the game ended or the player cancelling
 // it; disconnect-keep-seat declaration 4.7, 4.11), in one write. When the save's entry is this request's it is cleared,

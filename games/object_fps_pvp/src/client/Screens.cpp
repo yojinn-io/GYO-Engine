@@ -2,6 +2,8 @@
 #include "object_fps_pvp/client/DeveloperMode.hpp"
 
 #include "client/ClientExchange.hpp"
+#include "client/GameOrigin.hpp"
+#include "client/OwnStash.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "client/ScreenFigures.hpp"
 
@@ -284,7 +286,7 @@ ScreenChange EnterGame(ScreenChange change, const Screen from, const std::string
 
 bool ScreenChangeWanted(O::Product& product) {
     const auto* request = std::as_const(product.World("Frame").GetWorld()).Resource<ScreenRequest>();
-    return request != nullptr && request->next.has_value() && !request->held;
+    return request != nullptr && request->next.has_value() && !request->held && !request->waitsForStash;
 }
 
 Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
@@ -301,12 +303,19 @@ Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
     const bool soloAfter = SoloPlays(next.screen);
     director->Enter(std::move(next));
     // Neither World's last picture or controls reach the next screen.
-    if (auto* exchange = product.Buffer().Find<ClientExchange>()) exchange->Reset();
+    auto* exchange = product.Buffer().Find<ClientExchange>();
+    if (exchange != nullptr) exchange->Reset();
     if (soloBefore || soloAfter) {
         if (auto replaced = product.ReplaceWorld("Solo", {}); !replaced) return Base::Err(std::move(replaced).error());
     }
     if (simBefore || simAfter) {
         if (auto replaced = product.ReplaceWorld("Sim", {}); !replaced) return Base::Err(std::move(replaced).error());
+    }
+    if (exchange != nullptr) {
+        // Before the next Frame World, which reads the save. A single player's game has written what it leaves (or leaves the
+        // file as it was), and the Match a request went to is not come back to from one.
+        if (simBefore) SettleStash(exchange->Stash(), *std::as_const(product.World("Frame").GetWorld()).Resource<GameOrigin>());
+        if (soloBefore || soloAfter) exchange->Stash().Clear();
     }
     return product.ReplaceWorld("Frame", {});
 }

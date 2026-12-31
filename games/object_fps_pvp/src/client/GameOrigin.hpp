@@ -5,6 +5,7 @@
 
 #include "object_fps_pvp/client/Screens.hpp"
 #include "object_fps_pvp/world/Config.hpp"
+#include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/net/NetService.hpp"
@@ -28,13 +29,11 @@ struct GameOrigin final {
     std::uint64_t room = 0;
     std::string savePath;
     // Whether the game takes the carried items from the save (the stage's entry rules), and so writes back what the
-    // player has when it ends: not, it neither reads nor hands in, nor writes the save in any way.
+    // player has when it ends: not, it hands in nothing and writes nothing (a stash chest there only shows the stash).
     bool takesCarried = false;
     // Whether it is in the player's record (world::CountsInRecord). Multiplayer: of the stage played (EntryLeg::counted, noted
     // as the leg is reached: what is written later may come once the player is on another).
     bool counts = false;
-    // Whether the player wears a copy of the save's carried items (the same rules): the save is read and never written back.
-    bool wearsCarried = false;
     std::string expedition;  // the screen's (ScreenChange::expedition): the single player's room comes back to it
     std::size_t leg = 0;     // single player: the leg of that expedition (ScreenChange::leg)
     bool afterMulti = false;  // single player: come from a multiplayer game (ScreenChange::afterMulti)
@@ -51,6 +50,9 @@ struct GameOrigin final {
     std::optional<ResumeState> resume;
     ScreenChange afterStart;
 };
+
+// The items as this Client's content has them: what the save is changed by, also once the game's World is gone.
+[[nodiscard]] inline world::ItemTables ItemTablesOf(const GameOrigin& origin) { return {origin.game->weapons, origin.game->items}; }
 
 // Where the game was entered from, and a single player's way out leads: the lobby (a multiplayer game, or a single player's
 // after one), or the single player's room.

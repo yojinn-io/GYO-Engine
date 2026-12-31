@@ -4,12 +4,14 @@
 #include <doctest/doctest.h>
 
 #include "object_fps_pvp/present/SkyCourse.hpp"
+#include "object_fps_pvp/world/Config.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <fstream>
 #include <iterator>
+#include <numbers>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -282,6 +284,36 @@ TEST_CASE("PvP sky course: a number that surges doubles its growth every so many
     CHECK_MESSAGE(NumbersAt(sky.course, sky.afterLimit, 0.0F, std::nullopt).at(1).values.at(0) == 0.0, "[pvp-course-surge] no limit to go up to: none of it");
 }
 
+TEST_CASE("PvP sky course: the camera shakes after the limit no further than the file says, stands from the last on, and is steady without it") {
+    std::string error;
+    const std::string one = "[" + Later("1") + "]";
+    const auto shaken = ParseSkySettings(AfterLimit(one, "4", R"(, "camera_shake": [{"at": 0, "degrees": 2}, {"at": 0.25, "degrees": 0}, {"at": 0.5, "degrees": 0}, {"at": 0.75, "degrees": 1}])"), error);
+    REQUIRE_MESSAGE(shaken.has_value(), error);
+    const SkyAfterLimit& after = *shaken->skies.at(0).afterLimit;
+    const auto degrees = [&](const float gone) {
+        const CameraTilt tilt = CameraTiltAt(after, gone);
+        return std::max(std::abs(tilt.pitch), std::abs(tilt.roll)) * 180.0F / std::numbers::pi_v<float>;
+    };
+    const auto most = [&](const float from, const float to) {
+        float furthest = 0.0F;
+        for (float gone = from; gone < to; gone += 0.001F) furthest = std::max(furthest, degrees(gone));
+        return furthest;
+    };
+    const float first = most(0.0F, 0.05F);
+    CHECK_MESSAGE((first > 1.2F && first <= 2.0F), "[pvp-after-limit-camera] at first " << first);
+    CHECK_MESSAGE(most(0.25F, 0.5F) < 1e-4F, "[pvp-after-limit-camera] none between");
+    CHECK_MESSAGE((most(0.55F, 0.6F) < 0.41F && most(0.7F, 0.75F) > 0.6F && most(0.7F, 0.75F) <= 1.0F), "[pvp-after-limit-camera] more and more");
+    for (const float gone : {0.8F, 0.93F, 1.0F}) {
+        const CameraTilt now = CameraTiltAt(after, gone);
+        const CameraTilt last = CameraTiltAt(after, 0.75F);
+        CHECK_MESSAGE((now.pitch == last.pitch && now.roll == last.roll && degrees(gone) > 0.0F), "[pvp-after-limit-camera] it stands as it was last");
+    }
+    const auto steady = ParseSkySettings(AfterLimit(one), error);
+    REQUIRE_MESSAGE(steady.has_value(), error);
+    const CameraTilt none = CameraTiltAt(*steady->skies.at(0).afterLimit, 0.01F);
+    CHECK_MESSAGE((none.pitch == 0.0F && none.roll == 0.0F), "[pvp-after-limit-camera] a file that does not say it");
+}
+
 TEST_CASE("PvP sky course: what the file may not say of the time after the limit") {
     struct Refused {
         std::string text;
@@ -316,6 +348,10 @@ TEST_CASE("PvP sky course: what the file may not say of the time after the limit
              {AfterLimit(one, "4", fog, fog), "the fog of the after_limit of the sky 'a', entry 1: at is not later"},
              {AfterLimit(one, "4", R"(, "fog": [)" + FogText("0.5") + "]"), "the fog of the after_limit of the sky 'a', entry 1: at is not 0"},
              {AfterLimit(one, "4", R"(, "fog": [])", fog), "the fog of the after_limit of the sky 'a' is empty"},
+             {AfterLimit(one, "4", R"(, "camera_shake": 1)"), "the camera_shake of the after_limit of the sky 'a' is not an array"},
+             {AfterLimit(one, "4", R"(, "camera_shake": [{"at": 0.5, "degrees": 1}])"), "the camera_shake of the after_limit of the sky 'a', entry 1: at is not 0"},
+             {AfterLimit(one, "4", R"(, "camera_shake": [{"at": 0, "degrees": -1}])"), "degrees"},
+             {AfterLimit(one, "4", R"(, "camera_shake": [{"at": 0, "degrees": 1, "roll": 1}])"), "roll"},
          }) {
         CAPTURE(refused.text);
         std::string error;
@@ -328,7 +364,7 @@ TEST_CASE("PvP sky course: what the file may not say of the time after the limit
 }
 
 // The user's words (2026-12-29): the hole goes on in one piece, faster and faster if it likes, but does not change at once.
-TEST_CASE("PvP sky course: the shipped black hole grows from the start until it covers the sky, without a stop or a jump, and its fog goes on") {
+static std::vector<Sky> ShippedSkies() {
     std::ifstream file(std::string(PVP_CONTENT_ROOT) + "/skies/skies.json");
     REQUIRE(file);
     std::stringstream text;
@@ -336,8 +372,13 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
     std::string error;
     const auto settings = ParseSkySettings(text.str(), error);
     REQUIRE_MESSAGE(settings.has_value(), error);
-    const auto sky = std::ranges::find(settings->skies, "kiriyu_black_hole", &Sky::id);
-    REQUIRE(sky != settings->skies.end());
+    return settings->skies;
+}
+
+TEST_CASE("PvP sky course: the shipped black hole grows from the start until it covers the sky, without a stop or a jump, and its fog goes on") {
+    const std::vector<Sky> skies = ShippedSkies();
+    const auto sky = std::ranges::find(skies, "kiriyu_black_hole", &Sky::id);
+    REQUIRE(sky != skies.end());
     REQUIRE(sky->afterLimit.has_value());
     const auto& numbers = sky->course.front().numbers;
     const auto radius = static_cast<std::size_t>(std::distance(numbers.begin(), std::ranges::find(numbers, "radius", &SkyNumbers::name)));
@@ -350,16 +391,16 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
     constexpr double kUnseen = 0.5;
     // What is seen as sudden: every frame can keep to its factor, and a second still be 170 times as fast as the one before. So
     // half a second is held against the half second before it, too, with nothing left out as unseen: that adds up in it. The
-    // surge the user chose (it doubles every 2 s) makes 1.19 of it; in a short round the looks alone change faster than that.
-    struct Round {
-        double limit;
-        double suddenly;
-    };
+    // surge the user chose (it doubles every 2 s) makes 1.19 of it.
+    constexpr double kSuddenly = 1.2;
     constexpr std::size_t kHalfSecond = 30;
-    // Ever faster, or nearly: a little slower than it has been, over many seconds, is not seen as standing still.
-    constexpr double kSlowest = 0.85;
+    // Never slower (but for the last bits of a float). And of its own size it grows by as much every second, or more: where
+    // that falls back, it is seen as fast and then slow (the user, 2026-12-30). A smaller one than a degree is a dot.
+    constexpr double kSlowest = 0.99;
+    constexpr double kShareKept = 0.9;
+    constexpr double kDot = 1.0;
     const double after = sky->afterLimit->seconds;
-    for (const auto& [limit, suddenly] : {Round{900.0, 1.2}, Round{120.0, 1.3}, Round{30.0, 1.8}}) {
+    for (const double limit : {900.0, 600.0, 120.0, 30.0}) {
         CAPTURE(limit);
         const auto momentAt = [&](const double seconds) { return static_cast<float>(seconds <= limit ? seconds / limit : 1.0 + (seconds - limit) / after); };
         const double covered = limit + after * static_cast<double>(sky->afterLimit->looks.back().at);
@@ -389,9 +430,19 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
         }
         CHECK_MESSAGE(least > 0.0, "[pvp-course-shipped-hole] it stops: " << least);
         CHECK_MESSAGE(jump <= kUnseen, "[pvp-course-shipped-hole] it is suddenly faster by " << jump);
-        CHECK_MESSAGE(sudden <= suddenly, "[pvp-course-shipped-hole] in half a second it is faster by " << sudden << " times");
+        CHECK_MESSAGE(sudden <= kSuddenly, "[pvp-course-shipped-hole] in half a second it is faster by " << sudden << " times");
         CHECK_MESSAGE(slowest >= kSlowest, "[pvp-course-shipped-hole] it slows down to " << slowest);
-        CHECK_MESSAGE(NumbersAt(sky->course, sky->afterLimit, momentAt(covered), limit)[radius].values[0] == 180.0, "[pvp-course-shipped-hole] the whole sky");
+        double share = 0.0;
+        double kept = 1.0;
+        for (std::size_t frame = 0; frame + (2 * kHalfSecond) < sizes.size(); frame += kHalfSecond) {
+            if (sizes[frame] < kDot) continue;
+            const double now = std::log(sizes[frame + (2 * kHalfSecond)] / sizes[frame]);
+            share = std::max(share, now);
+            kept = std::min(kept, now / share);
+        }
+        CHECK_MESSAGE(kept >= kShareKept, "[pvp-course-shipped-hole] of its size it grows by " << kept << " of what it did");
+        // The whole sky is taken 3.6 s after the limit: from then on there are only the eyes.
+        if (limit == 900.0) CHECK_MESSAGE(sizes[(900 * 60) + 216] == doctest::Approx(180.0).epsilon(0.001), "[pvp-course-shipped-hole] the whole sky");
         // At the limit: how much of the surge is seen before it, about 12 s of it. A time to double of 1.9 or 2.1 s is not this.
         if (limit == 900.0) CHECK_MESSAGE(sizes[54000] == doctest::Approx(75.1).epsilon(0.02), "[pvp-course-shipped-hole] at the limit");
         // Black, all three of them: what is left of any is seen in the last of it.
@@ -401,7 +452,10 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
         CHECK_MESSAGE((of("haze") == std::vector<double>{0.0} && of("haze_color") == std::vector<double>(3, 0.0)), "[pvp-course-shipped-black] the sky");
         CHECK_MESSAGE(sky->afterLimit->looks.back().lightScale == 0.0F, "[pvp-course-shipped-black] the light");
         CHECK_MESSAGE((dark.color.x == 0.0F && dark.color.y == 0.0F && dark.color.z == 0.0F), "[pvp-course-shipped-black] the fog");
-        CHECK_MESSAGE((of("edge")[0] == doctest::Approx(0.8) && of("ring_width")[0] == doctest::Approx(1.6)), "[pvp-course-shipped-hole] its rim grows with it");
+        // As the hole does: the same curve to a later end, were the time after the limit another.
+        const double doubled = std::exp2((covered - limit - 3.92) / 2.0);
+        CHECK_MESSAGE((of("edge")[0] == doctest::Approx(0.15 + 0.726 * doubled).epsilon(0.02) && of("ring_width")[0] == doctest::Approx(0.35 + 1.397 * doubled).epsilon(0.02)),
+                      "[pvp-course-shipped-hole] its rim grows with it: " << of("edge")[0] << ", " << of("ring_width")[0]);
 
         // The fog about the limit, and to the end: no thinner than it was, and no other colour at once.
         std::optional<SkyFog> fog = FogOf(sky->fog, sky->afterLimit, momentAt(limit - 1.0));
@@ -413,5 +467,70 @@ TEST_CASE("PvP sky course: the shipped black hole grows from the start until it 
             CHECK_MESSAGE(GYO::Engine::Math::Length(next->color - fog->color) < 0.02F, "[pvp-course-shipped-fog] another colour at " << seconds - limit);
             fog = next;
         }
+    }
+}
+
+TEST_CASE("PvP sky course: a team's next leg waits for what is carried through the end of every shipped sky, and 15 s more to load") {
+    std::string error;
+    const auto match = object_fps_pvp::world::ReadMatchConfig(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(match.has_value(), error);
+    for (const Sky& sky : ShippedSkies()) {
+        if (sky.afterLimit) CHECK_MESSAGE(match->handInTimeoutSeconds >= 15.0 + sky.afterLimit->seconds, "[pvp-eyes-hand-in] " << sky.id << ": " << match->handInTimeoutSeconds);
+    }
+}
+
+TEST_CASE("PvP sky course: the shipped eyes: the first about 12 s before the limit, all of them at the viewer only after it, and shut in the end") {
+    const std::vector<Sky> skies = ShippedSkies();
+    const auto sky = std::ranges::find(skies, "kiriyu_black_hole", &Sky::id);
+    REQUIRE(sky != skies.end());
+    REQUIRE(sky->afterLimit.has_value());
+    const auto at = [&](const std::string& name, const float moment, const std::optional<double> limit) {
+        const std::vector<SkyNumbers> numbers = NumbersAt(sky->course, sky->afterLimit, moment, limit);
+        const auto found = std::ranges::find(numbers, name, &SkyNumbers::name);
+        REQUIRE(found != numbers.end());
+        return found->values.at(0);
+    };
+    CHECK_MESSAGE(at("eyes", 0.0F, std::nullopt) == 0.0, "[pvp-eyes-clock] a round without a limit has none");
+    for (const double limit : {900.0, 120.0, 30.0}) {
+        CAPTURE(limit);
+        const auto before = [&](const double seconds) { return static_cast<float>(1.0 - seconds / limit); };
+        const double all = sky->afterLimit->seconds;
+        const auto after = [&](const double seconds) { return static_cast<float>(1.0 + seconds / all); };
+        // How often the number has still to double is when each opens (black_hole_eyes.py): the first at 8.16.
+        CHECK_MESSAGE(-std::log2(at("eyes", before(14.0), limit)) > 8.5, "[pvp-eyes-clock] none 14 s before");
+        CHECK_MESSAGE(-std::log2(at("eyes", before(12.0), limit)) == doctest::Approx(7.96).epsilon(0.005), "[pvp-eyes-clock] the first 12 s before");
+        CHECK_MESSAGE(-std::log2(at("eyes", 1.0F, limit)) == doctest::Approx(1.96).epsilon(0.005), "[pvp-eyes-clock] at the limit");
+        CHECK_MESSAGE((at("eyes_stare", before(0.1), limit) == 0.0 && at("eyes_stare", 1.0F, limit) == 0.0), "[pvp-eyes-stare] not before the limit");
+        double stare = 0.0;
+        for (int frame = 1; frame <= std::lround(60.0 * all); ++frame) {
+            const double now = at("eyes_stare", after(frame / 60.0), limit);
+            CHECK_MESSAGE((now >= stare && now <= 1.0), "[pvp-eyes-stare] frame " << frame << ": " << now << " after " << stare);
+            if (frame >= 73) CHECK_MESSAGE(now == 1.0, "[pvp-eyes-stare] held from 1.2 s on: frame " << frame);
+            stare = now;
+        }
+        CHECK_MESSAGE((at("eyes_shut", after(all - 0.9), limit) == 0.0 && at("eyes_shut", 2.0F, limit) == 1.0), "[pvp-eyes-shut] at the end, and all of them");
+        // The street is black as the hole has the whole sky, and goes dark evenly until then (the user's wish: not at once):
+        // as much less to the eye in every part of the time, which is about the light's root of 2.2.
+        constexpr double kBlack = 3.6;
+        for (double seconds = 0.0; seconds < all; seconds += 0.1) {
+            const SkyMoment now = MomentOf(sky->course, sky->afterLimit, after(seconds));
+            const float light = LightScaleAt(now.looks, now.place);
+            CHECK_MESSAGE(std::pow(static_cast<double>(light), 1.0 / 2.2) == doctest::Approx(std::max(0.0, 1.0 - seconds / kBlack)).epsilon(0.03), "[pvp-eyes-street] " << light << " at " << seconds);
+        }
+        // Then nothing moves for a second, and they shake, more and more, the camera with them, until all of it stands.
+        CHECK_MESSAGE((at("eyes_still", after(all - 4.4), limit) == 1.0 && at("eyes_still", after(all - 3.6), limit) == 1.0), "[pvp-eyes-shake] still before it");
+        CHECK_MESSAGE((at("eyes_still", after(all - 2.0), limit) == 0.0 && at("eyes_still", after(all - 0.99), limit) == 1.0), "[pvp-eyes-shake] and after it");
+        double shake = 0.0;
+        for (double seconds = 0.0; seconds < all; seconds += 0.05) {
+            const double now = at("eyes_shake", after(seconds), limit);
+            CHECK_MESSAGE((now >= shake && now <= 1.0 && (now > 0.0) == (seconds > all - 3.499)), "[pvp-eyes-shake] " << now << " at " << seconds);
+            const CameraTilt tilt = CameraTiltAt(*sky->afterLimit, static_cast<float>(seconds / all));
+            if (seconds > 0.3 && now == 0.0) CHECK_MESSAGE((std::abs(tilt.pitch) + std::abs(tilt.roll)) < 1e-6F, "[pvp-eyes-shake] the camera is steady at " << seconds);
+            shake = now;
+        }
+        CHECK_MESSAGE(shake == 1.0, "[pvp-eyes-shake] all of it");
+        const CameraTilt stands = CameraTiltAt(*sky->afterLimit, static_cast<float>((all - 1.0) / all));
+        const CameraTilt last = CameraTiltAt(*sky->afterLimit, 1.0F);
+        CHECK_MESSAGE((stands.pitch == doctest::Approx(last.pitch) && stands.roll == doctest::Approx(last.roll)), "[pvp-eyes-shake] the camera stands with them");
     }
 }

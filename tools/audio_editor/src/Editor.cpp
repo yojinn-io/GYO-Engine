@@ -31,7 +31,7 @@ PathKind ClassifyPath(const std::string_view path) {
     return PathKind::Unknown;
 }
 
-Editor::Editor(PreviewPlayer player) : player_(std::move(player)) {}
+Editor::Editor(audio_preview::PreviewPlayer player) : player_(std::move(player)) {}
 
 // ---- files
 
@@ -187,7 +187,9 @@ Result<void> Editor::Play(const Time::TimePoint at) {
     lastSaturated_ = clip->saturated;
     playedTrimStart_ = project_.request.settings.trimStart;
     playedFrames_ = clip->Frames();
-    player_.Play(std::move(clip).value(), at);
+    auto heard = Audio::Clip::Make(std::move(clip->samples), clip->channels, clip->sampleRate);
+    if (!heard) return Base::Err(Error::Make(ErrorCode::UnsupportedFormat, "the clip does not play", Base::Describe(heard.error())));
+    player_.Play(std::move(heard).value(), 1.0F, at);
     return {};
 }
 

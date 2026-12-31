@@ -45,12 +45,15 @@ void HashValue(K::Hasher& h, const Corpse& v) {
     HashValue(h, v.of);
 }
 
-Base::Result<K::EntityId, K::KernelError> SpawnCorpse(Corpse corpse, const Walls& walls, const GameRules& rules, CorpseSpawn& spawn) {
+template <WallsOrSightlines Query>
+Base::Result<K::EntityId, K::KernelError> SpawnCorpse(Corpse corpse, const Query& walls, const GameRules& rules, CorpseSpawn& spawn) {
     auto floor = GroundUnder(walls, rules, corpse.at, KindOf(rules, corpse).bodySize.radius);
     if (!floor) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a corpse's ray failed: " + floor.error().message));
     corpse.at = *floor;
     return spawn.New(corpse);
 }
+template Base::Result<K::EntityId, K::KernelError> SpawnCorpse(Corpse, const Walls&, const GameRules&, CorpseSpawn&);
+template Base::Result<K::EntityId, K::KernelError> SpawnCorpse(Corpse, const Sightlines&, const GameRules&, CorpseSpawn&);
 
 Base::Result<bool, K::KernelError> LeaveOnCorpse(const K::EntityId dead, const CharacterKindId kind, const PlayerBody& body, const std::uint64_t user, const std::uint64_t tick,
                                                 const Walls& walls, const GameRules& rules, const HeldQuery& held, const ItemQuery& items,
@@ -151,7 +154,7 @@ struct KeptCorpseShapes final {
 // Both ends, FixedUpdate/First: a corpse, the first time a World has it, lies as a Sensor box a player reaches (CorpsePose,
 // CorpseBox; Interactable, the rules' interaction reach: no reach of its own) -- what a search's E and its reach look at
 // (inventory-i4-corpse-search declaration 4.3) -- and holds the slots of its kind (its
-// corpse_slots, else its equipment's) under its kind's name (Container, DisplayName: container-on-object declaration 2.2). A corpse is written once and never moves, so it is posed once.
+// corpse_slots, else its equipment's) under its kind's corpse_name (Container, DisplayName: container-on-object declaration 2.2). A corpse is written once and never moves, so it is posed once.
 K::SystemResult PoseCorpses(K::Query<K::Read<Corpse>, K::Without<Sensor>> corpses, K::Res<GameRules> rules,
                             K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable, Container, DisplayName>, K::Removes<>> commands,
                             K::Local<KeptCorpseShapes> kept) {
@@ -167,7 +170,7 @@ K::SystemResult PoseCorpses(K::Query<K::Read<Corpse>, K::Without<Sensor>> corpse
         commands.Insert(id, Sensor{});
         commands.Insert(id, Interactable{});
         commands.Insert(id, kind.corpseSlots != 0 ? Container{NumberedSlots{kind.corpseSlots}} : Container{BodySlots{corpse.character}});
-        commands.Insert(id, DisplayName{CorpseNameId(kind)});
+        commands.Insert(id, DisplayName{OwnName{kind.corpseName ? kind.corpseName->text : std::string()}});
     });
     return {};
 }

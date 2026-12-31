@@ -121,13 +121,18 @@
     },
     {
       "id": "ready",
-      "type": "string",
-      "preview": "準備する"
+      "type": "boolean",
+      "preview": false
     },
     {
       "id": "main",
-      "type": "string",
-      "preview": "開始"
+      "type": "enum",
+      "values": [
+        "start",
+        "ready",
+        "unready"
+      ],
+      "preview": "start"
     },
     {
       "id": "owner",
@@ -1894,7 +1899,13 @@
                     ]
                   },
                   "text": {
-                    "binding": "ready"
+                    "select": {
+                      "binding": "ready",
+                      "cases": {
+                        "true": "準備をやめる",
+                        "false": "準備する"
+                      }
+                    }
                   },
                   "point_size": 28,
                   "text_color": {
@@ -2360,7 +2371,14 @@
                 ]
               },
               "text": {
-                "binding": "main"
+                "select": {
+                  "binding": "main",
+                  "cases": {
+                    "start": "開始",
+                    "ready": "準備する",
+                    "unready": "準備をやめる"
+                  }
+                }
               },
               "point_size": 22,
               "text_color": {

@@ -3,6 +3,7 @@
 #include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
+#include "object_fps_pvp/sim/SplitMix64.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "world/ContentLists.hpp"
 #include "world/ContentReading.hpp"
@@ -94,13 +95,13 @@ const Table<LootTable>& LootFields() {
 // numbers, a pool's weights add up to far less than 2^64.)
 std::uint32_t PickIn(const LootRange& range, std::uint64_t& state) {
     const std::uint64_t numbers = std::uint64_t{range.most} - range.least + 1;
-    return range.least + static_cast<std::uint32_t>(NextRandom(state) % numbers);
+    return range.least + static_cast<std::uint32_t>(sim::NextRandom(state) % numbers);
 }
 
 const LootEntry& PickEntry(const LootPool& pool, std::uint64_t& state) {
     std::uint64_t total = 0;
     for (const LootEntry& entry : pool.entries) total += entry.weight;
-    std::uint64_t left = NextRandom(state) % total;
+    std::uint64_t left = sim::NextRandom(state) % total;
     for (const LootEntry& entry : pool.entries) {
         if (left < entry.weight) return entry;
         left -= entry.weight;
@@ -185,26 +186,8 @@ std::optional<LootTable> ParseLootTable(const std::string_view text, const ItemT
 
 LootTablesRead ReadLootTables(ContentReading& reading, const ItemTables& items) {
     LootTablesRead read;
-    const std::string index = IndexOf(LootTableList());
-    const auto files = reading.List(LootTableList(), ParseLootList);
-    if (!files) {
-        read.unread.push_back({.id = {}, .because = index});
-        return read;
-    }
-    for (const ContentReading::File& file : *files) {
-        if (!file.text) {
-            read.unread.push_back({.id = {}, .because = index});
-            continue;
-        }
-        data::Refusal refusal;
-        if (auto table = ParseTable(*file.text, {items, read.tables, read.unread}, refusal)) {
-            read.tables.push_back(std::move(*table));
-            reading.Read(file.path);
-        } else {
-            read.unread.push_back({.id = IdOf(*file.text), .because = refusal.because.value_or(file.path)});
-            reading.Refuse(file.path, std::move(refusal));
-        }
-    }
+    const auto parse = [&](const std::string_view text, data::Refusal& refusal) { return ParseTable(text, {items, read.tables, read.unread}, refusal); };
+    ReadEach(reading, LootTableList(), ParseLootList, parse, read.tables, read.unread);
     return read;
 }
 

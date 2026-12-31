@@ -413,7 +413,7 @@ TEST_CASE("world: rule layers that name an unknown rule kind, leave out a requir
 // ---- The stages (safehouse phase 1 declaration, T; map-is-map declaration 4): what changes from one place to another,
 // an expedition's leg names its stage.
 
-TEST_CASE("world: stages: a list and its files read; the shipped ones are training first, then field, the safehouse, the raid and the carrying safehouse") {
+TEST_CASE("world: stages: a list and its files read; the shipped ones are training first, then field, the safehouse and the raid") {
     std::string error;
     const auto list = PW::ParseStageList(R"({"version": 1, "stages": ["a.json", "b.json"]})", error);
     REQUIRE_MESSAGE(list.has_value(), error);
@@ -424,13 +424,12 @@ TEST_CASE("world: stages: a list and its files read; the shipped ones are traini
     const PW::RuleFiles expected{{"entry", "rules/entry_empty.json"}};
     CHECK_MESSAGE(file->rules == expected, "[pvp-stage-read]");
     const PW::GameContent& content = *ShippedContent();
-    REQUIRE(content.rules.stages.size() == 5);
+    REQUIRE(content.rules.stages.size() == 4);
     CHECK_MESSAGE(content.rules.stages[0].id == "training", "[pvp-stage-shipped] the first is the one played when none is said");
     CHECK(content.rules.stages[1].id == "field");
     CHECK(content.FindStage("field") == std::optional<std::size_t>{1});
     CHECK(content.rules.stages[2].id == "safehouse");
     CHECK(content.rules.stages[3].id == "raid");
-    CHECK(content.rules.stages[4].id == "safehouse_carry");
     CHECK_FALSE(content.FindStage("no_such_stage").has_value());
     // Back after 3 s on both (map-is-map declaration 4: the field is the behaviour before stages); the items differ
     // (inventory-i4-death declaration 4.1): the training ground leaves a corpse at a death, the field keeps them on
@@ -516,14 +515,14 @@ TEST_CASE("world: entry: an entry table read strictly names its file and key") {
     refused(R"({"version": 2})", {"rules/entry.json", "carried"});
     refused(R"({"version": 2, "carried": true})", {"rules/entry.json", "carried"});
     refused(R"({"version": 2, "carried": "kept"})", {"rules/entry.json", "carried", "kept"});
+    // What was a copy of the save's items.
+    refused(R"({"version": 2, "carried": "worn"})", {"rules/entry.json", "carried", "worn"});
     refused(R"({"version": 2, "carried": "taken", "write_back": true})", {"rules/entry.json", "write_back"});
-    const std::pair<const char*, sim::CarriedEntry> values[] = {
-        {"none", sim::CarriedEntry::None}, {"taken", sim::CarriedEntry::Taken}, {"worn", sim::CarriedEntry::Worn}};
+    const std::pair<const char*, sim::CarriedEntry> values[] = {{"none", sim::CarriedEntry::None}, {"taken", sim::CarriedEntry::Taken}};
     for (const auto& [name, carried] : values) {
         RulesFolder folder;
         folder.Write("rules/entry.json", std::string(R"({"version": 2, "carried": ")") + name + R"("})");
-        // Nothing dropped there and no magazine filled, as "worn" needs it.
-        folder.Stages({{"s.json", StageText("s", R"({"death": "rules/death_safehouse.json", "entry": "rules/entry.json", "player_actions": "rules/player_actions_none.json"})")}});
+        folder.Stages({{"s.json", StageText("s", R"({"death": "rules/death_safehouse.json", "entry": "rules/entry.json"})")}});
         std::string error;
         const auto content = Load(folder, error);
         REQUIRE_MESSAGE(content != nullptr, error);
@@ -533,10 +532,10 @@ TEST_CASE("world: entry: an entry table read strictly names its file and key") {
 }
 
 TEST_CASE("world: entry: carried is in the rules digest; a Client of a stage that takes otherwise than the Match's is a rules mismatch") {
-    const auto contentWith = [](const std::string& carried, const std::string& more = "", const std::string& death = "death_training") {
+    const auto contentWith = [](const std::string& carried) {
         RulesFolder folder;
         folder.Write("rules/entry.json", R"({"version": 2, "carried": ")" + carried + R"("})");
-        folder.Write("stages/training.json", StageText("training", R"({"death": "rules/)" + death + R"(.json", "entry": "rules/entry.json", "record": "rules/record_none.json")" + more + "}"));
+        folder.Write("stages/training.json", StageText("training", R"({"death": "rules/death_training.json", "entry": "rules/entry.json", "record": "rules/record_none.json"})"));
         std::string error;
         auto content = Load(folder, error);
         REQUIRE_MESSAGE(content != nullptr, error);
@@ -547,11 +546,6 @@ TEST_CASE("world: entry: carried is in the rules digest; a Client of a stage tha
     const auto training = [](const PW::GameContent& content) { return content.RulesOf(PW::WorldEnd::Match, 0, *content.FindStage("training")); };
     CHECK(training(*shipped).digest == training(*ShippedContent()).digest);
     CHECK_MESSAGE(training(*other).digest != training(*shipped).digest, "[pvp-stage-entry-digest]");
-    // Worn needs a stage where nothing is dropped and no magazine filled: the three on one.
-    const std::string noDrop = R"(, "player_actions": "rules/player_actions_none.json")";
-    std::set<std::uint64_t> digests;
-    for (const char* carried : {"none", "taken", "worn"}) digests.insert(training(*contentWith(carried, noDrop, "death_safehouse")).digest);
-    CHECK_MESSAGE(digests.size() == 3, "[pvp-stage-entry-digest] worn");
     // Match and Client play the first stage (none said): the training stage.
     REQUIRE(ShippedContent()->FindStage("training") == std::optional<std::size_t>{0});
     Session session(1, 4, 0, other);
@@ -595,31 +589,6 @@ TEST_CASE("world: player actions: the table reads strictly; unsaid, all is allow
     CHECK_MESSAGE(digests.size() == 5, "[pvp-act-digest] each value");
 }
 
-TEST_CASE("world: player actions: a stage whose players wear the save's items and may drop them does not load, naming the stage's file and both kinds; any other entry goes with either") {
-    const auto load = [](const std::string& entry, const std::string& actions, std::string& error) {
-        RulesFolder folder;
-        folder.Write("rules/drop.json", R"({"version": 2, "drop_and_take_items": true, "fire_guns": false, "use_items": false})");
-        // The stage before it says its own: what one composition reads is not another's.
-        folder.Stages({{"before.json", StageText("before", R"({"death": "rules/death_safehouse.json", "entry": "rules/entry_worn.json", "player_actions": "rules/player_actions_none.json"})")},
-                       {"s.json", StageText("s", R"({"death": "rules/death_safehouse.json", "entry": ")" + entry + "\"" + actions + "}")}});
-        return Load(folder, error) != nullptr;
-    };
-    const std::string none = R"(, "player_actions": "rules/player_actions_none.json")";
-    const std::string drop = R"(, "player_actions": "rules/drop.json")";
-    for (const std::string& actions : {std::string(), drop, none}) {
-        CAPTURE(actions);
-        std::string error;
-        for (const char* entry : {"rules/entry_empty.json", "rules/entry_carried.json"}) {
-            CHECK_MESSAGE(load(entry, actions, error), "[pvp-act-worn-drop] " << entry << ": " << error);
-        }
-        CHECK_MESSAGE(load("rules/entry_worn.json", actions, error) == (actions == none), "[pvp-act-worn-drop] worn: " << error);
-        if (actions == none) continue;
-        for (const char* part : {"stages/s.json", "entry", "worn", "player_actions", "drop_and_take_items"}) {
-            CHECK_MESSAGE(error.find(part) != std::string::npos, "[pvp-act-worn-drop] " << part << " in: " << error);
-        }
-    }
-}
-
 // ---- The record rules and a respawn's magazines (pvp-stage-item-rules declaration 8.2, 8.3; J16, J21).
 
 TEST_CASE("world: record: the table reads strictly; unsaid, a game that takes the carried items counts and no other does; the value is in the rules digest, not whether a layer said it") {
@@ -639,7 +608,7 @@ TEST_CASE("world: record: the table reads strictly; unsaid, a game that takes th
         RulesFolder folder;
         folder.Write("rules/record.json", R"({"version": 1, "counted": )" + (record.empty() ? "true" : record) + "}");
         const std::string said = record.empty() ? "" : R"(, "record": "rules/record.json")";
-        folder.Stages({{"s.json", StageText("s", R"({"death": "rules/death_safehouse.json", "player_actions": "rules/player_actions_none.json", "entry": "rules/)" +
+        folder.Stages({{"s.json", StageText("s", R"({"death": "rules/death_safehouse.json", "entry": "rules/)" +
                                                      entry + R"(.json")" + said + "}")}});
         const auto content = Load(folder, why);
         if (content == nullptr) return std::nullopt;
@@ -652,40 +621,32 @@ TEST_CASE("world: record: the table reads strictly; unsaid, a game that takes th
     CHECK_MESSAGE((PW::CountsInRecord(unsaid->tables) && PW::CountsInRecord(counted->tables) && !PW::CountsInRecord(uncounted->tables)), "[pvp-res-record-counts]");
     CHECK_MESSAGE(unsaid->digest == counted->digest, "[pvp-res-record-digest] said as it is unsaid");
     CHECK_MESSAGE(uncounted->digest != counted->digest, "[pvp-res-record-digest]");
-    for (const auto& [entry, word] : {std::pair{"entry_empty", "none"}, {"entry_worn", "worn"}}) {
-        CAPTURE(word);
-        std::string why;
-        for (const char* record : {"", "false"}) {
-            const auto rules = played(entry, record, why);
-            REQUIRE_MESSAGE(rules.has_value(), why);
-            CHECK_MESSAGE(!PW::CountsInRecord(rules->tables), "[pvp-res-record-counts] it takes nothing");
-        }
-        CHECK_FALSE_MESSAGE(played(entry, "true", why).has_value(), "[pvp-res-record-takes-nothing]");
-        for (const char* part : {"stages/s.json", "record", "counted", "entry", "taken"}) {
-            CHECK_MESSAGE(why.find(part) != std::string::npos, "[pvp-res-record-takes-nothing] " << part << " in: " << why);
-        }
+    std::string why;
+    for (const char* record : {"", "false"}) {
+        const auto rules = played("entry_empty", record, why);
+        REQUIRE_MESSAGE(rules.has_value(), why);
+        CHECK_MESSAGE(!PW::CountsInRecord(rules->tables), "[pvp-res-record-counts] it takes nothing");
+    }
+    CHECK_FALSE_MESSAGE(played("entry_empty", "true", why).has_value(), "[pvp-res-record-takes-nothing]");
+    for (const char* part : {"stages/s.json", "record", "counted", "entry", "taken"}) {
+        CHECK_MESSAGE(why.find(part) != std::string::npos, "[pvp-res-record-takes-nothing] " << part << " in: " << why);
     }
 }
 
-TEST_CASE("world: death: whether a respawn fills the magazines is in the rules digest; a stage whose players wear the save's items may not say so") {
-    const auto played = [](const std::string& entry, const std::string& refill, std::string& why) -> std::optional<PW::PlayedRules> {
+TEST_CASE("world: death: whether a respawn fills the magazines is in the rules digest") {
+    const auto played = [](const std::string& refill, std::string& why) -> std::optional<PW::PlayedRules> {
         RulesFolder folder;
         folder.Write("rules/death.json", R"({"version": 3, "after_death": {"respawn": {"seconds": 3, "refill_magazines": )" + refill + R"(}}, "items": {"on_death": "keep"}})");
-        folder.Stages({{"s.json", StageText("s", R"({"death": "rules/death.json", "player_actions": "rules/player_actions_none.json", "entry": "rules/)" + entry + R"(.json"})")}});
+        folder.Stages({{"s.json", StageText("s", R"({"death": "rules/death.json", "entry": "rules/entry_carried.json"})")}});
         const auto content = Load(folder, why);
         if (content == nullptr) return std::nullopt;
         return Multi(*content, 0);
     };
     std::string error;
-    const auto filled = played("entry_carried", "true", error);
-    const auto kept = played("entry_carried", "false", error);
+    const auto filled = played("true", error);
+    const auto kept = played("false", error);
     REQUIRE_MESSAGE((filled && kept), error);
     CHECK_MESSAGE(filled->digest != kept->digest, "[pvp-res-refill-digest]");
-    CHECK_MESSAGE(played("entry_worn", "false", error).has_value(), "[pvp-res-refill-worn] " << error);
-    CHECK_FALSE_MESSAGE(played("entry_worn", "true", error).has_value(), "[pvp-res-refill-worn]");
-    for (const char* part : {"stages/s.json", "entry", "worn", "death", "refill_magazines"}) {
-        CHECK_MESSAGE(error.find(part) != std::string::npos, "[pvp-res-refill-worn] " << part << " in: " << error);
-    }
 }
 
 TEST_CASE("world: the shipped stages: which are in the record, and which fill the magazines at a respawn") {
@@ -700,14 +661,6 @@ TEST_CASE("world: the shipped stages: which are in the record, and which fill th
             CHECK((tables.death.after == sim::AfterDeath::End) == (std::string_view(stage) == "raid"));
         }
     }
-}
-
-TEST_CASE("world: hideout: an author's own safehouse where items may be dropped does not load, naming its stage's file") {
-    ContentFolder folder;
-    AddHideout(folder.root, R"({"version": 2, "drop_and_take_items": true, "fire_guns": true, "use_items": true})");
-    std::string error;
-    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-act-hideout-drop]");
-    CHECK_MESSAGE(error.find("stages/hideout.json") != std::string::npos, "[pvp-act-hideout-drop] " << error);
 }
 
 // ---- The seat rules (disconnect-keep-seat declaration 4.3; map-is-map declaration 7): how long the Match keeps a seat
@@ -769,7 +722,7 @@ TEST_CASE("world: seat: hold_seconds is in the rules digest, and whether the sea
     const auto digestWith = [](const std::string& seconds) {
         RulesFolder folder;
         folder.Write("rules/seat.json", seconds.empty() ? std::string(R"({"version": 1})") : R"({"version": 1, "hold_seconds": )" + seconds + "}");
-        folder.Write("plays/multi.json", LayerText(R"({"seat": "rules/seat.json"})"));
+        folder.Write("plays/multi.json", LayerText(R"({"seat": "rules/seat.json", "lag_compensation": "rules/lag_compensation_rules.json"})"));
         std::string error;
         const auto content = Load(folder, error);
         REQUIRE_MESSAGE(content != nullptr, error);
