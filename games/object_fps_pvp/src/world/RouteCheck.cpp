@@ -2,7 +2,6 @@
 
 #include "object_fps_pvp/world/MonsterRoute.hpp"
 #include "object_fps_pvp/world/WalkableGround.hpp"
-#include "world/NavCheck.hpp"
 
 #include "engine/asset/Catalog.hpp"
 #include "engine/navigation/NavMesh.hpp"
@@ -113,7 +112,7 @@ SceneProblem CannotWalk(const PatrolOf& of, const std::size_t end) {
 } // namespace
 
 std::vector<ContentProblem> RouteWarnings(ContentReading reading, const GameContent& content) {
-    std::vector<ContentProblem> warnings = NavWarnings(reading, content);
+    std::vector<ContentProblem> warnings;
     const std::size_t patrol = *sim::BehaviourNamed("patrol");
     // Two arenas of one scene: the first's map is asked.
     std::set<std::string> met;

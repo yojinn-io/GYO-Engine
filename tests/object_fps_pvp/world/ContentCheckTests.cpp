@@ -990,6 +990,11 @@ TEST_CASE("world: check: a surface that was not calculated from the files there 
     CHECK_MESSAGE(with(kBodies, "{") == kChanged, "[nr-stale] a table that does not read");
     CHECK_MESSAGE(with("asset_catalog.json", content.With("asset_catalog.json", "tiles/tile.json", "tiles/other.json").text) == kChanged, "[nr-stale] another tile is registered");
 
+    // The cells are the author's: made again, they are those there were.
+    folder.Write(kSettings, content.With(kSettings, "\"size\": 0.125", "\"size\": 0.25").text);
+    CHECK_MESSAGE(Settings(folder).find("\"size\": 0.25") != std::string::npos, "[nr-voxel] " << Settings(folder));
+    Calculated(folder);
+
     // Settings of a scene that is another now, with nothing baked from them.
     const std::string scene = ContentFolder::ReadText(folder.root / kScene), settings = ContentFolder::ReadText(folder.root / kSettings);
     folder.Write(kScene, SceneOf(Chest(801, "12")));
@@ -1015,12 +1020,35 @@ TEST_CASE("world: check: a kind of monster no size fits is said at the first of 
     content.folder.Write(kind, wide);
     content.folder.Write(kScene, SceneOf(Spirit(701, "") + ", " + Spirit(702, "")));
     CHECK_MESSAGE(Warned(content.Read({})) == kFitsNone, "[nr-fits-none] its map has a surface");
+    // One it fits, that the arena names no surface of.
+    const std::string bodies = ContentFolder::ReadText(content.folder.root / kBodies);
+    content.folder.Write(kBodies, content.With(kBodies, "\"bodies\": [", R"("bodies": [{"name": "large", "radius": 1, "height": 2.5, "max_step": 0.5}, )").text);
+    Calculated(content.folder);
+    CHECK_MESSAGE(Warned(content.Read({})) == kChanged, "[nr-bodies] calculated for another body than the arena's surface");
+    content.folder.Write(kBodies, bodies);
     // Without one, there is nothing to calculate for it.
     WithoutSurface(content.folder);
     CHECK_MESSAGE(Warned(content.Read({})) == kFitsNone, "[nr-fits-none] its map has none");
     const auto answer = PW::AskNavSettings(content.folder.root.string(), PW::SceneKinds(), kArena);
     REQUIRE(answer.has_value());
     CHECK_MESSAGE((answer->notNeeded && answer->leftOut.size() == 1U), "[nr-fits-none] " << PW::NavAnswerText(*answer));
+}
+
+TEST_CASE("world: check: of a scene on more than one terrain each is asked after, and the same is said once") {
+    const Checked content;
+    Minded(content.folder);
+    content.folder.Write(kScene, SceneOf(Spirit(701, "")));
+    TwoRooms(content.folder);
+    const std::string arena = ContentFolder::ReadText(content.folder.root / kArena);
+    WithoutSurface(content.folder);
+    const auto on = [&](const std::string& id, const std::string& map) {
+        std::string text = ContentFolder::ReadText(content.folder.root / kArena);
+        text.replace(text.find("pvp_training_v1"), std::string("pvp_training_v1").size(), id);
+        return text.replace(text.find("object_fps_pvp.map.pvp_arena"), std::string("object_fps_pvp.map.pvp_arena").size(), map);
+    };
+    const std::string second = on("second", "object_fps_pvp.map.pvp_corners"), third = on("third", "object_fps_pvp.map.biome");
+    content.folder.Arenas({{"pvp_arena.json", arena}, {"second.json", second}, {"third.json", third}});
+    CHECK_MESSAGE(Warned(content.Read({})) == kNever, "[nr-terrains] the first is as it was calculated: " << Warned(content.Read({})));
 }
 
 TEST_CASE("world: check: of two maps on one terrain the first has the surface: the other is not asked after, and has no settings") {

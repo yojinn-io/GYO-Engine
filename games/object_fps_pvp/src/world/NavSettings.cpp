@@ -175,6 +175,11 @@ std::optional<std::string> NavGathering::SettingsPath(const std::size_t arena) c
     return map ? std::optional("maps-src/" + FolderOf(*map) + ".nav.json") : std::nullopt;
 }
 
+std::optional<std::string> NavGathering::BodyOf(const std::string& surface) const {
+    const auto path = PathOf(surface);
+    return path ? std::optional(FolderOf(*path)) : std::nullopt;
+}
+
 std::optional<std::size_t> NavGathering::TerrainOwner(const std::size_t arena) const {
     const auto own = PathOf(content_.arenas[arena].map);
     for (std::size_t before = 0; own && before < arena; ++before) {
@@ -222,8 +227,7 @@ NavAnswer NavGathering::Gather(const std::size_t index) const {
     // Nobody to choose by: the surfaces the map has are kept as they are.
     if (picked.empty() && arena.nav) {
         for (const std::string& surface : arena.nav->surfaces) {
-            const auto at = PathOf(surface);
-            const auto body = std::ranges::find(bodies, at ? FolderOf(*at) : std::string(), &Nav::NavBody::name);
+            const auto body = std::ranges::find(bodies, BodyOf(surface).value_or(std::string()), &Nav::NavBody::name);
             if (body == bodies.end()) return Refused(surface + " の大きさが " + kNavBodiesFile + " にありません", std::string(kNavBodiesFile) + " has no body for " + surface);
             picked.insert(static_cast<std::size_t>(body - bodies.begin()));
         }
@@ -232,10 +236,9 @@ NavAnswer NavGathering::Gather(const std::size_t index) const {
         answer.notNeeded = Words{"歩ける所を使うモンスターがいないので、計算はいりません", "No monster here would use it, so there is nothing to calculate"};
         return answer;
     }
-    std::vector<std::string> names;
-    for (const std::size_t body : picked) names.push_back(bodies[body].name);
+    for (const std::size_t body : picked) answer.bodies.push_back(bodies[body].name);
     const auto written = reading_.Text(*path, why);
-    answer.settings = SettingsText(names, written ? VoxelOf(*written) : Voxel{}, NavSolidsOf(arena, content_.scenes[index]));
+    answer.settings = SettingsText(answer.bodies, written ? VoxelOf(*written) : Voxel{}, NavSolidsOf(arena, content_.scenes[index]));
     return answer;
 }
 

@@ -33,6 +33,8 @@ public:
     // From the content's root; nullopt: the catalog does not have it.
     [[nodiscard]] std::optional<std::string> PathOf(const std::string& asset) const;
     [[nodiscard]] std::optional<std::string> SettingsPath(std::size_t arena) const;
+    // The body a surface was baked for: the name of its folder.
+    [[nodiscard]] std::optional<std::string> BodyOf(const std::string& surface) const;
     [[nodiscard]] const std::vector<GYO::Engine::Asset::CatalogEntry>& Registered() const noexcept { return registered_; }
 
 private:
@@ -41,9 +43,10 @@ private:
     std::vector<GYO::Engine::Asset::CatalogEntry> registered_;
 };
 
-// Of every scene of the content, in the arenas' order: once, that its map has changed since its surfaces were baked, or that
-// none was although a monster would walk there; and of each kind of monster that fits no surface, the first point it comes
-// out of. reading: what the terrain, the settings and the surfaces are read through.
+// Of every arena with a scene, in their order: that its map has changed since its surfaces were baked, or that none was
+// although a monster would walk there; and of each kind of monster that fits no surface, the first point it comes out of.
+// Of a scene that more than one arena has, each of these once. reading: what the terrain, the settings and
+// the surfaces are read through.
 [[nodiscard]] std::vector<ContentProblem> NavWarnings(ContentReading& reading, const GameContent& content);
 
 } // namespace object_fps_pvp::world

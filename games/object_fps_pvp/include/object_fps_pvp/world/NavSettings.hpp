@@ -31,6 +31,8 @@ struct NavSolid final {
 struct NavAnswer final {
     // The settings file's text (empty: there is none).
     std::string settings;
+    // The bodies it names, each once.
+    std::vector<std::string> bodies{};
     // The arena has nothing to bake: no scene, or neither a monster that walks nor a surface.
     std::optional<Words> notNeeded{};
     std::optional<Words> refused{};

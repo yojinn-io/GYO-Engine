@@ -90,6 +90,10 @@ bool Current(ContentReading& reading, const NavGathering& gathering, const std::
 // Whether an arena's surfaces are what its content bakes to. now: its settings, made again.
 bool UpToDate(ContentReading& reading, const NavGathering& gathering, const GameContent& content, const std::size_t arena, const NavAnswer& now) {
     if (now.settings.empty()) return false;
+    // One body more, and the arena has to name one surface more: baking alone does not do that.
+    std::set<std::string> named;
+    for (const std::string& surface : content.arenas[arena].nav->surfaces) named.insert(gathering.BodyOf(surface).value_or(std::string()));
+    if (named != std::set<std::string>(now.bodies.begin(), now.bodies.end())) return false;
     std::string why;
     const auto written = reading.Text(*gathering.SettingsPath(arena), why);
     const auto bodies = reading.Text(kNavBodiesFile, why);
@@ -110,14 +114,15 @@ bool UpToDate(ContentReading& reading, const NavGathering& gathering, const Game
 std::vector<ContentProblem> NavWarnings(ContentReading& reading, const GameContent& content) {
     std::vector<ContentProblem> warnings;
     const NavGathering gathering(reading, content);
-    // Two arenas of one scene: the first's map is asked.
-    std::set<std::string> met;
+    // By scene and what: the editor shows a scene's, whichever terrain it is on.
+    std::set<std::pair<std::string, std::string>> said;
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         const sim::ArenaContent& arena = content.arenas[a];
-        if (!arena.scene || gathering.TerrainOwner(a) || !met.insert(*arena.scene).second) continue;
+        if (!arena.scene || gathering.TerrainOwner(a)) continue;
         const auto warn = [&](SceneProblem what) {
-            std::string said = reading.Root() + "/" + *arena.scene + ": " + what.detail;
-            warnings.push_back({.path = *arena.scene, .what = std::move(what), .error = std::move(said)});
+            if (!said.emplace(*arena.scene, what.detail).second) return;
+            std::string error = reading.Root() + "/" + *arena.scene + ": " + what.detail;
+            warnings.push_back({.path = *arena.scene, .what = std::move(what), .error = std::move(error)});
         };
         const NavAnswer now = gathering.Gather(a);
         if (arena.nav) {

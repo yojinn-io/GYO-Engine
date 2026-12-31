@@ -32,6 +32,7 @@
 #include "world/DespawnHeld.hpp"
 #include "world/Hurting.hpp"
 #include "world/ItemStates.hpp"
+#include "world/NavCheck.hpp"
 #include "world/RouteCheck.hpp"
 #include "world/Wielding.hpp"
 
@@ -2860,7 +2861,11 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
 
 ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced) {
     ContentRead read = ReadContent(ContentReading(root, replaced), kinds, true);
-    if (read.content) read.warnings = RouteWarnings(ContentReading(root, replaced), *read.content);
+    if (read.content) {
+        ContentReading reading(root, replaced);
+        read.warnings = NavWarnings(reading, *read.content);
+        for (ContentProblem& route : RouteWarnings(std::move(reading), *read.content)) read.warnings.push_back(std::move(route));
+    }
     return read;
 }
 
