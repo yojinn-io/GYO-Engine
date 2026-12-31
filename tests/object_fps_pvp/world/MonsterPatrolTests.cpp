@@ -454,9 +454,23 @@ TEST_CASE("world: patrol: without a route, one that finds nowhere to go next goe
     // From here on every way is too long.
     match.World().ResourceMut<PW::GameRules>()->brains[match.Mind(match.monster).brain].wander->way = 0.1F;
     const auto stops = match.Stops(2, 40.0);
-    REQUIRE(stops.size() == 2U);
+    REQUIRE_MESSAGE(stops.size() == 2U, "[mp2-gives-up] " << stops.size());
     CHECK_MESSAGE(OverGround(stops[0].feet, home) > 1.0F, "[mp2-gives-up] where it was going");
     CHECK_MESSAGE(OverGround(stops[1].feet, home) <= sim::kArriveMetres + 0.01F, "[mp2-gives-up] and home");
+}
+
+TEST_CASE("world: patrol: without a route, where it goes next is about its home, wherever it stands") {
+    const Math::Vec3 home{8.0F, 0.0F, 8.0F};
+    PatrolMatch match(Point(701, "stalker", home, 0.0F));
+    REQUIRE(match.Until([&] { return match.Does() == "stroll" && OverGround(match.Patrol().post, home) > 1.0F; }, 20.0));
+    const Math::Vec3 going = match.Patrol().post;
+    // From here on it may go so little a way from home that nothing about where it is going is near enough.
+    sim::Wander& wander = *match.World().ResourceMut<PW::GameRules>()->brains[match.Mind(match.monster).brain].wander;
+    wander.radius = 0.45F;
+    wander.least = 0.1F;
+    REQUIRE_MESSAGE(match.Until([&] { return !Same(match.Patrol().post, going); }, 40.0), "[mp2-about-home]");
+    CHECK_MESSAGE(OverGround(match.Patrol().post, home) <= 0.45F, "[mp2-about-home]");
+    CHECK_FALSE_MESSAGE(Same(match.Patrol().post, home), "[mp2-about-home] it found a place, and did not give up");
 }
 
 TEST_CASE("world: patrol: one whose point is over the floor it drops to goes about as any other") {
