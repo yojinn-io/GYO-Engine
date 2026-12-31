@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：gyo.ui 文字超出元素寬時的處理（`v8-arch-gyo2-ui-text-overrun`）
 
 更新：2026-12-07（修訂 2：審查後的差異，第 9 節第 3、6 項）。Owner：架構（GYO2 主會話開的任務卡）。**狀態：使用者 2026-12-06 動工前核准（主會話轉達，原話「核准」；範圍只做 `clip`＋`ellipsis`、效能 overlay 這一批改用省略號），實作中**。

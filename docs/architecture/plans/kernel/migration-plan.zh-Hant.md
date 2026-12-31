@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 遷移批規劃（統合稿）：`v8-arch-migration-plan`
 
 狀態：**已核准（使用者 2026-11-13；HANDOFF `v8-arch-migration-plan-approved`）**；未決 13 項已定（HANDOFF `v8-arch-migration-plan-undecided`，§7）。

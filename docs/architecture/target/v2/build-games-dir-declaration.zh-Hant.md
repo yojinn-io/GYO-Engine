@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 建置層認 `games/`：事前宣告
 
 - 批次代號：`v8-arch-gyo2-build-games-dir`（批次表〈後續小事〉「建置層仍寫死 master 的 `apps/`」那一列）

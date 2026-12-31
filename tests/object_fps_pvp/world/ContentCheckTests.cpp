@@ -654,10 +654,10 @@ TEST_CASE("world: check: of the raw material, and what a weapon's clips sound by
                       "weapons/patchwood_ak/world/textures/Sheet.png", "characters/player/models/Player_V20.fbx", "audio/new.wav"};
     std::vector<PW::ReplacedFile> given;
     for (const std::string& path : paths) given.push_back({path, "{"});
-    for (const bool stops : {false, true}) {
-        if (stops) given.push_back(content.With("weapons/patchwood_ak/weapon.json", "\"version\": 3", "\"version\": 1"));
+    for (const std::string stops : {"", "weapons/patchwood_ak/weapon.json", "weapons/weapons.json"}) { // the last is not read, so nothing says what it lists
+        if (!stops.empty()) { given.resize(paths.size()); given.push_back(content.With(stops, "\"version\": ", "\"version\": 9")); }
         const PW::ContentRead read = content.Read(given);
-        CHECK(read.problems.size() == (stops ? 1 : 0));
+        CHECK(read.problems.size() == (stops.empty() ? 0 : 1));
         Same(read.unlisted, paths, "all of them");
         CHECK_MESSAGE((read.unknown.empty() && read.unread.empty()), "[pvp-check-assets] one is said to be read here, or to be of no kind");
     }

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 武器模型分檔的套用：事前宣告（`v8-arch-gyo2-weapon-model-apply`）
 
 任務卡「武器模型分檔的套用」，2026-11-28。這一階段只做事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。
