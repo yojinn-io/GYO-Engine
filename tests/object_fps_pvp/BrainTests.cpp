@@ -29,7 +29,7 @@ std::string FileText(const std::string& path) {
 }
 
 std::string BrainText(const std::string& states, const std::string& more = R"("think_seconds": 0.1, "sight": {"metres": 8, "degrees": 120}, "hearing": 1)") {
-    return R"({"version": 1, "id": "b", )" + more + R"(, "states": [)" + states + "]}";
+    return R"({"version": 2, "id": "b", )" + more + R"(, "states": [)" + states + "]}";
 }
 Brain Read(const std::string& states) {
     std::string error;
@@ -87,6 +87,8 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, a search of two steps, a
     CHECK_MESSAGE(slam.when.back() == (BrainCondition{BrainConditionKind::AttackReady, 0.0, "slam"}), "[ms-brain-read]");
     CHECK_MESSAGE((face.score == BrainScore{2.0F, {}} && face.when.size() == 1U), "[mm-read]");
     CHECK_MESSAGE((chase.action == BrainAction{GoTo{BrainPlace::LastKnown}} && chase.when.empty()), "[mm-read]");
+    CHECK_MESSAGE((calm.mood == "calm" && search.mood == "search" && hunt.mood == "hunt"), "[mv-shipped-moods]");
+    CHECK_MESSAGE((walk.mood == "search" && look.mood == "search" && slam.mood == "hunt" && chase.mood == "hunt"), "[mv-shipped-moods] what is in them");
     CHECK_MESSAGE(Moves(*brain), "[mm-moves]");
     CHECK_MESSAGE(!Moves(Read(Standing("a"))), "[mm-moves] one that only stands");
     const Brain rooted = Read(R"({"name": "a", "do": {"action": "attack", "attack": "bite"}, "to": [)" + To("b", Is("attack_ready", R"("attack": "spit")")) +
@@ -106,10 +108,11 @@ TEST_CASE("PvP brains: each thing a brain may not say is refused, naming the sta
     const auto states = [&](const std::string& text, const std::string& why) { refused(BrainText(text), why); };
     // The brain's own members.
     const std::string sight = R"("sight": {"metres": 8, "degrees": 120})", think = R"("think_seconds": 0.1)", hearing = R"("hearing": 1)";
-    refused(R"({"version": 2})", "unsupported version");
-    refused(R"({"version": 1, "id": "b", "mood": 1})", "the brain takes no 'mood'");
-    refused(R"({"version": 1, "id": "", )" + think + ", " + sight + ", " + hearing + R"(, "states": [)" + Standing("a") + "]}", "id is not of 1 to 64 bytes");
-    refused(R"({"version": 1, "id": ")" + std::string(65, 'b') + R"("})", "id is not of 1 to 64 bytes");
+    refused(R"({"version": 1})", "unsupported version");
+    refused(R"({"version": 3})", "unsupported version");
+    refused(R"({"version": 2, "id": "b", "mood": "calm"})", "the brain takes no 'mood'");
+    refused(R"({"version": 2, "id": "", )" + think + ", " + sight + ", " + hearing + R"(, "states": [)" + Standing("a") + "]}", "id is not of 1 to 64 bytes");
+    refused(R"({"version": 2, "id": ")" + std::string(65, 'b') + R"("})", "id is not of 1 to 64 bytes");
     refused(BrainText(Standing("a"), sight + ", " + hearing), "missing member think_seconds");
     refused(BrainText(Standing("a"), R"("think_seconds": 0, )" + sight + ", " + hearing), "think_seconds is not a finite positive number");
     refused(BrainText(Standing("a"), think + ", " + hearing), "missing member sight");
@@ -122,7 +125,9 @@ TEST_CASE("PvP brains: each thing a brain may not say is refused, naming the sta
     // A state.
     states(R"({"do": {"action": "stand"}})", "missing member name");
     states(R"({"name": "", "do": {"action": "stand"}})", "a state's name is empty");
-    states(R"({"name": "a", "do": {"action": "stand"}, "mood": 1})", "state 'a': a state takes no 'mood'");
+    states(R"({"name": "a", "do": {"action": "stand"}, "mood": 1})", "state 'a': mood");
+    states(R"({"name": "a", "do": {"action": "stand"}, "mood": ""})", "state 'a': its mood is empty");
+    states(R"({"name": "a", "do": {"action": "stand"}, "tone": "calm"})", "state 'a': a state takes no 'tone'");
     states(R"({"name": "a"})", "state 'a': it has not one of do, steps and choices");
     states(R"({"name": "a", "do": {"action": "stand"}, "steps": [)" + Standing("b") + "]}", "state 'a': it has not one of do, steps and choices");
     states(R"({"name": "a", "steps": []})", "state 'a': steps is empty");
@@ -193,6 +198,31 @@ TEST_CASE("PvP brains: each thing a brain may not say is refused, naming the sta
     };
     CHECK_MESSAGE(Read(chain(64)).states.size() == 64U, "[mm-most]");
     states(chain(65), "there are more than 64 states");
+}
+
+TEST_CASE("PvP brains: a state's mood is its own, or that of the state it is in; a decision says that of what it does") {
+    Mind mind(R"({"name": "search", "mood": "wary", "to": [)" + To("hunt", Is("sees_target")) + R"(], "steps": [)" + Standing("walk", To("look", Is("heard"))) +
+              R"(, {"name": "look", "mood": "lost", "do": {"action": "stand"}}]}, {"name": "hunt", "mood": "hunt", "to": [)" + To("still", Is("no_target")) +
+              R"(], "choices": [{"name": "strike", "mood": "rage", "score": 2, "when": [)" + Is("target_within", R"("metres": 1)") +
+              R"(], "do": {"action": "stand"}}, {"name": "chase", "score": 1, "do": {"action": "stand"}}]}, )" + Standing("still"));
+    CHECK_MESSAGE(FirstMood(mind.brain) == "wary", "[mv-first-mood] its first step's");
+    CHECK_MESSAGE(FirstMood(Read(R"({"name": "a", "mood": "x", "steps": [{"name": "b", "mood": "y", "do": {"action": "stand"}}]})")) == "y", "[mv-first-mood]");
+    CHECK_MESSAGE(FirstMood(Read(Standing("a"))).empty(), "[mv-first-mood] none");
+    CHECK_MESSAGE(MoodsOf(mind.brain) == (std::vector<std::string>{"wary", "wary", "lost", "hunt", "rage", "hunt"}), "[mv-moods] and the last has none");
+    REQUIRE(mind.Think() == "walk");
+    CHECK_MESSAGE(mind.last.mood == "wary", "[mv-mood-outer] a step without one");
+    mind.facts.heard = true;
+    REQUIRE(mind.Think() == "look");
+    CHECK_MESSAGE(mind.last.mood == "lost", "[mv-mood-own] a step with one");
+    mind.facts.seesTarget = mind.facts.hasTarget = true;
+    REQUIRE(mind.Think() == "chase");
+    CHECK_MESSAGE(mind.last.mood == "hunt", "[mv-mood-outer] an option without one");
+    mind.facts.targetDistance = 0.5F;
+    REQUIRE(mind.Think() == "strike");
+    CHECK_MESSAGE(mind.last.mood == "rage", "[mv-mood-own] an option with one");
+    mind.facts = BrainFacts{.tick = mind.facts.tick, .stepNanos = kNanos};
+    REQUIRE(mind.Think() == "still");
+    CHECK_MESSAGE(mind.last.mood.empty(), "[mv-mood-none] that of the state before it does not stay");
 }
 
 TEST_CASE("PvP brains: it begins at its first state; an outer state's to comes before an inner one's, and one is taken at a time") {

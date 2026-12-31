@@ -2,7 +2,7 @@
 
 // How a game ends in the game screen's Frame World, and what the player's save is written then: the single player's
 // settlement, multiplayer's entry, hand-in, receipt, outcome and leave, and the way back to the screen the game came from.
-// What each System does and when: ClientWorld.hpp (LeaveOnEnd, StashRefusedEntries .. WriteDeathsOnLeave).
+// What each System does and when: ClientWorld.hpp (LeaveOnEnd, TakeOwnStash .. WriteDeathsOnLeave).
 
 #include "client/GameOrigin.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"

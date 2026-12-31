@@ -73,8 +73,9 @@
 //                    OpenSettings   pvp.settings on the pause: the settings page (GamePage::Settings,
 //                                   client/SettingsPage.hpp), the single player's game still stopped; closed, the
 //                                   pause again (LeaveSettings)
-//                    StashRefusedEntries single player: once its player is made, the entries the entry refused move
-//                                   from the save's carried list to its stash (client/Save.hpp)
+//                    TakeOwnStash   single player: once its player is made, the save's stash is the game's (client/OwnStash.hpp),
+//                                   with the entries the entry refused; the file is written as the stash's page closes
+//                                   (WriteOwnSave) and as the player is taken out, not before
 //                    Evacuate       pvp.evacuate: single player gives the round up (where the stage takes the
 //                                   carried items: one more game and its deaths into the save, its carried list as it
 //                                   was), back to the expedition's safehouse; from the safehouse, from a stage that takes

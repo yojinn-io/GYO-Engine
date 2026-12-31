@@ -28,7 +28,7 @@ namespace C = object_fps_pvp::character;
 namespace sim = object_fps_pvp::sim;
 
 constexpr std::uint32_t kSlots = 5;
-const std::string kBeast = R"({"version": 16, "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+const std::string kBeast = CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
     "health": {"maximum_hp": 25, "parts": [{"name": "body", "permille": 1000}]},
     "remains_seconds": 0.5, "corpse_slots": 5, "corpse_name": {"line": "character.beast.corpse_name", "text": "獣の死体"}, "blocks": {"body": [0.2, 0.2, 0.3]}})";
 const std::string kBeastHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.5, 0.75, 0.5]}]})";

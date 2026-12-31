@@ -4,6 +4,7 @@
 #include "client/FrameEntities.hpp"
 #include "client/GameOrigin.hpp"
 #include "client/GameReadiness.hpp"
+#include "client/OwnStash.hpp"
 #include "client/Pages.hpp"
 #include "client/RoomChoices.hpp"
 #include "client/RoundPage.hpp"
@@ -42,34 +43,27 @@ using present::UiLine;
 namespace {
 
 // The single player's entry (save-loadout declaration 6.2): the list it entered with (ScreenChange::carried, the save's
-// carried list as the room read it), whether the Solo World's player made from it has been seen, whether the entries
-// it refused are in the save's stash, and why their write failed (empty: it did not).
+// carried list as the room read it), and whether the Solo World's player made from it has been seen.
 struct SoloEntry final {
     static constexpr bool kInSummary = false;
     std::vector<PW::CarriedItem> entered{};
     bool seen = false;
-    bool stashed = false;
-    std::string problem{};
 };
 
-// Single player: once the Solo World's player is made from the list it entered with, the entries the entry refused move
-// from the save's carried list to its stash, in one write (none refused: no write). A write that fails is logged and
-// not tried again here: the settlement does it in its own write when the player is taken out (EndSoloGame), and a game
-// left otherwise says it on the next screen (SoloEntry::problem; they are still carried, and refused again next time).
-K::SystemResult StashRefusedEntries(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<InterfaceLines> lines, K::ResMut<SoloEntry> entry) {
-    if (origin->screen != Screen::SoloGame || entry.Read().seen || sim->ownPlayer == 0) return {};
+// Single player, on a stage that takes the carried items: once the Solo World's player is made from the list it entered
+// with, the stash is the game's (OwnStash), and with it the entries the entry refused. The file is not written: a game
+// given up has them still carried, and refused again next time.
+K::SystemResult TakeOwnStash(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<SoloEntry> entry, K::ResMut<OwnStash> own) {
+    if (origin->screen != Screen::SoloGame || !origin->takesCarried || entry.Read().seen || sim->ownPlayer == 0) return {};
     entry->seen = true;
-    if (sim->refused.empty()) {
-        entry->stashed = true;
+    auto save = ReadSave(origin->savePath);
+    if (!save) {
+        LogSaveFailure("the stash", save.error());
         return {};
     }
-    const std::vector<PW::CarriedItem>& entered = entry.Read().entered;
-    const auto stashed = RewriteSave(origin->savePath, [&](PlayerSave& save) { StashRefused(save, entered, sim->refused); });
-    entry->stashed = stashed.has_value();
-    if (!stashed) {
-        LogSaveFailure("the refused entries to the stash", stashed.error());
-        entry->problem = Tell(lines->lines, UiLine::RoundRefusedNotStashed, {{"why", SaveText(lines->lines, stashed.error())}});
-    }
+    StashRefused(*save, entry.Read().entered, sim->refused);
+    own->save = std::move(*save);
+    own->read = true;
     return {};
 }
 
@@ -175,11 +169,11 @@ std::vector<RoundItem> Without(std::vector<RoundItem> items, const std::vector<R
 
 // The single player's game ends (title: how). On a stage that takes the carried items, it is
 // settled into the save in one write (save-loadout declaration 6.2, 6.7): the game and the deaths the Solo World counted, on
-// a stage whose games are in the record; taken out, the carried list is what the player has now, and the refused entries are stashed when that was not
-// written yet; failed, the carried list stays as the player entered with it (pvp-extraction-loop declaration 2.3). On a
+// a stage whose games are in the record; taken out, the carried list is what the player has now and the stash what the game
+// made of it (OwnStash); failed, the carried list stays as the player entered with it (pvp-extraction-loop declaration 2.3). On a
 // stage that takes nothing, nothing is written. What the player is told: what was written (or why not), and of a failed
 // round only what is gone: what the save still carries is not.
-RoundSummary EndSoloGame(const present::UiLines& lines, const GameOrigin& origin, const SoloEntry& entry, const ClientView& sim,
+RoundSummary EndSoloGame(const present::UiLines& lines, const GameOrigin& origin, const OwnStash& own, const ClientView& sim,
                          const PW::RoundResult result, const UiLine title) {
     RoundSummary round{.title = Tell(lines, title), .deaths = sim.deaths, .record = Tell(lines, UiLine::RoundNotRecorded)};
     if (sim.report) {
@@ -196,7 +190,7 @@ RoundSummary EndSoloGame(const present::UiLines& lines, const GameOrigin& origin
             FailSoloGame(save, game);
             return;
         }
-        if (!entry.stashed) StashRefused(save, entry.entered, sim.refused);
+        PutOwnInto(own, save);
         SettleSoloGame(save, sim.carried, game);
     });
     round.record = settled ? Tell(lines, UiLine::RoundRecorded) : Tell(lines, UiLine::RoundRecordFailed, {{"why", SaveText(lines, settled.error())}});
@@ -275,7 +269,7 @@ ScreenChange GoOnAlone(const present::UiLines& lines, const GameOrigin& origin, 
 // leave, confirmed on the Leaving page (LeaveByMenu); while its team is waited for, the wait's leave, confirmed too
 // (GamePage::WaitingLeave: there is no way back to the team); before, back to the lobby at once (the Sim World of the lobby
 // has no target: the connection closes; WriteDeathsOnLeave writes the game's deaths).
-K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<SoloEntry> entry,
+K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<OwnStash> own,
                          K::Res<EntryCarried> carried, K::Res<HandInState> handIn, K::Res<LeaveState> leave, K::Res<InterfaceLines> lines,
                          K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request, K::ResMut<GamePageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
@@ -283,7 +277,7 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
         // pvp.abort (the loading screen's 中止): no game was played. Single player: back to the entrance, nothing settled;
         // multiplayer: as an evacuation.
         if (action->action == "pvp.abort" && origin->screen == Screen::SoloGame) {
-            request->next = BackToEntrance(*origin, WithNote(lines->lines, Tell(lines->lines, UiLine::RoundAborted), entry->problem));
+            request->next = BackToEntrance(*origin, Tell(lines->lines, UiLine::RoundAborted));
             continue;
         }
         if (action->action != "pvp.evacuate" && action->action != "pvp.abort") continue;
@@ -303,8 +297,8 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
         }
         // Left, not taken out: the save's carried list stays as the player entered with it.
         const bool back = LeavesForEntrance(*origin);
-        RoundSummary round = EndSoloGame(lines->lines, *origin, *entry, *sim, PW::RoundResult::Failed, back ? UiLine::RoundBack : UiLine::RoundGaveUp);
-        std::string status = WithNote(lines->lines, RoundStatus(lines->lines, round), entry->problem);
+        RoundSummary round = EndSoloGame(lines->lines, *origin, *own, *sim, PW::RoundResult::Failed, back ? UiLine::RoundBack : UiLine::RoundGaveUp);
+        std::string status = RoundStatus(lines->lines, round);
         if (back) {
             request->next = BackToEntrance(*origin, std::move(status));
             continue;
@@ -325,23 +319,26 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
 // The single player has set off (at a deploy gate; safehouse-phase1 declaration S1-J6, cutscene product-deploy-shot J6,
 // revision 3) and is ready to go on (run on DepartureReady: the room's document loaded and its cutscene over -- played,
 // skipped or none): the game ends (EndSoloGame) and the player is on the expedition's next leg (pvp-extraction-loop
-// declaration 2.3), or back at the entrance after the last.
-K::SystemResult EndSoloLeg(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<SoloEntry> entry, K::Res<InterfaceLines> lines,
+// declaration 2.3), or back at the entrance after the last. Not while something asked for the stash is not answered: it
+// would be in neither the stash nor what is carried.
+K::SystemResult EndSoloLeg(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<OwnStash> own, K::Res<InterfaceLines> lines,
                            K::ResMut<ScreenRequest> request) {
-    if (origin->screen != Screen::SoloGame || request.Read().next) return {};
-    std::string status = RoundStatus(lines->lines, EndSoloGame(lines->lines, *origin, *entry, *sim, PW::RoundResult::Extracted, UiLine::RoundDeparted));
+    if (origin->screen != Screen::SoloGame || request.Read().next || own->requests->Waiting()) return {};
+    std::string status = RoundStatus(lines->lines, EndSoloGame(lines->lines, *origin, *own, *sim, PW::RoundResult::Extracted, UiLine::RoundDeparted));
     request->next = GoOnAlone(lines->lines, *origin, NextLegOf(*origin), std::move(status), std::nullopt);
     return {};
 }
 
 // The single player's round is over (the Solo World's RoundOver: extracted, or failed by a death or the time limit):
 // settled into the save at once, then the next leg by the expedition (extracted: NextLegOf; failed: FailureLeg), with the
-// round's box; the entrance without one.
-K::SystemResult EndSoloRound(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<SoloEntry> entry, K::Res<InterfaceLines> lines,
+// round's box; the entrance without one. Extracted, not while something asked for the stash is not answered, as EndSoloLeg;
+// failed, neither the stash nor what is carried is written.
+K::SystemResult EndSoloRound(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<OwnStash> own, K::Res<InterfaceLines> lines,
                              K::ResMut<ScreenRequest> request) {
     if (origin->screen != Screen::SoloGame || request.Read().next || !sim->roundOver) return {};
     const bool extracted = *sim->roundOver == PW::RoundResult::Extracted;
-    RoundSummary round = EndSoloGame(lines->lines, *origin, *entry, *sim, *sim->roundOver, extracted ? UiLine::RoundExtracted : UiLine::RoundFailed);
+    if (extracted && own->requests->Waiting()) return {};
+    RoundSummary round = EndSoloGame(lines->lines, *origin, *own, *sim, *sim->roundOver, extracted ? UiLine::RoundExtracted : UiLine::RoundFailed);
     std::string status = RoundStatus(lines->lines, round);
     request->next = GoOnAlone(lines->lines, *origin, extracted ? NextLegOf(*origin) : FailureLeg(*origin), std::move(status), std::move(round));
     return {};
@@ -743,7 +740,7 @@ ScreenChange GameAgainOn(const GameOrigin& from, const std::string& arena, const
 // there once the player goes back. Not so the Match's next leg, which is followed all the same: the others there wait for
 // this player. A leave that began ends the game itself (LeaveByMenu), and follows nothing.
 K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::Res<GameOrigin> origin, K::Res<EntryCarried> entry,
-                           K::Res<SoloEntry> solo, K::Res<MultiDeaths> deaths, K::Res<WT::RealTime> real, K::Res<GamePageState> page,
+                           K::Res<MultiDeaths> deaths, K::Res<WT::RealTime> real, K::Res<GamePageState> page,
                            K::Res<LeaveState> leave, K::Res<InterfaceLines> lines, K::ResMut<HandInState> handIn, K::ResMut<FrameNotes> notes,
                            K::ResMut<ScreenRequest> request) {
     // While the change is held (FollowTimeUp) nothing is decided here: a settlement on its way still finds this World, and is
@@ -804,7 +801,7 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
         return {};
     }
     if (from.screen == Screen::SoloGame) {
-        request->next = BackToEntrance(from, WithNote(lines->lines, std::move(reason), solo->problem));
+        request->next = BackToEntrance(from, std::move(reason));
         return {};
     }
     // The room is not left: the player is still its member, and may come back to the Match (the room gives a new
@@ -814,8 +811,8 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
 }
 
 // The Systems others order against.
-struct StashRefusedEntriesSystem final {
-    static constexpr std::string_view kName = "object_fps_pvp.StashRefusedEntries";
+struct TakeOwnStashSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.TakeOwnStash";
 };
 struct EndSoloRoundSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.EndSoloRound";
@@ -858,8 +855,8 @@ void RegisterGameEndTypes(O::WorldSetup& setup) { setup.Registrar().Resource<Sol
 void BuildGameEnd(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
     r.AddSystem<&LeaveOnEnd>(InUpdate("object_fps_pvp.LeaveOnEnd"));
-    r.AddSystem<&StashRefusedEntries>(InUpdate(std::string(StashRefusedEntriesSystem::kName)));
-    r.AddSystem<&Evacuate>(InUpdate(std::string(EvacuateSystem::kName), {StashRefusedEntriesSystem{}}));
+    r.AddSystem<&TakeOwnStash>(InUpdate(std::string(TakeOwnStashSystem::kName)));
+    r.AddSystem<&Evacuate>(InUpdate(std::string(EvacuateSystem::kName), {TakeOwnStashSystem{}, WriteOwnSaveSystem{}}));
     r.AddSystem<&EndSoloRound>(InUpdate(std::string(EndSoloRoundSystem::kName), {EvacuateSystem{}}));
     // After EndSoloRound: a round that is over goes before a departure, as at the Match (EndLeg).
     r.AddSystem<&EndSoloLeg>(InUpdate("object_fps_pvp.EndSoloLeg", {EvacuateSystem{}, TrackDepartureSystem{}, EndSoloRoundSystem{}}, {DepartureReady()}));

@@ -33,8 +33,10 @@
 // opened is the stash, the other lists the save's carried tree. A drag released asks what StashDropOf says, each move
 // done to the save file at once (client/Stash.hpp: one read and, when it moved, one write), the page then showing the
 // save the move left and what the move says. No count box (a save's move is of a whole item); Tab or Esc goes back
-// to the game. Like a merchant's pages it goes through no Match and the world goes on; a stage that takes the carried items
-// (written back when the game ends) moves nothing.
+// to the game. Like a merchant's pages it goes through no Match and the world goes on. So where the player wears the save's
+// items; where the stage takes them, the items are the World's: the page is the inventory's own, with the stash
+// (client/OwnStash.hpp) opened, and what goes between the two is asked of the authority. A stage that does neither moves
+// nothing.
 
 #include "client/ClientExchange.hpp"
 #include "object_fps_pvp/client/InventoryView.hpp"
