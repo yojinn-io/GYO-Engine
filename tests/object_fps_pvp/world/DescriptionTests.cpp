@@ -696,7 +696,8 @@ TEST_CASE("world: description: every shipped model, clip and sound is of one kin
             const std::string holds = Text(kind, "holds");
             const bool isClips = asset.Find("settings").has_value(); // read without its meshes
             if (isAt(kind, asset) && type == (holds == "sound" ? "sound" : "model") && isClips == (holds == "clips")) ++of;
-            for (const char* const with : {"pictures", "markers", "sounds"}) {
+            if (kind.Find("pictures") && isIn(Object(The(kind, "pictures")), asset)) CHECK_MESSAGE(type == "image", "[pvp-description-assets] a picture: " << Text(asset, "id"));
+            for (const char* const with : {"markers", "sounds"}) {
                 if (!kind.Find(with)) continue;
                 const Json::ObjectView place = Object(The(kind, with));
                 CHECK_MESSAGE(isIn(place, asset) == isAt(place, asset), "[pvp-description-assets] " << with << ": " << Text(asset, "id"));
