@@ -134,7 +134,7 @@ endif()
 # In three entries, cut as the Client's below: as one it took 290 s of its 300 on the Windows runner (802 cases, #739,
 # 2026-12-30). By the cases' time on a macOS machine (813 cases, 74, 78 and 73 s) each is about a third, so under 105 s
 # there. Each starts with a file's first case. A case marked skip is not counted by --first and --last.
-gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:155" "156:525" "526:")
+gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:160" "161:530" "531:")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
 gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)
@@ -152,6 +152,13 @@ add_test(NAME object_fps_pvp.check
         "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/check"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/inspect/CheckProgramTests.cmake")
 set_tests_properties(object_fps_pvp.check PROPERTIES LABELS "cpu" TIMEOUT 60)
+# How it writes what a map is baked with, and how it ends (pvp-nav-recalculate declaration 3).
+add_test(NAME object_fps_pvp.nav_settings
+    COMMAND "${CMAKE_COMMAND}" "-DINSPECT=$<TARGET_FILE:${object_fps_pvp_inspect}>"
+        "-DCONTENT=${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/nav_settings"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/inspect/NavSettingsTests.cmake")
+set_tests_properties(object_fps_pvp.nav_settings PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The search's measurement (inventory-i4-search declaration 6): run by hand, not a ctest.
 add_executable(gyo_object_fps_pvp_search_budget SearchBudget.cpp)

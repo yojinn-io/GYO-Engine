@@ -35,15 +35,16 @@ inline std::string Field(const std::string& path, const std::string_view key) {
     return path.empty() ? std::string(key) : path + "." + std::string(key);
 }
 
-// The object at path with exactly these keys; repeated keys are refused by Json::Parse already.
+// The object at path with exactly these keys, and maybe some of others; repeated keys are refused by Json::Parse already.
 inline Check ExactObject(const Json::Value& value, const std::initializer_list<std::string_view> keys,
-                         const std::string& path, const std::string_view what, std::optional<Json::ObjectView>& out) {
+                         const std::string& path, const std::string_view what, std::optional<Json::ObjectView>& out,
+                         const std::initializer_list<std::string_view> others = {}) {
     const auto object = value.AsObject();
     if (!object) return Broken(std::string(what) + " is an object", path);
     for (const std::string_view key : keys)
         if (!object->Find(key)) return Broken("missing field '" + std::string(key) + "'", path);
     for (const Json::Member member : *object)
-        if (std::find(keys.begin(), keys.end(), member.key) == keys.end())
+        if (std::find(keys.begin(), keys.end(), member.key) == keys.end() && std::find(others.begin(), others.end(), member.key) == others.end())
             return Broken("unknown field '" + std::string(member.key) + "'", path);
     out = *object;
     return std::nullopt;

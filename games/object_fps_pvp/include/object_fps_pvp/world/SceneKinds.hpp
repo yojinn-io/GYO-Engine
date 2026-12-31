@@ -21,6 +21,7 @@
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/LootTables.hpp"
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
+#include "object_fps_pvp/world/SceneSolid.hpp"
 
 #include "engine/json/Document.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -55,6 +56,9 @@ struct SceneData final {
     std::optional<bool> startsOn{};
     // What the kind's link reads again (empty: it has none, or needs nothing of this object). Only the kind knows its type.
     std::any read{};
+    // What it stops bodies with (none: they pass). Of what the digest has, but for a monster that never moves: its box is in
+    // its character's file.
+    std::optional<SceneSolid> solid{};
 };
 
 // A listed file that did not read (a loot table, a monster's spawn): what names it is not wrong for that. id: none when
