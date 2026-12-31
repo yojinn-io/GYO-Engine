@@ -33,6 +33,7 @@ namespace object_fps_pvp::character {
 namespace Math = GYO::Engine::Math;
 
 struct CharacterRig;
+struct MonsterModel;
 struct MonsterRig;
 
 // A hit shape of a kind of character (hitbox.json): the part it is of, and where it hangs. radius and half are in world
@@ -180,6 +181,8 @@ struct CharacterTable final {
     std::vector<CharacterDefinition> kinds;
     // Which of them the players play.
     std::uint8_t player = 0;
+    // Every monster model that was read, whether or not one of the kinds is on it.
+    std::vector<std::shared_ptr<const MonsterModel>> models;
 
     // The kind of a number. One the table does not have -- a Client meets it before it leaves a Match of other content --
     // is a kind of no parts and no shapes.

@@ -413,6 +413,9 @@ std::optional<CharacterTable> LoadCharacters(const std::string& root, const std:
         const sim::CharacterList list = Taken(sim::ParseCharacterList(ReadText(fs, root + "/characters/characters.json"), error), error);
         CharacterTable table;
         table.player = list.player;
+        for (const auto& [id, model] : loaded) {
+            if (model) table.models.push_back(model);
+        }
         for (std::size_t i = 0; i < list.names.size(); ++i) {
             refusal.path = "characters/" + list.names[i];
             table.kinds.push_back(LoadCharacter(fs, root, list.names[i], i == list.player, weapons, loaded, refusal));

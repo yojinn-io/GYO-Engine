@@ -193,6 +193,7 @@ struct SmallMonster final {
         all.push_back(run);
         monster.clips = SmallFbx(SmallBones(), all, false);
         const std::string walk = R"("walk": {"model": "test.walker.clips", "clip": "walk"},)";
+        REQUIRE(monster.model.find(walk) != std::string::npos);
         monster.model.insert(monster.model.find(walk) + walk.size(), std::string(" ") + kRun);
         return monster;
     }

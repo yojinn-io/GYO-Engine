@@ -381,6 +381,19 @@ TEST_CASE("world: monster models: a run is as fast as its feet tread, is mixed w
     const auto crossed = told(SmallMonster::Running(SmallRun(true)));
     REQUIRE_MESSAGE(crossed.size() == 1U, "[mm-run-step] " << crossed.size());
     CHECK_MESSAGE(crossed[0].what.member == "run", "[mm-run-step]");
+    // Foremost a tenth of a round before the walk is, over the end of the round; and a fifth.
+    for (const auto& [round, many] : {std::pair{0.9, 0U}, {0.8, 1U}}) {
+        SmallClip run = SmallRun();
+        run.tracks[0].keys[3] = {round / 2.0, run.tracks[0].keys[3].value + Math::Vec3{0, 0, 0.02F}};
+        const SmallMonster early = SmallMonster::Running(run);
+        CHECK_MESSAGE(C::RunOffWalk(*Walker(Loaded(early)).monster->model) == doctest::Approx(1.0 - round).epsilon(0.05), "[mm-run-step] " << round);
+        CHECK_MESSAGE(told(early).size() == many, "[mm-run-step] " << round);
+    }
+    // Of a model no character is on yet too.
+    SmallMonster unused = SmallMonster::Running(SmallRun(true));
+    unused.character = SmallMonster::Character("");
+    unused.hits = SmallMonster::Hits("");
+    CHECK_MESSAGE(told(unused).size() == 1U, "[mm-run-step] nobody's");
 }
 
 TEST_CASE("world: monster models: a spawn may bring out one on a model") {
@@ -725,6 +738,15 @@ TEST_CASE("world: monster models: another model, clip, move or shape is another 
     }
     CHECK_MESSAGE(digest(swap(&SmallMonster::model, R"("clip": "swipe")", R"("clip": "idle")")) != digest(swap(&SmallMonster::model, R"("clip": "swipe")", R"("clip": "fall")")),
                   "[mm-digest-move] an attack's");
+    // The run in it for itself: an attack has its clip too.
+    const auto runs = [&](const std::string& member) {
+        return digest([&](SmallMonster& m) {
+            m = SmallMonster::Running();
+            swap(&SmallMonster::model, R"("clip": "swipe")", R"("clip": "run")")(m);
+            swap(&SmallMonster::model, SmallMonster::kRun, member)(m);
+        });
+    };
+    CHECK_MESSAGE(runs("") != runs(SmallMonster::kRun), "[mm-digest-move] a run");
     CHECK_MESSAGE(digest([](SmallMonster& m) {
                       m = SmallMonster::Running();
                       m.model.replace(m.model.find(SmallMonster::kRun), std::string_view(SmallMonster::kRun).size(), "");
