@@ -770,52 +770,33 @@ TEST_CASE("PvP search rules: the shipped rules reveal an item each half second i
     }
 }
 
-// ---- Where the third person's weapon hangs (weapon-switch declaration 3.2 H1)
+// ---- How the third person holds a weapon
 
-TEST_CASE("PvP grips: the character names its sockets; each weapon's world file its grip on one; what they may not say is refused") {
+TEST_CASE("PvP grips: a weapon's world file names its model, and writes an adjustment only when there is one") {
+    namespace sim = object_fps_pvp::sim;
     std::string error;
-    const auto presentation = object_fps_pvp::sim::ParsePresentation(ReadShipped("characters/player/presentation.json"), error);
-    REQUIRE_MESSAGE(presentation.has_value(), error);
-    CHECK_MESSAGE(presentation->sockets == (std::vector<std::pair<std::string, std::string>>{{"hand_r", "hand_r"}}), "[ws-sockets-read]");
+    const auto at = [](const sim::WeaponGrip& grip) { return std::vector<float>{grip.translation.x, grip.translation.y, grip.translation.z, grip.rotation[3]}; };
+    // The shipped ones are read, adjusted or not.
     for (const char* path : {"weapons/nailer_v2/world/character.json", "weapons/patchwood_ak/world/character.json"}) {
-        CAPTURE(path);
-        const auto held = object_fps_pvp::sim::ParseHeldWeapon(ReadShipped(path), error);
-        REQUIRE_MESSAGE(held.has_value(), error);
-        CHECK_MESSAGE(held->grip.socket == "hand_r", "[ws-grip-read]");
-        CHECK(held->grip.scale > 0.0F);
+        CHECK_MESSAGE(sim::ParseHeldWeapon(ReadShipped(path), error).has_value(), path << ": " << error);
     }
-    const auto nailer = object_fps_pvp::sim::ParseHeldWeapon(ReadShipped("weapons/nailer_v2/world/character.json"), error);
-    REQUIRE(nailer.has_value());
-    CHECK(nailer->model == "object_fps_pvp.model.weapon.nailer_v2.world");
-    // The socket list: twice one name, a node that is not a name.
-    const std::string shipped = ReadShipped("characters/player/presentation.json");
-    const auto withSockets = [&](const std::string& sockets) {
-        const std::size_t at = shipped.find("\"sockets\"");
-        REQUIRE(at != std::string::npos);
-        const std::size_t end = shipped.find('}', at);
-        return shipped.substr(0, at) + "\"sockets\": " + sockets + shipped.substr(end + 1);
-    };
-    CHECK_FALSE_MESSAGE(object_fps_pvp::sim::ParsePresentation(withSockets(R"({"hand_r": "hand_r", "hand_r": "hand_l"})"), error).has_value(),
-                        "[ws-sockets-refused] twice");
-    CHECK_FALSE_MESSAGE(object_fps_pvp::sim::ParsePresentation(withSockets(R"({"hand_r": 3})"), error).has_value(), "[ws-sockets-refused] a number");
-    CHECK_MESSAGE(error.find("hand_r") != std::string::npos, error);
-    const auto two = object_fps_pvp::sim::ParsePresentation(withSockets(R"({"hand_r": "hand_r", "back": "spine_03"})"), error);
-    REQUIRE_MESSAGE(two.has_value(), error);
-    CHECK_MESSAGE(two->sockets.size() == 2U, "[ws-sockets-read] in the file's order");
-    CHECK(two->sockets[1].first == "back");
-    // The grip.
+    const auto bare = sim::ParseHeldWeapon(R"({"version": 2, "model_asset_id": "m"})", error);
+    REQUIRE_MESSAGE(bare.has_value(), error);
+    CHECK(bare->model == "m");
+    CHECK_MESSAGE((at(bare->grip) == std::vector<float>{0, 0, 0, 1}), "[rs-grip-read] nothing moved");
+    const auto moved = sim::ParseHeldWeapon(R"({"version": 2, "model_asset_id": "m", "grip": {"translation": [1, 2, 3]}})", error);
+    REQUIRE_MESSAGE(moved.has_value(), error);
+    CHECK_MESSAGE((at(moved->grip) == std::vector<float>{1, 2, 3, 1}), "[rs-grip-read] one without the other");
     const std::vector<std::pair<std::string, std::string>> refused = {
-        {R"({"version": 2, "model_asset_id": "m", "grip": {"socket": "hand_r", "translation": [0,0,0], "rotation_xyzw": [0,0,0,1], "scale": 1}})", "unsupported version"},
-        {R"({"version": 1, "model_asset_id": "m"})", "missing member grip"},
-        {R"({"version": 1, "model_asset_id": "m", "grip": {"translation": [0,0,0], "rotation_xyzw": [0,0,0,1], "scale": 1}})", "missing member socket"},
-        {R"({"version": 1, "model_asset_id": "m", "grip": {"socket": "hand_r", "translation": [0,0], "rotation_xyzw": [0,0,0,1], "scale": 1}})", "the grip translation is three numbers"},
-        {R"({"version": 1, "model_asset_id": "m", "grip": {"socket": "hand_r", "translation": [0,0,0], "rotation_xyzw": [0,0,1], "scale": 1}})", "the grip rotation is four numbers"},
-        {R"({"version": 1, "model_asset_id": "m", "grip": {"socket": "hand_r", "translation": [0,0,0], "rotation_xyzw": [0,0,0,1], "scale": 0}})", "scale is not a finite positive number"},
-        {R"({"version": 1, "grip": {"socket": "hand_r", "translation": [0,0,0], "rotation_xyzw": [0,0,0,1], "scale": 1}})", "missing member model_asset_id"},
+        {R"({"version": 1, "model_asset_id": "m"})", "unsupported version"},
+        {R"({"version": 3, "model_asset_id": "m"})", "unsupported version"},
+        {R"({"version": 2})", "missing member model_asset_id"},
+        {R"({"version": 2, "model_asset_id": "m", "grip": {"translation": [0,0]}})", "the grip translation is three numbers"},
+        {R"({"version": 2, "model_asset_id": "m", "grip": {"rotation_xyzw": [0,0,1]}})", "the grip rotation is four numbers"},
     };
     for (const auto& [text, named] : refused) {
         CAPTURE(text);
-        CHECK_FALSE_MESSAGE(object_fps_pvp::sim::ParseHeldWeapon(text, error).has_value(), "[ws-grip-refused]");
+        CHECK_FALSE_MESSAGE(sim::ParseHeldWeapon(text, error).has_value(), "[ws-grip-refused]");
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[ws-grip-refused] " << error << " names " << named);
     }
 }
