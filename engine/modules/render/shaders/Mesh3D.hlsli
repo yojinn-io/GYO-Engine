@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_pbr/src/render/mesh_functions.wesl, pbr_functions.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt. Only the visibility range's dither is.
 #ifndef GYO_RENDER_MESH3D_INCLUDED
 #define GYO_RENDER_MESH3D_INCLUDED
 // The 3D pass's shader ABI (docs/architecture/target/v2/render.zh-Hant.md, section 8; the C++ side is

@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_light/src/cascade.rs; bevy_render/src/view/mod.rs; bevy_pbr/src/render/light.rs; 6a911653f),
+// modified. MIT License: licenses/Bevy-LICENSE-MIT.txt.
 // Lights (render-pipeline declaration 19.3 points 1 to 3; Design Invariant RD-17): extracting them and choosing a
 // view's (Lights.hpp), and the camera's exposure (Drawables.hpp).
 #include "engine/render/Lights.hpp"

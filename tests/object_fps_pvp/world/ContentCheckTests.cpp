@@ -237,7 +237,7 @@ TEST_CASE("world: check: the shipped files are right, the merchants, the quests 
     const Checked content;
     Paths all;
     std::vector<PW::ReplacedFile> given;
-    for (const char* kind : {"weapons", "effects", "items", "loot", "merchants", "quests", "spawns", "monster_models"}) {
+    for (const char* kind : {"weapons", "effects", "items", "loot", "merchants", "quests", "spawns", "monster_models", "audio", "controls"}) {
         for (const auto& file : std::filesystem::recursive_directory_iterator(content.folder.root / kind)) {
             const std::string name = file.path().filename().string();
             if (name != "weapon.json" && name != "item.json" && name != "merchant.json" && name != "quest.json" && file.path().parent_path().filename() != kind) continue;
@@ -257,7 +257,7 @@ TEST_CASE("world: check: the shipped files are right, the merchants, the quests 
     const auto records = description.value().Root().AsObject().value().Find("records")->AsArray().value();
     for (const auto record : records) {
         const auto files = record.AsObject().value().Find("files")->AsObject().value();
-        indexes.emplace_back(files.Find("index")->AsString().value());
+        if (const auto index = files.Find("index")) indexes.emplace_back(index->AsString().value());
     }
     Paths readIndexes;
     std::ranges::copy_if(read.checked, std::back_inserter(readIndexes), [&](const std::string& path) { return std::ranges::find(indexes, path) != indexes.end(); });
@@ -277,6 +277,63 @@ TEST_CASE("world: check: the shipped files are right, the merchants, the quests 
     CHECK_MESSAGE(gone.problems[0].what.detail.starts_with("loot/crate_inn.json: "), "[pvp-check-data] " << gone.problems[0].what.detail);
     CHECK_FALSE_MESSAGE(gone.problems[0].what.detail.starts_with("loot/crate_inn.json: " + content.folder.root.string()), "[pvp-check-data] its path twice");
     Same(gone.checked, {kLootIndex}, "the list was checked");
+}
+
+TEST_CASE("world: check: what is wrong with the sounds or the controls is said at its field, in words; it stops no other file, and none stops it") {
+    const Checked content;
+    constexpr const char* kSounds = "audio/sfx.json";
+    constexpr const char* kControls = "controls/controls.json";
+    const auto sounds = [](const std::string& more) { return PW::ReplacedFile{kSounds, R"({"version": 7)" + more + "}"}; };
+    const auto controls = [](const std::string& holster, const std::string& shown) {
+        return PW::ReplacedFile{kControls, R"({"version": 2, "holster_hold_seconds": )" + holster + R"(, "pick_up_hold_seconds": 0.4, "pick_up_shown_after_seconds": )" +
+                                               shown + R"(, "pick_up_answer_seconds": 1, "pick_up_result_seconds": 1})"};
+    };
+    const std::string cue = R"(, "cues": {"footstep": {"clip": "a", "volume": 1, "group": "effects"}})";
+
+    // One not saved is what is read, and one with less in it is right.
+    const PW::ContentRead good = content.Read({sounds(""), controls("2", "0.1")});
+    Same(Problems(good), {}, "the sounds and the controls as they are given");
+    Same(good.checked, {kSounds, kControls}, "the sounds and the controls as they are given");
+
+    struct Wrong final {
+        PW::ReplacedFile file;
+        std::string member;
+    };
+    const std::vector<Wrong> wrong{
+        {sounds(R"(, "groups": {"effects": 1.5})"), "groups.effects"},
+        {sounds(R"(, "groups": {"music": 1, "effects": 1})"), "groups.music"},
+        {sounds(R"(, "cues": {"footstep": {"clip": "a", "volume": 9, "group": "effects"}})"), "cues.footstep.volume"},
+        {sounds(R"(, "cues": {"footstep": {"clip": "a", "volume": 1, "group": "music"}})"), "cues.footstep.group"},
+        {sounds(R"(, "cues": {"footstep": {"clip": "", "volume": 1, "group": "effects"}})"), "cues.footstep.clip"},
+        {sounds(R"(, "cues": {"footstep": {"clip": "a", "group": "effects"}})"), "cues.footstep.volume"},
+        {sounds(R"(, "footsteps": {"stride_distance": 0, "teleport_distance": 2})"), "footsteps.stride_distance"},
+        {controls("0", "0.1"), "holster_hold_seconds"},
+        {controls("0.4", "0.4"), "pick_up_shown_after_seconds"},
+    };
+    const PW::ReplacedFile kit = content.With("loot/nailer_kit.json", "[4, 12]", "[4, 13]");
+    const PW::ReplacedFile gun{"weapons/nailer_v2/weapon.json", "{}"};
+    for (const Wrong& one : wrong) {
+        const PW::ContentRead read = content.Read({one.file});
+        Same(Problems(read), {one.file.path + " " + one.member}, one.file.text);
+        Same(Unread(read), {}, one.file.text);
+        const auto& message = read.problems.front().what.message;
+        // What a range of the description tells the editor says in its own words; a rule between two fields only the game knows.
+        if (one.member == "pick_up_shown_after_seconds") {
+            REQUIRE_MESSAGE(message.has_value(), "[pvp-check-client-words]");
+            CHECK_MESSAGE((!message->ja.empty() && !message->en.empty() && message->ja != message->en), "[pvp-check-client-words]");
+        }
+        // Beside it a table that is wrong is said as well, and behind a weapon that stops the reading so is this one.
+        Same(Problems(content.Read({one.file, kit})), {"loot/nailer_kit.json pools[0].entries[0].rounds", one.file.path + " " + one.member}, "with a table");
+        const Paths both = Problems(content.Read({one.file, gun}));
+        CHECK_MESSAGE((both.size() == 2U && both.back() == one.file.path + " " + one.member), "[pvp-check-client-apart] " << Joined(both));
+    }
+    Same(Problems(content.Read({sounds(cue + R"(, "groups": {"effects": 2})"), controls("0", "0.1")})), {std::string(kSounds) + " groups.effects", std::string(kControls) + " holster_hold_seconds"},
+         "both");
+
+    std::filesystem::remove(content.folder.root / kSounds);
+    std::filesystem::remove(content.folder.root / kControls);
+    Same(Problems(content.Read({})), {std::string(kSounds) + " ", std::string(kControls) + " "}, "neither is there");
+    Same(Problems(content.Read({sounds(""), controls("0.4", "0.1")})), {}, "they are only given");
 }
 
 TEST_CASE("world: check: each loot table and merchant that is wrong is said, once; what needs it is not read to its end, for the file that is wrong") {

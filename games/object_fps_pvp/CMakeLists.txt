@@ -57,6 +57,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/SkyCourse.cpp
     src/present/Surfaces.cpp
     src/present/SoundCues.cpp
+    src/present/SoundSettings.cpp
     src/present/UiLines.cpp
     src/sim/AfterExtractRules.cpp
     src/sim/Arena.cpp

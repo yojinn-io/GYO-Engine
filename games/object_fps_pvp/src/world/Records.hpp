@@ -6,6 +6,7 @@
 
 #include "character/Records.hpp"
 #include "data/FieldTable.hpp"
+#include "present/Records.hpp"
 #include "sim/Records.hpp"
 
 #include <array>
@@ -17,10 +18,11 @@ namespace object_fps_pvp::world {
 [[nodiscard]] data::RecordNote QuestRecord();
 [[nodiscard]] data::RecordNote MonsterSpawnRecord();
 
-// Those with lines in the order they are read: of two files with one line id, the later one here is wrong (the editor's data contract 4).
-[[nodiscard]] inline std::array<data::RecordNote, 8> ContentRecords() {
-    return {sim::WeaponRecord(), character::MonsterModelRecord(), sim::EffectRecord(), sim::ItemRecord(),
-            LootTableRecord(),   MerchantRecord(),                QuestRecord(),       MonsterSpawnRecord()};
+// In the order they are read: of two files with one line id, the later one here is wrong (the editor's data contract 4).
+// The kinds of one file have no lines, and are read on their own (ReadClientSettings).
+[[nodiscard]] inline std::array<data::RecordNote, 10> ContentRecords() {
+    return {sim::WeaponRecord(), character::MonsterModelRecord(), sim::EffectRecord(), sim::ItemRecord(),      LootTableRecord(),
+            MerchantRecord(),    QuestRecord(),                   MonsterSpawnRecord(), present::SoundRecord(), present::ControlsRecord()};
 }
 
 } // namespace object_fps_pvp::world

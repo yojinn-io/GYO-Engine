@@ -17,6 +17,8 @@ target_compile_features(gyo_picking PUBLIC cxx_std_20)
 # Links to core, ecs and orchestration are written here; links to other Modules come from config/modules.csv (O-6).
 target_link_libraries(gyo_picking PUBLIC GYO::Base GYO::Math GYO::Kernel GYO::Time)
 gyo_link_registered_dependencies(picking)
+# StepPicking.cpp is ported from it: its text, verbatim, for the package notices (build/cmake/GyoLicenses.cmake).
+gyo_third_party_license(gyo_picking NAME "Bevy (picking)" FILES licenses/Bevy-LICENSE-MIT.txt)
 if(MSVC)
     target_compile_options(gyo_picking PRIVATE /W4 /permissive- /utf-8)
 else()

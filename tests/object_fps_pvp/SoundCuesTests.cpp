@@ -37,6 +37,7 @@ std::string FileText(const std::string& path) {
     return text.str();
 }
 
+// The tests' own: the shipped values are their author's to change.
 std::string ProductText() { return FileText(PVP_SOUND_SETTINGS_PATH); }
 
 // The Nailer's event sounds as shipped.
@@ -765,12 +766,14 @@ TEST_CASE("sound: every sound in the catalog loads with the Engine's WavLoader a
         CHECK_MESSAGE(clip.has_value(), "[sound-assets-load] " << path);
         if (clip) CHECK(clip->View().frames > 0U);
     }
-    // The cues (the shot cues have no clip: their sound is the weapon's) and each weapon's reload and shot sounds name
-    // clips of the catalog (the five placeholders among them).
+    // The cues of the shipped settings (those its author leaves in; the shot cues have no clip: their sound is the
+    // weapon's) and each weapon's reload and shot sounds name clips of the catalog.
     std::set<std::string> named;
-    for (const auto& cue : ProductSettings().cues) {
-        REQUIRE(cue);
-        if (!cue->clip.empty()) named.insert(cue->clip);
+    std::string unread;
+    const auto shipped = ParseSoundSettings(FileText(root + "/audio/sfx.json"), unread);
+    REQUIRE_MESSAGE(shipped, unread);
+    for (const auto& cue : shipped->cues) {
+        if (cue && !cue->clip.empty()) named.insert(cue->clip);
     }
     for (const char* weapon : {"nailer_v2", "patchwood_ak"}) {
         for (const char* event : {"magazine_in", "shoot"}) {

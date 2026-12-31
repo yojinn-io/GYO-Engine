@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_core_pipeline/src/skybox/skybox.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 // The sky, vertex stage (C declaration 4.3 point 3; Design Invariant RD-30; ShaderAbi.hpp's kSkybox*): one triangle over
 // the pass's viewport, as fullscreen.vert's, at the far plane (clip z = w = 1), so the LESS_OR_EQUAL depth test keeps it
 // only where the depth is still the far plane (Bevy's skybox_vertex, bevy_core_pipeline/src/skybox/skybox.wesl:64-73,

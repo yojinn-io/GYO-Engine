@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_camera/src/camera.rs, projection.rs; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt. Only the viewport's and the projection's arithmetic is.
 #include "engine/camera/Camera.hpp"
 
 #include <algorithm>

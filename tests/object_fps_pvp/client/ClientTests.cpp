@@ -2798,18 +2798,19 @@ TEST_CASE("client: the other player's stand-in goes when it leaves; closing tell
 void CopyPresentationFiles(const ContentFolder& folder) {
     const std::filesystem::path root(PVP_CONTENT_ROOT);
     for (const char* sub : {"audio", "ui", "skies", "surfaces", "controls"}) {
-        std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive);
+        std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
     }
     std::filesystem::copy_file(root / "content.json", folder.root / "content.json");
 }
 
 // A cue audio/sfx.json does not write is left out, and LoadPresentation names it for the caller to tell once
-// (sound-required declaration section 3); the product content leaves nothing out.
+// (sound-required declaration section 3); a file that writes them all leaves nothing out. (Whether the shipped one does is
+// its author's to choose.)
 TEST_CASE("client: the presentation reads without a cue its sound settings do not write, and names it") {
     std::string error;
-    const auto shipped = PC::LoadPresentation(PVP_SHIPPED_ROOT, error);
-    REQUIRE_MESSAGE(shipped.has_value(), error);
-    CHECK_MESSAGE(shipped->leftOut.empty(), "[sound-abandoned-none] the product content leaves nothing out");
+    const auto whole = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(whole.has_value(), error);
+    CHECK_MESSAGE(whole->leftOut.empty(), "[sound-abandoned-none] a file with every cue leaves nothing out");
     ContentFolder folder;
     const std::filesystem::path root(PVP_CONTENT_ROOT);
     CopyPresentationFiles(folder);
@@ -3754,16 +3755,17 @@ TEST_CASE("client: a gun held by its own grip node: in the hand, before the eye,
         CHECK_MESSAGE(Math::Length(PC::ViewmodelPlacement(drawn.viewmodels[0]).translation) < 1e-6F, "[rs-kick-idle] still before the eye as it was made");
     }
 
-    // An adjustment: in the hand's space, before the grip is taken off; and the whole before the eye.
+    // An adjustment: in the hand's space, before the grip is taken off; and the whole before the eye. Turned about no axis
+    // alone: each of the four numbers is its own.
     write("nailer_v2/world/character.json", R"({"version": 2, "model_asset_id": "object_fps_pvp.model.weapon.nailer_v2.world",)"
-                                            R"( "grip": {"translation": [0.1, 0.2, 0.3], "rotation_xyzw": [0, 0, 0.70710678, 0.70710678]}})");
+                                            R"( "grip": {"translation": [0.1, 0.2, 0.3], "rotation_xyzw": [0.1, 0.3, 0.5, 0.80622577]}})");
     first("2", R"(, "offset_meters": [0.01, 0.02, 0.03], "rotation_degrees": [0, 90, 0])");
     // A model without the node: held at its origin.
     write("patchwood_ak/world/character.json", R"({"version": 2, "model_asset_id": "object_fps_pvp.model.character.player_v20"})");
     const LogNotes notes("object_fps_pvp.model.character.");
     const auto moved = load();
     CHECK_MESSAGE(notes.Lines() == std::vector<std::string>{"player_v20 has no node 'grip': it is held at its origin"}, "[rs-grip-none] told");
-    const Math::Matrix4 adjusted = Math::ComposeTRS({0.1F, 0.2F, 0.3F}, Math::Quaternion{0, 0, 0.70710678F, 0.70710678F}, {1, 1, 1});
+    const Math::Matrix4 adjusted = Math::ComposeTRS({0.1F, 0.2F, 0.3F}, Math::Quaternion{0.1F, 0.3F, 0.5F, 0.80622577F}, {1, 1, 1});
     CHECK_MESSAGE(apart(Math::Multiply(moved.viewmodels[0].held->grip, grip), adjusted) < 1e-5F, "[rs-grip-moved]");
     const T::Transform turned = PC::ViewmodelPlacement(moved.viewmodels[0]);
     CHECK_MESSAGE(Math::Length(turned.translation - Math::Vec3{0.01F, 0.02F, 0.03F}) < 1e-6F, "[rs-eye-moved]");
