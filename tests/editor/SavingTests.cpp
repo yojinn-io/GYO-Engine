@@ -221,7 +221,7 @@ TEST_CASE("two checkouts of a game keep their drafts apart; a kept file that is 
     CHECK(one.Folder() == Workspace("/user", "sample", "/a/game", "/a/content").Folder());
     CHECK(one.PathOf(KeptKind::Draft, kScene) != other.PathOf(KeptKind::Draft, kScene));
     const Fixture fixture("save-kept-broken");
-    // Another way to write the folder leads to the same drafts.
+    // Another way to write the folder leads to the same place.
     CHECK(Workspace(Utf8(fixture.root / "user"), "sample", Utf8(fixture.root / "editor/.."), Utf8(fixture.root / "content")).Folder() == fixture.workspace.Folder());
     WriteFile(fixture.workspace.PathOf(KeptKind::Draft, kScene), "{");
     CHECK_FALSE(fixture.workspace.Read(KeptKind::Draft, kScene).has_value());
@@ -239,7 +239,8 @@ TEST_CASE("what someone made is kept with the content, what is of use on this co
 TEST_CASE("a draft goes along with the content to another computer, and is saved from there") {
     const Fixture here("save-handed-over");
     const CheckAnswer wrong{{kScene}, {ErrorIn(kScene)}};
-    CHECK(Need(here.Save(here.Request(), wrong)).state == SaveState::Draft);
+    const SaveOutcome first = Need(here.Save(here.Request(), wrong));
+    CHECK(first.state == SaveState::Draft);
     // Another game folder, another user, and this content in the place of the one there.
     const Fixture there("save-taken-over");
     fs::remove_all(there.root / "content");
@@ -250,9 +251,12 @@ TEST_CASE("a draft goes along with the content to another computer, and is saved
     CHECK(draft->text == kMine);
     const SaveOutcome again = Need(there.Save({kScene, *draft}, wrong));
     CHECK(again.state == SaveState::Draft);
-    CHECK(again.problems.size() == 1);
-    CHECK(Need(there.Save({kScene, *draft}, Clean())).state == SaveState::Saved);
-    CHECK(ReadFile(there.file) == kMine);
+    REQUIRE(again.problems.size() == 1);
+    REQUIRE(first.problems.size() == 1);
+    CHECK(again.problems[0].detail == first.problems[0].detail);
+    const std::string putRight = kMine + "\n";
+    CHECK(Need(there.Save({kScene, {putRight, draft->base}}, Clean())).state == SaveState::Saved);
+    CHECK(ReadFile(there.file) == putRight);
     CHECK_FALSE(there.Draft().has_value());
 }
 

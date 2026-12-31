@@ -25,7 +25,7 @@ const std::string kInn = "loot/inn.json";
 struct Both final {
     explicit Both(const std::string& name) : example(name) {}
 
-    [[nodiscard]] Workspace Kept() const { return {Utf8(example.root / "user"), "example", Utf8(example.root)}; }
+    [[nodiscard]] Workspace Kept() const { return {Utf8(example.root / "user"), "example", Utf8(example.root), Utf8(example.root / "content")}; }
     [[nodiscard]] std::string Text(const std::string& path) const { return ReadFile(example.root / "content" / path); }
 
     void Turn(const int yaw) { REQUIRE(map.Set(801, "yaw", std::to_string(yaw)).has_value()); }
