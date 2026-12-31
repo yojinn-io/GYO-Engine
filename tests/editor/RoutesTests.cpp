@@ -27,21 +27,12 @@ const std::string kTrip = R"("trip": {"stops": [{"where": [3, 1, 3]}, {"where": 
 
 Object Read(const std::string& text) { return Need(SceneObject::Read(text, "")); }
 
-// The data's members after what every ferry has.
-std::string MoreOf(const Object& object) {
-    REQUIRE(object != nullptr);
-    const std::string& text = object->Text();
-    const std::string boat = "\"boat\":";
-    const std::size_t from = text.find(',', text.find(boat));
-    return from == std::string::npos ? "" : text.substr(from + 1, text.size() - from - 3);
-}
-
 Session Harbor(const std::string& name, const std::vector<std::string>& ferries) {
     const auto root = MakeHarbor(name, ferries);
     return Need(OpenSession(ProjectFolder(root), "town", Utf8(root / "user"), &data::PlanSave));
 }
 
-std::string MoreOf(const Level& level, const std::uint64_t id = 701) { return MoreOf(level.Objects().Find(id)); }
+std::string MoreOf(const Level& level) { return editor_tests::MoreOf(level.Objects().Find(701)->Text()); }
 
 } // namespace
 
@@ -214,6 +205,32 @@ TEST_CASE("one that has no route is left alone: another kind, one whose record h
     CHECK(route->isOn);
     CHECK(route->points.empty());
     CHECK(route->radius == 1.5);
+}
+
+TEST_CASE("a route whose points are in the thing itself has beside them what the thing has") {
+    Project project;
+    project.description = Need(ParseDescription(R"({"schema": "gyo.game_description", "version": 1, "product": "other", "title": "Other", "content": "c", "maps": "m.json",
+        "player": {"file": "p.json", "height": "h", "radius": "r"}, "lists": {}, "placeable": [{"kind": "carts", "label": {"ja": "j", "en": "e"}, "first_id": 1, "at": "at", "yaw": "yaw",
+        "box": {"size": [1, 1, 1], "pivot": [0.5, 0, 0.5], "color": [1, 1, 1]}, "against_wall": false, "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "j", "en": "e"}}, {"name": "yaw", "type": "angle", "label": {"ja": "j", "en": "e"}},
+        {"name": "goes", "type": "boolean", "label": {"ja": "j", "en": "e"}, "optional": true},
+        {"name": "stops", "type": "list", "label": {"ja": "j", "en": "e"}, "optional": true, "of": {"type": "group", "label": {"ja": "j", "en": "e"}, "fields": [{"name": "at", "type": "position", "label": {"ja": "j", "en": "e"}}]}},
+        {"name": "end", "type": "choice", "label": {"ja": "j", "en": "e"}, "choices": [{"value": "again", "label": {"ja": "j", "en": "e"}}, {"value": "home", "label": {"ja": "j", "en": "e"}}]},
+        {"name": "far", "type": "number", "label": {"ja": "j", "en": "e"}}],
+        "route": {"points": "stops", "loop": "end", "loop_value": "again", "on": "goes", "radius": "far"}}]})"));
+    const auto cart = [](const std::string& more) { return Read(R"({"id": 1, "set": "carts", "data": {"at": [1, 1, 3], "yaw": 0, "end": "home", "far": 4)" + more + "}}"); };
+    const Object bare = cart("");
+    CHECK_FALSE(RouteOf(project, *bare)->isOn); // it does not say what it is unwritten
+    CHECK(RouteOf(project, *bare)->radius == 4.0);
+    const Object begun = Need(WithRoute(project, {}, *bare, AddPoint{0, {2, 1, 3}}));
+    CHECK(begun->Text() == cart(R"(, "goes": true, "stops": [{"at": [2, 1, 3]}])")->Text());
+    const Object round = Need(WithRoute(project, {}, *begun, EndRoute{true}));
+    CHECK(RouteOf(project, *round)->loops);
+    CHECK(Need(WithRoute(project, {}, *begun, TakePoint{0}))->Text() == cart(R"(, "goes": true)")->Text());
+    const Scene scene{{round}};
+    const Object like = Need(WithRoute(project, scene, *bare, LikeRoute{1}));
+    CHECK(RouteOf(project, *like)->loops);
+    CHECK(RouteOf(project, *like)->points == std::vector<Three>{{2, 1, 3}});
 }
 
 TEST_CASE("a route names fields that are there and can be it; with one of a type the editor does not know the kind has none") {

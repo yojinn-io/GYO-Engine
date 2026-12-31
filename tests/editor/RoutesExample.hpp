@@ -34,6 +34,12 @@ inline std::string Ferry(const int id, const std::string& at, const std::string&
     return R"({"id": )" + std::to_string(id) + R"(, "set": "ferries", "data": {"at": )" + at + R"(, "yaw": 0, "boat": ")" + boat + "\"" + (more.empty() ? "" : ", " + more) + "}}";
 }
 
+// What such a thing's data has after what every one has.
+inline std::string MoreOf(const std::string& text) {
+    const std::size_t from = text.find(',', text.find("\"boat\":"));
+    return from == std::string::npos ? "" : text.substr(from + 1, text.size() - from - 3);
+}
+
 inline std::filesystem::path MakeHarbor(const std::string& name, const std::vector<std::string>& objects) {
     const auto root = MakeTown(name);
     const auto content = ContentFolder(root);

@@ -3,8 +3,8 @@
 #include "EditorWindow.hpp"
 
 #include "AssetsExample.hpp"
+#include "RoutesExample.hpp"
 #include "SoundsExample.hpp"
-#include "TownMap.hpp"
 
 #include "AssertTestSupport.hpp"
 #include "audio_preview/PreviewPlayer.hpp"
@@ -2194,9 +2194,9 @@ std::vector<ImVec2> InPicture(const ImU32 color) {
     return all;
 }
 
-// It is all that is blue there while the chosen thing is in no state of another's.
-ImVec2 DotOf() {
-    const auto corners = InPicture(Gui::color::kBlue);
+// It is all of that color there: while the chosen thing is in no state of another's, or has no route.
+ImVec2 DotOf(const ImU32 color = Gui::color::kBlue) {
+    const auto corners = InPicture(color);
     REQUIRE_FALSE(corners.empty());
     ImRect around(corners.front(), corners.front());
     for (const ImVec2 corner : corners) around.Add(corner);
@@ -2875,6 +2875,333 @@ TEST_CASE("in both languages what is said of links has its room") {
                 CHECK(ImRect({0, 0}, context->IO.DisplaySize).Contains(asked.Rect()));
                 user.Tap(KeyCode::Escape);
             }
+        }
+    }
+}
+
+namespace {
+
+constexpr ImU32 kRouteColor = IM_COL32(124, 58, 190, 255);
+constexpr ImU32 kRouteFaint = IM_COL32(124, 58, 190, 95);
+constexpr Math::Vec3 kOnFerry{1, 2, 3};
+
+std::string Trip(const std::vector<std::string>& stops, const std::string& more = R"("turns":"back")") {
+    std::string all;
+    for (const std::string& stop : stops) all += (all.empty() ? "" : ",") + (R"({"where":)" + stop + "}");
+    return R"("trip":{"stops":[)" + all + "]," + more + "}";
+}
+std::string TripOf(User& user, const std::uint64_t id = 701) { return MoreOf(Data(user, id)); }
+
+ImVec2 OnScreen(User& user, const Math::Vec3 point) {
+    user.MoveTo(point);
+    return user.Mouse();
+}
+// The dot the next point begins at.
+ImVec2 BesideStop(User& user, const Math::Vec3 stop) {
+    const ImVec2 at = OnScreen(user, stop);
+    return {at.x + 26, at.y};
+}
+bool IsNear(const ImU32 color, const ImVec2 at, const float most = 9) {
+    return std::ranges::any_of(InPicture(color), [&](const ImVec2 one) { return std::hypot(one.x - at.x, one.y - at.y) <= most; });
+}
+void ClickAt(User& user, const ImVec2 at) {
+    MoveAt(user, at);
+    user.Click();
+    user.Settle();
+}
+void ChooseOne(User& user, const std::uint64_t id) {
+    user.Map().Choose({id});
+    user.Settle();
+}
+
+} // namespace
+
+TEST_CASE("a route is drawn on the map, each part of it one step") {
+    const auto root = MakeHarbor("window-route", {Ferry(701, "[1, 1, 3]", R"("sails": false)"), Ferry(702, "[1, 1, 9]")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const std::string other = Data(user, 702);
+    // What the last step was, and that it was one.
+    const auto isStep = [&, was = SceneText(user)](const std::string& trip) mutable {
+        user.Settle();
+        CHECK(TripOf(user) == trip);
+        const std::string now = SceneText(user);
+        user.Command(KeyCode::Z);
+        CHECK(SceneText(user) == was);
+        user.Map().Redo();
+        user.Settle();
+        CHECK(SceneText(user) == now);
+        CHECK(Data(user, 702) == other);
+        CHECK(user.Map().Chosen() == Ids{701});
+        was = now;
+    };
+    const auto pull = [&](const ImVec2 from, const Math::Vec3 to) { Pull(user, from, to); };
+    const std::string on = R"("sails":true,)";
+    CHECK(InPicture(kRouteColor).empty());
+    ChooseOne(user, 701);
+    // Let go where there is no ground, or given up, it is none.
+    PullFrom(user, DotOf(kRouteColor), {-2, 1, 8});
+    user.Release(MouseButton::Left);
+    PullFrom(user, DotOf(kRouteColor), {4, 1, 3});
+    user.Tap(KeyCode::Escape);
+    user.Release(MouseButton::Left);
+    CHECK_FALSE(user.Map().CanUndo());
+    CHECK(user.Map().Chosen() == Ids{701});
+
+    pull(DotOf(kRouteColor), {4, 1, 3});
+    isStep(on + Trip({"[4,1,3]"}));
+    pull(BesideStop(user, {4, 1, 3}), {4, 1, 6});
+    isStep(on + Trip({"[4,1,3]", "[4,1,6]"}));
+    pull(OnScreen(user, {4, 1, 4.5F}), {2.5F, 1, 5});
+    isStep(on + Trip({"[4,1,3]", "[2.5,1,5]", "[4,1,6]"}));
+    pull(OnScreen(user, {2.5F, 1, 5}), {3, 1, 8});
+    isStep(on + Trip({"[4,1,3]", "[3,1,8]", "[4,1,6]"}));
+    ClickAt(user, OnScreen(user, {3, 1, 8}));
+    user.Tap(KeyCode::Delete);
+    isStep(on + Trip({"[4,1,3]", "[4,1,6]"}));
+    PullFrom(user, BesideStop(user, {4, 1, 6}), kOnFerry);
+    CHECK(Says("離すとぐるっと回ります"));
+    user.Release(MouseButton::Left);
+    isStep(on + Trip({"[4,1,3]", "[4,1,6]"}, R"("turns":"round")"));
+    // On the way from the last to the start a new one is the last.
+    pull(OnScreen(user, {3.4F, 1, 5.4F}), {3, 1, 7});
+    isStep(on + Trip({"[4,1,3]", "[4,1,6]", "[3,1,7]"}, R"("turns":"round")"));
+    ClickAt(user, OnScreen(user, {4, 1, 4.5F}));
+    user.Tap(KeyCode::Delete);
+    isStep(R"("sails":true)");
+    CHECK(InPicture(kRouteColor).size() < 100); // its dot
+}
+
+TEST_CASE("another's route is taken over from its thing, shown before; where that has none the point is put on the ground") {
+    const std::string theirs = R"("trip": {"stops": [{"where": [4, 1, 9]}, {"where": [4, 1, 11]}], "turns": "round", "waits": 3})";
+    const auto root = MakeHarbor("window-route-like", {Ferry(701, "[1, 1, 3]", R"("sails": false)"), Ferry(702, "[2, 1, 7]", theirs), Ferry(703, "[4, 1, 5]")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    ChooseOne(user, 701);
+    const std::string before = SceneText(user);
+    const ImVec2 last = OnScreen(user, {4, 1, 11});
+    CHECK_FALSE(IsNear(kRouteColor, last, 14));
+    PullFrom(user, DotOf(kRouteColor), {2, 2, 7});
+    CHECK(Says("離すと同じ経路を写します"));
+    CHECK(IsNear(kRouteColor, last, 14));
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(TripOf(user) == R"("sails":true,)" + Trip({"[4,1,9]", "[4,1,11]"}, R"("turns":"round","waits":3)"));
+    CHECK(TripOf(user, 702) == TripOf(user).substr(TripOf(user).find("\"trip\"")));
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+    PullFrom(user, DotOf(kRouteColor), {4, 1.9F, 5});
+    CHECK_FALSE(Says("離すと同じ経路を写します"));
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(level::RouteOf(user.Map().Document().Game(), *user.Map().Document().Objects().Find(701))->points.size() == 1);
+}
+
+TEST_CASE("a chosen point is what is taken out, while its thing stays chosen; Escape leads back to the thing first") {
+    const auto root = MakeHarbor("window-route-choose", {Ferry(701, "[1, 1, 3]", R"("trip": {"stops": [{"where": [4, 1, 3]}, {"where": [4, 1, 6]}], "turns": "back"})")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const std::string before = SceneText(user);
+    ChooseOne(user, 701);
+    CHECK_FALSE(InPicture(kXColor).empty());
+    for (const Math::Vec3 what : {Math::Vec3{4, 1, 3}, Math::Vec3{4, 1, 4.5F}}) { // a point, and all of it
+        ClickAt(user, OnScreen(user, what));
+        CHECK(user.Map().Routes().Chosen().has_value());
+        CHECK(user.Map().Routes().IsPointChosen() == (what.z == 3));
+        CHECK(user.Map().Chosen() == Ids{701});
+        CHECK(InPicture(kXColor).empty());
+        user.Tap(KeyCode::Escape);
+        user.Settle();
+        CHECK_FALSE(user.Map().Routes().Chosen().has_value());
+        CHECK(user.Map().Chosen() == Ids{701});
+        CHECK_FALSE(InPicture(kXColor).empty());
+    }
+    user.Tap(KeyCode::Escape);
+    CHECK(user.Map().Chosen().empty());
+    CHECK(SceneText(user) == before);
+    // Not with Shift, which chooses things.
+    ChooseOne(user, 701);
+    user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
+    ClickAt(user, OnScreen(user, {4, 1, 3}));
+    user.Key(KeyCode::ShiftLeft, ButtonState::Released);
+    CHECK_FALSE(user.Map().Routes().Chosen().has_value());
+    // The last one takes the route along.
+    ChooseOne(user, 701);
+    for (const Math::Vec3 stop : {Math::Vec3{4, 1, 6}, Math::Vec3{4, 1, 3}}) {
+        ClickAt(user, OnScreen(user, stop));
+        user.Tap(KeyCode::Delete);
+        user.Settle();
+    }
+    CHECK(TripOf(user).empty());
+    CHECK(user.Map().Document().Objects().Find(701) != nullptr);
+}
+
+TEST_CASE("the points beside the picture: added with a click each, as many as there can be, and taken out one by one or all") {
+    const auto root = MakeHarbor("window-route-list", {Ferry(701, "[1, 1, 3]")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    ChooseOne(user, 701);
+    CHECK(Says("経路がないので、近くを歩き回ります"));
+    const auto points = [&] { return level::RouteOf(user.Map().Document().Game(), *user.Map().Document().Objects().Find(701))->points.size(); };
+    const auto press = [&](const std::vector<std::string>& what) {
+        Widget widget{"properties", "701"};
+        widget.insert(widget.end(), what.begin(), what.end());
+        user.Activate(widget);
+        user.Settle();
+    };
+    press({"###route.add"});
+    CHECK(user.Map().Routes().Pulled().has_value());
+    for (const float z : {3.0F, 5.0F}) ClickAt(user, OnScreen(user, {4, 1, z}));
+    CHECK(points() == 2);
+    user.Command(KeyCode::Z); // a step each, and one goes on
+    CHECK(points() == 1);
+    ClickAt(user, OnScreen(user, {4, 1, 5}));
+    user.Tap(KeyCode::Escape);
+    CHECK_FALSE(user.Map().Routes().Pulled().has_value());
+    CHECK(user.Map().Chosen() == Ids{701});
+    ClickAt(user, OnScreen(user, {3, 1, 11})); // on nothing
+    CHECK(points() == 2);
+    ChooseOne(user, 701);
+    CHECK_FALSE(Says("経路がないので、近くを歩き回ります"));
+
+    // Until there is no room.
+    press({"trip", "stops", "###field.add"});
+    for (const float z : {7.0F, 9.0F, 11.0F}) ClickAt(user, OnScreen(user, {4, 1, z}));
+    CHECK(points() == 4);
+    CHECK_FALSE(user.Map().Routes().Pulled().has_value());
+    ChooseOne(user, 701);
+    const std::string full = Data(user, 701);
+    CHECK_FALSE(IsNear(kRouteColor, BesideStop(user, {4, 1, 9})));
+    press({"trip", "stops", "###field.add"});
+    CHECK_FALSE(user.Map().Routes().Pulled().has_value());
+    Pull(user, OnScreen(user, {4, 1, 4}), {2.5F, 1, 5});
+    CHECK(Data(user, 701) == full);
+
+    // Its values are changed as any other's.
+    ChooseOne(user, 701);
+    user.Enter({"properties", "701", "trip", "stops", "1", "where", "##0"}, "3");
+    user.Tap(KeyCode::Enter);
+    CHECK(TripOf(user) == Trip({"[4,1,3]", "[3,1,5]", "[4,1,7]", "[4,1,9]"}));
+    press({"trip", "stops", "1", "###field.remove"});
+    CHECK(TripOf(user) == Trip({"[4,1,3]", "[4,1,7]", "[4,1,9]"}));
+    CHECK(IsNear(kRouteColor, BesideStop(user, {4, 1, 9})));
+    for (int left = 3; left > 0; --left) press({"trip", "stops", "0", "###field.remove"});
+    CHECK(TripOf(user).empty());
+    user.Command(KeyCode::Z);
+    user.Settle();
+    CHECK(TripOf(user) == Trip({"[4,1,9]"}));
+    press({"###route.remove"});
+    CHECK(TripOf(user).empty());
+}
+
+TEST_CASE("a route goes with its thing: with a number that is typed, dragged and turned with another") {
+    const auto root = MakeHarbor("window-route-moved", {Ferry(701, "[1, 1, 3]", R"("trip": {"stops": [{"where": [3, 1, 3]}, {"where": [3, 1, 6]}], "turns": "back"})"), Ferry(702, "[3, 1, 5]")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const std::string before = SceneText(user);
+    ChooseOne(user, 701);
+    user.Enter({"properties", "701", "at", "##0"}, "2");
+    user.Tap(KeyCode::Enter);
+    CHECK(TripOf(user) == Trip({"[4,1,3]", "[4,1,6]"}));
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+    // Dragged, the route is where it would be.
+    user.Map().Choose({}); // the arrows are not over it
+    user.Settle();
+    const ImVec2 last = OnScreen(user, {3, 1, 8});
+    user.MoveTo(kOnFerry);
+    user.Press(MouseButton::Left);
+    user.MoveTo(kOnFerry + Math::Vec3{0, 0, 1});
+    user.MoveTo(kOnFerry + Math::Vec3{0, 0, 2});
+    user.Settle();
+    CHECK(IsNear(kRouteColor, last, 14));
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(TripOf(user) == Trip({"[3,1,5]", "[3,1,8]"}));
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+
+    user.Map().Choose({701, 702});
+    user.Settle();
+    CHECK(IsNear(kRouteColor, OnScreen(user, {3, 1, 6}), 14));
+    CHECK_FALSE(IsNear(kRouteColor, BesideStop(user, {3, 1, 6}))); // of two it is only seen
+    const Math::Vec3 middle{2, 1, 4};
+    const float ring = 1.15F * 0.13F * Math::Length(middle - user.Map().View().eye);
+    user.MoveTo(middle + Math::Vec3{0, 0, ring});
+    user.Press(MouseButton::Left);
+    user.MoveTo(middle + Math::Vec3{ring * 0.7F, 0, ring * 0.7F});
+    user.MoveTo(middle + Math::Vec3{ring, 0, 0});
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(PlaceOf(user, 701).at == Three{1, 1, 5});
+    CHECK(TripOf(user) == Trip({"[1,1,3]", "[4,1,3]"}));
+}
+
+TEST_CASE("how far one goes about that has no route is a ring on the ground, only while it goes at all") {
+    const auto root = MakeHarbor("window-route-ring", {Ferry(701, "[3, 1, 5]"), Ferry(702, "[3, 1, 8]", R"("sails": false)"), Ferry(703, "[3, 1, 11]", {}, "raft.json"),
+                                                       Ferry(704, "[1, 1, 8]", R"("trip": {"stops": [{"where": [4, 1, 8]}], "turns": "back"})")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    ChooseOne(user, 701);
+    for (const Math::Vec3 way : {Math::Vec3{1.5F, 0, 0}, Math::Vec3{0, 0, -1.5F}}) { // the boat's reach
+        CHECK(IsNear(kRouteFaint, OnScreen(user, Math::Vec3{3, 1, 5} + way), 12));
+        CHECK_FALSE(IsNear(kRouteFaint, OnScreen(user, Math::Vec3{3, 1, 5} + way * 0.6F), 12));
+    }
+    for (const std::uint64_t id : {702, 703, 704}) {
+        CAPTURE(id);
+        ChooseOne(user, id);
+        CHECK(InPicture(kRouteFaint).empty());
+    }
+    ChooseOne(user, 703); // its boat goes nowhere
+    CHECK(InPicture(kRouteColor).empty());
+    CHECK_FALSE(Says("航路"));
+}
+
+TEST_CASE("a way the game cannot go is dashed in yellow, the last one round too, and not after a change") {
+    const auto root = MakeHarbor("window-route-warned", {Ferry(701, "[1, 1, 3]", R"("trip": {"stops": [{"where": [4, 1, 3]}, {"where": [4, 1, 7]}], "turns": "round"})")});
+    BuildGame(root, "[]", R"([{"path": "scenes/town.json", "object": 701, "member": "trip.stops[1].where", "message": {"ja": "地点 1 から 2 へは歩いて行けません", "en": "From 1 to 2 it cannot walk"}, "detail": "a"},
+        {"path": "scenes/town.json", "object": 701, "member": "trip.turns", "message": {"ja": "2 から出現地点へは歩いて行けません", "en": "From 2 to the start it cannot walk"}, "detail": "b"}])");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    user.Until([&] { return user.Map().Wrong().size() == 2; });
+    ChooseOne(user, 701);
+    const auto isBroken = [&](const Math::Vec3 middle) { return IsNear(Gui::color::kWarning, OnScreen(user, middle), 12); };
+    CHECK_FALSE(isBroken({2.5F, 1, 3}));
+    CHECK(isBroken({4, 1, 5}));
+    CHECK(isBroken({2.5F, 1, 5}));
+    CHECK(Says("地点 1 から 2 へは歩いて行けません"));
+    WriteFile(WaitOf(root), "");
+    Pull(user, OnScreen(user, {4, 1, 7}), {4, 1, 8});
+    user.Settle();
+    CHECK(TripOf(user) == Trip({"[4,1,3]", "[4,1,8]"}, R"("turns":"round")"));
+    CHECK(InPicture(Gui::color::kWarning).empty());
+    fs::remove(WaitOf(root));
+    // A point in a wall is the editor's to say.
+    user.Enter({"properties", "701", "trip", "stops", "0", "where", "##0"}, "6.5");
+    user.Tap(KeyCode::Enter);
+    user.Settle();
+    CHECK(IsNear(Gui::color::kWarning, OnScreen(user, {6.5F, 1, 3}), 14));
+}
+
+TEST_CASE("in both languages what is said of a route has its room") {
+    const auto root = MakeHarbor("window-route-room", {Ferry(701, "[1, 1, 3]"), Ferry(702, "[1, 1, 9]", R"("trip": {"stops": [{"where": [4, 1, 9]}, {"where": [4, 1, 11]}], "turns": "back", "waits": 3})")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    for (const Language language : {Language::Japanese, Language::English}) {
+        user.Window().Speak(language);
+        for (const std::uint64_t id : {701, 702}) {
+            CAPTURE(id);
+            ChooseOne(user, id);
+            CHECK(PartOf({"properties"}).ScrollMax.x == 0);
+            CHECK(IsTextApart(PartOf({"properties"})));
         }
     }
 }
