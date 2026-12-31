@@ -1608,14 +1608,14 @@ TEST_CASE("client: the other player's steps sound while it walks standing, not w
     walk.yaw = setup.Sim().Get<PW::PlayerBody>(rival)->yaw;
     walk.Hold(PW::kHoldCrouch, true);
     setup.otherInput = walk;
-    // Crouching down and walking two seconds (about three metres): no sound at all (our player stands still).
+    // Crouching down and walking two seconds (about four metres): no sound at all (our player stands still).
     setup.Frames(4 * 16);
     const std::uint64_t crouchedBefore = SoundsSubmitted(*setup.client);
     const GYO::Engine::Math::Vec3 crouchedFrom = setup.Client().Get<PW::PlayerBody>(rival)->feet;
     setup.Frames(4 * 128);
     REQUIRE(GYO::Engine::Math::Length(setup.Client().Get<PW::PlayerBody>(rival)->feet - crouchedFrom) > 2.0F);
     CHECK_MESSAGE(SoundsSubmitted(*setup.client) == crouchedBefore, "[pvp-crouch-silent] a crouched walk made no sound");
-    // Standing up and walking one more second (three metres, two strides of 1.5): its steps sound.
+    // Standing up and walking one more second (4.5 metres, three strides of 1.5): its steps sound.
     walk.Hold(PW::kHoldCrouch, false);
     walk.yaw += 3.14159265F;
     setup.otherInput = walk;

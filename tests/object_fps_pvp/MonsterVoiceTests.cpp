@@ -59,7 +59,7 @@ struct Heard {
 };
 
 // The moods of a character whose file has the member given ("" : none).
-std::optional<MoodNames> ParseMoods(const std::string& member, std::string& error) {
+std::optional<std::vector<std::string>> ParseMoods(const std::string& member, std::string& error) {
     const auto kind = object_fps_pvp::character::ParseCharacter(object_fps_pvp::test::CharacterWith(member), false, error);
     return kind ? std::optional(kind->moods) : std::nullopt;
 }
