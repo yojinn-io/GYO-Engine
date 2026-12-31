@@ -324,6 +324,7 @@ TEST_CASE("mesh_boxes: more flat heights than it cuts at are still covered") {
     }
     const auto boxes = BoxesOf(stairs);
     CHECK(IsSame(Around(boxes), {{0.0F, 0.0F, 0.0F}, {kSteps / 64.0F, kSteps / 64.0F, 1.0F}}));
+    CHECK(boxes.size() < 200); // not one for each step
     // The stairs are on whole units; only the points between their corners are rounded.
     for (const M::Vec3 point : OnSurface(stairs)) {
         if (Outside(boxes, point) > 1.0e-6F) FAIL_CHECK("a point of the stairs is in no box");
