@@ -777,7 +777,9 @@ TEST_CASE("world: use: the shipped game: the training ground's monster strikes, 
     match.Run(static_cast<int>(Ticks(2.5)));
     CHECK_MESSAGE(match.Combat(player).hp < struck, "[pvp-shipped-bleeds] it costs HP: " << match.Combat(player).hp);
     const sim::ItemTake& take = *rules.items[*PW::FindItem(rules, "bandage")].take;
-    REQUIRE((take.hp && match.Combat(player).hp + *take.hp * 1000 < 100'000U));
+    REQUIRE(take.hp.has_value());
+    // Low, so that what the file gives back (its author's to say) is seen up to the most HP there is.
+    world.GetMut<PW::PlayerCombat>(player)->hp = 10'000;
     match.Press(player, PW::kPressQuickUse);
     match.Run(1);
     match.Release(player);
@@ -791,7 +793,8 @@ TEST_CASE("world: use: the shipped game: the training ground's monster strikes, 
     CHECK_MESSAGE(!bleeds(), "[pvp-shipped-bandage] cured");
     // A last beat of the bleeding may come in those steps.
     const std::uint32_t gained = match.Combat(player).hp - before;
-    CHECK_MESSAGE((gained <= *take.hp * 1000 && gained + 1000 >= *take.hp * 1000), "[pvp-shipped-bandage] HP back: " << gained);
+    const std::uint32_t given = std::min(*take.hp * 1000, rules.characters.Player().stats.maximumHp - before);
+    CHECK_MESSAGE((gained <= given && gained + 1000 >= given), "[pvp-shipped-bandage] HP back: " << gained);
     const K::EntityId left = PW::ItemInSlot(world, player, PW::QuickSlot(rules));
     REQUIRE(left != 0U);
     CHECK_MESSAGE(world.Get<PW::Stack>(left)->count == 1U, "[pvp-shipped-bandage] one used");

@@ -197,7 +197,8 @@ TooltipContent TooltipOf(const UiLines& lines, const sim::ItemDefinition& item, 
                          const std::span<const sim::ItemLook> looks, const std::span<const sim::EffectDefinition> effects) {
     TooltipContent content;
     content.label = ItemLabel(lines, item.name.text, rounds, count);
-    if (item.take) content.use = UseText(lines, *item.take, effects);
+    // (No line of them written: nothing said, and no empty line of it.)
+    if (std::string use = item.take ? UseText(lines, *item.take, effects) : std::string(); !use.empty()) content.use = std::move(use);
     if (item.description) content.description = item.description->text;
     const auto look = std::find_if(looks.begin(), looks.end(), [&](const sim::ItemLook& found) { return found.id == item.id; });
     const sim::ItemLook shown = look != looks.end() ? *look : sim::ItemLook{};

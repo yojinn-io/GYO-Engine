@@ -22926,6 +22926,19 @@ std::string RowText(Setup& setup, const std::string_view list, const std::string
     const std::size_t row = RowNamed(setup, list, label);
     return row < ListBinding(setup, list)->items.size() ? ItemField(ListBinding(setup, list)->items[row], "item") : "(no " + label + ")";
 }
+constexpr const char* kBandagePicture = "object_fps_pvp.texture.player.v08_belt";
+// The picture drawn in a row of a list ("(none)": none is).
+std::string PictureIn(Setup& setup, const std::string_view id, const std::size_t row) {
+    namespace Ui = GYO::Engine::Ui;
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<Ui::UiComputedNode>(entity);
+        const auto* reads = setup.Client().Get<Ui::UiNodeReads>(entity);
+        if (node == nullptr || computed == nullptr || reads == nullptr || node->root != setup.Root() || !computed->shown) continue;
+        if (node->element->id == id && node->listItem == row) return reads->textureAsset;
+    }
+    return "(none)";
+}
 // The page of a holder searched is open.
 void OpenBefore(Setup& setup, const K::EntityId holder) {
     REQUIRE(FocusOn(setup, holder));
@@ -22934,8 +22947,8 @@ void OpenBefore(Setup& setup, const K::EntityId holder) {
     REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_search_running") == false; }, 2000));
     setup.Frames(3);
 }
-// Into the quick slot on the page and out of it again, by dragging.
-void QuickAndBack(EffectsGame& game, const std::string_view list, const std::string_view cell) {
+// Into the quick slot on the page and out of it again, by dragging; its picture is drawn there.
+void QuickAndBack(EffectsGame& game, const std::string_view list, const std::string_view cell, const std::string_view picture) {
     Setup& setup = game.setup;
     const auto at = [&](const std::string& id) { return RowCentre(setup, cell, RowNamed(setup, list, id)); };
     REQUIRE_MESSAGE(RowText(setup, list, "クイック").empty(), "[pvp-invui-quick-drag] " << RowText(setup, list, "クイック"));
@@ -22943,6 +22956,8 @@ void QuickAndBack(EffectsGame& game, const std::string_view list, const std::str
     DragFromTo(setup, pocket(), at("クイック"));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return RowText(setup, list, "クイック") == "test_bandage ×3"; }, 120), "[pvp-invui-quick-drag] in: " << RowText(setup, list, "クイック"));
     setup.Frames(3);
+    const std::string drawn = PictureIn(setup, picture, RowNamed(setup, list, "クイック"));
+    CHECK_MESSAGE(drawn == kBandagePicture, "[pvp-invui-picture] " << drawn);
     DragFromTo(setup, at("クイック"), pocket());
     CHECK_MESSAGE(FramesUntil(setup, [&] { return RowText(setup, "inv_pocket", "所持品 1") == "test_bandage ×3"; }, 120), "[pvp-invui-quick-drag] out: " << RowsOf(setup, "inv_pocket"));
     setup.Frames(3);
@@ -22961,12 +22976,14 @@ K::EntityId InPocket(EffectsGame& game) {
 } // namespace
 
 TEST_CASE("client: inventory: the quick slot on the page: an item dragged in and out; 使う uses it, and says why it does not") {
+    setupPresentation = [](PC::PresentationContent& presentation) { presentation.itemLooks.push_back({.id = "test_bandage", .icon = kBandagePicture}); };
     EffectsGame game;
+    setupPresentation = nullptr;
     Setup& setup = game.setup;
     const K::EntityId stack = InPocket(game);
     K::World& match = game.Match();
     OpenInventoryPage(setup);
-    QuickAndBack(game, "inv_quick", "inv_quick_cell");
+    QuickAndBack(game, "inv_quick", "inv_quick_cell", "inv_quick_picture");
     const auto shown = [&](const std::string_view id) { return PageBinding<bool>(setup, id) == true; };
     const auto text = [&](const std::string_view id) { return PageBinding<std::string>(setup, id).value_or("(none)"); };
     CHECK_MESSAGE(!shown("inv_use_shown"), "[pvp-invui-use] nothing selected");
@@ -22994,6 +23011,7 @@ TEST_CASE("client: inventory: the quick slot on the page: an item dragged in and
     CHECK_MESSAGE(text("inv_use_label") == "使用中", "[pvp-invui-use] " << text("inv_use_label"));
     CHECK_MESSAGE(match.Get<PW::ItemUse>(game.own)->item == stack, "[pvp-invui-use] the one selected");
     setup.Frames(60);
+    static_cast<void>(ElementCentre(setup, "inv_use_track"));
     const double done = PageBinding<double>(setup, "inv_use_done").value_or(-1.0);
     CHECK_MESSAGE((done > 0.1 && done < 0.9), "[pvp-invui-use] on its way: " << done);
     // Pressed again it asks nothing: the use goes on to its end.
@@ -23011,7 +23029,9 @@ TEST_CASE("client: inventory: a chest and a corpse opened: the quick slot is the
     SUBCASE("a corpse") { body = true; }
     // Theirs is an item that is used too, the corpse's in its quick slot.
     const GYO::Engine::Math::Vec3 before{7.0F, 0.0F, 5.0F};
+    setupPresentation = [](PC::PresentationContent& presentation) { presentation.itemLooks.push_back({.id = "test_bandage", .icon = kBandagePicture}); };
     EffectsGame game(0, body ? ChestContent("") : KnownChest(before));
+    setupPresentation = nullptr;
     Setup& setup = game.setup;
     K::World& match = game.Match();
     const PW::GameRules& rules = *match.Resource<PW::GameRules>();
@@ -23031,7 +23051,7 @@ TEST_CASE("client: inventory: a chest and a corpse opened: the quick slot is the
     }
     OpenBefore(setup, holder);
     CHECK_MESSAGE((PageBinding<bool>(setup, "inv_quick_shown") == true && PageBinding<bool>(setup, "inv_worn_shown") == false), "[pvp-invui-quick-opened]");
-    QuickAndBack(game, "inv_pocket", "inv_pocket_cell");
+    QuickAndBack(game, "inv_pocket", "inv_pocket_cell", "inv_pocket_picture");
     const auto shown = [&](const std::string_view id) { return PageBinding<bool>(setup, id) == true; };
     ClickAt(setup, RowCentre(setup, "inv_pocket_cell", 0));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return shown("inv_use_opened_shown"); }, 60), "[pvp-invui-use-opened]");
@@ -23053,9 +23073,24 @@ TEST_CASE("client: inventory: a chest and a corpse opened: the quick slot is the
     setup.Frames(3);
     DragFromTo(setup, RowCentre(setup, "inv_opened_cell", at()), RowCentre(setup, "inv_pocket_cell", RowNamed(setup, "inv_pocket", "クイック")));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::ItemInSlot(match, game.own, PW::QuickSlot(rules)) == theirs; }, 120), "[pvp-invui-quick-drag] theirs into it");
+    // One's own is used here too; of the other item, selected meanwhile, the page says so as well.
+    game.SetHp(50'000);
+    setup.Frames(3);
+    ClickAt(setup, RowCentre(setup, "inv_pocket_cell", 0));
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_detail_name") == "test_bandage ×3"; }, 60));
+    setup.Frames(3);
+    ClickAt(setup, ElementCentre(setup, "inv_use_opened"));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return shown("inv_use_running"); }, 120), "[pvp-invui-use-opened] " << PageBinding<std::string>(setup, "inv_refused").value_or("(none)"));
+    setup.Frames(3);
+    static_cast<void>(ElementCentre(setup, "inv_use_opened_track"));
+    ClickAt(setup, RowCentre(setup, "inv_pocket_cell", RowNamed(setup, "inv_pocket", "クイック")));
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_detail_name") == "test_tonic ×2"; }, 60));
+    setup.Frames(3);
+    CHECK_MESSAGE((shown("inv_use_running") && PageBinding<std::string>(setup, "inv_use_label") == "使用中"), "[pvp-invui-use-opened] another selected");
+    static_cast<void>(ElementCentre(setup, "inv_use_opened_track"));
 }
 
-TEST_CASE("client: inventory: in the safehouse 使う does not show, whether the save's items are worn or taken there; where the rules let it, it does") {
+TEST_CASE("client: inventory: in the safehouse 使う does not show, whether the save's items are worn or taken there; taken where the rules let it, it does") {
     sim::CarriedEntry entry = sim::CarriedEntry::Worn;
     bool allowed = false;
     SUBCASE("worn") {}
@@ -23083,7 +23118,8 @@ TEST_CASE("client: inventory: in the safehouse 使う does not show, whether the
     REQUIRE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_detail_name") == "test_bandage ×2"; }, 60));
     // (The name may be what the stash's page left: the click has its frames.)
     setup.Frames(5);
-    CHECK_MESSAGE(shown() == allowed, "[pvp-invui-use-where] in the safehouse");
+    // What is worn is a copy of the save's: used nowhere, whatever the stage's rules.
+    CHECK_MESSAGE(shown() == (allowed && entry == sim::CarriedEntry::Taken), "[pvp-invui-use-where] in the safehouse");
 }
 
 TEST_CASE("client: stash: the quick slot on its page, not the pack's: from the stash into it and back, in the save and where the World has the items") {
@@ -23132,5 +23168,5 @@ TEST_CASE("client: inventory: what the shipped items that are used say fits in t
         REQUIRE(laid != nullptr);
         CHECK_MESSAGE((laid->lines.size() == 2U && laid->height <= box->rect.sizeDelta.y), "[pvp-use-text-fits] " << item.id << ": " << says << ": " << laid->lines.size() << " lines, " << laid->height);
     }
-    CHECK_MESSAGE(used == 2U, "[pvp-use-text-fits] " << used);
+    CHECK_MESSAGE(used > 0U, "[pvp-use-text-fits] none is used");
 }

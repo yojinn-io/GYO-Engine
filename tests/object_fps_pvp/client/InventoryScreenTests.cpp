@@ -994,6 +994,7 @@ TEST_CASE("client: inventory: what an item that is used says is its own numbers:
     bandage.take->hp = 35;
     bandage.take->seconds = 1.5;
     CHECK_MESSAGE(says(bandage) == "体力 +35、出血を治す\n使うのに 1.5 秒", "[pvp-use-text] " << says(bandage));
+    CHECK_MESSAGE(!present::TooltipOf(present::UiLines{}, bandage, 0, 1, {}, game->effects).use, "[pvp-use-text] no line of it written: none, not an empty one");
     sim::ItemDefinition tonic = item("swift_tonic");
     REQUIRE((tonic.take && tonic.take->gives.size() == 1U));
     tonic.take->seconds = 4.0;

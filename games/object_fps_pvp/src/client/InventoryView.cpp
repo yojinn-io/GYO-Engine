@@ -232,7 +232,8 @@ InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLine
             const std::optional<std::array<float, 2>>& at = inventory.stash ? place->atStash : place->atSearched;
             if (!at) continue;
             add(InventoryList::Pocket, slot, *at);
-            (place->list == present::SlotList::Quick ? cells.quick : cells.wear) = true;
+            if (place->list == present::SlotList::Quick) cells.quick = true;
+            if (place->list == present::SlotList::Gear) cells.wear = true;
         }
     }
     // filled: the page's cells past the last slot are drawn too, as cells of no slot (0).
