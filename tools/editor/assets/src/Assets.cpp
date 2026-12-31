@@ -191,7 +191,7 @@ Problems Assets::Check() const {
         if (isThere && !*isThere) problems.push_back(OfFile(asset.path, {"asset.no_file", {{"id", asset.id}}}));
     }
     for (const std::string& path : FilesUnder(project_->content)) {
-        if (path.starts_with(kEditorsFolder) || FileNameOf(path).starts_with('.') || registered.contains(path)) continue;
+        if (FileNameOf(path).starts_with('.') || registered.contains(path)) continue;
         if (project_->description.IsAssetFile(path)) problems.push_back(OfFile(path, {"asset.not_registered", {}}));
     }
     return problems;

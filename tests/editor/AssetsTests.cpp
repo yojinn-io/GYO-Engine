@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -29,6 +30,11 @@ namespace Asset = GYO::Engine::Asset;
 namespace Audio = GYO::Engine::Audio;
 
 const Credit kMine{"Mika", {}, {}};
+
+// None of one that was done.
+std::optional<ErrorCode> CodeOf(const auto& result) {
+    return result ? std::nullopt : std::optional(result.error().code);
+}
 
 void Put(std::string& text, const std::uint32_t value, const int bytes) {
     for (int index = 0; index < bytes; ++index) text += static_cast<char>((value >> (8 * index)) & 0xFFU);
@@ -251,7 +257,7 @@ TEST_CASE("[assets] the list has what is at its kind's place and registered as o
     for (const assets::Asset& one : all.All()) said.push_back(one.kind->name + (one.isPicture ? " picture " : " ") + one.owner + " " + one.id);
     CHECK(said == Said{"held_model bow example.model.bow", "noise  example.audio.click", "held_model picture bow example.picture.bow",
                        "held_model picture axe example.picture.axe.sheet"});
-    CHECK(all.Find("example.audio.sounds").error().code == ErrorCode::Unknown);
+    CHECK(CodeOf(all.Find("example.audio.sounds")) == ErrorCode::Unknown);
 }
 
 TEST_CASE("[assets] a sound comes in with its registration and who made it, and goes again by one step back") {
@@ -291,17 +297,17 @@ TEST_CASE("[assets] a sound comes in with its registration and who made it, and 
     // Not once something uses it, though that is only a draft or open.
     REQUIRE(content.Mine().Keep(KeptKind::Draft, "audio/sounds.json", {R"({"door": [{"sound": "example.audio.rack_slide"}]})", {}}));
     CHECK(all.UsesOf("example.audio.rack_slide") == std::vector<assets::Use>{{"audio/sounds.json", "door[0].sound"}});
-    CHECK(all.Undo().error().code == ErrorCode::CannotPlace);
+    CHECK(CodeOf(all.Undo()) == ErrorCode::CannotPlace);
     REQUIRE(content.Mine().Drop(KeptKind::Draft, "audio/sounds.json"));
     const std::vector<Candidate> open{{"new.json", R"({"a": "example.audio.rack_slide"})"}};
-    CHECK(all.Undo(open).error().code == ErrorCode::CannotPlace);
+    CHECK(CodeOf(all.Undo(open)) == ErrorCode::CannotPlace);
     CHECK(content.Has("audio/Rack_Slide.wav"));
     // Or a file that was saved and registered after this was opened.
     content.example.Write("latest.json", R"({"a": "example.audio.rack_slide"})");
     content.example.Change("asset_catalog.json", R"("assets": [)", R"("assets": [
   {"id": "example.latest", "type": "text", "path": "latest.json"},)");
-    CHECK(all.Undo().error().code == ErrorCode::CannotPlace);
-    CHECK(all.Remove(Need(all.Find("example.audio.rack_slide"))).error().code == ErrorCode::CannotPlace);
+    CHECK(CodeOf(all.Undo()) == ErrorCode::CannotPlace);
+    CHECK(CodeOf(all.Remove(Need(all.Find("example.audio.rack_slide")))) == ErrorCode::CannotPlace);
     CHECK(content.Has("audio/Rack_Slide.wav"));
     content.example.Write("latest.json", "{}");
     REQUIRE(all.Follow(content.Game())); // the steps stay
@@ -320,7 +326,7 @@ TEST_CASE("[assets] a name that cannot be used, is taken, or comes twice is said
     CHECK(WordsOf(Need(all.LookAt("noise", monster, std::string(200, 'a'))).checked.problems) == Said{"asset.id_too_long"});
     const Incoming taken = Need(all.LookAt("noise", content.Outside("CLICK.wav", wav)));
     CHECK(WordsOf(taken.checked.problems) == Said{"asset.name_taken"});
-    CHECK(ImportOne(all, taken).error().code == ErrorCode::CannotPlace);
+    CHECK(CodeOf(ImportOne(all, taken)) == ErrorCode::CannotPlace);
 
     // A file nobody registered: another one is not written over, the same is registered.
     content.example.Write("audio/lost.wav", wav);
@@ -336,24 +342,24 @@ TEST_CASE("[assets] a name that cannot be used, is taken, or comes twice is said
     // Its name was free when it was looked at.
     const Incoming late = Need(all.LookAt("noise", monster, "late"));
     REQUIRE(ImportOne(all, late));
-    CHECK(ImportOne(all, late).error().code == ErrorCode::CannotPlace);
+    CHECK(CodeOf(ImportOne(all, late)) == ErrorCode::CannotPlace);
     for (const std::string device : {"aux", "COM1.old", "nul"}) {
         CHECK(WordsOf(Need(all.LookAt("noise", monster, device)).checked.problems) == Said{"asset.needs_name"});
     }
 
     std::vector<Incoming> two;
     for (const std::string name : {"Run", "run"}) two.push_back(Need(all.LookAt("noise", monster, name)));
-    CHECK(all.Import("noise", two, kMine).error().code == ErrorCode::CannotPlace);
+    CHECK(CodeOf(all.Import("noise", two, kMine)) == ErrorCode::CannotPlace);
     two[1] = Need(all.LookAt("noise", monster, "walk"));
     for (const Credit& less : {Credit{}, Credit{"Aki", "CC0", {}}, Credit{"Aki", {}, "https://example.com"}}) {
-        CHECK(all.Import("noise", two, less).error().code == ErrorCode::CannotPlace);
+        CHECK(CodeOf(all.Import("noise", two, less)) == ErrorCode::CannotPlace);
     }
     CHECK_FALSE(content.Has("audio/Run.wav"));
     CHECK(all.Import("noise", two, kMine));
     REQUIRE(all.Undo()); // both
     CHECK_FALSE(content.Has("audio/Run.wav"));
     CHECK_FALSE(content.Has("audio/walk.wav"));
-    CHECK(all.LookAt("held_model", monster).error().code == ErrorCode::Unknown);
+    CHECK(CodeOf(all.LookAt("held_model", monster)) == ErrorCode::Unknown);
 }
 
 TEST_CASE("[assets] a picture is exchanged under its id, with those that are the same when that is asked for") {
@@ -384,10 +390,10 @@ TEST_CASE("[assets] a picture is exchanged under its id, with those that are the
     CHECK(content.At("asset_catalog.json") == catalog);
 
     content.example.Write(same.front().path, Png(4, 2, 'c'));
-    CHECK(all.Replace(bow, larger, same).error().code == ErrorCode::CannotPlace); // not the same any more
+    CHECK(CodeOf(all.Replace(bow, larger, same)) == ErrorCode::CannotPlace); // not the same any more
     REQUIRE(all.Replace(bow, larger));
     content.example.Write(bow.path, Png(4, 2, 'd'));
-    CHECK(all.Undo().error().code == ErrorCode::ChangedOutside);
+    CHECK(CodeOf(all.Undo()) == ErrorCode::ChangedOutside);
     CHECK(content.At(bow.path) == Png(4, 2, 'd'));
 }
 
@@ -397,7 +403,7 @@ TEST_CASE("[assets] only what nothing uses is taken out, and it comes back as it
     Assets all = content.Open();
     const assets::Asset click = Need(all.Find("example.audio.click"));
     CHECK(all.UsesOf(click.id) == std::vector<assets::Use>{{"audio/sounds.json", "door[0].sound"}});
-    CHECK(all.Remove(click).error().code == ErrorCode::CannotPlace);
+    CHECK(CodeOf(all.Remove(click)) == ErrorCode::CannotPlace);
     content.example.Write("audio/sounds.json", R"({"door": ["example.audio.click)"); // it cannot be read, so it may use it
     CHECK(all.UsesOf(click.id) == std::vector<assets::Use>{{"audio/sounds.json", ""}});
     content.example.Write("audio/sounds.json", R"({"door": ["example.audio.click_2"]})");
@@ -410,12 +416,12 @@ TEST_CASE("[assets] only what nothing uses is taken out, and it comes back as it
     REQUIRE(all.Undo());
     CHECK(content.At(click.path) == bytes);
     CHECK(content.At("asset_catalog.json").find(R"("settings": {"a": 1})") != std::string::npos);
-    CHECK(all.Remove(Need(all.Find("example.picture.bow"))).error().code == ErrorCode::Unknown); // its model has it
+    CHECK(CodeOf(all.Remove(Need(all.Find("example.picture.bow")))) == ErrorCode::Unknown); // its model has it
 
     // What is written beside it could not be put back.
     content.example.Change("asset_catalog.json", R"("settings": {"a": 1})", R"("settings": {"a": 1}, "note": "b")");
     REQUIRE(all.Follow(content.Game()));
-    CHECK(all.Remove(click).error().code == ErrorCode::CannotPlace);
+    CHECK(CodeOf(all.Remove(click)) == ErrorCode::CannotPlace);
     CHECK(content.Has(click.path));
 }
 
@@ -441,8 +447,8 @@ TEST_CASE("[assets] a copy goes outside of the game, and over no file") {
     const assets::Asset click = Need(all.Find("example.audio.click"));
     REQUIRE(all.Export(click, Utf8(content.outside / "mine.wav")));
     CHECK(ReadFile(content.outside / "mine.wav") == content.At(click.path));
-    CHECK(all.Export(click, Utf8(content.outside / "mine.wav")).error().code == ErrorCode::CannotPlace);
-    CHECK(all.Export(click, Utf8(content.example.root / "content/audio/copy.wav")).error().code == ErrorCode::CannotPlace);
+    CHECK(CodeOf(all.Export(click, Utf8(content.outside / "mine.wav"))) == ErrorCode::CannotPlace);
+    CHECK(CodeOf(all.Export(click, Utf8(content.example.root / "content/audio/copy.wav"))) == ErrorCode::CannotPlace);
     CHECK_FALSE(content.Has("audio/copy.wav"));
 }
 

@@ -67,8 +67,10 @@ const std::vector<AssetKind>& AssetKinds() {
 }
 
 bool IsAssetFile(const std::string_view path) {
+    // Data can be beside the raw material, and is read: how loud the sounds are is in their folder.
+    const bool isData = path.ends_with(".json");
     return std::ranges::any_of(AssetKinds(), [&](const AssetKind& kind) {
-        return IsWrittenAs(kind.place.path, path) || (kind.pictures && IsWrittenAs(kind.pictures->path, path)) ||
+        return (!isData && (IsWrittenAs(kind.place.path, path) || (kind.pictures && IsWrittenAs(kind.pictures->path, path)))) ||
                (kind.markers && IsWrittenAs(kind.markers->place.path, path)) ||
                (kind.sounds && (IsWrittenAs(kind.sounds->place.path, path) || IsWrittenAs(kind.sounds->from, path)));
     });
