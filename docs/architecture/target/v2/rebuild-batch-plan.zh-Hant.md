@@ -459,6 +459,9 @@ Engine 機制
 | 設定頁加「BGM」「効果音」兩列（約 95 行，做法在環境音宣告的舊版 Q1） | `v8-product-pvp-bgm-settings-rows`（使用者 2026-12-31 23:18） | Boss 房的配樂動工時 |
 | 擺在某個位置的環境音（風口、樹林、遠處的聲響；整張圖的底聲由環境音那一批做）：使用者要的，「聲音也在說故事」。作者在編輯器裡在某個位置放一個會循環的聲音；跟「効果音」的音量走，不跟 BGM（玩家關掉就更容易聽到腳步聲）；不能蓋掉腳步聲。先由工具設計卡設計，再給使用者核准 | `v8-product-pvp-bgm-where`（使用者 2026-12-31 21:42，BGM 卡） | BGM 的 PR 合併後 |
 | **Boss 大廳的測試綁著出貨的 Boss**：`tests/object_fps_pvp/world/MonsterAreaTests.cpp` 三例（`the shipped hall: …`，斷言 `[boss-hall-begins]`、`[boss-hall-weak]`、`[boss-hall-door]`）讀出貨的 `inn_keeper`，作者大改它的數值會紅。改用測試自己的 Boss，同時加兩個黃色提醒，不擋存檔：(1) 招式寫了 `exposes`，但打下去那一刻從哪個站位都打不到那個部位，用 `PlaceParts`、`StrikeStanding`、`GroundCovered` 算，約 180 行；(2) 眼睛高過牠所在範圍（`areas`）的頂，看不到玩家、不出招，約 40 行，原因是推測，先查證。必做的例子：出貨數值乘 0.6 的 Boss 要出現 (1)。在門口打不到人，兩個提醒都接不住 | 角色卡 `v8-arch-gyo2-tools-data-characters` 的 C-11 試跑（2026-12-31；主 checkout `build/evidence/v8-arch-gyo2-tools-data-characters/c11-*.log`）；主會話裁定這一輪不做 | 大雛御前的攻擊那個 PR（開卡時補批次代號） |
+| 聲音編輯器（Audio Editor）接上真的音訊輸出那一行沒有測試；壞掉時整個編輯器沒聲音（自動突變存活，`EditorWindow.cpp`）。優先補 | #760 核准頁 | 下一個動 `tools/audio_editor` 的 PR |
+| 編輯器清單搜尋缺「只有代號符合」的例子；另有 4 條只影響外觀的存活（選取標示、自動捲動、頁首灰字、▶ 的寬度），可以不補 | #760 核准頁 | 下一個動 `DataWindow.cpp` 的 PR |
+| 擺設的併組：角度以 0.0001 弧度分格，剛好落在格線兩側時不併，地板接縫可能絆一下（編輯器的整數度、半度碰不到）。做法已寫好：排序後相鄰差在容許值內歸同組 | 擺設 PR 2 純淨審查，主會話 2027-01-01 裁定不修 | 有人回報真的絆到時 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
