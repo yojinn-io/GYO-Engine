@@ -158,11 +158,22 @@ struct LoadedModel final {
 };
 using LoadedModels = std::map<std::string, LoadedModel>;
 
+// The content's own files. What is wrong with its catalog is said without the path, which the refusal has.
+ModelFiles ReadContentFiles(const std::string& root, data::FileRefusal& refusal) {
+    refusal.path = "asset_catalog.json";
+    try {
+        return ModelFiles(root);
+    } catch (const std::runtime_error& failure) {
+        const std::string its = root + "/" + refusal.path + ": ";
+        const std::string_view why = failure.what();
+        throw std::runtime_error(std::string(why.starts_with(its) ? why.substr(its.size()) : why));
+    }
+}
+
 LoadedModels LoadModels(const std::string& root, const MonsterModels& models, data::FileRefusal& refusal) {
     LoadedModels loaded;
     if (models.files.empty()) return loaded;
-    refusal.path = "asset_catalog.json";
-    ModelFiles content(root);
+    ModelFiles content = ReadContentFiles(root, refusal);
     const auto* const whole = std::get_if<MonsterModels::Whole>(&models.privates);
     std::optional<ModelFiles> withPack;
     if (whole && whole->pack) withPack.emplace(root, whole->pack);

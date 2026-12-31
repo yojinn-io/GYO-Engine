@@ -5253,6 +5253,17 @@ TEST_CASE("a problem goes to its row, says there what the game says, and names i
     CHECK(HowOften("くじ 1 / later") == 2); // in the list and on the page
 }
 
+TEST_CASE("what the game could not look at is said among the problems") {
+    const auto root = MakeTownWithData("window-notice");
+    BuildGameWithData(root, R"([], "notices": [{"path": "loot/crate.json", "detail": "d", "message": {"ja": "音は検査していません", "en": "Its sound was not checked"}}])");
+    OnRecord on(root, "loot/kit.json");
+    on.user.Until([&] { return DataOf(on.user).Wrong().size() == 1; });
+    CHECK(DataOf(on.user).Wrong()[0].severity == Severity::Warning);
+    on.user.Activate({"bar", "###problems"});
+    on.user.Settle();
+    CHECK(Says("音は検査していません"));
+}
+
 TEST_CASE("a reference goes back with what the file had beside it; Enter alone chooses nothing") {
     const auto root = MakeTownWithData("window-record-back");
     OnRecord on(root, "merchants/smith/merchant.json");

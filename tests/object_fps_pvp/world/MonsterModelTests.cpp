@@ -434,6 +434,12 @@ TEST_CASE("world: monster models: the check without playing looks for private cl
     REQUIRE_MESSAGE(twice.problems.size() == 1, "[mm-pack-twice]");
     CHECK_MESSAGE(twice.problems[0].path == "asset_catalog.json", "[mm-pack-twice] " << twice.problems[0].path);
     CHECK_MESSAGE(twice.problems[0].what.detail.find("'test.walker.clips'") != std::string::npos, "[mm-pack-twice] " << twice.problems[0].what.detail);
+    // Nor is a catalog that does not read the fault of the first model.
+    folder.Write("asset_catalog.json", "not a catalog");
+    const PW::ContentRead broken = check(hidden.model, false);
+    REQUIRE_MESSAGE(broken.problems.size() == 1, "[mm-catalog]");
+    CHECK_MESSAGE(broken.problems[0].path == "asset_catalog.json", "[mm-catalog] " << broken.problems[0].path);
+    CHECK_MESSAGE(broken.problems[0].what.detail.find("asset_catalog.json") == std::string::npos, "[mm-catalog] " << broken.problems[0].what.detail);
 }
 
 TEST_CASE("world: monster models: an attack's clip strikes as the attack does, whatever the attack's times") {
