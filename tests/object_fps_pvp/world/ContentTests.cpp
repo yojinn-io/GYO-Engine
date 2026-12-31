@@ -336,11 +336,12 @@ TEST_CASE("world: the character's movement is read from its file into the rig an
     const auto shipped = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK(shipped->characters.Player().movementAbility == ShippedContent()->characters.Player().movementAbility);
-    folder.CharacterMovement(R"({"mode": "walk", "movement_speed": 4.5, "crouch_speed_scale": 0.25, "jump_speed": 6, "sprint_speed_scale": 2})");
+    // Every value here differs from the shipped one: read from this file, not from the shipped content.
+    folder.CharacterMovement(R"({"mode": "walk", "movement_speed": 5.5, "crouch_speed_scale": 0.25, "jump_speed": 6, "sprint_speed_scale": 2})");
     const auto fast = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(fast.has_value(), error);
     const object_fps_pvp::sim::MovementAbility& ability = *fast->characters.Player().movementAbility;
-    CHECK_MESSAGE(ability.movementSpeed == 4.5F, "[pvp-character-movement-read] " << ability.movementSpeed);
+    CHECK_MESSAGE(ability.movementSpeed == 5.5F, "[pvp-character-movement-read] " << ability.movementSpeed);
     CHECK(ability.crouchSpeedScale == 0.25F);
     CHECK(ability.jumpSpeed == 6.0F);
     CHECK(ability.sprintSpeedScale == 2.0F);

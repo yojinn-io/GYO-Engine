@@ -92,7 +92,7 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, wary in three steps, a l
     CHECK_MESSAGE(state("slam").action == BrainAction{Attack{"slam"}}, "[ms-brain-read]");
     CHECK_MESSAGE(state("slam").when.back() == (BrainCondition{BrainConditionKind::AttackReady, 0.0, 0.0, "slam"}), "[ms-brain-read]");
     CHECK_MESSAGE((state("face").score == BrainScore{2.0F, {}} && state("face").when.size() == 1U), "[mm-read]");
-    CHECK_MESSAGE((state("chase").action == BrainAction{GoTo{BrainPlace::LastKnown}} && state("chase").when.empty()), "[mm-read]");
+    CHECK_MESSAGE((state("chase").action == BrainAction{GoTo{BrainPlace::LastKnown, 1.5F}} && state("chase").when.empty()), "[mm-read]");
     for (const auto& [name, mood] : std::vector<std::pair<const char*, const char*>>{
              {"calm", "calm"}, {"stare", "wary"}, {"peer", "wary"}, {"walk_off", "calm"}, {"look_back", "wary"}, {"look", "search"}, {"slam", "hunt"}, {"chase", "hunt"}}) {
         CHECK_MESSAGE(state(name).mood == mood, "[mv-shipped-moods] " << name);
