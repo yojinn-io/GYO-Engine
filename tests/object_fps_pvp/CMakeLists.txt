@@ -73,8 +73,9 @@ add_test(NAME object_fps_pvp.logic COMMAND gyo_object_fps_pvp_logic_tests)
 set_tests_properties(object_fps_pvp.logic PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The content the game's World and Client tests play (PVP_CONTENT_ROOT): the shipped content with the files of data/content
-# in place of the shipped ones -- the weapons, the items and the loot tables, whose values are their authors' to change,
-# not a test's to know, and the monster of the shipped scene, without the brain that would hunt every test's player. The
+# in place of the shipped ones -- the characters, the weapons, the items and the loot tables, whose values are their
+# authors' to change, not a test's to know, and the monster of the shipped scene, without the brain that would hunt every
+# test's player. The
 # lists stay the shipped ones: a new weapon or item is there, as shipped. What is checked of the shipped data itself reads
 # it where it is (PVP_SHIPPED_ROOT). The list of the files is written to a file of its own: the content is laid out again
 # when one goes, too.

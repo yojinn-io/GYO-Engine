@@ -293,7 +293,7 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 | 檔案 | 值 | 意思 |
 |---|---|---|
 | `ui/block_bodies.json` | `covered.shade` | 蓋住的部位（第 3.6 節的 `exposes`）的顏色乘多少：越小越暗 |
-| `ui/block_bodies.json` | `marks.whole`、`marks.filling` | 地上的範圍：整塊的顏色，和從中心（`box` 從怪物腳下）長出來的那塊。各有 `color` 與 `opacity`（0～1） |
+| `ui/block_bodies.json` | `marks.whole`、`marks.filling` | 地上的範圍：整塊的顏色，和從中心（`width_metres` 的長條從怪物腳下）長出來的那塊。各有 `color` 與 `opacity`（0～1） |
 | `ui/block_bodies.json` | `marks.lift_metres` | 範圍畫在離地多高的地方 |
 | `ui/pvp_hud.json` | `monster_rows` | 畫面上方血條的位置、大小、最多幾條 |
 
@@ -379,7 +379,7 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 模型的四個值（`model_asset_id`、`animation_profile_asset_id`、`bone_masks_asset_id`、`animation_binding`）全寫或全不寫。不寫的角色用 `hitbox.json` 的盒子畫，每個部位要寫 `color`（紅、綠、藍，各 0～1）；有模型的不能寫 `color`。玩家以外的角色必填 `remains_seconds`（死後留幾秒，至少 0.5）。
 
-所有的值、範圍與預設在 `games/object_fps_pvp/src/sim/CharacterFile.cpp` 的一張表裡，遊戲與檢查讀同一張；version 17 的檔案讀不進去。
+值、範圍與預設在 `games/object_fps_pvp/src/sim/` 的表裡：整個檔是 `CharacterFile.cpp`，招式是 `AttackFields.cpp`，聲音是 `CueFields.cpp`；遊戲與檢查讀同一張。玩家與怪物各自必須寫、不能寫的，在 `src/character/CharacterDefinition.cpp`；version 17 的檔案讀不進去。
 
 關卡編輯器的「キャラクター」頁也照這張表。新的角色放 `characters/<代號>/character.json`，在 catalog 登記成 `object_fps_pvp.<代號>.character`。`hitbox.json` 還不能在那裡改，所以部位的增減與改名要自己一起改 `hitbox.json`；只改一邊時讀不進去，會說是哪個部位。
 

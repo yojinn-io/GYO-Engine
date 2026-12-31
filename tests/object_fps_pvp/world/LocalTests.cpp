@@ -181,7 +181,7 @@ TEST_CASE("world: a Local World's monster hunts its player and strikes it") {
     }
     const K::EntityId player = PlayerOf(world, 9);
     REQUIRE(player != 0);
-    CHECK_MESSAGE(world.Get<PW::PlayerCombat>(player)->hp < 100'000U, "[ms-local]");
+    CHECK_MESSAGE(world.Get<PW::PlayerCombat>(player)->hp < content->characters.Player().stats.maximumHp, "[ms-local]");
     REQUIRE(world.Get<PW::HitLog>(player)->Last() != nullptr);
     CHECK_MESSAGE(world.Get<PW::HitLog>(player)->Last()->attacker == world.Keys<PW::MonsterBody>().front(), "[ms-local]");
 }

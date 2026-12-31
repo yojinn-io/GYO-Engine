@@ -518,5 +518,5 @@ TEST_CASE("world: strikes: on the shipped training ground nobody who stands at a
     }
     MonsterMatch match(content, 0, 0, {13.0F, 0.0F, 10.0F});
     match.Run(static_cast<int>(Ticks(5.0)));
-    CHECK_MESSAGE(match.Combat(match.shooter).hp < 100'000U, "[ms-shipped-hunts]");
+    CHECK_MESSAGE(match.Combat(match.shooter).hp < content->characters.Player().stats.maximumHp, "[ms-shipped-hunts]");
 }

@@ -36,9 +36,13 @@ TEST_CASE("world: content: each character, weapon, item, loot table and monster 
         if (path.starts_with("characters/")) {
             const auto played = std::ranges::find(content.characters.kinds, path.substr(std::string("characters/").size()), &object_fps_pvp::character::CharacterDefinition::file);
             REQUIRE_MESSAGE(played != content.characters.kinds.end(), "[pvp-own-content-played] characters.json does not list it");
-            const auto kind = object_fps_pvp::character::ParseCharacter(text, &*played == &content.characters.Player(), error);
+            const auto kind = object_fps_pvp::character::ParseCharacter(text, played - content.characters.kinds.begin() == content.characters.player, error);
             REQUIRE_MESSAGE(kind.has_value(), "[pvp-own-content-read] " << error);
-            const auto said = [](const auto& one) { return std::tie(one.name, one.bodySize, one.movementAbility, one.attacks, one.moods, one.remainsSeconds, one.corpseSlots); };
+            // All its file says but the colors, which are no rule's.
+            const auto said = [](const auto& one) {
+                return std::tie(one.name, one.bodySize, one.movementAbility, one.stats, one.parts, one.equipmentSlots, one.attacks, one.moods, one.defaultWeapon,
+                                one.remainsSeconds, one.solidPart, one.healthBar, one.shownName, one.corpseSlots, one.corpseName);
+            };
             CHECK_MESSAGE(said(*played) == said(*kind), "[pvp-own-content-played]");
             ++characters;
         } else if (path.starts_with("weapons/")) {

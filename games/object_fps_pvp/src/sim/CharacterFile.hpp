@@ -2,7 +2,8 @@
 
 // A character.json (version 18) as it is written, read by the one table of its fields (tools-data-characters declaration
 // 3.3). Whoever wants a part of it takes it from the whole: character::ParseCharacter what the play reads,
-// present::ParseMonsterCues what it sounds like. So neither takes a file the other does not.
+// present::ParseMonsterCues what it sounds like. So what this table refuses, both refuse; what each checks beyond it (the
+// parts' names, the groups of the sounds) is its own.
 
 #include "object_fps_pvp/sim/BodyParts.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
