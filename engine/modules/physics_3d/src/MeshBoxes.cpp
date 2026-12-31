@@ -322,33 +322,6 @@ struct Solids final {
     }
 };
 
-// What a line from a wall meets on one side of it: how many surfaces, and where the first one is (the end of the mesh when
-// there is none).
-struct Beyond final {
-    int surfaces = 0;
-    std::int64_t first = 0;
-};
-Beyond LookFrom(const Grid& grid, const Cell& wall, const std::size_t axis, const bool isUpwards) {
-    const std::vector<std::int64_t>& along = grid.Along()[axis];
-    const std::uint32_t end = grid.Size()[axis];
-    Beyond beyond{0, isUpwards ? along.back() : along.front()};
-    const auto meet = [&](const std::uint32_t cut) {
-        if (beyond.surfaces++ == 0) beyond.first = along[cut];
-    };
-    bool isThrough = false; // cells side by side that surfaces go through are one surface
-    Cell cell = wall;
-    for (std::uint32_t at = wall[axis]; at != (isUpwards ? end : 0U);) {
-        cell[axis] = isUpwards ? at : at - 1;
-        const bool isSolid = grid.Is(cell, Grid::kSolid);
-        if (isSolid && !isThrough) meet(at);
-        isThrough = isSolid;
-        at = isUpwards ? at + 1 : at - 1;
-        cell[axis] = at;
-        if (grid.Is(cell, Grid::kWall[axis])) meet(at);
-    }
-    return beyond;
-}
-
 // The solid cells, those the outside did not reach, and a shell at each wall with nothing on either side. The shells get
 // cuts of their own instead of boxes laid over the others, so that no two boxes overlap (BoxSetFlags::FixInternalEdges
 // takes only boxes that meet).
@@ -374,14 +347,9 @@ Solids SolidsOf(const Grid& grid, const std::int64_t shell) {
                 if (!isEmpty(below)) return;
             }
             const std::int64_t at = along[wall[axis]];
-            // Its back is the side with an odd number of surfaces beyond it: a leg without its bottom is thickened inwards.
-            // Where that does not tell, as for a single sheet, it is the side the middle of the mesh is on.
-            const Beyond above = LookFrom(grid, wall, axis, true);
-            const Beyond under = LookFrom(grid, wall, axis, false);
-            const bool isTold = above.surfaces % 2 != under.surfaces % 2;
-            const bool isUpwards = isTold ? above.surfaces % 2 != 0 : at - along.front() < along.back() - at;
-            const std::int64_t from = isUpwards ? at : std::max(at - shell, under.first);
-            const std::int64_t to = isUpwards ? std::min(at + shell, above.first) : at;
+            const bool isUpwards = at - along.front() < along.back() - at;
+            const std::int64_t from = isUpwards ? at : std::max(at - shell, along.front());
+            const std::int64_t to = isUpwards ? std::min(at + shell, along.back()) : at;
             shells.push_back({axis, wall, from, to});
             cuts[axis].push_back(isUpwards ? to : from);
         };

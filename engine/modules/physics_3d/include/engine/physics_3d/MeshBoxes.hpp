@@ -27,7 +27,8 @@ struct MeshBoxesConfig final {
 //   closes a gap narrower than that beside it, unless the gap is between two parts that share no corner (the round bars
 //   of a railing) and runs along an axis.
 // - A mesh that is open somewhere (a crate without a bottom) closes nothing in. Its flat surfaces get config.shell of
-//   thickness on their inner side, so that it does not grow.
+//   thickness towards the middle of the mesh, so that the whole does not grow. A part away from the middle does, by that
+//   much: a table leg without its bottom, on the side the other legs are on.
 // - The winding of the triangles says nothing here, and one without an area is passed over.
 // - More than 128 different flat heights and ends of parts along one axis, or a side of more than 128 cells, is cut more coarsely: the
 //   boxes still cover the mesh, but a gap narrower than 1/128 of that side may be closed.

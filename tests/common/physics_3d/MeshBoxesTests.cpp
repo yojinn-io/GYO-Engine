@@ -254,7 +254,7 @@ TEST_CASE("mesh_boxes: a mesh that is open somewhere gets a shell that does not 
         CHECK(std::abs(FreeAlong(boxes, middle, way * -1.0F) - 0.48F) < 0.0003F); // from inside, 2 cm before it
     }
 
-    // The legs of a table without their bottoms are thickened inside the legs, not towards the middle of the table.
+    // A leg without its bottom stops what comes from any side, and is over its faces by less than a shell more.
     Mesh table;
     table.Box({-0.75F, 0.6875F, -0.375F}, {0.75F, 0.75F, 0.375F});
     for (const float x : {-0.75F, 0.6875F}) {
@@ -262,10 +262,14 @@ TEST_CASE("mesh_boxes: a mesh that is open somewhere gets a shell that does not 
     }
     const auto legs = BoxesOf(table);
     CHECK_FALSE(IsOverlapping(legs));
-    CHECK_FALSE(Covers(legs, {-0.68F, 0.3F, -0.34F}));
-    CHECK_FALSE(Covers(legs, {-0.72F, 0.3F, -0.305F}));
-    CHECK(Covers(legs, {-0.69F, 0.3F, -0.34F}));
-    CHECK(Covers(legs, {0.69F, 0.3F, 0.34F}));
+    CHECK(IsSame(Around(legs), {{-0.75F, 0.0F, -0.375F}, {0.75F, 0.75F, 0.375F}}));
+    const M::Vec3 leg{-0.71875F, 0.3F, -0.34375F};
+    for (const M::Vec3 way : {ways[0], ways[1], ways[3], ways[4]}) {
+        const float before = FreeAlong(legs, leg - way * 0.1F, way);
+        CHECK(before > 0.0F);
+        CHECK(before <= 0.1F - 0.03125F + 0.0001F);
+        CHECK(before > 0.1F - 0.03125F - 0.0203F);
+    }
 
     // A sheet across no axis: as thick as a shell, half to each side.
     Mesh sheet;
