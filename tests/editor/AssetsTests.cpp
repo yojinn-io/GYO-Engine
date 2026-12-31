@@ -417,7 +417,7 @@ TEST_CASE("[assets] the command line does each, and its exit status says how it 
     CHECK(run({"assets.delete", "example.audio.click"}).first == 4);
     CHECK(run({"assets.export", "example.audio.step", Utf8(content.outside / "copy.wav")}).first == 0);
     CHECK(run({"assets.delete", "example.audio.step"}).first == 0);
-    CHECK(run({"assets.replace", "example.picture.bow", content.Outside("b.png", Png(4, 2, 'b')), "--same", "true"}).first == 0);
+    CHECK(run({"assets.replace", "example.picture.bow", content.Outside("b.png", Png(4, 2, 'b')), "--same"}).first == 0);
     CHECK(content.At("weapons/axe/held/pictures/Sheet.png") == Png(4, 2, 'b'));
     CHECK(run({"assets.check", "--base", Utf8(content.example.root / "content")}).first == 0);
 }

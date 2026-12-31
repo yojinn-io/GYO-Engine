@@ -25,8 +25,8 @@ struct PictureFacts final {
 
 struct Checked final {
     // As it goes into the game's content; empty with an error.
-    std::string bytes;
-    Problems problems;
+    std::string bytes{};
+    Problems problems{};
     std::optional<SoundFacts> sound{};
     std::optional<PictureFacts> picture{};
 };
