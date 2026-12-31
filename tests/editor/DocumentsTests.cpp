@@ -56,7 +56,7 @@ struct DataGame final {
         };
         return session;
     }
-    [[nodiscard]] Workspace Kept() const { return {Utf8(example.root / "user"), "example", Utf8(example.root)}; }
+    [[nodiscard]] Workspace Kept() const { return {Utf8(example.root / "user"), "example", Utf8(example.root), Utf8(example.root / "content")}; }
     [[nodiscard]] std::string Text(const std::string& path) const { return ReadFile(example.root / "content" / path); }
     [[nodiscard]] bool Has(const std::string& path) const { return fs::exists(example.root / "content" / path); }
     [[nodiscard]] bool HasDraft(const std::string& path) const { return Need(Kept().Read(KeptKind::Draft, path)).has_value(); }
@@ -67,11 +67,12 @@ struct DataGame final {
         Savable* const part = &session.documents;
         return session.save->Begin({&part, 1}, ask, {}).has_value();
     }
-    // Every file of the content and what it says.
+    // Every file of the content and what it says; the editor's own beside it are not the game's.
     [[nodiscard]] std::map<std::string, std::string> All() const {
         std::map<std::string, std::string> all;
         for (const auto& one : fs::recursive_directory_iterator(example.root / "content")) {
-            if (one.is_regular_file()) all.emplace(Utf8(one.path()), ReadFile(one.path()));
+            const std::string path = Utf8(one.path().lexically_relative(example.root / "content"));
+            if (one.is_regular_file() && !path.starts_with("_editor/")) all.emplace(path, ReadFile(one.path()));
         }
         return all;
     }
