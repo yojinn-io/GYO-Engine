@@ -811,6 +811,8 @@ TEST_CASE("world: check: a map without a surface is said once, of no object, whe
 TEST_CASE("world: check: of one without legs, whatever its brain says it has, no route is asked after") {
     const Checked content;
     Minded(content.folder);
+    // The route below leads into the next room.
+    TwoRooms(content.folder);
     const std::string kind = "characters/hooded_spirit/character.json", text = ContentFolder::ReadText(content.folder.root / kind);
     const std::size_t legs = text.find("\"movement\":");
     REQUIRE(legs != std::string::npos);

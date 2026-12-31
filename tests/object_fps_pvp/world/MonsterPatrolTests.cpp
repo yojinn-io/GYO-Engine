@@ -375,26 +375,24 @@ TEST_CASE("world: patrol: without a route it goes about nearby: to places it can
 TEST_CASE("world: patrol: without a route it stays out of the next room, and in its area with all of its way") {
     SUBCASE("the room behind the wall, from where it came out a long way round") {
         // In large squares, so few that no look stops short: how long the way is keeps it out, and nothing else.
-        const Math::Vec3 home{6.5F, 0.0F, 4.5F}, across{10.5F, 0.0F, 7.0F};
+        const Math::Vec3 home{7.5F, 0.0F, 5.5F}, across{10.5F, 0.0F, 7.0F};
         const std::vector<Math::Aabb> walls{{{8.5F, 0.0F, 0.0F}, {9.5F, 2.0F, 10.5F}}, {{0.0F, 0.0F, 12.5F}, {20.0F, 2.0F, 13.5F}}};
         PatrolMatch match(Point(701, "stalker", home, 0.0F), walls);
         match.World().ResourceMut<PW::WalkableGround>()->surfaces = {DrawnOver(walls, 1.0F)};
         const Nav::NavMesh surface = DrawnOver(walls, 1.0F);
         Nav::PathSearch search;
-        const auto length = [&](const Math::Vec3& from) {
-            const auto way = Nav::FindPath(surface, search, from, across, PW::ReachOfEnds(surface), {.maxPolygons = 256});
+        const auto length = [&](const Math::Vec3& from, const Math::Vec3& to) {
+            const auto way = Nav::FindPath(surface, search, from, to, PW::ReachOfEnds(surface), {.maxPolygons = 256});
             REQUIRE((way.has_value() && way->end == Nav::PathEnd::Goal));
             return way->length;
         };
-        REQUIRE((OverGround(home, across) < 5.0F && length(home) > 10.0F));
-        float farthest = 0.0F;
-        bool close = false;
+        REQUIRE((OverGround(home, across) < 5.0F && length(home, across) > 11.0F));
+        int close = 0;
         for (const PatrolMatch::Stop& stop : match.Stops(1000, 600.0)) {
-            farthest = std::max(farthest, stop.post.x);
-            close = close || length(stop.feet) < 9.0F;
+            CHECK_MESSAGE(length(home, stop.post) <= 10.001F, "[mp2-next-room] " << length(home, stop.post));
+            if (length(stop.feet, across) < 9.0F) ++close;
         }
-        CHECK_MESSAGE(farthest <= 8.0F, "[mp2-next-room] " << farthest);
-        CHECK_MESSAGE(close, "[mp2-next-room] from where it stood it was not far");
+        CHECK_MESSAGE(close > 10, "[mp2-next-room] from where it stood it was often not far: " << close);
     }
     SUBCASE("the other half of its area, whose way there leads out of it") {
         const Math::Vec3 home{5.0F, 0.0F, 6.0F};
