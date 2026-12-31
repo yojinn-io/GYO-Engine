@@ -70,6 +70,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/EffectDefinition.cpp
     src/sim/EquipmentSlotsJson.cpp
     src/sim/ItemDefinition.cpp
+    src/sim/GivesField.cpp
     src/sim/MeleeAttack.cpp
     src/sim/Movement.cpp
     src/sim/MovementAbility.cpp
@@ -78,6 +79,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/PlayerAnimation.cpp
     src/sim/EntryRules.cpp
     src/sim/HarmRules.cpp
+    src/sim/LagCompensationRules.cpp
     src/sim/PlayerActionRules.cpp
     src/sim/ReachRules.cpp
     src/sim/RecordRules.cpp
@@ -104,6 +106,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/data/ArenaMap.cpp
     src/world/ArenaLoad.cpp
     src/world/Bindings.cpp
+    src/world/BodyHistory.cpp
     src/world/BodyHits.cpp
     src/world/Carried.cpp
     src/world/CarriedWire.cpp
@@ -139,6 +142,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/MonsterStrike.cpp
     src/world/MonsterParts.cpp
     src/world/Monsters.cpp
+    src/world/Areas.cpp
     src/world/MoveItems.cpp
     src/world/OnOff.cpp
     src/world/WearItems.cpp
@@ -196,6 +200,8 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/InventoryView.cpp
     src/client/ItemRequestsSent.cpp
     src/client/MonsterView.cpp
+    src/client/MonsterMarks.cpp
+    src/client/MonsterSounds.cpp
     src/client/OwnHurt.cpp
     src/client/PortalRoomsView.cpp
     src/client/RemoteView.cpp

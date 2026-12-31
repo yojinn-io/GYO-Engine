@@ -85,7 +85,9 @@ StashRefusalCode RefusalOf(const PW::ItemRefusal refusal) {
     case PW::ItemRefusal::WornFromSave:
     case PW::ItemRefusal::NotAllowedHere:
     case PW::ItemRefusal::HandsBusy:
-    case PW::ItemRefusal::UseDoesNothing: break;
+    case PW::ItemRefusal::UseDoesNothing:
+    case PW::ItemRefusal::OtherLeg:
+    case PW::ItemRefusal::BadItem: break;
     }
     GYO_UNREACHABLE();
 }
@@ -93,7 +95,7 @@ StashRefusalCode RefusalOf(const PW::ItemRefusal refusal) {
 // Whether a carried item goes into the stash as it is: one that can be worn goes empty.
 bool Stashable(const PW::GameRules& rules, const PW::CarriedItem& item) {
     const std::optional<std::uint32_t> definition = PW::FindItem(rules, item.item);
-    return item.contents.empty() || !definition || PW::HoldsIn(rules, rules.items[*definition], nullptr);
+    return !definition || PW::CanPutAway(rules, rules.items[*definition], item.contents.empty());
 }
 
 using TakeError = Base::Error<StashRefusalCode>;

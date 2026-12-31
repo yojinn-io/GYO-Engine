@@ -1,7 +1,13 @@
 {
-  "version": 1,
+  "version": 2,
   "faces": { "top": 1.25, "side": 1.0, "front": 0.82, "bottom": 0.63 },
   "hit": { "lighten": 0.38, "seconds": 0.1 },
   "windup": { "color": [1.0, 0.05, 0.05], "share": 0.75 },
+  "covered": { "shade": 0.45 },
+  "marks": {
+    "whole": { "color": [0.45, 0.02, 0.02], "opacity": 0.45 },
+    "filling": { "color": [1.0, 0.12, 0.08], "opacity": 0.55 },
+    "lift_metres": 0.02
+  },
   "dead": { "shade": 0.35 }
 }

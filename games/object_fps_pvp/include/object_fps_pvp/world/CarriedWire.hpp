@@ -116,6 +116,11 @@ struct LeftMatch final {
     friend bool operator==(const LeftMatch&, const LeftMatch&) = default;
 };
 
+// A tree of carried items on the wire, for every message that carries one (kMaxCarriedDepth, kMaxCarriedItems). A read
+// returns false for one the wire does not carry.
+void WriteCarried(GYO::Engine::Net::NetWriter& writer, const std::vector<CarriedItem>& items);
+[[nodiscard]] bool ReadCarried(GYO::Engine::Net::NetReader& reader, std::vector<CarriedItem>& items);
+
 [[nodiscard]] GYO::Engine::Net::Codec<HandInCarried> HandInCarriedCodec();
 [[nodiscard]] GYO::Engine::Net::Codec<WearCarried> WearCarriedCodec();
 [[nodiscard]] GYO::Engine::Net::Codec<CarriedReceived> CarriedReceivedCodec();

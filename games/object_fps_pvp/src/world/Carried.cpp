@@ -28,6 +28,8 @@ bool HoldsIn(const GameRules& rules, const sim::ItemDefinition& item, const sim:
     return std::none_of(rules.characters.Player().equipmentSlots.begin(), rules.characters.Player().equipmentSlots.end(), [&](const sim::EquipmentSlot& own) { return own.wear && sim::GoesIn(item, own); });
 }
 
+bool CanPutAway(const GameRules& rules, const sim::ItemDefinition& item, const bool empty) { return empty || HoldsIn(rules, item, nullptr); }
+
 std::uint32_t FirstWeaponSlot(const GameRules& rules, const std::span<const std::pair<std::uint32_t, Item>> held) {
     std::uint32_t first = 0;
     for (const auto& [slot, item] : held) {
@@ -163,6 +165,22 @@ CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, cons
         if (!item.parent) held.emplace_back(item.slot, item.item);
     }
     plan.active = ActiveItem::Holding(FirstWeaponSlot(rules, held));
+    return plan;
+}
+
+std::optional<CarriedPlan> PlanBrought(const GameRules& rules, const CarriedItem& item) {
+    const std::optional<std::uint32_t> found = FindItem(rules, item.item);
+    if (!found) return std::nullopt;
+    std::string reason;
+    const std::optional<ItemInstance> made = PlanInstance(rules, *found, item.rounds, item.count, reason);
+    if (!made) return std::nullopt;
+    const std::vector<sim::EquipmentSlot>& container = rules.items[*found].container;
+    if (!item.contents.empty() && container.empty()) return std::nullopt;
+    CarriedPlan plan;
+    plan.items.push_back(PlannedItem{made->item, std::nullopt, 0, made->weapon, made->magazine, made->stack});
+    std::uint32_t next = 1;
+    PlanLevel(rules, 0, item.contents, 0U, container, "container", plan, next);
+    if (!plan.refused.empty()) return std::nullopt;
     return plan;
 }
 

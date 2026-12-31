@@ -274,7 +274,7 @@ TEST_CASE("client: quests: a file that may not be read is not, its error naming 
     }
     SUBCASE("a line id with another text: in an item, in a merchant, in a character, in the quest itself, in another") {
         folder.Write("quests.json", R"({"version": 1, "quests": ["a.json"]})");
-        for (const char* taken : {"item.nail_ammo.name", "outfitter.greeting", "character.player.corpse_name", "quest.supplies.text"}) {
+        for (const char* taken : {"item.nail_ammo.name", "outfitter.greeting", "character.player.corpse_name", "character.inn_keeper.name", "quest.supplies.text"}) {
             QuestText text;
             text.name = std::string(R"({"line": ")") + taken + R"(", "text": "Supplies"})";
             folder.Write("a.json", text.Text());
