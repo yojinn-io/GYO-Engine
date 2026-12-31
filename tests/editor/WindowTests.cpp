@@ -335,6 +335,7 @@ public:
         Frames(3);
     }
     void Type(std::string text) { Send(I::TextCommitted{std::move(text)}); }
+    void CloseWindow() { Send(W::WindowCloseRequested{W::CloseSource::Window, {}}); }
     // As one who closes the console the editor was started from.
     void EndProcess() { Send(W::WindowCloseRequested{W::CloseSource::Shutdown, {}}); }
 
@@ -4912,6 +4913,19 @@ TEST_CASE("when the process is to end, what is not saved is kept as drafts and t
     CHECK(DataOf(user).GoTo("loot/inn.json"));
 }
 
+TEST_CASE("one who closes the window is asked about what is not saved, and nothing is written for them") {
+    using GYO::Plugins::ImguiToolWindow::CloseGuard;
+    const auto root = MakeTownWithData("window-close-asks");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.CloseWindow();
+    CHECK(user.World().ResourceMut<CloseGuard>()->Asking());
+    CHECK_FALSE(user.World().ResourceMut<W::WindowRequest>()->close);
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "_editor"));
+}
+
 TEST_CASE("when the process is to end and another's draft of the map is there, the map is backed up and the data is kept") {
     const auto root = MakeTownWithData("window-shut-down-draft");
     const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
@@ -4930,6 +4944,39 @@ TEST_CASE("when the process is to end and another's draft of the map is there, t
     REQUIRE(backups.size() == 1);
     CHECK(Need(workspace.Read(KeptKind::Backup, backups.front()))->text != kScene);
     CHECK(Need(workspace.Read(KeptKind::Draft, "loot/inn.json")).has_value());
+}
+
+TEST_CASE("when the process is to end and nothing was changed since the drafts, what others have kept meanwhile stays") {
+    const auto root = MakeTownWithData("window-shut-down-kept");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder, Utf8(ContentFolder(root)));
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Map().Choose({804});
+        user.Tap(KeyCode::Delete);
+        user.Window().Show(app::EditorWindow::Part::Data);
+        CopyCrate(user, "inn");
+        user.EndProcess();
+    }
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    REQUIRE(user.Map().Document().WhereKept() == KeptIn::Draft);
+    REQUIRE(DataOf(user).WhereKept() == KeptIn::Draft);
+    const Kept theirs{"{}\n", {}};
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, theirs).has_value());
+    REQUIRE(workspace.Keep(KeptKind::Draft, "loot/inn.json", theirs).has_value());
+    user.EndProcess();
+    CHECK(Need(workspace.Read(KeptKind::Draft, kPath))->text == theirs.text);
+    CHECK(Need(workspace.Read(KeptKind::Draft, "loot/inn.json"))->text == theirs.text);
+}
+
+TEST_CASE("when the process is to end and a map nobody changed here has just been changed by others, no draft is made of it") {
+    const auto root = MakeTownWithData("window-shut-down-changed");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    WriteFile(ContentFolder(root) / kPath, ReadFile(ContentFolder(root) / kPath) + "\n");
+    user.EndProcess();
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "_editor")); // it would hide theirs the next time
 }
 
 TEST_CASE("when the process is to end and neither a draft nor a backup of the map can be written, the backup of before stays") {
