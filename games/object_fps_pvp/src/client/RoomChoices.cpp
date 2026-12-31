@@ -35,7 +35,7 @@ RoomChoices RoomChoicesOf(const world::GameContent& game) {
             const std::optional<double> seconds = tables.timeLimit.seconds;
             if (seconds && !choice.timeLimitSeconds) choice.timeLimitSeconds = static_cast<std::uint32_t>(*seconds);
             choice.hasExtraction = choice.hasExtraction || HasExtraction(game, leg.arena);
-            choice.bringsCarried = choice.bringsCarried || tables.entry.Takes() || tables.entry.Wears();
+            choice.bringsCarried = choice.bringsCarried || tables.entry.Takes();
         }
         choices.expeditions.push_back(std::move(choice));
     }
