@@ -4670,8 +4670,23 @@ fs::path MakeTownWithGuns(const std::string& name) {
     const fs::path description = DescriptionPath(ProjectFolder(root));
     std::string text = ReadFile(description);
     const std::string fields = "\"fields\": [";
+    // A map refers to what a list has, by its id: these weapons have one.
+    const auto put = [&](const std::string& after, const std::string& what, const std::size_t from) {
+        const std::size_t at = text.find(after, from);
+        REQUIRE(at != std::string::npos);
+        text.insert(at + after.size(), what);
+    };
+    const std::size_t weapons = text.find(R"("name": "weapons",)");
+    put(fields, R"({"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}}, )", weapons);
+    put(R"("member": "weapons"},)", R"( "id": "id",)", weapons);
+    put("\"lists\": {", R"("weapons": {"label": {"ja": "武器", "en": "Weapons"}, "index": "weapons/weapons.json", "member": "weapons"}, )", 0);
+    for (const std::string id : {"nailer", "hands"}) {
+        const fs::path file = ContentFolder(root) / "weapons" / id / "weapon.json";
+        std::string weapon = ReadFile(file);
+        WriteFile(file, weapon.insert(weapon.find('{') + 1, "\"id\": \"" + id + "\", "));
+    }
     text.insert(text.find(fields, text.find(R"("kind": "chests")")) + fields.size(), R"(
-        {"name": "gun", "type": "reference", "label": {"ja": "銃", "en": "Gun"}, "list": "weapons", "written": "file", "optional": true},
+        {"name": "gun", "type": "reference", "label": {"ja": "銃", "en": "Gun"}, "list": "weapons", "optional": true},
         {"name": "rests", "type": "boolean", "label": {"ja": "音を聞きつける", "en": "Investigates sounds"}, "optional": true, "unwritten": true, "when": "gun.rules.magazine", "initial": true},
         {"name": "marked", "type": "boolean", "label": {"ja": "印あり", "en": "Marked"}, "optional": true},)");
     WriteFile(description, text);
@@ -4679,7 +4694,7 @@ fs::path MakeTownWithGuns(const std::string& name) {
     const auto give = [&](const std::string& table, const std::string& more) {
         const std::string written = "\"table\": \"" + table + "\"";
         REQUIRE(scene.find(written) != std::string::npos);
-        scene.insert(scene.find(written) + written.size(), R"(, "gun": "nailer/weapon.json")" + more);
+        scene.insert(scene.find(written) + written.size(), R"(, "gun": "nailer")" + more);
     };
     give("crate", "");
     give("kit", R"(, "rests": true)");
@@ -4759,15 +4774,15 @@ TEST_CASE("what depends on a record without a page comes and goes with the recor
     user.Settle();
     const std::string before = Data(user, 803);
     CHECK(Says("音を聞きつける"));
-    pick("hands/weapon.json");
+    pick("hands");
     CHECK_FALSE(Says("音を聞きつける"));
     CHECK(Data(user, 803).find("rests") == std::string::npos);
     user.Command(KeyCode::Z);
     user.Settle();
     CHECK(Data(user, 803) == before);
     CHECK(Says("音を聞きつける"));
-    pick("hands/weapon.json");
-    pick("nailer/weapon.json");
+    pick("hands");
+    pick("nailer");
     CHECK(Says("音を聞きつける"));
 }
 
