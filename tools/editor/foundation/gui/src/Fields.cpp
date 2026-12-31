@@ -248,6 +248,8 @@ public:
         return all;
     }
 
+    [[nodiscard]] bool IsApart() const { return shown_.apart && shown_.apart->isIt; }
+
     void Draw(const Rows& rows, const std::vector<Cell>& of, const std::string& within) {
         const auto in = [&](const std::string_view name) {
             const auto find = [&](const Value& group) { return group && group->AsObject() ? group->AsObject()->Find(name) : std::nullopt; };
@@ -278,6 +280,7 @@ public:
             if (std::ranges::find(rows.unsaid, field) == rows.unsaid.end()) draw(*field, false);
         }
         for (const Field* const field : rows.showsForeign ? rows.foreign : std::vector<const Field*>{}) draw(*field, true);
+        if (IsApart()) return;
         std::vector<std::string_view> unknown;
         const auto isKnown = [&](const std::string_view name) {
             const auto isIt = [&](const Field* const field) { return field->name == name; };
@@ -998,10 +1001,12 @@ private:
         const Value& value = cells.front().now;
         const float at = ImGui::GetCursorPosX();
         ImGui::PushTextWrapPos(right);
-        Colored(value ? color::kInk : color::kMuted, mixed_ ? several_ : !value ? speech_("field.none") : field.type == FieldType::Mark && Holds(field, value) ? speech_("field.yes") : Holds(field, value) && value->AsString() ? std::string(*value->AsString()) : detail::TextOf(*value));
+        const bool hasOwn = IsApart() && shown_.apart->unset; // words for having none
+        const std::string none = hasOwn ? *shown_.apart->unset : speech_("field.none");
+        Colored(value || hasOwn ? color::kInk : color::kMuted, mixed_ ? several_ : !value ? none : field.type == FieldType::Mark && Holds(field, value) ? speech_("field.yes") : Holds(field, value) && value->AsString() ? std::string(*value->AsString()) : detail::TextOf(*value));
         ImGui::PopTextWrapPos();
         const auto start = std::ranges::all_of(cells, [&](const Cell& one) { return Holds(field, one.now); }) ? std::nullopt : StartOf(field);
-        if (!start) return drawBack();
+        if (!start || (IsApart() && !value && !shown_.apart->canBeGiven)) return drawBack();
         const std::string fill = speech_("field.fill");
         // Under what is too long for it to go beside, and then under all of the row: there may be no room between either.
         const bool isBeside = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x + ButtonWidth(fill) <= right;
@@ -1298,7 +1303,11 @@ FieldEdits DrawFields(const Speech& speech, const FieldsShown& shown) {
     Fields fields(speech, shown);
     std::vector<Fields::Cell> cells;
     for (const FieldsShown::Thing& thing : shown.things) cells.push_back({thing.data, thing.saved, thing.saved.has_value()});
-    fields.Draw({Fields::All(shown.fields)}, cells, {});
+    Fields::Rows rows{Fields::All(shown.fields)};
+    if (shown.apart) {
+        std::ranges::copy_if(rows.own, std::back_inserter(rows.unsaid), [&](const Field* const field) { return (field->name == shown.apart->field) != shown.apart->isIt; });
+    }
+    fields.Draw(rows, cells, {});
     fields.SayTheRest();
     return std::move(fields.edits);
 }

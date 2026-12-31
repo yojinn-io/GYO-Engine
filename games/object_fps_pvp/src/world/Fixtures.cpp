@@ -433,7 +433,8 @@ SceneKind SwitchesKind() {
                      .turnedOff = {"turned_off", {"オフになった", "Turned off"}},
                      .toggle = {"toggle", {"切り替える", "Toggle"}},
                      .turnOn = {"turn_on", {"オンにする", "Turn on"}},
-                     .turnOff = {"turn_off", {"オフにする", "Turn off"}}});
+                     .turnOff = {"turn_off", {"オフにする", "Turn off"}},
+                     .starts = "starts_on"});
     // How it is and what turns it are those of all that is on or off (RegisterOnOff).
     kind.build = [](O::WorldSetup& setup) { setup.Registrar().Component<SwitchLight>({.name = "SwitchLight"}); };
     kind.readScene = &ReadSwitch;
