@@ -221,6 +221,51 @@ TEST_CASE("world: a Client whose arena has another spawn than the Match's, with 
     CHECK(mismatch.matchArena == "pvp_training_v1");
 }
 
+TEST_CASE("world: the content says whether it carries private animations; a private_assets.json that does not read is refused") {
+    ContentFolder folder;
+    std::string error;
+    const auto without = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(without.has_value(), error);
+    CHECK_MESSAGE(!without->privateAssets.has_value(), "[pvp-private-none]");
+    folder.Write("private_assets.json", R"({"version": 1, "code": "3f9a1c27"})");
+    const auto with = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(with.has_value(), error);
+    REQUIRE_MESSAGE(with->privateAssets.has_value(), "[pvp-private-read]");
+    CHECK(with->privateAssets->code == "3f9a1c27");
+    CHECK_MESSAGE(with->characterDigest == without->characterDigest, "[pvp-private-digest] a pack no character uses keeps no one out");
+    for (const char* wrong : {R"({"version": 2, "code": "3f9a1c27"})", R"({"version": 1})", R"({"version": 1, "code": "3f9a1c2"})",
+                              R"({"version": 1, "code": "3F9A1C27"})", R"({"version": 1, "code": "3f9a1c27", "more": 1})", "[]", ""}) {
+        CAPTURE(wrong);
+        folder.Write("private_assets.json", wrong);
+        CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-private-refused]");
+        CHECK_MESSAGE(error.find("private_assets.json: ") != std::string::npos, "[pvp-private-refused] " << error);
+    }
+}
+
+// As the assembly leaves a private animation (build/assemble_runtime.py): its entry behind the public ones of the one
+// catalog, its file among theirs.
+TEST_CASE("world: a character's clips come from public and private models at once") {
+    ContentFolder folder;
+    std::string catalog = ContentFolder::ReadText(folder.root / "asset_catalog.json");
+    const std::string was = "characters/player/animations/boxing_guard.fbx";
+    const std::string line = R"({"id": "object_fps_pvp.model.player.boxing_guard", "type": "model", "path": ")" + was +
+                             R"(", "settings": {"meshes": false, "textures": false}})";
+    const std::size_t at = catalog.find(line);
+    REQUIRE(at != std::string::npos);
+    catalog.erase(at, line.size() + 1);
+    std::string moved = line;
+    moved.replace(moved.find(was), was.size(), "characters/player/private/guard.fbx");
+    catalog.insert(catalog.rfind(']'), "," + moved);
+    std::filesystem::create_directories(folder.root / "characters/player/private");
+    std::filesystem::rename(folder.root / was, folder.root / "characters/player/private/guard.fbx");
+    folder.Write("asset_catalog.json", catalog);
+    folder.Write("private_assets.json", R"({"version": 1, "code": "3f9a1c27"})");
+    std::string error;
+    const auto mixed = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(mixed.has_value(), "[pvp-private-mixed] " << error);
+    CHECK_MESSAGE(mixed->characterDigest == ShippedContent()->characterDigest, "[pvp-private-mixed] the same clips: the same characters");
+}
+
 TEST_CASE("world: the character's body is read from its file and leaves the model as large as it is made; version 1 is refused") {
     ContentFolder folder;
     std::string error;
