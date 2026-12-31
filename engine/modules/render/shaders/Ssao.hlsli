@@ -1,6 +1,7 @@
 // Ported from Bevy (bevy_pbr/src/ssao/preprocess_depth.wesl, ssao.wesl; bevy_render/src/maths.wesl; 6a911653f),
 // modified. MIT License: licenses/Bevy-LICENSE-MIT.txt. Bevy's is after Intel's XeGTAO (MIT:
-// licenses/XeGTAO-LICENSE.txt).
+// licenses/XeGTAO-LICENSE.txt). SsaoFastAcos's coefficients are Eberly's, by way of Lagarde's article on inverse
+// trigonometric functions for GPUs: its licence is not confirmed.
 // What the three SSAO compute passes share (C declaration 5.3 point 4; render's ShaderAbi.hpp SsaoParameters, Prepass.hpp
 // SsaoPasses): a port of Bevy's bevy_pbr/src/ssao (preprocess_depth.wesl, ssao.wesl, spatial_denoise.wesl, at
 // 6a911653f), itself Visibility Bitmask AO on Intel's XeGTAO v1.30 (MIT). Each pass's registers follow

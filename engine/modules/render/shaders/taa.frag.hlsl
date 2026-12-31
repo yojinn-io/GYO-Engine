@@ -1,6 +1,7 @@
 // Ported from Bevy (bevy_anti_alias/src/taa/taa.wesl; 6a911653f), modified. MIT License: licenses/Bevy-LICENSE-MIT.txt.
 // In it, the YCoCg and clipping functions are Playdead's (MIT: licenses/Playdead-temporal-LICENSE.txt) and the
-// Catmull-Rom filter is after MJP's (MIT: licenses/MJP-gists-LICENSE.txt).
+// Catmull-Rom filter is after MJP's (MIT: licenses/MJP-gists-LICENSE.txt). Tonemap and ReverseTonemap are the formulas of
+// AMD's article "Optimized Reversible Tonemapper for Resolve" (gpuopen.com): its licence is not confirmed.
 // The TAA pass, fragment stage (render-pipeline D declaration 3.3 point 6; ShaderAbi.hpp's kTaa*): a camera's picture
 // this frame blended with its history, ported from Bevy's bevy_anti_alias/src/taa/taa.wesl step for step (its
 // references: Karis 2014, "High Quality Temporal Supersampling"; Playdead's TemporalReprojection.shader, MIT, for the

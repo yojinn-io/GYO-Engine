@@ -2,9 +2,10 @@
 // 6a911653f), modified. MIT License: licenses/Bevy-LICENSE-MIT.txt. In it, the ACES fit is Stephen Hill's, from MJP's
 // BakingLab (MIT: licenses/BakingLab-LICENSE.txt), and PBR Neutral is Khronos' pbrNeutral.glsl, modified (Copyright
 // 2024 The Khronos Group, Inc.; Apache License 2.0: licenses/Khronos-ToneMapping-LICENSE.txt). SectionalColorGrading:
-// Bevy publishes it under the MIT License, but its comment says its formulas are taken from Blender's compositor, whose
-// source (COM_ColorCorrectionOperation.cc) is GPL-2.0-or-later. Whether that applies here is not confirmed; the function
-// is to be replaced by our own.
+// the same order, conditions and constants as Blender's compositor (COM_ColorCorrectionOperation.cc, GPL-2.0-or-later),
+// which Bevy's comment names as the source of its formulas; Bevy publishes it under the MIT License. Its licence is not
+// confirmed; the function is to be replaced by our own. The somewhat boring display transform is Tomasz Stachowiak's:
+// no licence of its own found, not confirmed.
 #ifndef GYO_RENDER_TONEMAPPING_INCLUDED
 #define GYO_RENDER_TONEMAPPING_INCLUDED
 // The tonemapping curves (render-pipeline declaration section 16): Bevy's, bevy_core_pipeline/src/tonemapping.wesl at

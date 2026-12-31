@@ -1,7 +1,9 @@
 // Ported from Bevy (bevy_pbr/src/render/pbr_lighting.wesl, pbr_functions.wesl, pbr_ambient.wesl;
 // bevy_pbr/src/light_probe/environment_map.wesl; bevy_pbr/src/ssao/utils.wesl; 6a911653f), modified. MIT License:
 // licenses/Bevy-LICENSE-MIT.txt. Bevy's BRDF terms and light falloff are after Google's Filament (Apache License 2.0:
-// licenses/Filament-LICENSE.txt), modified.
+// licenses/Filament-LICENSE.txt), modified. Fitted coefficients or short formulas from articles whose licence is not
+// confirmed: PbrFAb (Karis, "Physically Based Shading on Mobile"), PbrSsaoMultibounce (Jimenez et al. 2016),
+// PbrRadianceSampleDirection (the Frostbite course notes), PbrMultiscatterOf (Fdez-Aguera 2019).
 #ifndef GYO_RENDER_PBR_INCLUDED
 #define GYO_RENDER_PBR_INCLUDED
 // The PBR lighting of StandardMaterial (render-pipeline declaration 19.3 point 4; Design Invariant RD-18): Bevy's, the
