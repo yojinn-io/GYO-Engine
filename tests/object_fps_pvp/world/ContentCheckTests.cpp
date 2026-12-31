@@ -536,7 +536,7 @@ TEST_CASE("world: check: of the raw material, and what a weapon's clips sound by
         Same(read.unlisted, paths, "all of them");
         CHECK_MESSAGE((read.unknown.empty() && read.unread.empty()), "[pvp-check-assets] one is said to be read here, or to be of no kind");
     }
-    for (const std::string path : {"audio/more/new.wav", "audio", "characters/player/models/", "weapons/fists/viewmodel/models.fbx"}) {
+    for (const std::string path : {"audio/more/new.wav", "audio", "audio/new.json", "characters/player/models/", "weapons/fists/viewmodel/models.fbx"}) {
         CHECK_MESSAGE(content.Read({{path, "{"}}).unknown == Paths{path}, "[pvp-check-assets] " << path);
     }
 }
