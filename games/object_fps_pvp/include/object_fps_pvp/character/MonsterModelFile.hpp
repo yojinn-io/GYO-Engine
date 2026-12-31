@@ -32,6 +32,8 @@ struct MonsterModelFile final {
     float fadeSeconds = 0.0F;
     sim::ClipRef stand;
     std::optional<sim::ClipRef> walk;
+    // With a walk and feet only. nullopt: it walks however fast it goes.
+    std::optional<sim::ClipRef> run;
     std::optional<sim::ClipRef> hurt;
     std::optional<sim::ClipRef> fall;
     std::optional<std::vector<Attack>> attacks;

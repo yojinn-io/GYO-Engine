@@ -31,19 +31,41 @@ auto Of(const std::string& member, Read&& read) {
     }
 }
 
+// Where a node of the body is in the clip, at each of so many moments of a round and at its end.
+std::vector<Math::Vec3> PathOf(const Model::ModelData& body, const Model::AnimationClip& clip, const std::uint32_t node, const std::size_t moments) {
+    std::vector<Model::LocalTransform> local(body.nodes.size());
+    std::vector<Math::Matrix4> posed(body.nodes.size());
+    std::vector<Math::Vec3> path;
+    for (std::size_t moment = 0; moment <= moments; ++moment) {
+        const float seconds = clip.duration * static_cast<float>(moment) / static_cast<float>(moments);
+        Model::SampleClip(body.nodes, clip, seconds, Model::Wrap::Clamp, local);
+        Model::ComputeModelSpace(body.nodes, local, posed);
+        path.push_back(Math::TransformPoint(posed[node], {}));
+    }
+    return path;
+}
+
 // How far over the ground the clip's end has its uppermost bone from where its beginning has it.
 float Travel(const Model::ModelData& body, const Model::AnimationClip& clip) {
     const std::vector<bool> bones = BonesOf(body);
-    const auto top = static_cast<std::size_t>(std::ranges::find(bones, true) - bones.begin());
-    std::vector<Model::LocalTransform> local(body.nodes.size());
-    std::vector<Math::Matrix4> posed(body.nodes.size());
-    const auto at = [&](const float seconds) {
-        Model::SampleClip(body.nodes, clip, seconds, Model::Wrap::Clamp, local);
-        Model::ComputeModelSpace(body.nodes, local, posed);
-        return Math::TransformPoint(posed[top], {});
-    };
-    const Math::Vec3 from = at(0.0F), to = at(clip.duration);
-    return std::hypot(to.x - from.x, to.z - from.z);
+    const auto top = std::ranges::find(bones, true) - bones.begin();
+    const std::vector<Math::Vec3> path = PathOf(body, clip, static_cast<std::uint32_t>(top), 1);
+    return std::hypot(path.back().x - path.front().x, path.back().z - path.front().z);
+}
+
+// The clip of the file's member stays in its place.
+void CheckInPlace(const Model::ModelData& body, const Model::AnimationClip& clip, const std::string& member) {
+    constexpr float kInPlace = 0.01F;
+    if (const float travel = Travel(body, clip); travel > kInPlace) {
+        throw data::FieldRefused(member, member + ": the clip '" + clip.name + "' ends " + Written(travel) + " m from where it began: export it in its place");
+    }
+}
+// StrideMetres, or what refuses the member.
+float StrideOf(const Model::ModelData& body, const Model::AnimationClip& clip, const std::vector<std::uint32_t>& feet, const std::string& member) {
+    std::string error;
+    const std::optional<float> stride = StrideMetres(body.nodes, clip, feet, error);
+    if (!stride) throw data::FieldRefused(member, member + ": " + error);
+    return *stride;
 }
 
 std::vector<std::uint32_t> ReadFeet(const std::vector<std::string>& names, const Model::ModelData& body) {
@@ -85,6 +107,7 @@ std::vector<NodeMotion> MotionsOf(const MonsterModel& model) {
     std::vector<bool> alive(model.clips.size(), false);
     alive[model.stand] = true;
     if (model.walk) alive[*model.walk] = true;
+    if (model.run) alive[model.run->clip] = true;
     if (model.hurt) alive[*model.hurt] = true;
     for (const MonsterModel::Attack& attack : model.attacks) alive[attack.clip] = true;
 
@@ -123,6 +146,7 @@ std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const Mons
     return data::ReadOrRefuse(refusal, [&] {
         ModelFiles files(root);
         MonsterModel model;
+        model.path = file.path;
         model.fadeSeconds = file.fadeSeconds;
         model.bodyAssetId = file.model;
         const auto body = Of("model", [&] {
@@ -147,17 +171,19 @@ std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const Mons
         model.hurt = put("hurt", file.hurt);
         model.fall = put("fall", file.fall);
         if (model.walk) {
-            constexpr float kInPlace = 0.01F;
-            const Model::AnimationClip& walk = model.clips[*model.walk];
-            if (const float travel = Travel(*body, walk); travel > kInPlace) {
-                throw data::FieldRefused("walk", "walk: the clip '" + walk.name + "' ends " + Written(travel) +
-                                                     " m from where it began: export it in its place");
-            }
+            CheckInPlace(*body, model.clips[*model.walk], "walk");
             if (file.feet) {
                 model.feet = Of("feet", [&] { return ReadFeet(*file.feet, *body); });
-                std::string error;
-                model.stride = StrideMetres(body->nodes, walk, model.feet, error);
-                if (!model.stride) throw data::FieldRefused("walk", "walk: " + error);
+                model.stride = StrideOf(*body, model.clips[*model.walk], model.feet, "walk");
+            }
+        }
+        if (const auto run = put("run", file.run)) {
+            if (!model.stride) throw data::FieldRefused("run", "run: without a walk and its feet nothing says when it runs");
+            CheckInPlace(*body, model.clips[*run], "run");
+            model.run = {*run, StrideOf(*body, model.clips[*run], model.feet, "run")};
+            const float walks = FeetSpeed(model, *model.walk, *model.stride), runs = FeetSpeed(model, *run, model.run->stride);
+            if (!(runs > walks)) {
+                throw data::FieldRefused("run", "run: its feet go " + Written(runs) + " m/s, no faster than the walk's " + Written(walks));
             }
         }
         const std::string marks = file.events ? Of("events", [&] {
@@ -177,6 +203,19 @@ std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const Mons
         }
         return model;
     });
+}
+
+float FeetSpeed(const MonsterModel& model, const std::uint32_t clip, const float stride) { return stride / model.clips[clip].duration; }
+
+float RunOffWalk(const MonsterModel& model) {
+    if (!model.run) return 0.0F;
+    constexpr std::size_t kMoments = 192;
+    const auto foremost = [&model](const std::uint32_t clip) {
+        const std::vector<Math::Vec3> path = PathOf(*model.body, model.clips[clip], model.feet.front(), kMoments);
+        return static_cast<float>(std::ranges::max_element(path, {}, &Math::Vec3::z) - path.begin()) / static_cast<float>(kMoments);
+    };
+    const float apart = std::abs(foremost(model.run->clip) - foremost(*model.walk));
+    return std::min(apart, 1.0F - apart);
 }
 
 UprightCapsule EnclosingCapsule(const MonsterModel& model, const std::vector<HitShapeDefinition>& shapes) {
@@ -282,8 +321,15 @@ const std::vector<Model::LocalTransform>& Pose(const CharacterDefinition& kind, 
     constexpr double kApart = 0.6180339887498949;
     const double breath = model.clips[model.stand].duration;
     const double stood = at * stepSeconds + std::fmod(static_cast<double>(moment.number) * kApart, 1.0) * breath;
-    lay(model.stand, breath > 0.0 ? std::fmod(stood, breath) : 0.0, 1.0F);
-    if (model.walk) lay(*model.walk, static_cast<double>(moment.round) * model.clips[*model.walk].duration, moment.walking);
+    // How it goes is mixed by itself first, and stands over that by as much as it does not go.
+    const float going = model.walk ? moment.walking : 0.0F;
+    if (going > 0.0F) {
+        const auto gait = [&](const std::uint32_t clip, const float weight) { lay(clip, static_cast<double>(moment.round) * model.clips[clip].duration, weight); };
+        const float running = model.run ? moment.running : 0.0F;
+        if (running < 1.0F) gait(*model.walk, 1.0F);
+        if (model.run) gait(model.run->clip, running);
+    }
+    lay(model.stand, breath > 0.0 ? std::fmod(stood, breath) : 0.0, 1.0F - going);
 
     if (model.hurt && begun(moment.hurt)) {
         const double length = model.clips[*model.hurt].duration;

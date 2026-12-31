@@ -195,6 +195,43 @@ TEST_CASE("world: monster models: what does not fit is refused, by the file and 
         {"one foot twice", [&](SmallMonster& m) { swap(m.model, R"(["FootL", "FootR"])", R"(["FootL", "FootL"])"); }, {file, "feet: ", "FootL"}},
         {"a foot that is no bone", [&](SmallMonster& m) { swap(m.model, R"(["FootL", "FootR"])", R"(["FootL", "Paw"])"); }, {file, "feet: ", "Paw"}},
         {"a walk that stands", [&](SmallMonster& m) { swap(m.model, R"("clip": "walk")", R"("clip": "idle")"); }, {file, "walk: ", "do not tread"}},
+        {"a run and no walk",
+         [&](SmallMonster& m) {
+             m = SmallMonster::Running();
+             swap(m.model, R"("walk": {"model": "test.walker.clips", "clip": "walk"},)", "");
+         },
+         {file, "run: ", "without a walk"}},
+        {"a run and no feet",
+         [&](SmallMonster& m) {
+             m = SmallMonster::Running();
+             swap(m.model, R"("feet": ["FootL", "FootR"], )", "");
+         },
+         {file, "run: ", "without a walk"}},
+        {"a run as fast as the walk",
+         [&](SmallMonster& m) {
+             m = SmallMonster::Running();
+             swap(m.model, R"("clip": "run")", R"("clip": "walk")");
+         },
+         {file, "run: ", "no faster"}},
+        {"a run that goes away",
+         [&](SmallMonster& m) {
+             SmallClip run = SmallRun();
+             run.tracks[2].keys[1].value.z += 0.02F;
+             m = SmallMonster::Running(run);
+         },
+         {file, "run: ", "ends"}},
+        {"a run that stands",
+         [&](SmallMonster& m) {
+             m = SmallMonster::Running();
+             swap(m.model, R"("clip": "run")", R"("clip": "idle")");
+         },
+         {file, "run: ", "do not tread"}},
+        {"no such run",
+         [&](SmallMonster& m) {
+             m = SmallMonster::Running();
+             swap(m.model, R"("clip": "run")", R"("clip": "sprint")");
+         },
+         {file, "run: ", "sprint"}},
         {"no such events", [&](SmallMonster& m) { swap(m.model, "test.walker.events", "test.walker.marks"); }, {file, "events: ", "test.walker.marks"}},
         {"events that are no JSON", [&](SmallMonster& m) { m.events = "hit"; }, {file, "events: test.walker.events: ", "JSON"}},
         {"events that are no JSON, and no attack",
@@ -304,6 +341,46 @@ TEST_CASE("world: monster models: the check without playing says what is wrong o
         CHECK_MESSAGE(wrong.problems[0].path == path, "[mm-check-wrong] " << wrong.problems[0].path);
         CHECK_MESSAGE(wrong.problems[0].what.member == member, "[mm-check-wrong] " << wrong.problems[0].what.member);
     }
+}
+
+TEST_CASE("world: monster models: a run is as fast as its feet tread, is mixed with the walk before it stands, and the check tells of legs out of step") {
+    const PW::GameContent content = Loaded(SmallMonster::Running());
+    const C::CharacterDefinition& kind = Walker(content);
+    const C::MonsterModel& model = *kind.monster->model;
+    REQUIRE_MESSAGE(model.run.has_value(), "[mm-run]");
+    CHECK_MESSAGE(model.run->stride == doctest::Approx(2.0F).epsilon(0.001), "[mm-run-stride] " << model.run->stride);
+    CHECK_MESSAGE(C::FeetSpeed(model, *model.walk, *model.stride) == doctest::Approx(1.0F).epsilon(0.001), "[mm-run-speed]");
+    CHECK_MESSAGE(C::FeetSpeed(model, model.run->clip, model.run->stride) == doctest::Approx(4.0F).epsilon(0.001), "[mm-run-speed]");
+
+    // At one place of the round, whatever the seconds of the two.
+    const Pose walks = Clip(kind, *model.walk, 0.25F), runs = Clip(kind, model.run->clip, 0.125F);
+    REQUIRE(Apart(kind, walks, runs) > 0.1F);
+    CHECK_MESSAGE(Apart(kind, At(kind, {.step = 7, .round = 0.25F, .walking = 1.0F}), walks) < kSame, "[mm-run-pose] it walks");
+    CHECK_MESSAGE(Apart(kind, At(kind, {.step = 7, .round = 0.25F, .walking = 1.0F, .running = 1.0F}), runs) < kSame, "[mm-run-pose]");
+    CHECK_MESSAGE(Apart(kind, At(kind, {.step = 7, .running = 1.0F}), At(kind, {.step = 7})) < kSame, "[mm-run-pose] it stands");
+    Pose mixed = walks;
+    Model::Blend(mixed, runs, 0.25F, mixed);
+    CHECK_MESSAGE(Apart(kind, At(kind, {.step = 7, .round = 0.25F, .walking = 1.0F, .running = 0.25F}), mixed) < kSame, "[mm-run-pose] in between");
+    Model::Blend(mixed, At(kind, {.step = 7}), 0.5F, mixed);
+    CHECK_MESSAGE(Apart(kind, At(kind, {.step = 7, .round = 0.25F, .walking = 0.5F, .running = 0.25F}), mixed) < kSame, "[mm-run-pose] and half standing");
+    // One without a run is told of none.
+    const C::CharacterDefinition& other = Walker(Small());
+    CHECK_MESSAGE(Apart(other, At(other, {.step = 7, .round = 0.25F, .walking = 1.0F, .running = 1.0F}), Clip(other, *other.monster->model->walk, 0.25F)) < kSame, "[mm-run-none]");
+
+    const auto told = [](const SmallMonster& monster) {
+        const ContentFolder folder;
+        monster.Write(folder);
+        PW::ContentRead read = PW::CheckGameContent(folder.root.string(), PW::SceneKinds(), {{"monster_models/walker.json", monster.model}});
+        REQUIRE(read.content.has_value());
+        std::erase_if(read.warnings, [](const PW::ContentProblem& one) { return one.path != "monster_models/walker.json"; });
+        return read.warnings;
+    };
+    CHECK_MESSAGE(C::RunOffWalk(model) == 0.0F, "[mm-run-step] " << C::RunOffWalk(model));
+    CHECK_MESSAGE(C::RunOffWalk(*other.monster->model) == 0.0F, "[mm-run-step] no run");
+    CHECK_MESSAGE(told(SmallMonster::Running()).empty(), "[mm-run-step]");
+    const auto crossed = told(SmallMonster::Running(SmallRun(true)));
+    REQUIRE_MESSAGE(crossed.size() == 1U, "[mm-run-step] " << crossed.size());
+    CHECK_MESSAGE(crossed[0].what.member == "run", "[mm-run-step]");
 }
 
 TEST_CASE("world: monster models: a spawn may bring out one on a model") {
@@ -520,13 +597,15 @@ TEST_CASE("world: monster models: what is around it holds its shapes in every po
     SmallMonster fallen;
     fallen.model.replace(fallen.model.find(R"("clip": "hurt")"), std::string_view(R"("clip": "hurt")").size(), R"("clip": "fall")");
     const PW::GameContent knocked = Loaded(fallen);
+    // It runs lower and farther back than all else it does.
+    const PW::GameContent runs = Loaded(SmallMonster::Running());
     struct Case final {
         const PW::GameContent& content;
         // Where its hips go: the farthest from its axis, and the lowest.
         float away, lowest;
     };
     for (const Case& one : {Case{Small(), 0.0F, 0.95F}, {bent, 0.0F, 0.95F}, {pushed[0], 0.3F, 0.7F}, {pushed[1], 0.3F, 0.7F}, {pushed[2], 0.3F, 0.7F},
-                            {pushed[3], 0.3F, 0.7F}, {knocked, 0.8F, 0.2F}}) {
+                            {pushed[3], 0.3F, 0.7F}, {knocked, 0.8F, 0.2F}, {runs, 0.3F, 0.7F}}) {
         const C::CharacterDefinition* const kind = &Walker(one.content);
         const C::MonsterRig& rig = *kind->monster;
         // The dead stop no shot.
@@ -614,6 +693,7 @@ TEST_CASE("world: monster models: another model, clip, move or shape is another 
         {"a key elsewhere", clips([](auto& all) { all[3].tracks[0].keys[1].value.y = 81; })},
         {"stand", swap(&SmallMonster::model, R"("clip": "idle")", R"("clip": "fall")")},
         {"walk", swap(&SmallMonster::model, R"("walk": {"model": "test.walker.clips", "clip": "walk"},)", "")},
+        {"run", [](SmallMonster& m) { m = SmallMonster::Running(); }},
         {"hurt", swap(&SmallMonster::model, R"("clip": "hurt")", R"("clip": "fall")")},
         {"fall", swap(&SmallMonster::model, R"("clip": "fall")", R"("clip": "hurt")")},
         {"attacks", swap(&SmallMonster::model, R"("attack": "swipe")", R"("attack": "stamp")")},
@@ -645,6 +725,10 @@ TEST_CASE("world: monster models: another model, clip, move or shape is another 
     }
     CHECK_MESSAGE(digest(swap(&SmallMonster::model, R"("clip": "swipe")", R"("clip": "idle")")) != digest(swap(&SmallMonster::model, R"("clip": "swipe")", R"("clip": "fall")")),
                   "[mm-digest-move] an attack's");
+    CHECK_MESSAGE(digest([](SmallMonster& m) {
+                      m = SmallMonster::Running();
+                      m.model.replace(m.model.find(SmallMonster::kRun), std::string_view(SmallMonster::kRun).size(), "");
+                  }) == base, "[mm-digest-run] a clip nobody plays");
     CHECK_MESSAGE(digest(swap(&SmallMonster::events, "whoosh", "swoosh")) == base, "[mm-digest-same] an event the play does not read");
     // The stride and what is around it are the machine's own.
     PW::GameContent content = Small();

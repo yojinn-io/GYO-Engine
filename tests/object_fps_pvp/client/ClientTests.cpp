@@ -23276,8 +23276,8 @@ bool Looks(Setup& setup, const object_fps_pvp::present::BlockLook look) {
 }
 } // namespace
 
-TEST_CASE("client: monster models: every bone is drawn where the Match judges it: walking, struck and striking, between two steps too, for one who came later") {
-    const SmallMonster monster;
+TEST_CASE("client: monster models: every bone is drawn where the Match judges it: walking, running, struck and striking, between two steps too, for one who came later") {
+    const SmallMonster monster = SmallMonster::Running();
     const TestContentRoot root;
     PutWalker(root, monster);
     Setup setup(3, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, WalkerContent(monster));
@@ -23291,7 +23291,7 @@ TEST_CASE("client: monster models: every bone is drawn where the Match judges it
         auto body = match.GetMut<PW::MonsterBody>(id);
         body->feet.x = kMonsterAt.x + 0.4F * std::sin(static_cast<float>(tick % 1000) * 0.1F);
         body->yaw += 0.02F;
-        body->gait = {static_cast<std::uint16_t>(body->gait.round + 9000), 255};
+        body->gait = {static_cast<std::uint16_t>(body->gait.round + 9000), 255, static_cast<std::uint8_t>(tick * 7)};
         if (tick % 160 == 20) match.Insert(id, PW::MonsterAct{kSwipe, tick + 1});
         if (tick % 160 == 130) match.GetMut<PW::MonsterHealth>(id)->hurtTick = tick + 1;
     };

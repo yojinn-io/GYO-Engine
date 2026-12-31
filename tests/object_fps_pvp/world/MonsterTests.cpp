@@ -326,6 +326,7 @@ TEST_CASE("world: monsters: two bodies are the same only when each of their valu
     CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.yaw += 1.0F; }), "[mb-body-same] yaw");
     CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.gait.round += 1; }), "[mb-body-same] where in its walk");
     CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.gait.walking += 1; }), "[mb-body-same] how much it walks");
+    CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.gait.running += 1; }), "[mb-body-same] how much it runs");
 }
 
 TEST_CASE("world: monsters: a ray meets the same with the capsule around a body looked at first and without") {

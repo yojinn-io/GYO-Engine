@@ -42,6 +42,9 @@ const Table<File>& FileFields() {
             .Group("stand", &File::stand, {"立つ", "Stand"}, clip)
             .Group("walk", &File::walk, {"歩く", "Walk"}, clip)
             .Help({"未入力なら、立ったまま進みます", "If empty, it slides as it stands"})
+            .Group("run", &File::run, {"走る", "Run"}, clip)
+            .Help({"速く進むほど「歩く」から移ります。足のボーンが必要です。未入力なら、速くても歩きます",
+                   "The faster it goes, the more it runs. Needs the foot bones. If empty, it walks however fast it goes"})
             .Group("hurt", &File::hurt, {"撃たれる", "Hurt"}, clip)
             .Group("fall", &File::fall, {"倒れる", "Fall"}, clip)
             .List("attacks", &File::attacks, {"攻撃の動き", "Attacks"}, data::GroupElement({"攻撃", "Attack"}, attack), {.unique = "attack"})

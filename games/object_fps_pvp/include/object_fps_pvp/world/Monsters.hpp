@@ -23,11 +23,12 @@
 namespace object_fps_pvp::world {
 
 // How the legs of a monster on a model go: where in a round of its walk it is, in 65536ths of it, and how much it walks, from 0
-// (it stands) to 255 (MonsterPose.hpp). The Match counts it and sends it: one who comes in the middle has no steps to count it
+// (it stands) to 255, and how much of that is running, from 0 to 255 (MonsterPose.hpp). The Match counts it and sends it: one who comes in the middle has no steps to count it
 // from. 0 of any other.
 struct MonsterGait final {
     std::uint16_t round = 0;
     std::uint8_t walking = 0;
+    std::uint8_t running = 0;
     friend bool operator==(const MonsterGait&, const MonsterGait&) = default;
 };
 

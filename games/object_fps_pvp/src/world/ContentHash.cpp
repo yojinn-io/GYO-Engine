@@ -348,14 +348,15 @@ void HashRig(K::Hasher& h, const character::CharacterRig& rig) {
     HashValue(h, rig.rules);
 }
 
-// A monster on its model: all its pose and what is struck are made of. What was worked out from the clips (its stride, what
+// A monster on its model: all its pose and what is struck are made of. What was worked out from the clips (its strides, what
 // is around it) is not: the same content may give another last bit of it on another machine, and only a Match uses it.
 void HashMonster(K::Hasher& h, const character::MonsterRig& rig) {
     const character::MonsterModel& model = *rig.model;
     HashBody(h, model);
     HashValue(h, model.fadeSeconds);
     HashValue(h, model.stand);
-    for (const std::optional<std::uint32_t>& move : {model.walk, model.hurt, model.fall}) {
+    const std::optional<std::uint32_t> run = model.run ? std::optional(model.run->clip) : std::nullopt;
+    for (const std::optional<std::uint32_t>& move : {model.walk, run, model.hurt, model.fall}) {
         HashValue(h, static_cast<std::uint8_t>(move.has_value()));
         HashValue(h, move.value_or(0));
     }

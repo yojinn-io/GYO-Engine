@@ -61,6 +61,16 @@ inline SmallTrack SmallTread(const std::string& foot, const GYO::Engine::Math::V
 inline SmallClip SmallWalk(const std::string& name = "walk", const GYO::Engine::Math::Vec3 to = {0, 0, 1}) {
     return {name, {SmallTread("FootL", {0.1F, -1, 0}, to, false), SmallTread("FootR", {-0.1F, -1, 0}, to, true)}};
 }
+// Two metres a round of half a second, its hips lower and farther back than any other clip has them. otherFoot: it puts forward
+// the foot that the walk has behind.
+inline SmallClip SmallRun(const bool otherFoot = false) {
+    SmallClip run{"run", {SmallTread("FootL", {0.1F, -1, 0}, {0, 0, 2}, otherFoot), SmallTread("FootR", {-0.1F, -1, 0}, {0, 0, 2}, !otherFoot),
+                          {"Hips", false, {{0, {0, 0.7F, -0.3F}}, {1, {0, 0.7F, -0.3F}}}}}};
+    for (SmallTrack& track : run.tracks) {
+        for (SmallKey& key : track.keys) key.seconds *= 0.5;
+    }
+    return run;
+}
 // Its attack strikes at 0.6 s, the arm to its front.
 inline std::vector<SmallClip> SmallClips() {
     return {{"idle", {{"Hips", false, {{0, {0, 1, 0}}, {1, {0, 0.95F, 0}}, {2, {0, 1, 0}}}}}},
@@ -175,6 +185,18 @@ struct SmallMonster final {
     static constexpr const char* kOnModel = R"("model_shapes": [
         {"part": "body", "kind": "capsule", "from": "Hips", "to": "Head", "radius": 0.2},
         {"part": "hand", "kind": "sphere", "bone": "Hand", "offset": [0, 0, 0.05], "radius": 0.1}], )";
+
+    // One that runs too.
+    static SmallMonster Running(const SmallClip& run = SmallRun()) {
+        SmallMonster monster;
+        auto all = SmallClips();
+        all.push_back(run);
+        monster.clips = SmallFbx(SmallBones(), all, false);
+        const std::string walk = R"("walk": {"model": "test.walker.clips", "clip": "walk"},)";
+        monster.model.insert(monster.model.find(walk) + walk.size(), std::string(" ") + kRun);
+        return monster;
+    }
+    static constexpr const char* kRun = R"("run": {"model": "test.walker.clips", "clip": "run"},)";
 
     static std::string Model(const std::string& moves) { return R"({"version": 1, "id": "walker", "model": "test.walker", )" + moves + "}"; }
     static std::string Events(const std::string& events) {

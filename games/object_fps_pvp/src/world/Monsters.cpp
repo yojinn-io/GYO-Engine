@@ -52,6 +52,7 @@ void HashValue(K::Hasher& h, const MonsterBody& v) {
     for (const float value : {v.feet.x, v.feet.y, v.feet.z, v.yaw}) HashValue(h, value);
     HashValue(h, v.gait.round);
     HashValue(h, v.gait.walking);
+    HashValue(h, v.gait.running);
 }
 
 void HashValue(K::Hasher& h, const MonsterHealth& v) {
@@ -90,11 +91,13 @@ N::Codec<MonsterBody> MonsterBodyCodec() {
                 w.Value(v.yaw);
                 w.Value(v.gait.round);
                 w.Value(v.gait.walking);
+                w.Value(v.gait.running);
             },
             [](N::NetReader& r, MonsterBody& v) {
-                return r.Value(v.feet.x) && r.Value(v.feet.y) && r.Value(v.feet.z) && r.Value(v.yaw) && r.Value(v.gait.round) && r.Value(v.gait.walking);
+                return r.Value(v.feet.x) && r.Value(v.feet.y) && r.Value(v.feet.z) && r.Value(v.yaw) && r.Value(v.gait.round) && r.Value(v.gait.walking) &&
+                       r.Value(v.gait.running);
             },
-            2};
+            3};
 }
 
 N::Codec<MonsterHealth> MonsterHealthCodec() {

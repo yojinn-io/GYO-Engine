@@ -16,7 +16,9 @@ namespace object_fps_pvp::world {
 
 // The gait of a living one a step on, in which it went so far over the ground. On feet the walk goes by what goes by under
 // them (MonsterModel::stride); without, at its own speed for as long as it shows. Walking and standing pass into each other
-// in the model's fade_seconds. A model without a walk has none.
+// in the model's fade_seconds. A model without a walk has none. With a run, one that goes as fast as the feet of the walk
+// walks, as fast as those of the run or faster runs, and between them is as far in between; it comes there in fade_seconds
+// too. What stands keeps how much it ran, for it stops out of that.
 void StepGait(const character::MonsterModel& model, float metres, double seconds, MonsterGait& gait);
 // Between two of one monster, the first one's fraction of the way to the later: the round goes on, from its end over its
 // beginning too.

@@ -79,6 +79,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <set>
 #include <span>
@@ -2927,11 +2928,37 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
     return read;
 }
 
+// Of the models the monsters are on, those whose legs are in one step as they walk and in another as they run: between the two
+// they would cross.
+std::vector<ContentProblem> GaitWarnings(const std::string& root, const GameContent& content) {
+    // (Tried on no eye yet.)
+    constexpr float kMostApart = 0.125F;
+    std::vector<ContentProblem> warnings;
+    std::set<std::string> met;
+    for (const character::CharacterDefinition& kind : content.characters.kinds) {
+        if (!kind.monster || !met.insert(kind.monster->model->path).second) continue;
+        const character::MonsterModel& model = *kind.monster->model;
+        const float apart = character::RunOffWalk(model);
+        if (apart <= kMostApart) continue;
+        const std::string percent = std::to_string(std::lround(apart * 100.0F));
+        SceneProblem what{.member = "run",
+                          .message = data::Words{"「走る」と「歩く」で、足を出す時が 1 周の " + percent + "% ずれています。速さが変わるときに足が乱れます",
+                                                 "The run and the walk put the same foot forward " + percent + "% of a round apart: the legs will tangle as the speed changes"},
+                          .detail = "run: its first foot is foremost " + percent + "% of a round from where the walk has it"};
+        std::string said = root + "/" + model.path + ": " + what.detail;
+        warnings.push_back({.path = model.path, .what = std::move(what), .error = std::move(said)});
+    }
+    return warnings;
+}
+
 } // namespace
 
 ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced) {
     ContentRead read = ReadContent(ContentReading(root, replaced), kinds, true);
-    if (read.content) read.warnings = RouteWarnings(ContentReading(root, replaced), *read.content);
+    if (read.content) {
+        read.warnings = RouteWarnings(ContentReading(root, replaced), *read.content);
+        std::ranges::move(GaitWarnings(root, *read.content), std::back_inserter(read.warnings));
+    }
     return read;
 }
 

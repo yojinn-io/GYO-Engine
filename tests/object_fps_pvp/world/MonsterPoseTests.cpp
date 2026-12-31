@@ -174,6 +174,82 @@ TEST_CASE("world: monster poses: a walk comes and goes in the model's fade, and 
     CHECK_MESSAGE((gait == PW::MonsterGait{.round = 1024, .walking = 0}), "[mp-no-walk]");
 }
 
+TEST_CASE("world: monster poses: it runs by as much as it is faster than its walk, comes there in the fade, and its feet tread at every speed") {
+    const PW::GameContent content = With(SmallMonster::Running());
+    const C::MonsterModel& model = *Kind(content).monster->model;
+    // The walk's feet go at 1 m/s and a metre a round, the run's at 4 and two.
+    const auto settled = [&](const float speed) {
+        PW::MonsterGait gait{};
+        for (int i = 0; i < 20; ++i) PW::StepGait(model, static_cast<float>(speed * kStepSeconds), kStepSeconds, gait);
+        return gait;
+    };
+    for (const auto& [speed, running, stride] : {std::tuple{0.5F, 0.0F, 1.0F}, {1.0F, 0.0F, 1.0F}, {1.75F, 0.25F, 1.25F}, {2.5F, 0.5F, 1.5F}, {4.0F, 1.0F, 2.0F}, {8.0F, 1.0F, 2.0F}}) {
+        CAPTURE(speed);
+        PW::MonsterGait gait = settled(speed);
+        CHECK_MESSAGE(std::abs(static_cast<float>(gait.running) - running * 255.0F) <= 1.0F, "[mp-run] " << int(gait.running));
+        float rounds = 0.0F;
+        for (int i = 0; i < 128; ++i) {
+            const std::uint16_t before = gait.round;
+            PW::StepGait(model, static_cast<float>(speed * kStepSeconds), kStepSeconds, gait);
+            rounds += Between(before, gait.round);
+        }
+        CHECK_MESSAGE(rounds * stride == doctest::Approx(speed * 2.0F).epsilon(0.005), "[mp-run-treads] " << rounds);
+    }
+    // The fade is 0.1 s: 40 of 255 a step, either way.
+    PW::MonsterGait gait{};
+    const auto step = [&](const float speed) {
+        PW::StepGait(model, static_cast<float>(speed * kStepSeconds), kStepSeconds, gait);
+        return int(gait.running);
+    };
+    CHECK_MESSAGE(step(8.0F) == 40, "[mp-run-fade] " << int(gait.running));
+    CHECK_MESSAGE(step(8.0F) == 80, "[mp-run-fade] " << int(gait.running));
+    CHECK_MESSAGE(step(0.5F) == 40, "[mp-run-fade] " << int(gait.running));
+    // It stops out of the run it was in.
+    CHECK_MESSAGE(step(0.0F) == 40, "[mp-run-stops] " << int(gait.running));
+    CHECK_MESSAGE(gait.walking == 80, "[mp-run-stops] " << int(gait.walking));
+    // Without a run it walks at any speed.
+    gait = {};
+    for (int i = 0; i < 20; ++i) PW::StepGait(*Kind(Small()).monster->model, static_cast<float>(8.0 * kStepSeconds), kStepSeconds, gait);
+    CHECK_MESSAGE(gait.running == 0, "[mp-run-none]");
+    CHECK_MESSAGE(PW::BlendGaits({.running = 0}, {.running = 255}, 0.2F).running == 51, "[mp-run-blend]");
+    CHECK_MESSAGE(PW::BlendGaits({.running = 200}, {.running = 100}, 0.5F).running == 150, "[mp-run-blend]");
+
+    // Dead as it runs it is held in that, to fall from it.
+    PoseMatch match("goes", content);
+    match.AddPlayer({5.0F, 0.0F, 16.0F});
+    match.Run(60);
+    match.World().GetMut<PW::MonsterBody>(match.monster)->gait.running = 200;
+    *match.World().GetMut<PW::MonsterHealth>(match.monster) = {.hp = 0, .deathTick = match.Now()};
+    const PW::MonsterGait last = match.Gait();
+    REQUIRE(last.walking == 255);
+    match.Run(20);
+    CHECK_MESSAGE(match.Gait() == last, "[mp-run-dead]");
+}
+
+TEST_CASE("world: monster poses: a late shot meets one as much running as the shooter saw it") {
+    // So long a fade that it stays as it is put.
+    SmallMonster monster = SmallMonster::Running();
+    monster.model.replace(monster.model.find(R"("fade_seconds": 0.1)"), std::string_view(R"("fade_seconds": 0.1)").size(), R"("fade_seconds": 100)");
+    const PW::GameContent content = With(monster);
+    // The run has the hips, and the hand with them, 0.3 m lower and farther back.
+    const Math::Vec3 walks = kHome + Math::Vec3{-1.0F, 1.5F, 0.05F}, runs = walks + Math::Vec3{0.0F, -0.3F, -0.3F};
+    // It ran until five steps ago.
+    const auto meets = [&](const Math::Vec3& at, const std::uint64_t back) {
+        PoseMatch match("stands", content);
+        match.Put(match.shooter, {2.0F, 0.0F, 8.0F});
+        for (int i = 0; i < 25; ++i) {
+            match.World().GetMut<PW::MonsterBody>(match.monster)->gait = {.round = 0, .walking = 255, .running = static_cast<std::uint8_t>(i < 20 ? 255 : 0)};
+            match.Run(1);
+        }
+        const PW::ShotRecord shot = match.FireSeeing(match.shooter, at, static_cast<double>(match.Now() + 1 - back));
+        return shot.target == match.monster && shot.part == Hand(Kind(content));
+    };
+    CHECK_MESSAGE(meets(runs, 10), "[mp-run-seen] it still ran");
+    CHECK_FALSE_MESSAGE(meets(walks, 10), "[mp-run-seen] and did not walk");
+    CHECK_MESSAGE(meets(walks, 0), "[mp-run-seen] to one who sees it now");
+    CHECK_FALSE_MESSAGE(meets(runs, 0), "[mp-run-seen] to one who sees it now");
+}
+
 TEST_CASE("world: monster poses: between two steps the round goes on over its end, and never back") {
     const PW::MonsterGait late{.round = 64225, .walking = 200}, early{.round = 1311, .walking = 100};
     const PW::MonsterGait half = PW::BlendGaits(late, early, 0.5F);
@@ -387,7 +463,7 @@ Crowd CrowdOf(const std::vector<const C::CharacterDefinition*>& kinds, std::mt19
     for (std::size_t i = 0; i < count; ++i) {
         const C::CharacterDefinition* const kind = kinds[i % kinds.size()];
         PW::SeenMonster one{.id = 100 + i, .time = 1000.0 + any(random) / 65536.0};
-        one.body = {{place(random), 0.0F, place(random)}, turn(random), {static_cast<std::uint16_t>(any(random)), static_cast<std::uint8_t>(any(random) % 256)}};
+        one.body = {{place(random), 0.0F, place(random)}, turn(random), {static_cast<std::uint16_t>(any(random)), static_cast<std::uint8_t>(any(random) % 256), static_cast<std::uint8_t>(any(random) % 256)}};
         if (any(random) % 2 == 0) one.act = {.attack = kSwipe, .since = 1000U - static_cast<std::uint64_t>(any(random) % 100), .landings = 1, .at = {Math::Vec3{place(random), 0.0F, place(random)}}};
         if (any(random) % 3 == 0) one.hurtTick = 1000U - static_cast<std::uint64_t>(any(random) % 30);
         one.now = {one.act, 1000, kNanos, std::nullopt};
@@ -448,12 +524,14 @@ TEST_CASE("world: monster poses: what is left out saves time and nothing else: a
     // No more to pose than the shapes hang from: hips, chest, head and the arm's three.
     CHECK_MESSAGE(onModel.monster->model->body->nodes.size() == 9U, "[mp-struck-body]");
     CHECK_MESSAGE(onModel.monster->struck.model.body->nodes.size() == 6U, "[mp-struck-body]");
+    const PW::GameContent running = With(SmallMonster::Running());
+    const C::CharacterDefinition& runs = Kind(running);
     std::mt19937 random(20270101);
     std::uniform_real_distribution<float> place(-7.0F, 7.0F), up(0.2F, 1.8F), chance(0.0F, 1.0F);
     std::size_t bodies = 0, walls = 0, tried = 0, posed = 0, ahead = 0;
     C::MonsterPoser poser;
     for (int shot = 0; shot < 1000; ++shot) {
-        const Crowd crowd = CrowdOf({&onModel, &blocks, &onBoxes, &onModel, &reaches}, random, 25, 5.0F);
+        const Crowd crowd = CrowdOf({&onModel, &blocks, &onBoxes, &runs, &reaches}, random, 25, 5.0F);
         const Math::Vec3 from{place(random), up(random), place(random)};
         // At something, and past much: at a hand's height, or a body's middle.
         const Math::Vec3 at = crowd.bodies[static_cast<std::size_t>(shot) % 25].body.feet + Math::Vec3{chance(random) - 0.5F, up(random), chance(random) - 0.5F};
@@ -554,9 +632,9 @@ TEST_CASE("world: monster poses: a corpse is reached where the fall leaves it, o
 }
 
 namespace {
-// A monster of 65 bones, 21 of them under a shape, each with a key every thirtieth of a second in every clip.
+// A monster of 65 bones, 21 of them under a shape, each with 31 keys in every clip. It runs too.
 SmallMonster Large() {
-    SmallMonster monster;
+    SmallMonster monster = SmallMonster::Running();
     auto bones = SmallBones();
     std::string shapes;
     for (int chain = 0; chain < 8; ++chain) {
@@ -569,16 +647,16 @@ SmallMonster Large() {
         }
     }
     auto clips = SmallClips();
+    clips.push_back(SmallRun());
     for (SmallClip& clip : clips) {
+        const double seconds = clip.name == "run" ? 0.5 : 1.0;
         for (const SmallBone& bone : bones) {
             if (std::ranges::any_of(clip.tracks, [&](const SmallTrack& track) { return track.bone == bone.name; })) continue;
             SmallTrack track{bone.name, true, {}};
-            for (int key = 0; key <= 30; ++key) track.keys.push_back({key / 30.0, {0.0F, static_cast<float>(key % 7), 0.0F}});
+            for (int key = 0; key <= 30; ++key) track.keys.push_back({key / 30.0 * seconds, {0.0F, static_cast<float>(key % 7), 0.0F}});
             clip.tracks.push_back(std::move(track));
         }
     }
-    // (Nothing under the feet: they turn with the rest.)
-    monster.model = Without(monster.model, kFeet);
     monster.body = SmallFbx(bones, {}, true);
     monster.clips = SmallFbx(bones, clips, false);
     monster.hits = SmallMonster::Hits(R"("model_shapes": [)" + shapes + R"({"part": "body", "kind": "capsule", "from": "Hips", "to": "Head", "radius": 0.02},
