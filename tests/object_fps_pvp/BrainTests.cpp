@@ -82,7 +82,9 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, wary in three steps, a l
     CHECK_MESSAGE(state("calm").to.at(2) == (BrainTransition{at("wary"), {{BrainConditionKind::Suspects, 0.0}}}), "[mn-read]");
     CHECK_MESSAGE(state("stare").to.front() == (BrainTransition{at("check"), {{BrainConditionKind::InState, 1.0, 1.5}}}), "[mn-read] a time drawn");
     CHECK_MESSAGE((state("check").action == BrainAction{GoTo{BrainPlace::LastKnown, 0.5F}}), "[mn-read] slowly");
-    CHECK_MESSAGE((state("peer").action == BrainAction{Glance{{-70.0F, 70.0F, 180.0F}, 0.6}}), "[mn-read]");
+    for (const char* about : {"peer", "look"}) {
+        CHECK_MESSAGE((state(about).action == BrainAction{Glance{{-70.0F, 70.0F, 180.0F}, 0.6}}), "[mn-read] " << about);
+    }
     CHECK_MESSAGE((state("search").kind == BrainStateKind::Steps && state("search").inner == std::vector<std::uint32_t>{at("walk"), at("look")}), "[mm-read] its steps");
     CHECK_MESSAGE((state("walk").level == 1U && state("walk").parent == std::optional<std::uint32_t>{at("search")}), "[mm-read] where a step is");
     CHECK_MESSAGE(state("walk").to.at(1) == (BrainTransition{at("look"), {{BrainConditionKind::Stuck, 1.0}}}), "[mm-read] a value");
