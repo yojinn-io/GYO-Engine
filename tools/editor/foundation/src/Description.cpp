@@ -141,7 +141,12 @@ private:
             if (object->Find("catalog_type")) {
                 if (object->Find("index")) return Base::Err(Invalid("has both index and catalog_type", where));
                 if (auto read = Text(*object, "catalog_type", where, list.catalogType); !read) return read;
+                if (object->Find("asset_kind")) {
+                    if (auto read = Strings(*object, "asset_kind", where, list.assetKinds); !read) return read;
+                    if (list.assetKinds.empty()) return Base::Err(Invalid("names no kind", Join(where, "asset_kind")));
+                }
             } else {
+                if (object->Find("asset_kind")) return Base::Err(Invalid("has asset_kind and no catalog_type", where));
                 if (auto read = Text(*object, "index", where, list.index); !read) return read;
                 if (auto read = Text(*object, "member", where, list.member); !read) return read;
                 if (auto read = ContentPath(list.index, Join(where, "index")); !read) return read;
@@ -387,12 +392,23 @@ private:
     }
 
     Result<void> Assets(const Json::ObjectView& root) {
+        std::set<std::string> names;
+        if (auto read = AssetKinds(root, names); !read) return read;
+        for (const ListSource& list : result_.lists) {
+            for (const std::string& name : list.assetKinds) {
+                if (!names.contains(name)) return Base::Err(Invalid("names no kind: " + name, Join(Join("lists", list.name), "asset_kind")));
+            }
+        }
+        return {};
+    }
+
+    // names: of every kind there is, one this reader leaves out too.
+    Result<void> AssetKinds(const Json::ObjectView& root, std::set<std::string>& names) {
         if (!root.Find("assets")) return {};
         const auto assets = detail::RequireObject(root, "assets", "");
         if (!assets) return Base::Err(assets.error());
         const auto kinds = detail::RequireArray(*assets, "kinds", "assets");
         if (!kinds) return Base::Err(kinds.error());
-        std::set<std::string> names;
         std::set<std::string> leftOut;
         for (const Json::Value value : *kinds) {
             const auto object = value.AsObject();

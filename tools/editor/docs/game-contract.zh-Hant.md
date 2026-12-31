@@ -51,7 +51,9 @@ gyo_<product>-inspect describe <寫到哪個檔>
 每一張都有 `label`。東西從哪裡來，二選一，不能兩個都寫：
 
 - **一份清單檔**：`index` 是檔，`member` 是裡面的陣列，陣列的每一筆是一個檔名（相對於 `index` 所在的資料夾），那個檔的 `id` 成員是代號。
-- **catalog 的一種**：`catalog_type`，catalog 裡這個 `type` 的每一筆的 `id`。
+- **catalog 的一種**：`catalog_type`，catalog 裡這個 `type` 的每一筆的 `id`。只要其中幾種原始素材時，加上選填的 `asset_kind`，寫 `assets.kinds`（第 2.4 節）裡的名字，至少一個：清單只有路徑與代號合其中一種樣板的。例：`{"catalog_type": "model", "asset_kind": ["prop"], …}`。
+  - 有 `asset_kind` 就一定要有 `catalog_type`：不認得 `asset_kind` 的舊工具會列出這個 `type` 的全部，其他照常；沒有 `catalog_type`，它整份說明檔都讀不了。
+  - 名字要是 `assets.kinds` 裡有的。工具略過的那幾種（`holds` 不認得），清單裡就沒有它的素材。
 
 ### 2.2 能擺的一種
 

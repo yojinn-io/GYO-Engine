@@ -81,6 +81,30 @@ TEST_CASE("a game opens from its content files: maps, lists, the player's size")
     CHECK(project.player->radius == 0.35);
 }
 
+TEST_CASE("a list of some kinds of raw material has those that are kept and registered as one of them") {
+    const auto root = MakeProject("project-asset-kinds");
+    const auto listed = [&](const std::string& kinds) {
+        std::string text = ReadFile(kContract / "description.json");
+        const std::string lists = "\"lists\": {";
+        text.replace(text.find(lists), lists.size(), R"("assets": {"kinds": [
+            {"name": "prop", "label": {"ja": "小道具", "en": "Prop"}, "holds": "model", "path": "props/{file}", "id": "sample.prop.{name}"},
+            {"name": "gun", "label": {"ja": "銃", "en": "Gun"}, "holds": "model", "path": "guns/{file}", "id": "sample.gun.{name}"},
+            {"name": "later", "holds": "later"}]},
+          "lists": {"props": {"label": {"ja": "小道具", "en": "Props"}, "catalog_type": "model", "asset_kind": )" + kinds + "}, ");
+        WriteFile(root / "games/object_fps_pvp/editor/description.json", text);
+        return Need(OpenProject(ProjectFolder(root))).lists.at("props");
+    };
+    WriteFile(ContentFolder(root) / "asset_catalog.json", R"({"version": 1, "assets": [
+        {"id": "sample.prop.crate", "type": "model", "path": "props/crate.fbx"}, {"id": "sample.prop.picture", "type": "image", "path": "props/crate.png"},
+        {"id": "sample.gun.nailer", "type": "model", "path": "guns/nailer.fbx"}, {"id": "sample.gun.stray", "type": "model", "path": "props/stray.fbx"},
+        {"id": "sample.prop.stray", "type": "model", "path": "elsewhere/stray.fbx"}]})");
+    using Ids = std::vector<std::string>;
+    CHECK(listed(R"(["prop"])") == Ids{"sample.prop.crate"});
+    CHECK(listed(R"(["gun", "prop"])") == Ids{"sample.prop.crate", "sample.gun.nailer"});
+    // Of a kind this editor does not know it can say none, not all.
+    CHECK(listed(R"(["later"])").empty());
+}
+
 TEST_CASE("from a folder inside a game the game is found, the nearest one above") {
     const auto root = MakeProject("project-above");
     const std::string game = ProjectFolder(root);
