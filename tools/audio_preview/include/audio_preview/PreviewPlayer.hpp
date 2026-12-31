@@ -4,6 +4,7 @@
 #include "engine/audio/Mixer.hpp"
 #include "engine/time/MonotonicClock.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -26,8 +27,9 @@ public:
 
     // Whether there is a mixer to play on.
     [[nodiscard]] bool CanPlay() const noexcept { return submitter_.has_value(); }
-    // Stops what plays, then plays the clip from its start at `at`, both sides at gain (0 to Audio::kMaxGain; 1: as it is).
-    void Play(GYO::Engine::Audio::Clip clip, float gain, GYO::Engine::Time::TimePoint at);
+    // Stops what plays, then plays the clip at `at` from that frame of it on, both sides at gain (0 to Audio::kMaxGain; 1:
+    // as it is).
+    void Play(GYO::Engine::Audio::Clip clip, float gain, GYO::Engine::Time::TimePoint at, std::uint32_t from = 0);
     // Stops what plays.
     void Stop(GYO::Engine::Time::TimePoint at);
     // Once per frame of the tool: sends a Stop a full queue held back (the sound playing is left alone otherwise).

@@ -41,17 +41,23 @@ const Table<Merchant>& MerchantFields() {
         const data::Words item{"アイテム", "Item"};
         const auto price = Table<ItemPrice>()
                                .Reference("item", &ItemPrice::definition, item, sim::ItemFiles(), ItemNamed<MerchantFileTables>())
-                               .Integer("count", &ItemPrice::count, {"個数", "Count"}, 1, {.min = 1.0, .max = data::kMostUnsigned32});
+                               .Help({"渡すアイテム", "The item handed over"})
+                               .Integer("count", &ItemPrice::count, {"個数", "Count"}, 1, {.min = 1.0, .max = data::kMostUnsigned32})
+                               .Help({"いくつ渡すか。いくつかの束に分かれていてもかまいません", "How many, from as many stacks as it takes"});
         const auto rate = Table<ItemRate>()
                               .Reference("item", &ItemRate::definition, item, sim::ItemFiles(), ItemNamed<MerchantFileTables>())
+                              .Help({"割合を別に決めるアイテム", "The item with a rate of its own"})
                               .Integer("rate", &ItemRate::rate, {"買い取る割合（%）", "Pays (%)"}, 50, {.min = 0.0, .max = kWholePercent})
                               .Help({"0 なら買い取りません", "0: does not buy it"});
         const auto buys = Table<MerchantBuys>()
                               .Integer("rate", &MerchantBuys::rate, {"買い取る割合（%）", "Pays (%)"}, 50, {.min = 1.0, .max = kWholePercent})
+                              .Help({"「価値」の何 % で買い取るか。「別に決める物」にない物すべて", "What it pays, in percent of the item's Value, for all but Other rates"})
                               .Reference("gives", &MerchantBuys::gives, {"買い取りで渡す物", "Gives for them"}, sim::ItemFiles(), ItemNamed<MerchantFileTables>())
                               .Help({"重ねられて、価値のある物だけ", "An item that stacks and has a value"})
                               .Line("line", &MerchantBuys::line, {"売るときの台詞", "Line when buying"}, {.line = "{id}.buys"})
+                              .Help({"プレイヤーが物を売るときの言葉", "What they say as a player sells"})
                               .List("other", &MerchantBuys::other, {"別に決める物", "Other rates"}, data::GroupElement(item, rate), {.min = 1})
+                              .Help({"割合がほかと違うアイテム。買い取らない物もここに入れます", "Items bought at another rate, or not at all"})
                               .Rule("gives", {"重ねられて、価値のある物を選んでください", "It has to stack and to have a value"},
                                     [](const MerchantBuys& read, const MerchantFileTables& tables) {
                                         const sim::ItemDefinition& given = tables.items.items[read.gives];
@@ -62,12 +68,14 @@ const Table<Merchant>& MerchantFields() {
         const auto offer = Table<MerchantOffer>()
                                .Id("id", &MerchantOffer::id, {"ID", "Id"}, sim::kMaxContentIdBytes, "offer_1")
                                .Text("name", &MerchantOffer::name, {"名前", "Name"}, {.notEmpty = true, .initial = "新しい品物"})
+                               .Help({"選ぶ画面に出る名前", "Its name where one is chosen"})
                                .Integer("chance", &MerchantOffer::chance, {"1 局に出る確率（%）", "Chance per game (%)"}, 100, {.min = 1.0, .max = kWholePercent})
                                .Help({"空なら必ず出ます", "Empty: always there"})
                                .Integer("limit", &MerchantOffer::limit, {"1 人が受け取れる回数", "Times per player"}, 1, {.min = 1.0, .max = data::kMostUnsigned32})
                                .Help({"空なら制限なし", "Empty: any number"})
                                .List("items", &MerchantOffer::items, {"中身", "Items"},
                                      data::GroupElement(item, ItemContentFields<PickupContent, MerchantFileTables>()), {.min = 1})
+                               .Help({"選ぶと、全部いっしょに受け取ります", "Whoever chooses it is given all of these"})
                                .List("cost", &MerchantOffer::cost, {"値段", "Price"}, data::GroupElement({"渡すもの", "Hands over"}, price), {.min = 1})
                                .Help({"空なら無料", "Empty: free"})
                                .Rule("cost", {"同じアイテムが二つあります", "One item twice"},
@@ -76,10 +84,15 @@ const Table<Merchant>& MerchantFields() {
             .Version(1)
             .Id("id", &Merchant::id, {"ID", "Id"}, kMaxMerchantIdBytes)
             .Text("name", &Merchant::name, {"名前", "Name"}, {.notEmpty = true})
+            .Help({"話しかけたときに出る名前", "The name shown as someone talks to them"})
             .Line("greeting", &Merchant::greeting, {"あいさつ", "Greeting"}, {.line = "{id}.greeting"})
+            .Help({"話しかけたとき、最初に出る言葉", "What they say first"})
             .Line("no_room", &Merchant::noRoom, {"持ちきれないとき", "When it does not fit"}, {.line = "{id}.no_room"})
+            .Help({"品物が持ち物に入りきらないときの言葉", "What they say when what was chosen does not fit"})
             .List("offers", &Merchant::offers, {"品物", "Offers"}, data::GroupElement({"品物", "Offer"}, offer), {.min = 1, .unique = "id"})
+            .Help({"この商人から受け取れる品物。上から順に並びます", "What can be had from them, listed in this order"})
             .Group("buys", &Merchant::buys, {"買い取り", "Buying"}, buys)
+            .Help({"空なら、この商人は何も買い取りません", "Empty: they buy nothing"})
             .Rule("no_room", {"あいさつと同じ台詞IDです", "The same line id as the greeting"}, [](const Merchant& read, const MerchantFileTables&) {
                 return read.greeting.line == read.noRoom.line ? std::optional<std::string>("greeting and no_room have one line id") : std::nullopt;
             })

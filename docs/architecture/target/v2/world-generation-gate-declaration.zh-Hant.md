@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：World 世代的閘門，與換掉 `legsPlayed`（`v8-arch-gyo2-world-generation-gate`）
 
 2026-12-16 新建（修訂 1：敵對式檢查的意見）。**2026-12-18 修訂 2（World 轉換協議）在 [`world-generation-gate-declaration-r2.zh-Hant.md`](world-generation-gate-declaration-r2.zh-Hant.md)，取代本文的 5.3～5.6 的一部分、第 6 節、第 9 節的第二批與第 10 節（細目見修訂 2 開頭）。**Owner：net Module（GYO2 主會話開出的「任務卡」World 世代閘門）。**狀態：動工前已核准（2026-12-16，見下）；先不動工，等 #499、#510、net 通道卡都合併進 `gyo2`、主會話通知後，fetch＋merge 動工（第 7 節）。** 作者 Opus 5.5／high。上段：net 的公開介面、Client 接收端與伺服器送方的行為、協議版本（第一批）；遊戲的網路訊息與 `MatchInfo` codec（第二批）。

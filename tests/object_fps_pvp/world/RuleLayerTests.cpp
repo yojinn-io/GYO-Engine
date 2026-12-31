@@ -288,11 +288,13 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.container.push_back({"pack_1", "pack"}); }) != base, "[pvp-rules-digest-item-container] count");
     CHECK_MESSAGE(item(4, [](sim::ItemDefinition& i) { i.container.back().name = "pack_9"; }) != base, "[pvp-rules-digest-item-container] a name");
     CHECK_MESSAGE(item(4, [](sim::ItemDefinition& i) { i.container.back().kind = "pouch"; }) != base, "[pvp-rules-digest-item-container] a kind");
-    // What it reads as (focus-card declaration 3.2): the name's line and text, whether it has a description, the
+    // What it reads as (focus-card declaration 3.2): the name's line and text, the counter's, whether it has a description, the
     // description's line and text. (Its colour is the look's, which the definition does not hold: InventoryRulesTests
     // [pvp-item-look-apart].)
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.name.text = "other"; }) != base, "[pvp-rules-digest-item-name] text");
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.name.line = "item.other.name"; }) != base, "[pvp-rules-digest-item-name] line");
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.counter.text = "other"; }) != base, "[pvp-rules-digest-item-counter] text");
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.counter.line = "item.other.counter"; }) != base, "[pvp-rules-digest-item-counter] line");
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.description = sim::ItemLine{"item.d", "d"}; }) != base,
                   "[pvp-rules-digest-item-description] whether it has one");
     {

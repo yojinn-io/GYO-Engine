@@ -87,6 +87,7 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemTake& v) {
 void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
     HashValue(h, v.id);
     HashValue(h, v.name);
+    HashValue(h, v.counter);
     HashValue(h, static_cast<std::uint8_t>(v.description.has_value() ? 1 : 0));
     if (v.description) HashValue(h, *v.description);
     HashValue(h, static_cast<std::uint64_t>(v.slots.size()));

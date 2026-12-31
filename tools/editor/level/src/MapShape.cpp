@@ -29,22 +29,15 @@ std::int32_t TopOf(const VoxelMap::VoxelQuad& quad) {
 } // namespace
 
 Result<MapShape> ReadShape(const Project& project, const MapEntry& map) {
-    const Asset::CatalogEntry* found = nullptr;
-    if (project.catalogs) {
-        for (const Asset::Catalog& catalog : project.catalogs->catalogs) {
-            for (const Asset::CatalogEntry& entry : catalog.assets) {
-                if (entry.id.Text() == map.map) found = &entry;
-            }
-        }
-    }
-    if (found == nullptr) return Base::Err(Error::Make(ErrorCode::Unknown, "the catalogs have no such map", map.map));
-    const auto text = ReadText(project.PathOf(found->path));
+    const auto found = project.PathOfId(map.map);
+    if (!found) return Base::Err(Error::Make(ErrorCode::Unknown, "the catalogs have no such map", map.map));
+    const auto text = ReadText(project.PathOf(*found));
     if (!text) return Base::Err(text.error());
     auto index = VoxelMap::ParseVoxelMap(*text);
-    if (!index) return Base::Err(detail::Invalid("not a map", Base::CauseDetail(index.error(), found->path)));
+    if (!index) return Base::Err(detail::Invalid("not a map", Base::CauseDetail(index.error(), *found)));
     std::vector<VoxelMap::VoxelChunkDocument> chunks;
     for (const VoxelMap::VoxelMapRegion& region : index->regions) {
-        const auto path = Asset::ResolveReferencePath(found->path, region.file);
+        const auto path = Asset::ResolveReferencePath(*found, region.file);
         if (!path) return Base::Err(detail::Invalid("not the name of a file", region.file));
         const auto regionText = ReadText(project.PathOf(*path));
         if (!regionText) return Base::Err(regionText.error());

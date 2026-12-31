@@ -28,4 +28,6 @@ const Nav::NavMesh* SurfaceFor(const WalkableGround& ground, const WalkShape& bo
     return best;
 }
 
+Nav::SearchReach ReachOfEnds(const Nav::NavMesh& surface) { return {surface.Body().radius, std::max(surface.Body().maxStep, kSameFloor)}; }
+
 } // namespace object_fps_pvp::world

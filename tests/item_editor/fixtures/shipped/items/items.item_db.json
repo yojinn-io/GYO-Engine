@@ -5,6 +5,7 @@
     {
       "id": "nailer_v2",
       "name": "ネイラー",
+      "counter": "丁",
       "slots": [
         "weapon",
         "pocket",
@@ -25,6 +26,7 @@
     {
       "id": "nail_ammo",
       "name": "釘",
+      "counter": "本",
       "slots": [
         "pocket",
         "pack"
@@ -45,6 +47,7 @@
     {
       "id": "patchwood_ak",
       "name": "パッチウッド AK",
+      "counter": "丁",
       "slots": [
         "weapon",
         "pocket",
@@ -65,6 +68,7 @@
     {
       "id": "rifle_ammo",
       "name": "ライフル弾",
+      "counter": "発",
       "slots": [
         "pocket",
         "pack"
@@ -85,6 +89,7 @@
     {
       "id": "pack_basic",
       "name": "バックパック",
+      "counter": "個",
       "slots": [
         "backpack",
         "pocket"

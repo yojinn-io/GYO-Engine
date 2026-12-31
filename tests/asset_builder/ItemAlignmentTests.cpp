@@ -38,7 +38,7 @@ constexpr std::string_view kManifest = R"({
       "source": "items/items.item_db.json",
       "outputs": {
         "list": { "id": "object_fps_pvp.items", "path": "items/items.json", "format": "object_fps_pvp.items", "version": 1 },
-        "item": { "id": "object_fps_pvp.item.{id}", "path": "items/{id}/item.json", "format": "object_fps_pvp.item", "version": 6 }
+        "item": { "id": "object_fps_pvp.item.{id}", "path": "items/{id}/item.json", "format": "object_fps_pvp.item", "version": 7 }
       },
       "params": { "weapons": "weapons/weapons.json", "character": "characters/player/character.json" }
     }
@@ -169,6 +169,10 @@ TEST_CASE("AB-items IT-3: every value of an item file AssetBuilder refuses, the 
         {"name empty", "\"name\": \"釘\"", "\"name\": \"\"", "nail_ammo/item.json", "\"text\": \"釘\"", "\"text\": \"\""},
         {"name long", "\"name\": \"釘\"", "\"name\": \"" + std::string(129, 'n') + "\"", "nail_ammo/item.json", "\"text\": \"釘\"",
          "\"text\": \"" + std::string(129, 'n') + "\""},
+        {"counter missing", "\"counter\": \"本\",", "", "nail_ammo/item.json", "\"counter\": { \"line\": \"item.nail_ammo.counter\", \"text\": \"本\" },", ""},
+        {"counter empty", "\"counter\": \"本\"", "\"counter\": \"\"", "nail_ammo/item.json", "\"text\": \"本\"", "\"text\": \"\""},
+        {"counter long", "\"counter\": \"本\"", "\"counter\": \"" + std::string(33, 'c') + "\"", "nail_ammo/item.json", "\"text\": \"本\"",
+         "\"text\": \"" + std::string(33, 'c') + "\""},
         {"description empty", "\"name\": \"釘\",", "\"name\": \"釘\", \"description\": \"\",", "nail_ammo/item.json",
          "\"text\": \"釘\" },", "\"text\": \"釘\" }, \"description\": { \"line\": \"item.nail_ammo.description\", \"text\": \"\" },"},
         {"description long", "\"name\": \"釘\",", "\"name\": \"釘\", \"description\": \"" + std::string(1025, 'd') + "\",",
