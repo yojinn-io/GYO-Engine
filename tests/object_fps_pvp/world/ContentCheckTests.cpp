@@ -815,7 +815,8 @@ TEST_CASE("world: check: of one without legs, whatever its brain says it has, no
     const std::size_t legs = text.find("\"movement\":");
     REQUIRE(legs != std::string::npos);
     content.folder.Write(kind, std::string(text).erase(legs, text.find('\n', legs) - legs));
-    content.folder.Write("brains/stalker.json", R"({"version": 4, "id": "stalker", "think_seconds": 0.1, "behaviours": {"patrol": true}, "states": [
+    content.folder.Write("brains/stalker.json", R"({"version": 4, "id": "stalker", "think_seconds": 0.1, "hearing": 0, "behaviours": {"patrol": true},
+        "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "states": [
         {"name": "calm", "do": {"action": "stand"}, "to": [{"state": "still", "when": [{"is": "has", "behaviour": "patrol"}]}, {"state": "still", "when": [{"is": "hurt"}]}]},
         {"name": "still", "do": {"action": "stand"}}]})");
     const PW::ContentRead read = content.Read({{kScene, SceneOf(Spirit(701, "") + ", " + Spirit(702, Route({"[12, 0, 8]"}, "back")))}});

@@ -375,7 +375,7 @@ TEST_CASE("world: patrol: without a route it goes about nearby: to places it can
 TEST_CASE("world: patrol: without a route it stays out of the next room, and in its area with all of its way") {
     SUBCASE("the room behind the wall, from where it came out a long way round") {
         // In large squares, so few that no look stops short: how long the way is keeps it out, and nothing else.
-        const Math::Vec3 home{6.5F, 0.0F, 4.5F}, across{10.5F, 0.0F, 7.5F};
+        const Math::Vec3 home{6.5F, 0.0F, 4.5F}, across{10.5F, 0.0F, 7.0F};
         const std::vector<Math::Aabb> walls{{{8.5F, 0.0F, 0.0F}, {9.5F, 2.0F, 10.5F}}, {{0.0F, 0.0F, 12.5F}, {20.0F, 2.0F, 13.5F}}};
         PatrolMatch match(Point(701, "stalker", home, 0.0F), walls);
         match.World().ResourceMut<PW::WalkableGround>()->surfaces = {DrawnOver(walls, 1.0F)};
