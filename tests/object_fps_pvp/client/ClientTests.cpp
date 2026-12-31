@@ -22816,7 +22816,11 @@ struct SeenHand final {
     std::uint64_t sounds = 0;
 };
 SeenHand WatchHand(Setup& setup, const int frames, const K::EntityId other = 0) {
-    const auto hand = [&] { return *setup.Client().Get<PC::HeldView>(other != 0 ? other : setup.Client().Resource<PC::ClientView>()->ownPlayer); };
+    const auto hand = [&] {
+        const auto* held = setup.Client().Get<PC::HeldView>(other != 0 ? other : setup.Client().Resource<PC::ClientView>()->ownPlayer);
+        REQUIRE_MESSAGE(held != nullptr, "the hand is shown");
+        return *held;
+    };
     PC::HeldView was = hand();
     const std::uint64_t sounds = SoundsSubmitted(*setup.client);
     SeenHand seen;
@@ -22862,43 +22866,44 @@ TEST_CASE("client: safehouse carried: a gun out of the stash, into a free slot o
 
 // The other side of it: a gun known in part never holds the hand for longer than it takes to know.
 TEST_CASE("client: safehouse carried: a gun on its way into the hand is taken back, dropped, or the connection goes: the hand is the Match's soon after") {
-    int perStep = 1;
-    SUBCASE("a frame a step") {}
-    SUBCASE("four frames a step") { perStep = 4; }
-    CAPTURE(perStep);
-    StashGame stage(perStep);
-    Setup& setup = stage.setup;
-    K::World& match = stage.game.Match();
-    setup.Frames(120 * perStep);
-    AskOut(setup, 1, "nailer_v2", stage.Own(), 1);
-    // Its timing is here, what it is is not.
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
-        K::World& sim = setup.Sim();
-        return std::ranges::any_of(sim.Keys<PW::WeaponTiming>(), [&](const K::EntityId id) { return sim.Get<PW::Item>(id) == nullptr && sim.Get<PW::ActiveItem>(id) == nullptr; });
-    }, 60 * perStep), "the premise: seen in part");
-    const K::EntityId gun = PW::HeldWeapon(match, stage.Own());
-    REQUIRE(gun != 0);
-    const auto agrees = [&] {
-        const auto* seen = setup.Client().Get<PC::HeldView>(setup.Client().Resource<PC::ClientView>()->ownPlayer);
-        const PW::ActiveItem& hand = *match.Get<PW::ActiveItem>(stage.Own());
-        return seen != nullptr && !hand.Changing() && seen->slot == hand.slot && *setup.Sim().Get<PW::ActiveItem>(stage.Own()) == hand;
+    const auto run = [](const int perStep) {
+        CAPTURE(perStep);
+        StashGame stage(perStep);
+        Setup& setup = stage.setup;
+        K::World& match = stage.game.Match();
+        setup.Frames(120 * perStep);
+        AskOut(setup, 1, "nailer_v2", stage.Own(), 1);
+        // Its timing is here, what it is is not.
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+            K::World& sim = setup.Sim();
+            return std::ranges::any_of(sim.Keys<PW::WeaponTiming>(), [&](const K::EntityId id) { return sim.Get<PW::Item>(id) == nullptr && sim.Get<PW::ActiveItem>(id) == nullptr; });
+        }, 60 * perStep), "the premise: seen in part");
+        const K::EntityId gun = PW::HeldWeapon(match, stage.Own());
+        REQUIRE(gun != 0);
+        const auto agrees = [&] {
+            const auto* seen = setup.Client().Get<PC::HeldView>(setup.Client().Resource<PC::ClientView>()->ownPlayer);
+            const PW::ActiveItem& hand = *match.Get<PW::ActiveItem>(stage.Own());
+            return seen != nullptr && !hand.Changing() && seen->slot == hand.slot && *setup.Sim().Get<PW::ActiveItem>(stage.Own()) == hand;
+        };
+        SUBCASE("taken back by the Match") {
+            match.Despawn(gun);
+            setup.Frames(perStep);
+            CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ActiveItem>(stage.Own())->slot == 0U && agrees(); }, 60 * perStep), "[pvp-stash-hand-back] the fists");
+        }
+        SUBCASE("dropped") {
+            TapKey(setup, I::KeyCode::G);
+            CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ActiveItem>(stage.Own())->slot == 0U && agrees(); }, 60 * perStep), "[pvp-stash-hand-back] dropped: the fists");
+            CHECK(match.Get<PW::OnGround>(gun) != nullptr);
+        }
+        SUBCASE("cut off, and joined again") {
+            stage.game.CutOff();
+            CutLink(setup, false);
+            REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup.Client()).playing; }, 3000 * perStep), setup.Screen().status);
+            CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::HeldWeapon(match, stage.Own()) == gun && agrees(); }, 120 * perStep), "[pvp-stash-hand-back] joined again: the gun");
+        }
     };
-    SUBCASE("taken back by the Match") {
-        match.Despawn(gun);
-        setup.Frames(perStep);
-        CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ActiveItem>(stage.Own())->slot == 0U && agrees(); }, 60 * perStep), "[pvp-stash-hand-back] the fists");
-    }
-    SUBCASE("dropped") {
-        TapKey(setup, I::KeyCode::G);
-        CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ActiveItem>(stage.Own())->slot == 0U && agrees(); }, 60 * perStep), "[pvp-stash-hand-back] dropped: the fists");
-        CHECK(match.Get<PW::OnGround>(gun) != nullptr);
-    }
-    SUBCASE("cut off, and joined again") {
-        stage.game.CutOff();
-        CutLink(setup, false);
-        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup.Client()).playing; }, 3000 * perStep), setup.Screen().status);
-        CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::HeldWeapon(match, stage.Own()) == gun && agrees(); }, 120 * perStep), "[pvp-stash-hand-back] joined again: the gun");
-    }
+    SUBCASE("a frame a step") { run(1); }
+    SUBCASE("four frames a step") { run(4); }
 }
 
 TEST_CASE("client: safehouse carried: another player's gun changes for another in its slot: this player sees its hand change once, no fists between") {

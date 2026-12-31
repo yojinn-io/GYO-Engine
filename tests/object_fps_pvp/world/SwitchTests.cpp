@@ -412,16 +412,38 @@ TEST_CASE("world: a weapon known by its timing alone: an empty slot is not judge
     SwitchMatch match;
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, Both());
     constexpr K::EntityId kComing = 7'400'001;
-    // What the hand waits for: the weapon of the slot in hand, or of the slot it changes to.
-    std::uint32_t slot = 1;
+    const auto known = [&](const auto& where) {
+        match.World().Insert(kComing, PW::Item{*PW::FindItem(*match.World().Resource<PW::GameRules>(), "patchwood_ak")});
+        match.World().Insert(kComing, PW::Magazine{9});
+        match.World().Insert(kComing, where);
+    };
+    // slot: the one the hand waits for; without: the hand's slot when no weapon comes into that one.
+    const auto ends = [&](const std::uint32_t slot, const std::uint32_t without) {
+        REQUIRE(match.InSlot(a, slot) == 0U);
+        SUBCASE("it is that slot's") {
+            known(PW::ItemIn{a, slot});
+            match.Run(2);
+            CHECK_MESSAGE((match.Active(a).slot == slot && !match.Active(a).Changing() && PW::HeldWeapon(match.World(), a) == kComing), "[pvp-hand-coming] in hand");
+        }
+        SUBCASE("it lies on the ground") {
+            known(PW::OnGround{{9.0F, 0.0F, 9.0F}, 0.0F});
+            match.Run(2);
+            CHECK_MESSAGE((match.Active(a).slot == without && !match.Active(a).Changing()), "[pvp-hand-coming] on the ground: " << match.Active(a).slot);
+        }
+        SUBCASE("it is gone before it was known") {
+            match.World().Despawn(kComing);
+            match.Run(2);
+            CHECK_MESSAGE((match.Active(a).slot == without && !match.Active(a).Changing()), "[pvp-hand-coming] gone: " << match.Active(a).slot);
+        }
+    };
     SUBCASE("the slot in hand") {
         match.World().Insert(kComing, PW::WeaponTiming{});
         match.World().Despawn(match.InSlot(a, 1));
         match.Run(5);
         CHECK_MESSAGE(match.Active(a) == PW::ActiveItem::Holding(1), "[pvp-hand-coming] not judged empty");
+        ends(1, 0);
     }
     SUBCASE("the slot it changes to") {
-        slot = 2;
         match.Steer(a, Selecting(2));
         match.Run(1);
         match.Steer(a, Input());
@@ -429,28 +451,7 @@ TEST_CASE("world: a weapon known by its timing alone: an empty slot is not judge
         match.World().Despawn(match.InSlot(a, 2));
         match.Run(static_cast<int>(Ticks(RulesOf("nailer_v2").hideSeconds)) + 5);
         CHECK_MESSAGE((match.Active(a).slot == 1U && match.Active(a).target == 2U), "[pvp-hand-coming] the change waits");
-    }
-    REQUIRE(match.InSlot(a, slot) == 0U);
-    const auto known = [&](const auto& where) {
-        match.World().Insert(kComing, PW::Item{*PW::FindItem(*match.World().Resource<PW::GameRules>(), "patchwood_ak")});
-        match.World().Insert(kComing, PW::Magazine{9});
-        match.World().Insert(kComing, where);
-    };
-    const std::uint32_t without = slot == 1 ? 0U : 1U;  // the default weapon, or the one it began from
-    SUBCASE("it is that slot's") {
-        known(PW::ItemIn{a, slot});
-        match.Run(2);
-        CHECK_MESSAGE((match.Active(a).slot == slot && !match.Active(a).Changing() && PW::HeldWeapon(match.World(), a) == kComing), "[pvp-hand-coming] in hand");
-    }
-    SUBCASE("it lies on the ground") {
-        known(PW::OnGround{{9.0F, 0.0F, 9.0F}, 0.0F});
-        match.Run(2);
-        CHECK_MESSAGE((match.Active(a).slot == without && !match.Active(a).Changing()), "[pvp-hand-coming] on the ground: " << match.Active(a).slot);
-    }
-    SUBCASE("it is gone before it was known") {
-        match.World().Despawn(kComing);
-        match.Run(2);
-        CHECK_MESSAGE((match.Active(a).slot == without && !match.Active(a).Changing()), "[pvp-hand-coming] gone: " << match.Active(a).slot);
+        ends(2, 1);
     }
 }
 
