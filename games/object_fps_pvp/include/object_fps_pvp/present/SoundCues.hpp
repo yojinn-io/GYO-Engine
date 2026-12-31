@@ -1,5 +1,6 @@
 #pragma once
 
+#include "object_fps_pvp/data/Ambience.hpp"
 #include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "engine/math/linear/Vec3.hpp"
@@ -35,8 +36,8 @@ inline constexpr std::size_t SoundCueCount = 13;
 // event sounds); they name a group of these settings too. The shot cues
 // (IsShotCue) are how loud and how far a shot is heard: their clip is empty and
 // their group unused (a clip or a group written there is refused). What the file
-// does not write is not played (a cue, the groups, the spatial or the footstep
-// section); what it writes is complete and in range.
+// does not write is not played (a cue, the groups, the spatial, the footstep or
+// the ambience section); what it writes is complete and in range.
 struct SoundSettings final {
     struct Cue final {
         std::string clip; // an asset id of type sound (empty: a shot cue)
@@ -78,6 +79,14 @@ struct SoundSettings final {
     };
     // None: no footstep or landing.
     std::optional<Footsteps> footsteps;
+    struct Ambience final {
+        float volume{};       // 0 to 1, on every place's own
+        double fadeSeconds{}; // how long one takes to go, and the next to be as loud as it is
+        // The title screen's and that of the pages up to the departure (menu; none: silent). A map's is in its file.
+        std::optional<data::Ambience> menu;
+    };
+    // None: no place has any.
+    std::optional<Ambience> ambience;
 };
 
 inline constexpr const char* kSoundSettingsFile = "audio/sfx.json"; // from the content's root

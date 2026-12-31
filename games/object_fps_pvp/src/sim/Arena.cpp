@@ -1,5 +1,6 @@
 #include "object_fps_pvp/sim/Arena.hpp"
 
+#include "data/AmbienceFields.hpp"
 #include "data/JsonFields.hpp"
 
 #include <algorithm>
@@ -77,6 +78,9 @@ std::optional<ArenaContent> ParseArena(const std::string_view text, std::string&
         if (data::HasMember(json, "sky")) {
             arena.sky = data::String(data::Member(json, "sky"), "sky");
             if (arena.sky->empty()) throw std::runtime_error("sky is empty");
+        }
+        if (data::HasMember(json, "ambience")) {
+            arena.ambience = data::AmbienceTable().Read(data::AsObject(data::Member(json, "ambience"), "ambience"), {}, "ambience", "ambience.");
         }
         if (data::HasMember(json, "nav")) arena.nav = Nav(data::Member(json, "nav"));
         if (data::HasMember(json, "floor")) arena.floor = Finite(data::Member(json, "floor"), "floor");

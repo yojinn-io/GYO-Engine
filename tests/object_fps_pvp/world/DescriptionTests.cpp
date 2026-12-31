@@ -153,6 +153,20 @@ Json::ObjectView Listed(const std::string& name) {
     return Object(Description().Root());
 }
 
+// Whether a path or an id is written this way, by which a kind of assets says where its own are. A set has one name in both.
+bool IsWritten(std::string way, const std::string& text) {
+    way = std::regex_replace(way, std::regex("\\."), "\\.");
+    way = std::regex_replace(way, std::regex("\\{file\\}"), "[^/ ]+");
+    way = std::regex_replace(way, std::regex("\\{name\\}"), "[a-z0-9_.]+");
+    way = std::regex_replace(way, std::regex("\\{owner\\}"), "([a-z0-9_]+)", std::regex_constants::format_first_only);
+    way = std::regex_replace(way, std::regex("\\{owner\\}"), "\\1");
+    return std::regex_match(text, std::regex(way));
+}
+bool IsAt(const Json::ObjectView& place, const Json::ObjectView& asset) {
+    return IsWritten(Text(place, "path") + " " + Text(place, "id"), Text(asset, "path") + " " + Text(asset, "id"));
+}
+std::vector<Json::ObjectView> AssetKinds() { return Objects(The(Object(The(Object(Description().Root()), "assets")), "kinds")); }
+
 // The ids of a list, or its files as it names them (files), read as the editor reads them (game-contract 2.1).
 std::vector<std::string> ReadList(const std::string& name, const bool files = false) {
     const Json::ObjectView list = Listed(name);
@@ -167,8 +181,18 @@ std::vector<std::string> ReadList(const std::string& name, const bool files = fa
         const Json::Document catalog = parsed(content / "asset_catalog.json");
         const auto assets = The(Object(catalog.Root()), "assets").AsArray();
         REQUIRE(assets.has_value());
+        const auto isListed = [&](const Json::ObjectView& asset) {
+            if (Text(asset, "type") != Text(list, "catalog_type")) return false;
+            const auto only = list.Find("asset_kind");
+            if (!only) return true;
+            std::set<std::string> names;
+            const Json::ArrayView written = only->AsArray().value();
+            for (const Json::Value name : written) names.emplace(name.AsString().value());
+            const std::vector<Json::ObjectView> kinds = AssetKinds();
+            return std::ranges::any_of(kinds, [&](const Json::ObjectView& kind) { return names.contains(Text(kind, "name")) && IsAt(kind, asset); });
+        };
         for (const auto asset : assets.value()) {
-            if (Text(Object(asset), "type") == Text(list, "catalog_type")) ids.push_back(Text(Object(asset), "id"));
+            if (isListed(Object(asset))) ids.push_back(Text(Object(asset), "id"));
         }
         return ids;
     }
@@ -692,21 +716,9 @@ TEST_CASE("world: description: a new file goes, and is registered, where the shi
 TEST_CASE("world: description: every shipped model, clip and sound is of one kind of assets, and what goes with them is as it says") {
     const auto catalog = Json::Parse(ContentFolder::ReadText(Content() / "asset_catalog.json"));
     REQUIRE(catalog.has_value());
-    const auto kinds = Objects(The(Object(The(Object(Description().Root()), "assets")), "kinds"));
+    const auto kinds = AssetKinds();
     const auto assets = Objects(The(Object(catalog.value().Root()), "assets"));
-    // A set has one name in the path and the id.
-    const auto isAs = [](std::string way, const std::string& text) {
-        way = std::regex_replace(way, std::regex("\\."), "\\.");
-        way = std::regex_replace(way, std::regex("\\{file\\}"), "[^/ ]+");
-        way = std::regex_replace(way, std::regex("\\{name\\}"), "[a-z0-9_.]+");
-        way = std::regex_replace(way, std::regex("\\{owner\\}"), "([a-z0-9_]+)", std::regex_constants::format_first_only);
-        way = std::regex_replace(way, std::regex("\\{owner\\}"), "\\1");
-        return std::regex_match(text, std::regex(way));
-    };
-    const auto isIn = [&](const Json::ObjectView& place, const Json::ObjectView& asset) { return isAs(Text(place, "path"), Text(asset, "path")); };
-    const auto isAt = [&](const Json::ObjectView& place, const Json::ObjectView& asset) {
-        return isAs(Text(place, "path") + " " + Text(place, "id"), Text(asset, "path") + " " + Text(asset, "id"));
-    };
+    const auto isIn = [](const Json::ObjectView& place, const Json::ObjectView& asset) { return IsWritten(Text(place, "path"), Text(asset, "path")); };
     const auto events = [](const Json::ObjectView& of) {
         std::set<std::string> names;
         for (const Json::ObjectView& event : Objects(The(of, "events"))) names.insert(Text(event, "event"));
@@ -720,12 +732,12 @@ TEST_CASE("world: description: every shipped model, clip and sound is of one kin
         for (const Json::ObjectView& kind : kinds) {
             const std::string holds = Text(kind, "holds");
             const bool isClips = asset.Find("settings").has_value(); // read without its meshes
-            if (isAt(kind, asset) && type == (holds == "sound" ? "sound" : "model") && isClips == (holds == "clips")) ++of;
+            if (IsAt(kind, asset) && type == (holds == "sound" ? "sound" : "model") && isClips == (holds == "clips")) ++of;
             if (kind.Find("pictures") && isIn(Object(The(kind, "pictures")), asset)) CHECK_MESSAGE(type == "image", "[pvp-description-assets] a picture: " << Text(asset, "id"));
             for (const char* const with : {"markers", "sounds"}) {
                 if (!kind.Find(with)) continue;
                 const Json::ObjectView place = Object(The(kind, with));
-                CHECK_MESSAGE(isIn(place, asset) == isAt(place, asset), "[pvp-description-assets] " << with << ": " << Text(asset, "id"));
+                CHECK_MESSAGE(isIn(place, asset) == IsAt(place, asset), "[pvp-description-assets] " << with << ": " << Text(asset, "id"));
             }
             if (!kind.Find("sounds")) continue;
             const Json::ObjectView markers = Object(The(kind, "markers"));
@@ -737,11 +749,11 @@ TEST_CASE("world: description: every shipped model, clip and sound is of one kin
                     const auto id = Object(definition.value().Root()).Find(Text(from, member));
                     if (!id) continue;
                     ++named;
-                    CHECK_MESSAGE(std::ranges::any_of(assets, [&](const Json::ObjectView& one) { return isAt(place, one) && Text(one, "id") == id->AsString().value(); }),
+                    CHECK_MESSAGE(std::ranges::any_of(assets, [&](const Json::ObjectView& one) { return IsAt(place, one) && Text(one, "id") == id->AsString().value(); }),
                                   "[pvp-description-assets] " << Text(asset, "id") << " names other " << member);
                 }
             }
-            if (!isAt(sounds, asset)) continue;
+            if (!IsAt(sounds, asset)) continue;
             ++sounding;
             std::set<std::string> known = events(markers);
             known.merge(events(sounds));
@@ -757,6 +769,22 @@ TEST_CASE("world: description: every shipped model, clip and sound is of one kin
     }
     CHECK(sounding == 2);
     CHECK(named == 4);
+}
+
+TEST_CASE("world: description: the sounds heard once and the ambience are apart, and every shipped place's ambience is one of it") {
+    const std::vector<std::string> sounds = ReadList("sounds");
+    const std::vector<std::string> ambience = ReadList("ambience");
+    CHECK(std::ranges::find(sounds, "object_fps_pvp.audio.gun_shoot") != sounds.end());
+    for (const std::string& id : ambience) CHECK_MESSAGE(std::ranges::find(sounds, id) == sounds.end(), "[pvp-ambience-list] " << id);
+    const auto isThere = [&](const std::string& where, const std::optional<object_fps_pvp::data::Ambience>& place) {
+        // None is its author's to say.
+        if (place) CHECK_MESSAGE(std::ranges::find(ambience, place->clip) != ambience.end(), "[pvp-ambience-shipped] " << where << ": " << place->clip);
+    };
+    for (const auto& arena : ShippedContent()->arenas) isThere(arena.id, arena.ambience);
+    std::string error;
+    const auto settings = object_fps_pvp::present::ParseSoundSettings(ContentFolder::ReadText(Content() / "audio/sfx.json"), error);
+    REQUIRE_MESSAGE(settings.has_value(), error);
+    if (settings->ambience) isThere("the title screen", settings->ambience->menu);
 }
 
 TEST_CASE("world: description: sounds and music can be added, a weapon's files not, and every kind of clips moves a model") {

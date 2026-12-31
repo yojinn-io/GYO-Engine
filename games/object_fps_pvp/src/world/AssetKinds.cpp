@@ -1,5 +1,7 @@
 #include "world/AssetKinds.hpp"
 
+#include "data/AmbienceFields.hpp"
+
 #include <algorithm>
 
 namespace object_fps_pvp::world {
@@ -61,6 +63,8 @@ const std::vector<AssetKind>& AssetKinds() {
                            .soundsMember = "event_sounds_asset_id"}});
         all.push_back({.name = "sound", .label = {"音", "Sound"}, .holds = "sound", .place = {"audio/{file}", "object_fps_pvp.audio.{name}"}});
         all.push_back({.name = "music", .label = {"BGM", "Music"}, .help = data::Words{"ゲームではまだ流れません", "The game does not play it yet"}, .holds = "sound", .place = {"audio/{file}", "object_fps_pvp.bgm.{name}"}});
+        all.push_back({.name = data::kAmbienceKind, .label = {"環境音", "Ambience"}, .help = data::Words{"マップの環境音はまだ選べません", "Maps cannot pick one yet"}, .holds = "sound",
+                       .place = {"audio/{file}", "object_fps_pvp.ambience.{name}"}});
         return all;
     }();
     return kinds;

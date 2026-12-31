@@ -223,6 +223,17 @@ TEST_CASE("PvP arena: what an arena file says and what it refuses") {
     CHECK_MESSAGE(!sim::ParseArena(arena(twoSpawns), error)->sky.has_value(), "[pvp-sky-arena] not written: none");
     CHECK_FALSE_MESSAGE(sim::ParseArena(arena(R"("sky": "", )" + twoSpawns), error).has_value(), "[pvp-sky-arena] an empty name");
     CHECK_FALSE_MESSAGE(sim::ParseArena(arena(R"("sky": 1, )" + twoSpawns), error).has_value(), "[pvp-sky-arena] not a string");
+    // The ambience: a sound and how loud it is there, or none (not written: silent).
+    const auto sounding = sim::ParseArena(arena(R"("ambience": {"clip": "forest", "volume": 0.5}, )" + twoSpawns), error);
+    REQUIRE_MESSAGE(sounding.has_value(), "[pvp-ambience-arena] " << error);
+    CHECK_MESSAGE((sounding->ambience == object_fps_pvp::data::Ambience{"forest", 0.5F}), "[pvp-ambience-arena] what it writes");
+    CHECK_MESSAGE(!sim::ParseArena(arena(twoSpawns), error)->ambience.has_value(), "[pvp-ambience-arena] not written: none");
+    for (const std::string bad : {R"({"clip": "", "volume": 0.5})", R"({"clip": "forest"})", R"({"volume": 0.5})", R"({"clip": "forest", "volume": -0.1})",
+                                  R"({"clip": "forest", "volume": 4.1})", R"({"clip": "forest", "volume": 0.5, "loop": true})", R"("forest")"}) {
+        CAPTURE(bad);
+        CHECK_FALSE_MESSAGE(sim::ParseArena(arena(R"("ambience": )" + bad + ", " + twoSpawns), error).has_value(), "[pvp-ambience-arena]");
+        CHECK_MESSAGE(error.find("ambience") != std::string::npos, "[pvp-ambience-arena] it says where: " << error);
+    }
     // The members version 4 had for the rules and the body are not read: they change nothing an arena says.
     const auto bare = sim::ParseArena(arena(twoSpawns), error);
     REQUIRE_MESSAGE(bare.has_value(), error);

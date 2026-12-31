@@ -1,6 +1,7 @@
 // audio/sfx.json: its fields, as the game reads them and as the editor is told of them.
 #include "object_fps_pvp/present/SoundCues.hpp"
 
+#include "data/AmbienceFields.hpp"
 #include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
 #include "present/Records.hpp"
@@ -47,6 +48,7 @@ struct FileFields final {
     std::optional<GroupFields> groups;
     std::optional<SoundSettings::Spatial> spatial;
     std::optional<SoundSettings::Footsteps> footsteps;
+    std::optional<SoundSettings::Ambience> ambience;
 };
 
 data::NumberSpec Volume(const double initial) {
@@ -177,6 +179,18 @@ const Table<FileFields>& FileTable() {
                 .Number("teleport_distance", &Footsteps::teleportDistance, {"瞬間移動とみなす距離", "Counts as a teleport"},
                         Metres(1000.0, 2.0, {"一瞬でこれより遠くへ動いたとき（復活など）は、歩いたことにせず、足音を鳴らしません",
                                              "Whoever is farther away than this from one moment to the next (as they come back to life) has not walked there: no footstep"}));
+        using Ambience = SoundSettings::Ambience;
+        const auto ambience =
+            Table<Ambience>()
+                .Number("volume", &Ambience::volume, {"全体の音量", "Overall volume"},
+                        Share(1.0, {"どの環境音にも掛かります。聞こえる大きさ＝流す所の音量×これ×プレイヤーの音量設定",
+                                    "Applies to all ambience. Heard = the volume where it is played × this × the player's volume setting"}))
+                .Number("fade_seconds", &Ambience::fadeSeconds, {"切り替えの秒数", "Fade time"},
+                        {.range = {.min = 0.0, .max = 10.0}, .initial = 1.5, .unit = "s", .refusal = "is not in [0, 10]",
+                         .help = Words{"前の環境音が消えるまでと、次の環境音が元の大きさになるまで、それぞれにかかる秒数",
+                                       "Seconds for the old ambience to fade out, and for the new one to reach its volume"}})
+                .Group("menu", &Ambience::menu, {"タイトル画面", "Title screen"}, data::AmbienceTable())
+                .Help({"タイトルと、出発する前の画面で流れます。空なら環境音なし", "Plays on the title screen and until departure. Empty: no ambience"});
         return Table<FileFields>()
             .Version(7)
             .Group("cues", &FileFields::cues, {"いつ鳴る音", "When they are heard"}, CueTable())
@@ -188,13 +202,15 @@ const Table<FileFields>& FileTable() {
             .Help({"場所のある音が、離れるとどう小さくなるか。クリアすると、場所のある音は鳴らなくなります",
                    "How a sound that comes from a place gets quieter. Cleared, no such sound is played"})
             .Group("footsteps", &FileFields::footsteps, {"足音の間隔", "Footsteps"}, footsteps)
-            .Help({"クリアすると、足音と着地の音は鳴らなくなります", "Cleared, no footstep and no landing is played"});
+            .Help({"クリアすると、足音と着地の音は鳴らなくなります", "Cleared, no footstep and no landing is played"})
+            .Group("ambience", &FileFields::ambience, {"環境音", "Ambience"}, ambience)
+            .Help({"タイトル画面の環境音と、環境音全体の設定", "The title screen's ambience, and settings for all ambience"});
     }();
     return table;
 }
 
 SoundSettings SettingsOf(const FileFields& file) {
-    SoundSettings settings{.cues = {}, .groups = {}, .spatial = file.spatial, .footsteps = file.footsteps};
+    SoundSettings settings{.cues = {}, .groups = {}, .spatial = file.spatial, .footsteps = file.footsteps, .ambience = file.ambience};
     if (file.groups) settings.groups = {{kEffects, file.groups->effects}};
     if (!file.cues) return settings;
     const auto put = [&](const auto& note) -> SoundSettings::Cue* {
@@ -220,7 +236,7 @@ SoundSettings SettingsOf(const FileFields& file) {
 } // namespace
 
 data::RecordNote SoundRecord() {
-    return {.files = {"sound_settings", {"効果音", "Sound effects"}, data::OneFile{kSoundSettingsFile}}, .fields = FileTable().Notes()};
+    return {.files = {"sound_settings", {"効果音と環境音", "Sound effects and ambience"}, data::OneFile{kSoundSettingsFile}}, .fields = FileTable().Notes()};
 }
 
 std::optional<SoundSettings> ParseSoundSettings(const std::string& text, data::Refusal& refusal) {
