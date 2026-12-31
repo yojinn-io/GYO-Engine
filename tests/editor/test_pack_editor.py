@@ -108,7 +108,7 @@ class PackEditorTests(unittest.TestCase):
         self.assertEqual(files["bin/SDL3.dll"], b"the game's")
         for product in ("toolchain", "sample"):
             self.assertEqual(files[f"share/gyo/products/{product}/THIRD_PARTY_NOTICES.txt"], product.encode())
-        self.assertIn(b"\r\ngyo_editor.exe open games/sample\r\n", files["Editor.cmd"])
+        self.assertIn(b"\r\ngyo_editor.exe open games/sample\r\nif not \"%errorlevel%\"==\"0\" pause\r\n", files["Editor.cmd"])
         self.assertNotIn("bin/gyo_audio.exe", files)
         bake = json.loads(files["bin/build/target/_build/pack/content/sample/bake.json"])
         self.assertEqual(bake["programs"]["inspect"], "../../../../../../sample-inspect.exe")

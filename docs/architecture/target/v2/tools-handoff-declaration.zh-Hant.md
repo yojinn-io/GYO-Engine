@@ -102,14 +102,11 @@ gyo-editor/
 
 交回的 `assets/` **不能整包蓋回 repo**：包裡有 18 個檔是加工過的（17 個天空光照、1 個 shader），`asset_catalog.json` 也被建置改寫過。蓋回去建置仍會成功，天空和 shader 到執行時才壞。
 
-1. 看 `version.json`，拿出那個 commit 的紀錄檔。
-2. **先看 `_editor/drafts/` 與 `_editor/set_aside/`**。git 忽略這個資料夾，解進工作樹後 `git status` 看不到。裡面有東西就是沒做完的，逐份問或修。
-3. 從 `version.json` 的 `source_revision` 開分支，每個人的一份各一個。不從最新的 master 開：master 之後也改過的檔會被交回的舊檔蓋掉，而且測試不會紅。
-4. 用紀錄檔的 SHA-256 比，只放上有改的與新增的檔。標著 `processed` 的一律不收。交回少掉的檔，`asset_catalog.json` 也少了那一筆才是刪掉的；那一筆還在，是壓縮時漏了。
-5. `asset_catalog.json` 只把新增、刪掉、**換了路徑**的那幾筆套到 repo 的那一份，加工過的 18 筆不動。`LICENSES/sources.json` 也一筆一筆套。
-6. Commit，再把 master 併進來；兩邊改到同一處時 git 會說。
-7. 會擋人的東西、地形有改動，或開了新地圖時，**由收件的人重烘走路面**（使用者 2026-12-31：「先由你那邊重算，按鈕之後再做」）。
-8. 跑遊戲的檢查與測試，照平常開 PR。
+步驟只寫在 `docs/releasing.zh-Hant.md` 第 10.9 節，這裡留理由：
+
+- 先看 `_editor/`：git 忽略它，解進工作樹後 `git status` 看不到；裡面有東西就是沒做完的。
+- 從 `version.json` 的 `source_revision` 開分支，不從最新的 master 開：master 之後也改過的檔會被交回的舊檔蓋掉，而且測試不會紅。
+- 走路面由收件的人重烘（使用者 2026-12-31：「先由你那邊重算，按鈕之後再做」）。
 
 ### 3.4 黑色視窗
 

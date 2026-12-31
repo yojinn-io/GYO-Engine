@@ -260,7 +260,7 @@ def main() -> int:
     arguments = parser.parse_args()
     try:
         print(pack(arguments.tools, arguments.game, arguments.output))
-    except (PackError, OSError, LookupError, ValueError, tarfile.TarError) as error:
+    except (PackError, OSError, LookupError, ValueError, EOFError, tarfile.TarError) as error:
         print(f"pack_editor: {type(error).__name__}: {error}", file=sys.stderr)
         return 1
     return 0

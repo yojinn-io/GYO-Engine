@@ -163,7 +163,10 @@ void EditorWindow::ShutDown() {
         map_->LookAway(); // what is typed so far is kept as well
         Savable& part = map_->SaveBegins();
         // Another's draft may be there, or the content's folder be read only: the backup is in neither's way.
-        if (map_->Document().WhereKept() == KeptIn::Nowhere && !keep(part)) leavesBackup_ = isDone(map_->BackUpNow());
+        if (map_->Document().WhereKept() == KeptIn::Nowhere && !keep(part)) {
+            leavesBackup_ = true; // the one of before as well, should this one not be written
+            static_cast<void>(isDone(map_->BackUpNow()));
+        }
     }
     if (data_) {
         Savable& part = data_->SaveBegins();
