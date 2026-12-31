@@ -65,11 +65,14 @@ inline const PW::GameContent& Walkers() {
     return content;
 }
 
+// The body the characters here that walk have (Walkers), with room over it.
+inline const GYO::Engine::Navigation::NavBody kWalkerBody{"walker", 0.5F, 2.0625F, 0.5F};
+
 // The surface over the ground (20 m x 20 m) and the tops of the boxes for a body, the walker's if none is said, in squares
 // of edge m: what is its radius from every box that stands or hangs in its way (each square whole, by its middle). Two
 // heights are never joined: there are no steps.
 inline GYO::Engine::Navigation::NavMesh DrawnOver(const std::vector<Math::Aabb>& boxes, const float edge = 0.25F,
-                                                  const GYO::Engine::Navigation::NavBody& body = {"walker", 0.5F, 2.0625F, 0.5F}) {
+                                                  const GYO::Engine::Navigation::NavBody& body = kWalkerBody) {
     namespace Nav = GYO::Engine::Navigation;
     const float radius = body.radius, room = body.height;
     Nav::NavMeshDocument index;

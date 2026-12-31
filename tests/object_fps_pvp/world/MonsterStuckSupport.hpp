@@ -27,7 +27,8 @@
 
 namespace object_fps_pvp::test {
 
-// How long it may be held where it wants to walk, and how long it may take to set out: turning to its way, and picking it.
+// It has to be held less long than this where it wants to walk, and to set out sooner than this: turning to its way, and
+// picking it.
 struct StuckLimits final {
     double held = 0.25;
     double setsOut = 1.0;
@@ -38,6 +39,8 @@ inline constexpr float kSunkMetres = 0.02F;
 inline constexpr float kSetOutMetres = 0.05F;
 
 // Looks at one monster after every step. Whoever has it chase switches its attacks off first: it stands still in one.
+// One that goes back and forth between two places, or shakes, comes forward each time: that is not told of here. Whoever
+// uses it looks at where it ends as well, or at how far it came in all.
 struct StuckMeter final {
     K::World& world;
     K::EntityId monster = 0;
@@ -51,7 +54,8 @@ struct StuckMeter final {
     // How far it has walked in all.
     float walked = 0.0F;
 
-    // What stands in the arena now stays there: a door turned later is not looked at where it goes.
+    // What stands in the arena now is what it may sink into: what comes or goes later is not reckoned with, so nothing may be
+    // brought out or taken away while it looks.
     StuckMeter(K::World& of, const K::EntityId one) : world(of), monster(one), anchor_(Feet()), before_(Feet()), since_(TickOf(of)) {
         for (const K::EntityId id : world.Keys<GYO::Engine::Physics3d::Collider>()) {
             if (id != monster && world.Get<PW::Sensor>(id) == nullptr && world.Get<K::ChildOf>(id) == nullptr) solids_.push_back(id);
@@ -86,7 +90,7 @@ struct StuckMeter final {
 
     void Check(const StuckLimits& limits, const std::string& marker) const {
         CHECK_MESSAGE(held < Ticks(limits.held), marker << " held for " << held << " steps at " << At(heldAt));
-        CHECK_MESSAGE(setsOut <= Ticks(limits.setsOut), marker << " it set out only after " << setsOut << " steps at " << At(setsOutAt));
+        CHECK_MESSAGE(setsOut < Ticks(limits.setsOut), marker << " it set out only after " << setsOut << " steps at " << At(setsOutAt));
         CHECK_MESSAGE(sunk < kSunkMetres, marker << " " << sunk << " m into something at " << At(sunkAt));
     }
 

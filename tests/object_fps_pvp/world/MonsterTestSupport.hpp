@@ -174,6 +174,29 @@ struct MindMatch : MonsterMatch {
         return deeds;
     }
 };
+// ... of one monster: the one point 701 has out.
+template <class Match>
+struct OneMonster : Match {
+    K::EntityId monster = 0;
+    template <class... Given>
+    explicit OneMonster(Given&&... given) : Match(std::forward<Given>(given)...), monster(this->Out()) {}
+    const Math::Vec3& Feet() { return this->Stood(monster).feet; }
+    std::string Does() { return this->Doing(monster); }
+    // It has just heard somebody there, or somewhere it does not know.
+    void Tell(const std::optional<Math::Vec3>& place) {
+        this->World().template GetMut<PW::MonsterBrain>(monster)->lastKnown = place;
+        this->World().template GetMut<PW::MonsterBrain>(monster)->heard = true;
+    }
+    // Whether it comes to be so within so long; it runs until it is.
+    template <class Done>
+    bool Until(const Done& done, const double seconds) {
+        for (std::uint64_t step = 0; step <= Ticks(seconds); ++step) {
+            if (done()) return true;
+            this->Run(1);
+        }
+        return false;
+    }
+};
 using object_fps_pvp::sim::OverGround;
 // A place so far from the monsters' home, at an angle from +Z.
 inline Math::Vec3 Around(const float metres, const float degrees) {
