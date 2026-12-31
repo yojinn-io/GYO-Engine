@@ -895,6 +895,19 @@ TEST_CASE("the command line does what the window does, and says how it ended") {
     CHECK(run({"data.set", "loot_tables", "inn"}) == 2);
     CHECK(run({"data.fly"}) == 2);
     CHECK(run({"data.list", "ships"}) == 4);
+    // What the game warns of is said once, however many files it was asked about.
+    const PendingSave::Plan warned = [](const auto& open, const auto& workspace, const auto& requests, const auto&) {
+        return PlanSave(open, workspace, requests, [](const std::vector<Candidate>& asked) {
+            CheckAnswer answer;
+            for (const Candidate& one : asked) answer.checked.push_back(one.path);
+            answer.warnings.push_back({.severity = Severity::Warning, .path = kCrate, .message = LocalText{"a", "It cannot walk there"}});
+            return Result<CheckAnswer>(answer);
+        });
+    };
+    CHECK(run({"data.copy", "loot_tables", "crate", "shed"}, warned) == 0);
+    const std::size_t at = said.find("It cannot walk there");
+    CHECK(at != std::string::npos);
+    CHECK(said.find("It cannot walk there", at + 1) == std::string::npos);
     std::ostringstream out;
     CHECK(RunCommand(Said{"data.list", Utf8(project.example.root / "nowhere"), "items"}, "user", &PlanSave, out, out) == 3);
     CHECK(CommandsHelp().find("gyo_editor data.set <game folder> <kind> <record> <field> <value>") != std::string::npos);

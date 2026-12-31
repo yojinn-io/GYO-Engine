@@ -47,9 +47,10 @@ bool BeginPopupUnder(const char* const name) {
 DataWindow::DataWindow(std::shared_ptr<const Project> project, Workspace workspace)
     : session_{Documents::Open(std::move(project), std::move(workspace)), {}} {
     const std::vector<RecordKind>& kinds = Document().All().Kinds().records;
+    GYO_ASSERT(!kinds.empty()); // without one there is nothing to read
     const auto first = std::ranges::find_if(kinds, &RecordKind::hasPage);
-    GYO_ASSERT(first != kinds.end()); // without one there is no such workspace
-    visited_.push_back({first->name, first->Page()});
+    const RecordKind& shown = first != kinds.end() ? *first : kinds.front(); // which is not shown without a page
+    visited_.push_back({shown.name, shown.Page()});
 }
 
 // ---- what follows from a change
@@ -144,10 +145,16 @@ const RecordKind* DataWindow::IndexOf(const std::string_view path) const {
 
 bool DataWindow::Has(const std::string_view path) const { return IndexOf(path) != nullptr || Document().All().EntryAt(path) != nullptr; }
 
+bool DataWindow::MayLead(const std::string_view path) const {
+    const Entry* const entry = Document().All().EntryAt(path);
+    const RecordKind* const kind = entry != nullptr ? entry->kind : IndexOf(path);
+    return kind == nullptr || kind->hasPage;
+}
+
 bool DataWindow::GoTo(const std::string_view path, std::string member) {
     const Entry* const entry = Document().All().EntryAt(path);
     const RecordKind* const kind = entry != nullptr ? entry->kind : IndexOf(path);
-    if (kind == nullptr || !kind->hasPage) return false;
+    if (kind == nullptr || !MayLead(path)) return false;
     reveal_ = true;
     revealField_ = std::move(member);
     if (Place() == path) return true;
@@ -509,7 +516,7 @@ std::optional<Use> DataWindow::DrawRecord(const Gui::Speech& speech, const Entry
     };
     const auto goes = [&](const std::string& list) {
         const RecordKind* const kind = Document().All().Kinds().FindRecord(list);
-        return kind == nullptr || kind->hasPage;
+        return kind != nullptr && kind->hasPage;
     };
     ImGui::PushID(entry.path.c_str());
     const Gui::FieldEdits edits = Gui::DrawFields(speech, {.fields = entry.kind->fields, .things = {{entry.content->Root(), inFile}}, .problems = own,
@@ -551,7 +558,8 @@ std::optional<Use> DataWindow::DrawUses(const Gui::Speech& speech, const Entry& 
             line = speech("data.map") + "  " + (map != all.Game().maps.end() ? map->id : use.path) + "  " + speech(thing->kind->label) + " " + std::to_string(*use.object) + "  " +
                    Gui::NameOfPlace(speech, thing->kind->fields, thing->data, use.member);
         }
-        if (ImGui::Selectable((line + "###use" + std::to_string(i)).c_str())) clicked = use;
+        if (!MayLead(use.path)) ImGui::TextUnformatted(line.c_str());
+        else if (ImGui::Selectable((line + "###use" + std::to_string(i)).c_str())) clicked = use;
     }
     return clicked;
 }
@@ -651,7 +659,8 @@ const Problem* DataWindow::DrawProblems(const Gui::Speech& speech, const bool sa
         }
         line += "  " + problem.Message(speech.words, speech.language);
         ImGui::PushStyleColor(ImGuiCol_Text, Gui::ColorOf(problem.severity));
-        if (ImGui::Selectable((line + "###data" + std::to_string(i)).c_str())) clicked = &problem;
+        if (!MayLead(problem.path)) ImGui::TextUnformatted(line.c_str());
+        else if (ImGui::Selectable((line + "###data" + std::to_string(i)).c_str())) clicked = &problem;
         ImGui::PopStyleColor();
         if (!problem.detail.empty()) ImGui::SetItemTooltip("%s", problem.detail.c_str());
     }
