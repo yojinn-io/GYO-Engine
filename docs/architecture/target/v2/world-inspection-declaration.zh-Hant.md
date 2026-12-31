@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：維修通道 Module `world_inspection`（`v8-arch-gyo2-maintenance-channel-module`）
 
 更新：2026-12-01（修訂 1；同日動工前核准）。Owner：Kernel 線（GYO2 主會話開出的任務卡）。**狀態：動工前核准（使用者 2026-12-01「#407 核准」，HANDOFF `v8-arch-gyo2-world-inspection-approved`；核准的是修訂 1，head `0c1fd10a`）。Q1～Q6 已定（HANDOFF `v8-arch-gyo2-world-inspection-q1-q6`）；Q5、Q6 的 Kernel 改動在 #402（修訂 4），本批沒有第 0 步。實作要等 #402 合併後 fetch＋merge `gyo2` 再開始（第 10 節）；不 rebase。**

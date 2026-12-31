@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 合併前核准：Kernel 同步點照淨結果套用（`v8-arch-gyo2-kernel-net-result`）
 
 更新：2026-12-13。**狀態：K1～K5 完成（審查、修正一輪、L1、Linux 完整重跑），交使用者核准。合併要使用者另外說「合併」。**

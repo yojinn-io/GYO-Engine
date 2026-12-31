@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 全局計畫審計：舊架構污染、PvP 污染與合理（v8-arch-global-audit）
 
 更新：2026-11-14。Owner：架構（架構師會話）。**狀態：審計完成；使用者 2026-11-14 已依第 5 節定了範圍與停點（kernel `HANDOFF.md` 決定行 `v8-arch-engine-scope-general`、`v8-arch-gyo2-in-repo`、`v8-arch-single-player-no-complexity`、`v8-arch-rederive-medium`），之後改走新分支重建（`v8-arch-rebuild-branch`）。下一批：[rebuild 事前宣告](rebuild-declaration.zh-Hant.md)。**

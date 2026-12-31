@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2-research -->
 # 工具的操作層、MCP 服務與 `tool_shell` 的形狀：研究（`v8-arch-gyo2-tool-ops-mcp`）
 
 2026-12-11 新建；同日**修訂 1**、**修訂 2**（使用者對第 10 節的決定，見文末；第 0～11 節是研究原文，不改寫；修訂 1 只加更正註記）。Owner：研究卡（GYO2 重建主會話開出；HANDOFF `v8-arch-gyo2-1211-490-hold-tool-ops-research`）。作者 Opus 5.5／high。**只研究、不改程式**；要使用者決定的問題在第 10 節。
