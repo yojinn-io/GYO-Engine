@@ -501,7 +501,19 @@ private:
             const bool isEdited = isUsable && !isShown && !(isWhole && mixed_);
             if (isEdited) Edit(field, *value, path, isThere);
             else AsWritten(field, cells, path, right - wide, drawButtons);
+            // That it is not written goes beside it, or under it where a long name and the buttons leave no room.
+            const std::string unwritten = isEdited && field.type == FieldType::Boolean && !isThere ? speech_("field.unwritten") : std::string();
+            const float to = ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize(unwritten.c_str()).x;
+            const bool isBeside = to <= ImGui::GetWindowPos().x + right - wide;
+            if (!unwritten.empty() && isBeside) {
+                ImGui::SameLine();
+                Colored(color::kMuted, unwritten);
+            }
             if (isEdited) drawButtons();
+            if (!unwritten.empty() && !isBeside) {
+                ImGui::SetCursorPosX(Wide() * valuesAt_);
+                Colored(color::kMuted, unwritten);
+            }
         }
         sayProblems();
     }
@@ -1255,10 +1267,7 @@ private:
                 for (const ImGuiCol which : {ImGuiCol_Text, ImGuiCol_CheckMark}) ImGui::PushStyleColor(which, color::kMuted);
             }
             if (ImGui::Checkbox((says + "###value").c_str(), &yes)) Change(path, yes ? "true" : "false");
-            if (isWritten) return;
-            ImGui::PopStyleColor(2);
-            ImGui::SameLine();
-            Colored(color::kMuted, speech_("field.unwritten"));
+            if (!isWritten) ImGui::PopStyleColor(2);
             return;
         }
         case FieldType::Text:
