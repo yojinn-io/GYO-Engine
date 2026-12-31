@@ -569,10 +569,10 @@ TEST_CASE("world: monsters: a point's data is checked, and the scene digest has 
     const std::uint64_t again = digest(Monsters(), "a_block", kStand, 0.0F, RespawnAfter(2.0));
     CHECK_MESSAGE(again != base, "[mb-point-digest] whether another comes");
     CHECK_MESSAGE(digest(Monsters(), "a_block", kStand, 0.0F, RespawnAfter(3.0)) != again, "[mb-point-digest] when");
-    // What it does of its own only the authority reads: two that differ in it play the same.
-    const std::uint64_t spirit = digest(*ShippedContent(), "hooded_spirit", kStand, 0.0F);
-    CHECK_MESSAGE(digest(*ShippedContent(), "hooded_spirit", kStand, 0.0F, R"(, "patrol": false, "investigate": false, "search": false)") == spirit, "[mp2-digest]");
-    CHECK_MESSAGE(digest(*ShippedContent(), "hooded_spirit", kStand, 0.0F, R"(, "route": {"points": [{"at": [1, 0, 1]}], "at_end": "loop"})") == spirit, "[mp2-digest]");
+    // What it does of its own only the authority reads: two that differ in it play the same. (As shipped: with a brain.)
+    const std::uint64_t spirit = digest(*ContentAsShipped(), "hooded_spirit", kStand, 0.0F);
+    CHECK_MESSAGE(digest(*ContentAsShipped(), "hooded_spirit", kStand, 0.0F, R"(, "patrol": false, "investigate": false, "search": false)") == spirit, "[mp2-digest]");
+    CHECK_MESSAGE(digest(*ContentAsShipped(), "hooded_spirit", kStand, 0.0F, R"(, "route": {"points": [{"at": [1, 0, 1]}], "at_end": "loop"})") == spirit, "[mp2-digest]");
     PW::GameContent other = Monsters();
     other.monsterSpawns.front().character = kTotem.value;
     CHECK_MESSAGE(digest(other, "a_block", kStand, 0.0F) != base, "[mb-point-digest] what the spawn brings");

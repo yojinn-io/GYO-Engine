@@ -99,6 +99,10 @@ constexpr const char* kLootIndex = "loot/loot.json";
 std::string Spirit(const std::uint32_t id, const std::string& more, const std::string& spawn = "hooded_spirit") {
     return ObjectOf(id, "monsters", R"({"at": [5, 0, 4], "yaw": 0, "spawn": ")" + spawn + "\"" + more + "}");
 }
+// The spirit with the brain it is shipped with: the tests' own has none (data/content/README.md), and goes no route.
+void Minded(const ContentFolder& folder) {
+    folder.Write("spawns/hooded_spirit.json", R"({"version": 3, "id": "hooded_spirit", "character": "hooded_spirit", "brain": "stalker"})");
+}
 std::string Route(const std::vector<std::string>& points, const std::string& atEnd) {
     std::string all;
     for (const std::string& point : points) all += (all.empty() ? "" : ", ") + std::string(R"({"at": )") + point + "}";
@@ -729,6 +733,7 @@ TEST_CASE("world: check: a quest's line id with another text is said of the ques
 
 TEST_CASE("world: check: what a monster has not, a longest rest under the shortest and a route out of its area are said at their members") {
     const Checked content;
+    Minded(content.folder);
     const auto said = [&](const std::string& objects) { return Joined(Problems(content.Read({{kScene, SceneOf(objects)}}))); };
     const std::string scene(kScene);
     // The boss, in the area its bar asks for; what is off it need not have.
@@ -756,6 +761,7 @@ TEST_CASE("world: check: what a monster has not, a longest rest under the shorte
 
 TEST_CASE("world: check: a stretch of a route that cannot be walked is a warning at the point it goes to, and the content is read all the same") {
     const Checked content;
+    Minded(content.folder);
     TwoRooms(content.folder);
     const std::string here = "[5, 0, 8]", there = "[12, 0, 8]", beside = "[12, 0, 12]";
     const auto warned = [&](const std::string& objects) {
