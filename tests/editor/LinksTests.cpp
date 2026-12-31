@@ -36,7 +36,9 @@ std::string Names(const std::string& member, const std::vector<std::string>& nam
 std::string KindText(const std::string& kind, const std::string& more) {
     return R"({"kind": ")" + kind + R"(", "label": {"ja": "j", "en": "e"}, "first_id": 1, "at": "at", "yaw": "yaw",
         "box": {"size": [1, 1, 1], "pivot": [0.5, 0, 0.5], "color": [1, 1, 1]}, "against_wall": false, "fields": [
-        {"name": "at", "type": "position", "label": {"ja": "j", "en": "e"}}, {"name": "yaw", "type": "angle", "label": {"ja": "j", "en": "e"}}])" + more + "}";
+        {"name": "at", "type": "position", "label": {"ja": "j", "en": "e"}}, {"name": "yaw", "type": "angle", "label": {"ja": "j", "en": "e"}},
+        {"name": "first", "type": "boolean", "label": {"ja": "j", "en": "e"}, "optional": true},
+        {"name": "more", "type": "group", "label": {"ja": "j", "en": "e"}, "optional": true, "fields": [{"name": "first", "type": "boolean", "label": {"ja": "j", "en": "e"}}]}])" + more + "}";
 }
 
 // Another game: lamps are on or off, and more can be asked of them; one uses a bell or a gong; a gate does not say it is
@@ -44,7 +46,7 @@ std::string KindText(const std::string& kind, const std::string& more) {
 std::string OtherGame() {
     return R"({"schema": "gyo.game_description", "version": 1, "product": "other", "title": "Other", "content": "c", "maps": "m.json",
         "player": {"file": "p.json", "height": "h", "radius": "r"}, "lists": {}, "placeable": [)" +
-           KindText("lamps", Names("events", {"used", "lit", "dark"}) + Names("actions", {"flip", "light", "put_out", "blink"}) + R"(, "state": true)") + ", " +
+           KindText("lamps", Names("events", {"used", "lit", "dark"}) + Names("actions", {"flip", "light", "put_out", "blink"}) + R"(, "state": true, "starts": "first")") + ", " +
            KindText("bells", Names("events", {"used"}) + Names("actions", {"*ring"})) + ", " +
            KindText("gongs", Names("events", {"used"}) + Names("actions", {"*strike"})) + ", " +
            KindText("gates", Names("events", {"raised"}) + Names("actions", {"raise"})) + ", " + KindText("flags", "") + "]}";
@@ -59,12 +61,13 @@ struct Thing final {
     std::uint64_t id = 0;
     std::string kind;
     std::string members{}; // R"("state": {"of": 2})"
+    std::string data{};
 };
 
 Scene SceneOf(const std::vector<Thing>& things) {
     Scene scene;
     for (const Thing& thing : things) {
-        std::string text = R"({"id": )" + std::to_string(thing.id) + R"(, "set": ")" + thing.kind + R"(", "data": {})";
+        std::string text = R"({"id": )" + std::to_string(thing.id) + R"(, "set": ")" + thing.kind + R"(", "data": {)" + thing.data + "}";
         if (!thing.members.empty()) text += ", " + thing.members;
         scene.objects.push_back(Need(SceneObject::Read(text + "}", "")));
     }
@@ -110,9 +113,11 @@ TEST_CASE("what a kind sends and can be asked is read from the description, and 
     CHECK(door.actions[2].label.en == "Shut");
     CHECK_FALSE(door.actions[0].usedOnly);
     CHECK(door.onOff);
+    CHECK(door.starts == "open");
     const Kind& chest = *description.FindKind("chests");
     CHECK(chest.actions.at(0).usedOnly);
     CHECK_FALSE(chest.onOff);
+    CHECK(chest.starts.empty());
     CHECK(description.FindKind("targets")->events.empty());
 
     const auto refusedAt = [](const std::string& more) {
@@ -122,6 +127,9 @@ TEST_CASE("what a kind sends and can be asked is read from the description, and 
     };
     CHECK(refusedAt("") == "read");
     CHECK(refusedAt(R"(, "state": 1)") == "flags.state");
+    CHECK(refusedAt(R"(, "starts": "at")") == "flags.starts"); // no yes or no
+    CHECK(refusedAt(R"(, "starts": "first")") == "read");
+    CHECK(refusedAt(R"(, "starts": "more.first")") == "flags.starts");
     CHECK(refusedAt(R"(, "events": {})") == "flags.events");
     CHECK(refusedAt(R"(, "events": ["used"])") == "flags.events[0]");
     CHECK(refusedAt(R"(, "events": [{"name": "a.b", "label": {"ja": "j", "en": "e"}}])") == "flags.events[0]");
@@ -239,6 +247,24 @@ TEST_CASE("a group written by hand as the game does not read it is one all the s
     }
 }
 
+TEST_CASE("one of several in the same state starts as the one they all follow, where that can be told") {
+    // The third leads, by way of the second; what the first says itself is not asked about.
+    const auto startOf = [](const std::string& ofThird, const std::uint64_t id) {
+        const Scene scene = SceneOf({{1, "lamps", kOf2, R"("first": true)"}, {2, "lamps", R"("state": {"of": 3})"}, {3, "lamps", "", ofThird},
+                                     {4, "lamps", "", R"("first": true)"}, {5, "lamps", R"("state": {"of": 99})"}});
+        const auto start = SharedStartOf(Other(), scene, id);
+        return start ? std::to_string(start->leader) + (start->isOn ? " on" : " off") : "none";
+    };
+    for (const std::uint64_t id : {1, 2, 3}) {
+        CHECK(startOf("", id) == "3 off");
+        CHECK(startOf(R"("first": false)", id) == "3 off");
+        CHECK(startOf(R"("first": true)", id) == "3 on");
+        CHECK(startOf(R"("first": "yes")", id) == "none");
+    }
+    CHECK(startOf("", 4) == "none"); // alone
+    CHECK(startOf("", 5) == "none"); // to one that is not there
+}
+
 TEST_CASE("once they are the same, what turned one with another goes in the whole group, and nothing else does") {
     const Scene scene = SceneOf({{1, "lamps", R"("on": {"lit": [{"target": 2, "action": "light"}, {"target": 5, "action": "raise"}, {"target": 3, "action": "flip"}],
                                                        "dark": [{"target": 1, "action": "light"}]})"},
@@ -289,6 +315,72 @@ TEST_CASE("used, a thing goes on doing what it did, unless what is new takes its
     // The thing's own taken out, the rest stays.
     const Scene both = When(scene, 3, "used", 5, "raise").scene;
     CHECK(Said(Cut(both, 3, "on.used[0]").scene) == "3 used[0]>5 raise");
+}
+
+TEST_CASE("a link in the place of another changes nothing but that one") {
+    const auto instead = [](const Scene& scene, const std::string& at, const std::uint64_t from, const std::uint64_t to, const std::optional<LinkAct>& act) {
+        const std::vector<Link> links = LinksOf(scene);
+        const auto old = std::ranges::find_if(links, [&](const Link& one) { return std::to_string(one.from) + " " + one.At() == at; });
+        REQUIRE(old != links.end());
+        CHECK(OfferOf(Other(), scene, from, to, &*old).Has(act));
+        Linked linked = Need(Connected(Other(), scene, from, to, act, &*old));
+        const std::vector<Link> now = LinksOf(linked.scene);
+        CHECK(std::ranges::find(now, linked.note.made.value()) != now.end());
+        return linked;
+    };
+    // Where it was, among those of its event. What the author took from a used thing does not come back.
+    const Scene scene = SceneOf({{1, "lamps", R"("on": {"used": [{"target": 5, "action": "raise"}, {"target": 2, "action": "blink"}]})"}, {2, "lamps"}, {3, "bells"},
+                                 {4, "gongs"}, {5, "gates"}, {6, "gates"}, {7, "lamps", R"("state": {"of": 2})"}, {8, "lamps"}});
+    Linked linked = instead(scene, "1 on.used[0]", 1, 6, LinkAct{"used", "raise"});
+    CHECK(Said(linked.scene) == "1 used[0]>6 raise, 1 used[1]>2 blink, 7 state>2");
+    CHECK(linked.note.usualBack.empty());
+    for (const std::uint64_t other : {2, 3, 4, 5, 6, 7, 8}) CHECK(linked.scene.Find(other) == scene.Find(other));
+    // To another event; from another thing, which goes on doing what it did; into the other kind of link and out of it.
+    CHECK(Said(instead(scene, "1 on.used[0]", 1, 5, LinkAct{"lit", "raise"}).scene) == "1 used[0]>2 blink, 1 lit[0]>5 raise, 7 state>2");
+    CHECK(Said(instead(scene, "1 on.used[0]", 3, 5, LinkAct{"used", "raise"}).scene) ==
+          "1 used[0]>2 blink, 3 used[0]>3 ring, 3 used[1]>5 raise, 7 state>2");
+    CHECK(Said(instead(scene, "1 on.used[1]", 1, 2, {}).scene) == "1 state>2, 1 used[0]>5 raise, 7 state>2");
+    CHECK(Said(instead(scene, "7 state", 7, 2, LinkAct{"dark", "put_out"}).scene) == "1 used[0]>5 raise, 1 used[1]>2 blink, 7 dark[0]>2 put_out");
+    CHECK(Said(instead(scene, "7 state", 7, 8, {}).scene) == "1 used[0]>5 raise, 1 used[1]>2 blink, 7 state>8");
+    // It is no hindrance to itself: only one can need someone, and that one is on its way.
+    const Scene only = SceneOf({{3, "bells", R"("on": {"used": [{"target": 4, "action": "strike"}]})"}, {4, "gongs"}, {9, "gongs"}, {5, "gates"}});
+    CHECK_FALSE(OfferOf(Other(), only, 3, 9).Any());
+    CHECK(Said(instead(only, "3 on.used[0]", 3, 9, LinkAct{"used", "strike"}).scene) == "3 used[0]>9 strike");
+    CHECK(Said(instead(only, "3 on.used[0]", 3, 5, LinkAct{"used", "raise"}).scene) == "3 used[0]>5 raise");
+    // Not one that is not there, nor to what it cannot be.
+    const Link gone{.from = 1, .to = 5, .act = LinkAct{"lit", "raise"}};
+    CHECK(Connected(Other(), scene, 1, 6, LinkAct{"used", "raise"}, &gone).error().code == ErrorCode::Unknown);
+    const Link first = LinksOf(scene).front();
+    CHECK(Connected(Other(), scene, 1, 6, {}, &first).error().code == ErrorCode::CannotConnect);
+}
+
+TEST_CASE("which link was made is said, also where one joins others") {
+    const Scene scene = SceneOf({{1, "lamps", R"("state": {"of": 4})"}, {2, "lamps", R"("state": {"of": 4})"}, {3, "lamps"}, {4, "lamps"},
+                                 {5, "lamps", R"("state": {"of": 6}, "on": {"lit": [{"target": 3, "action": "blink"}]})"}, {6, "lamps"}});
+    const auto made = [&](const std::uint64_t from, const std::uint64_t to, const std::optional<LinkAct>& act) {
+        const Linked linked = Need(Connected(Other(), scene, from, to, act));
+        const std::vector<Link> now = LinksOf(linked.scene);
+        CHECK(std::ranges::find(now, linked.note.made.value()) != now.end());
+        return std::pair(linked.note.made->from, linked.note.made->to);
+    };
+    using Two = std::pair<std::uint64_t, std::uint64_t>;
+    CHECK(made(3, 4, {}) == Two{3, 4});
+    CHECK(made(4, 3, {}) == Two{3, 4});
+    CHECK(made(3, 1, {}) == Two{3, 4});
+    CHECK(made(1, 3, {}) == Two{3, 4});
+    CHECK(made(5, 3, {}) == Two{3, 5}); // of only two, the end it was pulled at becomes the middle
+    CHECK(made(1, 5, {}) == Two{1, 6});
+    CHECK(made(5, 3, LinkAct{"lit", "flip"}) == Two{5, 3});
+}
+
+TEST_CASE("a link is broken when it is to nobody") {
+    const Scene scene = SceneOf({{1, "lamps", R"("state": {"of": 1}, "on": {"lit": [{"target": 1, "action": "blink"}, {"target": 99, "action": "blink"}]})"},
+                                 {2, "lamps", R"("state": {"of": 5})"}, {3, "lamps", kOf2}, {5, "gates"}, {6, "gates", kOf2}, {7, "lamps", R"("state": {"of": 99})"}});
+    std::vector<std::string> broken;
+    for (const Link& link : LinksOf(scene)) {
+        if (IsBroken(Other(), scene, link)) broken.push_back(std::to_string(link.from) + " " + link.At());
+    }
+    CHECK(broken == std::vector<std::string>{"1 state", "1 on.lit[1]", "2 state", "6 state", "7 state"});
 }
 
 TEST_CASE("one link is taken out by what the game calls it, and the others stay as they were") {
