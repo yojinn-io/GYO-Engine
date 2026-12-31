@@ -64,3 +64,8 @@ foreach(_target IN LISTS _gyo_editor_test_targets)
 endforeach()
 add_test(NAME gyo_editor_tests COMMAND gyo_editor_tests)
 set_tests_properties(gyo_editor_tests PROPERTIES LABELS "cpu" TIMEOUT 120)
+
+# The folder for somebody without the repository (tools/pack_editor.py).
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME gyo_editor.pack COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}" -p "test_pack_editor.py" -v)
+set_tests_properties(gyo_editor.pack PROPERTIES LABELS "cpu" TIMEOUT 60)

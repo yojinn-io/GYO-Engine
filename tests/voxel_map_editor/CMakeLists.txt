@@ -15,7 +15,7 @@ target_compile_definitions(gyo_voxel_map_editor_tests PRIVATE
 # Real maps where the repository has some. Only the folder of the product is asked for: a map that moved fails.
 set(_gyo_nav_product object_fps_pvp)
 if(IS_DIRECTORY "${GYO_REPOSITORY_ROOT}/games/${_gyo_nav_product}")
-    set(_gyo_nav_source "${GYO_REPOSITORY_ROOT}/games/${_gyo_nav_product}/maps-src")
+    set(_gyo_nav_source "${GYO_REPOSITORY_ROOT}/assets/${_gyo_nav_product}/maps-src")
     target_compile_definitions(gyo_voxel_map_editor_tests PRIVATE
         GYO_SHIPPED_MAPS="${GYO_REPOSITORY_ROOT}/assets/${_gyo_nav_product}/maps"
         GYO_SHIPPED_MAP_SETTINGS="${_gyo_nav_source}"

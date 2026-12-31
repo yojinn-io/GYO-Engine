@@ -67,7 +67,7 @@ struct Content final {
     }
 
     std::shared_ptr<const Project> Game() const { return std::make_shared<const Project>(Need(OpenProject(Utf8(example.root)))); }
-    Workspace Mine() const { return Workspace(user, "example", Utf8(example.root)); }
+    Workspace Mine() const { return Workspace(user, "example", Utf8(example.root), Game()->content); }
     Assets Open() const { return Need(Assets::Open(Game(), Mine())); }
     std::string Outside(const std::string& name, const std::string& bytes) const {
         WriteFile(outside / name, bytes);
@@ -388,6 +388,7 @@ TEST_CASE("[assets] what is wrong with the files there is said, and with a base 
     content.example.Write("weapons/bow/held/pictures/Sheet.png", Png(4, 2, 'a', Chunk("tEXt", "a")));
     content.example.Write("weapons/bow/held/bow.blend", "with its animation");
     content.example.Write("_editor/drafts/audio/click.wav", "a draft");
+    content.example.Write("maps-src/town.json", "{}");
     fs::remove(content.example.root / "content/weapons/axe/held/pictures/Sheet.png");
     std::string named = Wav(48000, 1, 16, 10) + "LIST"; // the game goes past it
     Put(named, 4, 4);

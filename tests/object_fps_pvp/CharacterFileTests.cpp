@@ -110,7 +110,7 @@ const std::string kHealth = R"({"maximum_hp": 100, "parts": [{"name": "body", "p
 // The players' kind, with a model; and one without, that does not move.
 const Members kPlayers{{"version", CharacterVersion()}, {"body", kBody}, {"movement", R"({"mode": "walk", "movement_speed": 3})"}, {"health", kHealth},
                        {"equipment_slots", "[]"}, {"default_weapon", R"("fists/weapon.json")"}, {"model_asset_id", R"("m")"},
-                       {"animation_profile_asset_id", R"("p")"}, {"bone_masks_asset_id", R"("b")"}, {"animation_binding", "{}"}};
+                       {"animation_profile_asset_id", R"("p")"}, {"bone_masks_asset_id", R"("b")"}};
 const Members kBlocks{{"version", CharacterVersion()}, {"body", kBody}, {"health", kHealth}, {"remains_seconds", "0.5"}, {"blocks", R"({"body": [1, 1, 1]})"}};
 } // namespace
 
@@ -161,8 +161,8 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         std::string why;
     };
     const std::vector<Refused> refused{
-        {true, {{"version", "16"}}, "unsupported version"},
-        {true, {{"version", "18"}}, "unsupported version"},
+        {true, {{"version", "17"}}, "unsupported version"},
+        {true, {{"version", "19"}}, "unsupported version"},
         {true, {{"body", ""}}, "missing member body"},
         {true, {{"movement", ""}}, "missing member movement"},
         {false, {{"movement", "{}"}}, "missing member mode"},
@@ -177,9 +177,9 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         {true, {{"model_asset_id", ""}}, "a model without its model_asset_id"},
         {true, {{"animation_profile_asset_id", ""}}, "a model without its animation_profile_asset_id"},
         {true, {{"bone_masks_asset_id", ""}}, "a model without its bone_masks_asset_id"},
-        {true, {{"animation_binding", ""}}, "a model without its animation_binding"},
+        {true, {{"animation_binding", "{}"}}, "the character takes no 'animation_binding'"},
         {true, {{"blocks", R"({"body": [1, 1, 1]})"}}, "blocks with a model"},
-        {true, {{"model_asset_id", ""}, {"animation_profile_asset_id", ""}, {"bone_masks_asset_id", ""}, {"animation_binding", ""}},
+        {true, {{"model_asset_id", ""}, {"animation_profile_asset_id", ""}, {"bone_masks_asset_id", ""}},
          "the players' character without a model"},
         {true, {{"remains_seconds", "3"}}, "remains_seconds of the players' character"},
         // Its hand is the players' weapon; what a kind's own attacks may not say is sim::ParseAttacks'.

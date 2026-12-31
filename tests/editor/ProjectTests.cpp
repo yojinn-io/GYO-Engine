@@ -172,6 +172,20 @@ TEST_CASE("the build asked is the one whose inspect is newest") {
     }
 }
 
+TEST_CASE("a build that is unpacked anywhere says where its programs are from its bake.json") {
+    const auto root = WorkFolder("relative-programs");
+    WriteBake(root / "pack", "../../../bin/inspect.exe");
+    CHECK(Need(ReadBuild(Utf8(root / "pack"), "object_fps_pvp")).Inspect() == Utf8(root / "bin/inspect.exe"));
+    WriteBake(root / "pack", Utf8(root / "elsewhere/inspect"));
+    CHECK(Need(ReadBuild(Utf8(root / "pack"), "object_fps_pvp")).Inspect() == Utf8(root / "elsewhere/inspect"));
+    WriteBake(root / "pack", "..\\inspect.exe");
+    CHECK_FALSE(ReadBuild(Utf8(root / "pack"), "object_fps_pvp").has_value());
+    // As tools/pack_editor.py puts it: found from the game's folder.
+    WriteBake(root / "bin/build/target/_build/pack", "../../../../../../inspect.exe");
+    WriteFile(root / "bin/inspect.exe", "program");
+    CHECK(Need(FindBuild(Utf8(root / "bin/games/object_fps_pvp"), "object_fps_pvp")).Inspect() == Utf8(root / "bin/inspect.exe"));
+}
+
 TEST_CASE("a build chosen by hand is asked though another is newer, and none is asked in its place") {
     const auto root = MakeProject("project-chosen-build");
     const auto builds = root / "build/target/_build";
@@ -181,7 +195,7 @@ TEST_CASE("a build chosen by hand is asked though another is newer, and none is 
     WriteBake(root / "elsewhere", Utf8(root / "chosen"));
     WriteBake(root / "silent", "");
     const Project project = Need(OpenProject(ProjectFolder(root)));
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", project.folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", project.folder, Utf8(ContentFolder(root)));
     CHECK(Need(BuildToAsk(project, workspace)).directory == Utf8(builds / "newest"));
     LastView view;
     view.build = Utf8(root / "elsewhere");

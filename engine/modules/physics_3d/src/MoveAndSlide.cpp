@@ -1,3 +1,5 @@
+// Ported from avian (src/character_controller/move_and_slide.rs, velocity_project.rs; e496f4a76), Copyright (c) 2022
+// Jondolf, modified. MIT License: licenses/avian-LICENSE-MIT.txt.
 #include "engine/physics_3d/MoveAndSlide.hpp"
 
 // avian src/character_controller/velocity_project.rs (project_velocity_bruteforce) and move_and_slide.rs

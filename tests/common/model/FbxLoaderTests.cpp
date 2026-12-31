@@ -375,17 +375,17 @@ TEST_CASE("FbxLoader declares each material's texture as an image by path unless
                       [](const Model::Material& m) { return m.baseColorTexture == "textures/paint.png"; }));
 }
 
-TEST_CASE("FbxLoader reads the contract example: Blender's front view kept with right +X and up +Y and away +Z") {
+TEST_CASE("FbxLoader reads the contract example: Blender's front looks along +Z, up +Y, and its front view's right is -X") {
     // Tag's corners in Blender: (1, 0, 0.5), (1.2, 0, 0.5) and (1, -0.3, 0.5),
-    // the last toward the viewer of the front view. Left-handed model space
-    // keeps what that view shows: right is +X, up is +Y, away is +Z, so the
-    // corner toward the viewer is at z = -0.3. A wrong handedness flips z.
+    // the last toward the viewer of the front view. The front (-Y there) is +Z
+    // here, so that corner is at z = 0.3; up is +Y. Left-handed, the right of
+    // that view is then -X. A wrong handedness flips one of x and z.
     const auto loaded = Load(Bar());
     REQUIRE(loaded.has_value());
     const ModelData& model = *loaded;
     const auto corners = Skinned(model, MeshNamed(model, "Tag"), Rest(model));
     REQUIRE(corners.size() == 3);
-    std::vector<Vec3> expected{{1.0F, 0.5F, 0.0F}, {1.2F, 0.5F, 0.0F}, {1.0F, 0.5F, -0.3F}};
+    std::vector<Vec3> expected{{-1.0F, 0.5F, 0.0F}, {-1.2F, 0.5F, 0.0F}, {-1.0F, 0.5F, 0.3F}};
     for (const Vec3 want : expected) {
         INFO("want " << Show(want));
         CHECK(std::any_of(corners.begin(), corners.end(), [&](const Vec3 p) { return Math::Distance(p, want) < 1.0e-4F; }));
@@ -687,9 +687,9 @@ TEST_CASE("FbxLoader winds a file without normals the same way: the normals it m
     const auto loaded = Load(Text(std::string(kNoNormalsFbx)));
     REQUIRE(loaded.has_value());
     CheckWinding(*loaded);
-    // The file's face looks at +z, towards the viewer: -z here.
+    // The file's face looks at its front: +z here.
     const Vec3 normal = loaded->meshes.at(0).normals.at(0);
-    CHECK_MESSAGE(Math::Dot(normal, Vec3{0.0F, 0.0F, -1.0F}) > 0.999F, "[mf-winding-made-normals] " << Show(normal));
+    CHECK_MESSAGE(Math::Dot(normal, Vec3{0.0F, 0.0F, 1.0F}) > 0.999F, "[mf-winding-made-normals] " << Show(normal));
 }
 
 // MikkTSpace takes the bitangent's side from the order of the corners: wound the other way, a normal map's green points

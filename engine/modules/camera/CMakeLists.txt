@@ -15,6 +15,8 @@ target_include_directories(gyo_camera PUBLIC
 # come from config/modules.csv (O-6). It depends on no window, input or render (CM-2).
 target_link_libraries(gyo_camera PUBLIC GYO::Base GYO::Kernel GYO::Orchestration GYO::Math)
 gyo_link_registered_dependencies(camera)
+# Camera.cpp is ported from it: its text, verbatim, for the package notices (build/cmake/GyoLicenses.cmake).
+gyo_third_party_license(gyo_camera NAME "Bevy (camera)" FILES licenses/Bevy-LICENSE-MIT.txt)
 target_compile_features(gyo_camera PUBLIC cxx_std_20)
 if(MSVC)
     target_compile_options(gyo_camera PRIVATE /W4 /permissive-)
