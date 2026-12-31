@@ -23385,7 +23385,10 @@ TEST_CASE("client: ambience: a change of volume goes on from where the one befor
     auto* const ambience = setup->client->Buffer().Find<PC::Ambience>();
     ambience->ChangeVolume(0.5F, 0.1);
     setup->Frames(2);
-    CHECK_MESSAGE(Listen(*setup, 3.0).back() == doctest::Approx(kHumLevel * 0.5).epsilon(0.01), "[pvp-ambience-leaving] the one that goes is gone");
+    // Early on the one that goes is most of what is heard: it takes its 2 s, not the 0.1 s of what is changed.
+    const std::vector<int> leaving = Listen(*setup, 3.0);
+    CHECK_MESSAGE(leaving.at(GYO::Engine::Audio::kSampleRate * 3 / 10) > kWindLevel * 0.7, "[pvp-ambience-leaving] it goes as it did: " << leaving.at(GYO::Engine::Audio::kSampleRate * 3 / 10));
+    CHECK_MESSAGE(leaving.back() == doctest::Approx(kHumLevel * 0.5).epsilon(0.01), "[pvp-ambience-leaving] the one that goes is gone");
     CHECK(AmbiencePlaying(*setup) == Plays{2});
 
     ambience->ChangeVolume(0.0F, 10.0);
