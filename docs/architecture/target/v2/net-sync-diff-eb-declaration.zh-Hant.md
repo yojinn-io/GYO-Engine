@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：同步差分的 E-b——Engine 依型別的欄位生成無損 codec（`v8-arch-gyo2-sync-diff`，#499 合併前重看）
 
 更新：2026-12-13（修訂 1：敵對式檢查的意見，見下面的修訂紀錄；A 已定）；2026-12-13（初版）。Owner：net Module（GYO2 主會話開出的任務卡 local_2a57d7a5）。**狀態：A 已定（使用者 12-13「E-b 選 A」），等動工前核准；核准前不寫程式。** 作者 Opus 5.5／high。上段：net 的公開介面（`ReplicateDiff` 的簽名、`Diffable` 的要求）、複製協議的 wire（差分型別的編碼）、新的序列化機制。
