@@ -186,6 +186,12 @@ private:
             state.name = name;
             state.parent = parent;
             state.level = parent ? states_[*parent].level + 1 : 0;
+            if (data::HasMember(object, "mood")) {
+                state.mood = data::String(data::Member(object, "mood"), "mood");
+                if (state.mood.empty()) throw std::runtime_error("its mood is empty");
+            } else if (parent) {
+                state.mood = states_[*parent].mood;
+            }
             if (state.level == kMaxBrainLevels) throw std::runtime_error("it is deeper than " + std::to_string(kMaxBrainLevels) + " levels");
             const auto index = static_cast<std::uint32_t>(states_.size());
             states_.push_back(std::move(state));
@@ -201,14 +207,14 @@ private:
     }
 
     void ReadOption(const Json::ObjectView& object, const std::uint32_t index) {
-        data::OnlyMembers(object, {"name", "score", "when", "do"}, "an option");
+        data::OnlyMembers(object, {"name", "mood", "score", "when", "do"}, "an option");
         states_[index].action = ReadAction(data::Member(object, "do"));
         states_[index].score = ReadScore(data::Member(object, "score"));
         if (data::HasMember(object, "when")) states_[index].when = ReadConditions(data::Member(object, "when"), false, false);
     }
 
     void ReadBody(const Json::ObjectView& object, const std::uint32_t index) {
-        data::OnlyMembers(object, {"name", "do", "steps", "choices", "to"}, "a state");
+        data::OnlyMembers(object, {"name", "mood", "do", "steps", "choices", "to"}, "a state");
         const bool does = data::HasMember(object, "do"), steps = data::HasMember(object, "steps"), choices = data::HasMember(object, "choices");
         if (int{does} + int{steps} + int{choices} != 1) throw std::runtime_error("it has not one of do, steps and choices");
         if (does) states_[index].action = ReadAction(data::Member(object, "do"));
@@ -386,13 +392,28 @@ std::vector<std::string> AttacksOf(const Brain& brain) {
     return names;
 }
 
+std::vector<std::string> MoodsOf(const Brain& brain) {
+    std::vector<std::string> names;
+    for (const BrainState& state : brain.states) {
+        if (!state.mood.empty()) names.push_back(state.mood);
+    }
+    return names;
+}
+
+std::string_view FirstMood(const Brain& brain) noexcept {
+    const BrainState* state = &brain.states.front();
+    // (Which of its choices it takes is not known before it thinks.)
+    while (state->kind == BrainStateKind::Steps) state = &brain.states[state->inner.front()];
+    return state->mood;
+}
+
 std::optional<Brain> ParseBrain(const std::string_view text, std::string& error) {
     error.clear();
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the brain");
         data::OnlyMembers(json, {"version", "id", "think_seconds", "sight", "hearing", "states"}, "the brain");
-        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
         Brain brain;
         brain.id = data::String(data::Member(json, "id"), "id");
         if (brain.id.empty() || brain.id.size() > kMaxContentIdBytes) {
@@ -427,6 +448,7 @@ BrainDecision Decide(const Brain& brain, const std::optional<BrainStanding>& sta
     decision.begins = next.doing != doing;
     next.doing = doing;
     decision.action = brain.states[doing].action;
+    decision.mood = brain.states[doing].mood;
     return decision;
 }
 

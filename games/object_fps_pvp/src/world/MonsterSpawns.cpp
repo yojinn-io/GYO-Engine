@@ -109,6 +109,12 @@ void CheckBrain(const sim::Brain& brain, const character::CharacterDefinition& k
                                  data::Words{"この行動は攻撃「" + attack + "」を使いますが、このキャラクターにはありません。別の行動を選んでください",
                                              "This behaviour uses the attack '" + attack + "', which this character does not have: take another behaviour"});
     }
+    for (const std::string& mood : sim::MoodsOf(brain)) {
+        if (sim::MoodNumber(kind.moods, mood) != 0) continue;
+        throw data::FieldRefused("brain", called + " names the mood '" + mood + "', and character '" + kind.name + "' has none of that name",
+                                 data::Words{"この行動は気分「" + mood + "」を使いますが、このキャラクターにはありません。別の行動を選んでください",
+                                             "This behaviour uses the mood '" + mood + "', which this character does not have: take another behaviour"});
+    }
 }
 
 // A corpse has room for all the table may give.
