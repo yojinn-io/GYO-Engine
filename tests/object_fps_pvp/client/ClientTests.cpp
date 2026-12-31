@@ -22797,7 +22797,9 @@ TEST_CASE("client: safehouse carried: in Tab X and a drag off the page put the i
     REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_drop_shown") == true; }));
     TapKey(setup, I::KeyCode::X);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return onGround("nailer_v2") == 1U; }, 60), "[pvp-safe-x] the gun on the ground");
-    CHECK_MESSAGE(stage.Hand() == 0U, "[pvp-safe-x] the fists");
+    // From the step after the one that dropped it.
+    const auto fists = [&](const PW::ActiveItem& hand) { return hand.slot == 0 && !hand.Changing(); };
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return fists(*stage.World().Get<PW::ActiveItem>(stage.own)); }, 60), "[pvp-safe-x] the fists");
     TapKey(setup, I::KeyCode::X);
     setup.Frames(10);
     CHECK_MESSAGE((onGround("nail_ammo") == 0U && PageBinding<bool>(setup, "inv_drop_shown") == false), "[pvp-safe-x] nothing selected any more");
