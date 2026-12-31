@@ -5,6 +5,7 @@
 
 #include "engine/asset/LoadContext.hpp"
 #include "engine/base/Assert.hpp"
+#include "engine/base/Log.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
 #include "engine/io/helpers/ReadAllBytes.hpp"
 #include "engine/math/linear/Quaternion.hpp"
@@ -17,6 +18,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <sstream>
 #include <stdexcept>
 #include <string_view>
 
@@ -84,6 +86,7 @@ Model::ModelData LoadFbx(IO::FS::NativeFileSystem& fs, const std::string& root, 
     A::LoadContext context(A::AssetId(id), found->second.path, bytes.size());
     auto model = loader.Load(bytes, settings, context);
     if (!model) throw std::runtime_error(path + ": " + Base::Describe(model.error()));
+    if (const auto scaled = ScaleRefusal(*model)) throw std::runtime_error(path + ": " + *scaled);
     return std::move(*model);
 }
 
@@ -93,6 +96,13 @@ std::string CatalogText(IO::FS::NativeFileSystem& fs, const std::string& root, c
     const auto found = catalog.find(id);
     if (found == catalog.end()) throw std::runtime_error("asset_catalog.json has no '" + id + "'");
     return ReadText(fs, root + "/" + found->second.path);
+}
+
+// As a person writes it: 1.8, not 1.800000.
+std::string Written(const float value) {
+    std::ostringstream out;
+    out << value;
+    return out.str();
 }
 
 // The bones of the model, by node: the nodes a skin moves, and those between two of them (one with no vertex of its own
@@ -139,12 +149,12 @@ std::optional<float> LibraryScale(const Model::ModelData& library, const Model::
 }
 
 // The clips the profile and the presentation's gait name, each retargeted onto the body once: each library read once and
-// bound to the body by node name with the character's animation_binding.
+// bound to the body by node name (BindLibrary).
 class ClipPool final {
 public:
     ClipPool(IO::FS::NativeFileSystem& fs, const std::string& root, const std::map<std::string, CatalogEntry>& catalog,
-             const Model::ModelData& body, LibraryRules rules, std::vector<Model::AnimationClip>& clips)
-        : fs_(fs), root_(root), catalog_(catalog), body_(body), rules_(std::move(rules)), clips_(clips) {}
+             const Model::ModelData& body, std::vector<Model::AnimationClip>& clips)
+        : fs_(fs), root_(root), catalog_(catalog), body_(body), clips_(clips) {}
 
     // The pool index of a clip, retargeting it the first time.
     std::uint32_t Index(const sim::ClipRef& ref) {
@@ -171,7 +181,7 @@ private:
         if (const auto found = libraries_.find(id); found != libraries_.end()) return found->second;
         Library library{LoadFbx(fs_, root_, catalog_, id), {}};
         std::string error;
-        auto binding = BindLibrary(library.model, body_, rules_, error);
+        auto binding = BindLibrary(library.model, body_, error);
         if (!binding) throw std::runtime_error("the animation library '" + id + "' (" + catalog_.at(id).path + "): " + error);
         library.binding = std::move(*binding);
         return libraries_.emplace(id, std::move(library)).first->second;
@@ -181,7 +191,6 @@ private:
     const std::string& root_;
     const std::map<std::string, CatalogEntry>& catalog_;
     const Model::ModelData& body_;
-    const LibraryRules rules_;
     std::vector<Model::AnimationClip>& clips_;
     std::map<std::string, Library> libraries_;
     std::map<std::pair<std::string, std::string>, std::uint32_t> indices_;
@@ -310,17 +319,10 @@ ProfileSlots FindSlots(const Animation::CompiledProfile& profile, const sim::Bod
     return slots;
 }
 
-std::uint32_t NodeOf(const Model::ModelData& model, const std::string& name, const std::string_view what) {
-    const auto found = model.FindNode(name);
-    if (!found) throw std::runtime_error(std::string{what} + ": the body has no node '" + name + "'");
-    return *found;
-}
-
-// The model's height and lowest point in its rest pose, skinned as render skins it (model.zh-Hant.md 2.1).
-void RestBounds(const Model::ModelData& model, float& minimum, float& maximum) {
+// The model's height in its rest pose, skinned as render skins it (model.zh-Hant.md 2.1).
+float RestHeight(const Model::ModelData& model) {
     const std::vector<Math::Matrix4> nodes = RestNodes(model);
-    minimum = std::numeric_limits<float>::max();
-    maximum = -minimum;
+    float minimum = std::numeric_limits<float>::max(), maximum = -minimum;
     for (const Model::Mesh& mesh : model.meshes) {
         for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
             Math::Vec3 p{};
@@ -340,6 +342,7 @@ void RestBounds(const Model::ModelData& model, float& minimum, float& maximum) {
             maximum = std::max(maximum, p.y);
         }
     }
+    return maximum - minimum;
 }
 
 } // namespace
@@ -352,40 +355,62 @@ std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model) {
     return nodes;
 }
 
-std::optional<LibraryBinding> BindLibrary(const Model::ModelData& library, const Model::ModelData& body, const LibraryRules& rules,
-                                          std::string& error) {
+std::optional<std::string> ScaleRefusal(const Model::ModelData& model) {
+    // What an exporter rounds off.
+    constexpr float kTolerance = 1e-4F;
+    // The factor of a scale farthest from 1; nullopt: they are all 1.
+    const auto offOne = [](const Math::Vec3& scale) -> std::optional<float> {
+        const auto [low, high] = std::minmax({scale.x, scale.y, scale.z});
+        const float farthest = 1.0F - low > high - 1.0F ? low : high;
+        return std::fabs(farthest - 1.0F) > kTolerance ? std::optional<float>{farthest} : std::nullopt;
+    };
+    std::string first;
+    std::size_t scaled = 0;
+    for (const Model::Node& node : model.nodes) {
+        const auto off = offOne(node.rest.scale);
+        if (off && scaled++ == 0) first = "node \"" + node.name + "\" has scale " + Written(*off);
+    }
+    if (scaled > 0) {
+        return first + ", it must be 1" + (scaled > 1 ? " (" + std::to_string(scaled) + " nodes are scaled)" : "") +
+               ": in Blender, select the object, apply its scale (Ctrl+A, Scale), then export the FBX with Scale 1.0 and Apply Scalings \"FBX All\"";
+    }
+    for (const Model::AnimationClip& clip : model.clips) {
+        for (const Model::Track& track : clip.tracks) {
+            for (const Math::Vec3& key : track.scale.values) {
+                if (const auto off = offOne(key)) {
+                    return "the clip \"" + clip.name + "\" scales the node \"" + model.nodes[track.node].name + "\" to " + Written(*off) +
+                           ", it must stay 1: take the scale keys out of the animation";
+                }
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<LibraryBinding> BindLibrary(const Model::ModelData& library, const Model::ModelData& body, std::string& error) {
     error.clear();
     auto bound = Model::BindByName(library.nodes, body.nodes);
     if (!bound) {
         error = "binding the nodes: " + Base::Describe(bound.error());
         return std::nullopt;
     }
-    LibraryBinding binding;
-    for (const Model::JointBinding& b : bound->bindings) {
-        if (std::find(rules.ignored.begin(), rules.ignored.end(), library.nodes[b.source].name) == rules.ignored.end()) binding.bindings.push_back(b);
-    }
+    const std::vector<bool> bones = BonesOf(body);
     std::vector<std::string> still;
-    if (rules.unanimated) {
-        still = *rules.unanimated;
-    } else {
-        const std::vector<bool> bones = BonesOf(body);
-        for (std::size_t i = 0; i < bones.size(); ++i) {
-            if (!bones[i]) still.push_back(body.nodes[i].name);
-        }
+    for (std::size_t i = 0; i < bones.size(); ++i) {
+        if (!bones[i]) still.push_back(body.nodes[i].name);
     }
     // Every body node the library animates, or one that may stay still (a library of another skeleton stops here instead
     // of leaving the body still).
-    Model::NameBinding kept;
-    kept.bindings = binding.bindings;
-    if (auto covered = AnimationModel::CheckCoverage(kept, body.nodes, still); !covered) {
+    if (auto covered = AnimationModel::CheckCoverage(*bound, body.nodes, still); !covered) {
         error = "the nodes: " + Base::Describe(covered.error());
         return std::nullopt;
     }
-    const std::optional<float> scale = rules.translationScale ? rules.translationScale : LibraryScale(library, body);
+    const std::optional<float> scale = LibraryScale(library, body);
     if (!scale) {
         error = "it and the body share no bone off the ground: how much larger one is cannot be told";
         return std::nullopt;
     }
+    LibraryBinding binding{std::move(bound->bindings), {}};
     binding.settings.translationScale = *scale;
     return binding;
 }
@@ -403,26 +428,12 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const Char
         const std::string dir = root + "/characters/" + kind.name + "/";
         CharacterRig rig;
         const std::map<std::string, CatalogEntry> catalog = ReadCatalog(fs, root);
-        // character.json: the body model, and how the clips are carried over.
+        // character.json: the body model.
         const auto characterDocument = data::ParseDocument(characterText);
         const auto character = data::AsObject(characterDocument.Root(), "character.json");
         rig.bodyAssetId = data::String(data::Member(character, "model_asset_id"), "model_asset_id");
         auto body = std::make_shared<Model::ModelData>(LoadFbx(fs, root, catalog, rig.bodyAssetId));
-        const auto binding = data::AsObject(data::Member(character, "animation_binding"), "animation_binding");
-        LibraryRules binds;
-        if (data::HasMember(binding, "translation_scale")) {
-            binds.translationScale = static_cast<float>(data::Number(data::Member(binding, "translation_scale"), "translation_scale"));
-        }
-        const auto names = [&binding](const std::string_view key, const std::string_view what) {
-            std::vector<std::string> list;
-            const auto array = data::Member(binding, key).AsArray();
-            if (!array) throw std::runtime_error("character.json: animation_binding." + std::string(key) + " is not an array");
-            for (const auto item : array.value()) list.push_back(data::String(item, what));
-            return list;
-        };
-        if (data::HasMember(binding, "ignored_source_nodes")) binds.ignored = names("ignored_source_nodes", "an ignored node");
-        if (data::HasMember(binding, "unanimated_nodes")) binds.unanimated = names("unanimated_nodes", "an unanimated node");
-        ClipPool pool(fs, root, catalog, *body, std::move(binds), rig.clips);
+        ClipPool pool(fs, root, catalog, *body, rig.clips);
         // presentation.json: the rules; its gait's clips set the cycle distances.
         auto presentation = sim::ParsePresentation(ReadText(fs, dir + "presentation.json"), error);
         if (!presentation) throw std::runtime_error("presentation.json: " + error);
@@ -506,15 +517,16 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const Char
             rig.clips);
         if (!bound) throw std::runtime_error("animation_profile.json: " + Base::Describe(bound.error()));
         rig.binding = std::move(*bound);
-        for (const auto& [socket, node] : presentation->sockets) {
-            rig.sockets.emplace_back(socket, NodeOf(*body, node, "socket '" + socket + "' node"));
+        rig.modelHeight = RestHeight(*body);
+        if (!(rig.modelHeight > 1e-3F)) throw std::runtime_error("the body model has no usable height");
+        // A hat or a hunch makes the two differ; so far apart, the model was made in another unit.
+        constexpr float kApart = 2.0F;
+        if (rig.modelHeight * kApart < kind.bodySize.height || rig.modelHeight > kind.bodySize.height * kApart) {
+            Base::Log(Base::LogLevel::Warning, "object_fps_pvp",
+                      "the character '" + kind.name + "' is " + Written(rig.modelHeight) + " m tall in its model and " +
+                          Written(kind.bodySize.height) + " m in its body.height");
         }
-        // The body's height over the model's.
-        float minimum = 0, maximum = 0;
-        RestBounds(*body, minimum, maximum);
-        if (!(maximum - minimum > 1e-3F)) throw std::runtime_error("the body model has no usable height");
-        rig.scale = kind.bodySize.height / (maximum - minimum);
-        rig.anchor = {0.0F, minimum, 0.0F};
+        rig.weaponNode = body->FindNode(sim::kWeaponNode);
         rig.body = std::move(body);
         return rig;
     });
@@ -590,20 +602,17 @@ void ModelSpace(const CharacterRig& rig, const std::vector<Model::LocalTransform
     Model::ComputeModelSpace(rig.body->nodes, local, out);
 }
 
-Math::Matrix4 BodyToWorld(const CharacterRig& rig, const Math::Vec3& feet, const float yaw) {
-    const Math::Matrix4 place = Math::Multiply(Math::MakeTranslation(feet), Math::MakeRotationY(yaw));
-    return Math::Multiply(Math::Multiply(place, Math::MakeScale({rig.scale, rig.scale, rig.scale})),
-                          Math::MakeTranslation(Math::Vec3{0.0F, 0.0F, 0.0F} - rig.anchor));
+Math::Matrix4 BodyToWorld(const Math::Vec3& feet, const float yaw) {
+    return Math::Multiply(Math::MakeTranslation(feet), Math::MakeRotationY(yaw));
 }
 
-std::vector<HitShape> PlaceHitShapes(const std::span<const HitShapeDefinition> shapes, const PosedBody* const posed, const Math::Vec3& feet,
-                                     const float yaw) {
-    const Math::Matrix4 entity = Math::Multiply(Math::MakeTranslation(feet), Math::MakeRotationY(yaw));
-    const Math::Matrix4 world = posed != nullptr ? BodyToWorld(posed->rig, feet, yaw) : entity;
+std::vector<HitShape> PlaceHitShapes(const std::span<const HitShapeDefinition> shapes, const std::vector<Math::Matrix4>* const modelSpace,
+                                     const Math::Vec3& feet, const float yaw) {
+    const Math::Matrix4 entity = BodyToWorld(feet, yaw);
     // A point of a shape: in a node's space, or the entity's.
     const auto onBone = [&](const std::uint32_t node, const Math::Vec3& offset) {
-        GYO_ASSERT(posed != nullptr && "a shape on a bone is placed from a posed body");
-        return Math::TransformPoint(world, Math::TransformPoint(posed->modelSpace[node], offset));
+        GYO_ASSERT(modelSpace != nullptr && "a shape on a bone is placed from a posed body");
+        return Math::TransformPoint(entity, Math::TransformPoint((*modelSpace)[node], offset));
     };
     std::vector<HitShape> placed;
     placed.reserve(shapes.size());
@@ -624,26 +633,17 @@ std::vector<HitShape> PlaceHitShapes(const std::span<const HitShapeDefinition> s
 
 std::vector<HitShape> PlaceHitShapes(const CharacterDefinition& kind, const std::vector<Math::Matrix4>& modelSpace, const Math::Vec3& feet,
                                      const float yaw) {
-    if (!kind.rig) return PlaceHitShapes(kind.hitShapes, nullptr, feet, yaw);
-    const PosedBody posed{*kind.rig, modelSpace};
-    return PlaceHitShapes(kind.hitShapes, &posed, feet, yaw);
-}
-
-std::optional<std::uint32_t> SocketNode(const CharacterRig& rig, const std::string_view socket) {
-    for (const auto& [name, node] : rig.sockets) {
-        if (name == socket) return node;
-    }
-    return socket == sim::kWeaponNode ? rig.body->FindNode(socket) : std::nullopt;
+    return PlaceHitShapes(kind.hitShapes, kind.rig ? &modelSpace : nullptr, feet, yaw);
 }
 
 Math::Matrix4 GripMatrix(const sim::WeaponGrip& grip) {
     const float* r = grip.rotation;
-    return Math::ComposeTRS(grip.translation, Math::Quaternion{r[0], r[1], r[2], r[3]}, Math::Vec3{grip.scale, grip.scale, grip.scale});
+    return Math::ComposeTRS(grip.translation, Math::Quaternion{r[0], r[1], r[2], r[3]}, Math::Vec3{1.0F, 1.0F, 1.0F});
 }
 
-Math::Matrix4 WeaponToWorld(const CharacterRig& rig, const std::vector<Math::Matrix4>& modelSpace, const Math::Vec3& feet, const float yaw,
-                            const std::uint32_t socketNode, const Math::Matrix4& grip) {
-    return Math::Multiply(Math::Multiply(BodyToWorld(rig, feet, yaw), modelSpace[socketNode]), grip);
+Math::Matrix4 WeaponToWorld(const std::vector<Math::Matrix4>& modelSpace, const Math::Vec3& feet, const float yaw, const std::uint32_t weaponNode,
+                            const Math::Matrix4& grip) {
+    return Math::Multiply(Math::Multiply(BodyToWorld(feet, yaw), modelSpace[weaponNode]), grip);
 }
 
 } // namespace object_fps_pvp::character

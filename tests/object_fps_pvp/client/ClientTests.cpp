@@ -879,8 +879,8 @@ TEST_CASE("client: it connects, shows the arena and the other player, has the po
     {
         const auto& rig = *ShippedContent()->characters.Player().rig;
         const PC::ViewmodelDefinition::Held& held = *setup.presentation->viewmodels[0].held;
-        const auto socket = object_fps_pvp::character::SocketNode(rig, held.socket);
-        REQUIRE(socket.has_value());
+        const auto node = rig.weaponNode;
+        REQUIRE(node.has_value());
         const auto placeOf = [](const Math::Matrix4& m) { return Math::TransformPoint(m, Math::Vec3{}); };
         std::optional<Math::Vec3> expected, atRest, drawn;
         for (const K::EntityId id : setup.Client().Entities()) {
@@ -891,8 +891,8 @@ TEST_CASE("client: it connects, shows the arena and the other player, has the po
             if (model == nullptr) continue;
             const Math::Matrix4 world = Math::ComposeTRS(t->translation, t->rotation, t->scale);
             if (const auto* pose = setup.Client().Get<R::SkinPose>(id); pose != nullptr && model->Id().Text() == rig.bodyAssetId) {
-                expected = placeOf(Math::Multiply(Math::Multiply(world, pose->nodes[*socket]), held.grip));
-                atRest = placeOf(Math::Multiply(Math::Multiply(world, object_fps_pvp::character::RestNodes(*rig.body)[*socket]), held.grip));
+                expected = placeOf(Math::Multiply(Math::Multiply(world, pose->nodes[*node]), held.grip));
+                atRest = placeOf(Math::Multiply(Math::Multiply(world, object_fps_pvp::character::RestNodes(*rig.body)[*node]), held.grip));
             }
             if (model->Id().Text() == held.model) drawn = t->translation;
         }
@@ -3097,16 +3097,6 @@ TEST_CASE("client: a clip file binds to the first-person models only with every 
         CHECK_MESSAGE(!PC::BindViewmodelNodes(source, target, error).has_value(), "[pvp-viewmodel-bind-root] a root bound under a parent");
         CHECK_MESSAGE(error.find("root_j") != std::string::npos, error);
     }
-    {
-        // The clip file's root scaled by 100 where the model's is not (one exported in centimetres, the other in
-        // metres): the copied values would put the model 100 times off. A rounding difference is not one.
-        std::vector<M::Node> source = {node("Armature", M::kNoParent), node("root_j", 0), node("hand_j", 1)};
-        source[1].rest.scale = {1.0F, 0.9999995F, 1.0F};
-        REQUIRE_MESSAGE(PC::BindViewmodelNodes(source, target, error).has_value(), error);
-        source[0].rest.scale = {100.0F, 100.0F, 100.0F};
-        CHECK_MESSAGE(!PC::BindViewmodelNodes(source, target, error).has_value(), "[pvp-viewmodel-bind-scale] another rest scale bound");
-        CHECK_MESSAGE(error.find("Armature") != std::string::npos, error);
-    }
 }
 
 // The models draw their own materials: every texture a shipped model's file names (by a path from the file) is an
@@ -3568,7 +3558,7 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
         GYO::Engine::Model::RestPose(model.nodes, local);
         std::vector<Math::Matrix4> nodes(local.size());
         GYO::Engine::Model::ComputeModelSpace(model.nodes, local, nodes);
-        const auto node = model.FindNode("main_j");
+        const auto node = model.FindNode("grip");
         REQUIRE(node.has_value());
         const Math::Vec3 rest{nodes[*node].values[12], nodes[*node].values[13], nodes[*node].values[14]};
         CHECK_MESSAGE(Math::Length(weapon.anchor - rest) < 1e-5F, "[pvp-viewmodel-anchor-rest]");
@@ -3588,14 +3578,14 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
         CHECK_FALSE_MESSAGE(PC::LoadPresentation(root.string(), error).has_value(), "[pvp-viewmodel-seconds-positive]");
         CHECK_MESSAGE(error.find("seconds") != std::string::npos, error);
     }
-    // A definition without a model and an empty table: read; nothing to draw, no anchor_node needed, no rows.
+    // A definition without a model and an empty table: read; nothing to draw, nothing moved, no rows.
     table(R"({"version": 2, "clips": {"Idle": )" + idle + "}}");
     {
         std::ofstream empty(root / "weapons" / "fists" / "viewmodel" / "viewmodel.animset.json", std::ios::binary);
         empty << R"({"version": 2, "clips": {}})";
         std::ofstream out(root / "weapons" / "fists" / "viewmodel" / "fists_viewmodel.json", std::ios::binary);
-        out << R"({"version": 1, "animation_set_asset_id": "object_fps_pvp.animset.fists.viewmodel", "offset_meters": [0, 0, 0],)"
-               R"( "rotation_degrees": [0, 0, 0], "vertical_fov_degrees": 55.0, "near_clip": 0.01, "far_clip": 5.0,)"
+        out << R"({"version": 2, "animation_set_asset_id": "object_fps_pvp.animset.fists.viewmodel",)"
+               R"( "vertical_fov_degrees": 55.0, "near_clip": 0.01, "far_clip": 5.0,)"
                R"( "recoil": {"kick_degrees": 0.0, "recovery_per_second": 18.0}})";
     }
     const auto bare = PC::LoadPresentation(root.string(), error);
@@ -3643,87 +3633,36 @@ TEST_CASE("client: every first-person model without a skin hangs its parts from 
                     if (node == GYO::Engine::Model::kNoParent) ++loose;
                 }
                 CHECK_MESSAGE(loose == 0, "[ws-rigid-bound] " << loose << " parts on no driven node");
-                std::vector<Math::Matrix4> first, last;
-                for (const float t : {0.0F, clip->Duration()}) {
+                // A shot and a reload end where they began, so the moments between are looked at too; and a part has moved
+                // when it is a millimetre (or as much of a turn) away, not when the arithmetic's last digit differs.
+                constexpr int kMoments = 16;
+                std::vector<Math::Matrix4> first, now;
+                float farthest = 0.0F;
+                for (int moment = 0; moment <= kMoments; ++moment) {
+                    const float t = clip->Duration() * static_cast<float>(moment) / static_cast<float>(kMoments);
                     std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
                     GYO::Engine::Model::SampleClip(clip->source->nodes, clip->source->clips[clip->clip], t, GYO::Engine::Model::Wrap::Clamp, sampled);
-                    PC::PoseViewmodelModel(model, clip->bindings[i], sampled, t == 0.0F ? first : last);
+                    PC::PoseViewmodelModel(model, clip->bindings[i], sampled, now);
+                    if (moment == 0) first = now;
+                    for (const auto& mesh : model.meshes) {
+                        for (int v = 0; v < 16; ++v) {
+                            farthest = std::max(farthest, std::abs(now[mesh.node].values[v] - first[mesh.node].values[v]));
+                        }
+                    }
                 }
-                std::size_t moved = 0;
-                for (const auto& mesh : model.meshes) {
-                    if (std::memcmp(&first[mesh.node], &last[mesh.node], sizeof(Math::Matrix4)) != 0) ++moved;
-                }
-                if (clip != &ClipOf(viewmodel, PC::kViewmodelIdle)) CHECK_MESSAGE(moved > 0, "[ws-rigid-moves]");
+                if (clip != &ClipOf(viewmodel, PC::kViewmodelIdle)) CHECK_MESSAGE(farthest > 1e-3F, "[ws-rigid-moves] " << farthest);
             }
         }
     }
 }
 
-// The third person's weapon hangs from the character's socket its grip names (H1), placed as its world file says: its
-// translation, rotation and scale, whatever their values.
-TEST_CASE("client: each weapon's third-person grip names a socket of the character, placed as its world file says") {
-    std::string error;
-    const auto presentation = PC::LoadPresentation(PVP_SHIPPED_ROOT, error);
-    REQUIRE_MESSAGE(presentation.has_value(), error);
-    const auto rig = ContentAsShipped()->characters.Player().rig;
-    REQUIRE(rig != nullptr);
-    const auto hand = object_fps_pvp::character::SocketNode(*rig, "hand_r");
-    REQUIRE(hand.has_value());
-    CHECK_MESSAGE(rig->body->nodes[*hand].name == "hand_r", "[ws-grip-socket] the socket is its node");
-    // Every weapon of the table (weapons.json), its world file (its weapon.json's "world") read here, by the weapon's
-    // order (the presentation's viewmodels are in it).
-    const auto read = [](const std::string& path) {
-        std::ifstream in(std::string(PVP_SHIPPED_ROOT) + "/weapons/" + path, std::ios::binary);
-        REQUIRE_MESSAGE(in, path);
-        std::ostringstream text;
-        text << in.rdbuf();
-        return text.str();
-    };
-    const auto list = object_fps_pvp::sim::ParseWeaponList(read("weapons.json"), error);
-    REQUIRE_MESSAGE(list.has_value(), error);
-    // Each weapon's world file's grip (none: a weapon without a world file, the fists: nothing in the hand).
-    std::vector<std::optional<object_fps_pvp::sim::WeaponGrip>> files;
-    for (const std::string& path : *list) {
-        const auto weapon = object_fps_pvp::sim::ParseWeapon(read(path), error);
-        REQUIRE_MESSAGE(weapon.has_value(), path << ": " << error);
-        if (!weapon->world) {
-            files.emplace_back();
-            continue;
-        }
-        const std::string world = path.substr(0, path.find_last_of('/') + 1) + *weapon->world;
-        const auto held = object_fps_pvp::sim::ParseHeldWeapon(read(world), error);
-        REQUIRE_MESSAGE(held.has_value(), world << ": " << error);
-        files.push_back(held->grip);
-    }
-    REQUIRE_MESSAGE(files.size() == presentation->viewmodels.size(), "[ws-grip] one entry for each weapon");
-    REQUIRE_MESSAGE(std::count_if(files.begin(), files.end(), [](const auto& grip) { return grip.has_value(); }) >= 2, "[ws-grip] the guns");
-    for (std::size_t weapon = 0; weapon < files.size(); ++weapon) {
-        const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels[weapon];
-        CAPTURE(weapon);
-        CHECK_MESSAGE(viewmodel.held.has_value() == files[weapon].has_value(), "[ws-grip] held exactly when the weapon has a world file");
-        if (!files[weapon]) continue;
-        REQUIRE_MESSAGE(viewmodel.held.has_value(), "[ws-grip]");
-        CHECK_MESSAGE(object_fps_pvp::character::SocketNode(*rig, viewmodel.held->socket).has_value(), "[ws-grip-socket]");
-        const object_fps_pvp::sim::WeaponGrip& grip = *files[weapon];
-        const Math::Matrix4 expected =
-            Math::ComposeTRS(grip.translation, Math::Quaternion{grip.rotation[0], grip.rotation[1], grip.rotation[2], grip.rotation[3]},
-                             Math::Vec3{grip.scale, grip.scale, grip.scale});
-        float largest = 0.0F;
-        for (int i = 0; i < 16; ++i) largest = std::max(largest, std::abs(viewmodel.held->grip.values[i] - expected.values[i]));
-        CHECK_MESSAGE(largest < 1e-6F, "[ws-grip-composed] " << largest);
-    }
-}
-
-// A gun whose files hold it by its own grip node (version 2): in the hand that node is at the hand's, before the eye the
-// model is where it was made, and a kick turns it about that node. The files of version 1 beside it are read as before.
+// A weapon is held by its model's own grip node; before the eye the model is where it was made, and a kick turns it about
+// that node. The files are the test's own: a shipped one may be adjusted. Every shipped weapon in a hand has the node.
 TEST_CASE("client: a gun held by its own grip node: in the hand, before the eye, and as it kicks") {
     TempDirectory copy;
     std::filesystem::copy(PVP_CONTENT_ROOT, copy.path, std::filesystem::copy_options::recursive);
     const auto write = [&copy](const std::string& path, const std::string& text) {
         std::ofstream(copy.path / "weapons" / path, std::ios::binary | std::ios::trunc) << text;
-    };
-    const auto world = [&](const std::string& weapon, const std::string& model, const std::string& grip) {
-        write(weapon + "/world/character.json", R"({"version": 2, "model_asset_id": "object_fps_pvp.model.weapon.)" + model + R"(.world")" + grip + "}");
     };
     const auto first = [&](const std::string& version, const std::string& moved) {
         write("nailer_v2/viewmodel/nailer_v2_viewmodel.json",
@@ -3737,10 +3676,17 @@ TEST_CASE("client: a gun held by its own grip node: in the hand, before the eye,
         REQUIRE_MESSAGE(presentation.has_value(), error);
         return std::move(*presentation);
     };
-    const auto shipped = load();
-    // Where the grip node is in a model at rest.
-    const auto gripOf = [](const std::string& file) {
-        std::ifstream in(std::string(PVP_CONTENT_ROOT) + "/" + file, std::ios::binary);
+    // Where the grip node is in a model of the catalog, at rest.
+    const auto content = GYO::Engine::Asset::ReadContent(PVP_SHIPPED_ROOT);
+    REQUIRE(content.has_value());
+    const auto gripOf = [&content](const std::string& id) {
+        std::string file;
+        for (const auto& catalog : content->catalogs) {
+            for (const auto& entry : catalog.assets) {
+                if (entry.id.Text() == id) file = entry.path;
+            }
+        }
+        std::ifstream in(std::string(PVP_SHIPPED_ROOT) + "/" + file, std::ios::binary);
         const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         std::vector<std::byte> bytes(raw.size());
         std::memcpy(bytes.data(), raw.data(), raw.size());
@@ -3762,14 +3708,26 @@ TEST_CASE("client: a gun held by its own grip node: in the hand, before the eye,
         for (int i = 0; i < 16; ++i) largest = std::max(largest, std::abs(a.values[i] - b.values[i]));
         return largest;
     };
-    const Math::Matrix4 grip = gripOf("weapons/nailer_v2/world/models/Nailer_TPS.fbx");
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_SHIPPED_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    std::size_t guns = 0;
+    for (const PC::ViewmodelDefinition& viewmodel : shipped->viewmodels) {
+        const auto world = std::filesystem::path(PVP_SHIPPED_ROOT) / "weapons" / std::filesystem::path(viewmodel.weapon).parent_path() / "world";
+        CHECK_MESSAGE(viewmodel.held.has_value() == std::filesystem::exists(world), "[rs-grip] in a hand exactly when it has files for it: " << viewmodel.weapon);
+        if (!viewmodel.held) continue;
+        CAPTURE(viewmodel.held->model);
+        (void)gripOf(viewmodel.held->model);
+        ++guns;
+    }
+    CHECK_MESSAGE(guns > 0, "[rs-grip]");
 
-    world("nailer_v2", "nailer_v2", "");
+    write("nailer_v2/world/character.json", R"({"version": 2, "model_asset_id": "object_fps_pvp.model.weapon.nailer_v2.world"})");
     first("2", "");
     const auto bare = load();
     const PC::ViewmodelDefinition& nailer = bare.viewmodels[0];
-    REQUIRE(nailer.held.has_value());
-    CHECK_MESSAGE(nailer.held->socket == "weapon_r", "[rs-grip]");
+    REQUIRE_MESSAGE(nailer.held.has_value(), "[rs-grip]");
+    const Math::Matrix4 grip = gripOf(nailer.held->model);
     CHECK_MESSAGE(apart(Math::Multiply(nailer.held->grip, grip), Math::MakeScale({1, 1, 1})) < 1e-5F, "[rs-grip] the weapon's node at the hand's");
     const T::Transform rest = PC::ViewmodelPlacement(nailer);
     CHECK_MESSAGE(Math::Length(rest.translation) < 1e-6F, "[rs-eye] the model's origin is the eye");
@@ -3787,8 +3745,6 @@ TEST_CASE("client: a gun held by its own grip node: in the hand, before the eye,
         CHECK_MESSAGE(Math::Length(Math::Rotate(kicked.rotation, held) + kicked.translation - held) < 1e-5F, "[rs-kick] its grip stays");
         CHECK_MESSAGE(Math::Rotate(kicked.rotation, Math::Vec3{0, 0, 1}).y > 0.0F, "[rs-kick] and it turns up");
     }
-    // Version 1 is placed by its numbers, though this gun has the node.
-    CHECK_MESSAGE(Math::Length(shipped.viewmodels[0].offset - Math::Vec3{0.173333F, -0.226667F, 0.733333F}) < 1e-6F, "[rs-old-eye]");
     // Where it is held as its Idle starts, not as it is made: with a clip for an Idle that begins elsewhere.
     {
         const std::string draw = R"({"model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.draw", "clip": "Armature|Draw"})";
@@ -3799,13 +3755,14 @@ TEST_CASE("client: a gun held by its own grip node: in the hand, before the eye,
     }
 
     // An adjustment: in the hand's space, before the grip is taken off; and the whole before the eye.
-    world("nailer_v2", "nailer_v2", R"(, "grip": {"translation": [0.1, 0.2, 0.3], "rotation_xyzw": [0, 0, 0.70710678, 0.70710678]})");
+    write("nailer_v2/world/character.json", R"({"version": 2, "model_asset_id": "object_fps_pvp.model.weapon.nailer_v2.world",)"
+                                            R"( "grip": {"translation": [0.1, 0.2, 0.3], "rotation_xyzw": [0, 0, 0.70710678, 0.70710678]}})");
     first("2", R"(, "offset_meters": [0.01, 0.02, 0.03], "rotation_degrees": [0, 90, 0])");
-    // A gun without the node: held at its origin.
-    world("patchwood_ak", "patchwood_ak", "");
-    const LogNotes notes("object_fps_pvp.model.weapon.");
+    // A model without the node: held at its origin.
+    write("patchwood_ak/world/character.json", R"({"version": 2, "model_asset_id": "object_fps_pvp.model.character.player_v20"})");
+    const LogNotes notes("object_fps_pvp.model.character.");
     const auto moved = load();
-    CHECK_MESSAGE(notes.Lines() == std::vector<std::string>{"patchwood_ak.world has no node 'grip': it is held at its origin"}, "[rs-grip-none] told");
+    CHECK_MESSAGE(notes.Lines() == std::vector<std::string>{"player_v20 has no node 'grip': it is held at its origin"}, "[rs-grip-none] told");
     const Math::Matrix4 adjusted = Math::ComposeTRS({0.1F, 0.2F, 0.3F}, Math::Quaternion{0, 0, 0.70710678F, 0.70710678F}, {1, 1, 1});
     CHECK_MESSAGE(apart(Math::Multiply(moved.viewmodels[0].held->grip, grip), adjusted) < 1e-5F, "[rs-grip-moved]");
     const T::Transform turned = PC::ViewmodelPlacement(moved.viewmodels[0]);
@@ -3813,11 +3770,19 @@ TEST_CASE("client: a gun held by its own grip node: in the hand, before the eye,
     CHECK_MESSAGE(Math::Length(Math::Rotate(turned.rotation, Math::Vec3{0, 0, 1}) - Math::Vec3{1, 0, 0}) < 1e-5F, "[rs-eye-moved] turned about the eye");
     CHECK_MESSAGE(apart(moved.viewmodels[1].held->grip, Math::MakeScale({1, 1, 1})) == 0.0F, "[rs-grip-none]");
 
-    // A version nobody made.
-    first("3", "");
-    std::string error;
-    CHECK_FALSE_MESSAGE(PC::LoadPresentation(copy.Utf8(), error).has_value(), "[rs-eye-version]");
-    CHECK_MESSAGE(error.find("unsupported version") != std::string::npos, error);
+    // The version before, and one nobody made.
+    for (const char* version : {"1", "3"}) {
+        first(version, "");
+        CHECK_FALSE_MESSAGE(PC::LoadPresentation(copy.Utf8(), error).has_value(), "[rs-eye-version]");
+        CHECK_MESSAGE(error.find("unsupported version") != std::string::npos, error);
+    }
+
+    // Its nodes scaled, as Blender exports by default.
+    first("2", "");
+    std::filesystem::copy_file(PVP_TEST_DATA_DIR "/../../common/model/contract/skinned_bar.fbx", copy.path / "weapons/nailer_v2/viewmodel/models/Nailer_FPS.fbx",
+                               std::filesystem::copy_options::overwrite_existing);
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(copy.Utf8(), error).has_value(), "[rs-scaled-eye]");
+    CHECK_MESSAGE(error.find("Nailer_FPS.fbx: node \"Bar\" has scale 100, it must be 1") != std::string::npos, "[rs-scaled-eye] " << error);
 }
 
 // A presentation file not there is no error: what it gives does not show, and the load names it once (leftOut); the
@@ -3858,16 +3823,16 @@ TEST_CASE("client: a presentation file not there: the presentation loads, its ef
     CHECK(error.find("overhead") != std::string::npos);
 }
 
-// A weapon whose grip names a socket the character does not have: that weapon is not drawn in another player's hand,
-// and the game goes on (the hit shapes do not use the grip).
-TEST_CASE("client: a grip on a socket the character lacks: the weapon is not in the other player's hand, the game goes on") {
-    setupPresentation = [](PC::PresentationContent& presentation) {
-        for (PC::ViewmodelDefinition& viewmodel : presentation.viewmodels) {
-            if (viewmodel.held) viewmodel.held->socket = "no_such_socket";
-        }
-    };
-    Setup setup;
-    setupPresentation = nullptr;
+// A character whose model has no place for a weapon: no weapon is drawn in another player's hand, and the game goes on
+// (the hit shapes do not use it).
+TEST_CASE("client: a character without the hand's weapon node: no weapon in the other player's hand, the game goes on") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    auto& player = content->characters.kinds[content->characters.player];
+    auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*player.rig);
+    rig->weaponNode.reset();
+    player.rig = std::move(rig);
+    const LogNotes notes(player.rig->bodyAssetId + " has no node 'weapon_r'");
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, content);
     setup.Loaded();
     setup.Frames(120);
     const PC::ClientStatus status = PC::StatusOf(setup.Client());
@@ -3890,6 +3855,7 @@ TEST_CASE("client: a grip on a socket the character lacks: the weapon is not in 
         if (model != nullptr && heldModels.count(model->Id().Text()) != 0) ++held;
     }
     CHECK_MESSAGE(held == 0, "[pvp-grip-socket-optional] not drawn in its hand: " << held);
+    CHECK_MESSAGE(notes.Lines().size() == 1, "[pvp-grip-socket-optional] told once: " << notes.Lines().size());
 }
 
 TEST_CASE("client: a hit shows where it came from: the arc toward the attacker, what was just lost of the HP, the camera shaken") {
@@ -9822,14 +9788,14 @@ std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn, 
         "moods": ["calm", "hunt"],
         "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6,
                      "cooldown_seconds": 2}]})",
-                R"({"version": 2, "shapes": [
+                HitboxHead() + R"("shapes": [
         {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
         {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.15, 0.15, 0.1]}]})");
     folder.Kind("totem", CharacterHead() + R"("body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
         "health": {"maximum_hp": 400, "parts": [{"name": "base", "permille": 500}, {"name": "mask", "permille": 1000, "critical": true},
             {"name": "crown", "permille": 0}]},
         "remains_seconds": 1, "blocks": {"base": [0, 0.5, 0], "mask": [0.5, 0.5, 0.5], "crown": [0.5, 0.5, 0]}})",
-                R"({"version": 2, "shapes": [
+                HitboxHead() + R"("shapes": [
         {"part": "base", "kind": "box", "offset": [0, 0.6, 0], "half": [0.3, 0.6, 0.3]},
         {"part": "mask", "kind": "box", "offset": [0, 1.6, 0], "half": [0.3, 0.4, 0.3]},
         {"part": "crown", "kind": "box", "offset": [0, 2.3, 0], "half": [0.2, 0.3, 0.2]}]})");
@@ -10291,7 +10257,7 @@ std::shared_ptr<const PW::GameContent> WithKeeper(const bool two = false) {
             {"name": "sweep", "damage": 5, "shape": "box", "width_metres": 2, "height_metres": 2, "reach_metres": 5,
              "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2},
             {"name": "slam_right", "damage": 5, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.8, "cooldown_seconds": 2}]})",
-                    R"({"version": 2, "shapes": [
+                    HitboxHead() + R"("shapes": [
             {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
             {"part": "left", "kind": "box", "offset": [-0.9, 2, 0], "half": [0.2, 0.2, 0.2]},
             {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.2, 0.2, 0.1]}]})");
@@ -15986,7 +15952,7 @@ TEST_CASE("client: corpses: the other player that leaves the match: its corpse i
     const PW::Corpse& corpse = *match.Get<PW::Corpse>(match.Keys<PW::Corpse>().front());
     const std::vector<GYO::Engine::Math::Vec3> parts = BodyParts(setup);
     REQUIRE_MESSAGE(parts.size() == meshes, "[pvp-i4death-corpse-left] the corpse alone: " << parts.size());
-    const GYO::Engine::Math::Matrix4 placed = object_fps_pvp::character::BodyToWorld(*match.Resource<PW::GameRules>()->characters.Player().rig, corpse.at, corpse.yaw);
+    const GYO::Engine::Math::Matrix4 placed = object_fps_pvp::character::BodyToWorld(corpse.at, corpse.yaw);
     const GYO::Engine::Math::Vec3 expected{placed.values[12], placed.values[13], placed.values[14]};
     for (const GYO::Engine::Math::Vec3 at : parts) CHECK_MESSAGE(GYO::Engine::Math::Length(at - expected) < 1e-3F, "[pvp-i4death-corpse-left] where it stood");
 }
@@ -16025,7 +15991,7 @@ TEST_CASE("client: corpses: the other player's corpse is drawn once it is back, 
     const std::vector<GYO::Engine::Math::Vec3> parts = BodyParts(setup);
     CHECK_MESSAGE(parts.size() == 2 * meshes, "[pvp-i4death-corpse-drawn] the player and the corpse: " << parts.size());
     const PW::Corpse& corpse = *client.Get<PW::Corpse>(match.Keys<PW::Corpse>().front());
-    const GYO::Engine::Math::Matrix4 placed = object_fps_pvp::character::BodyToWorld(*match.Resource<PW::GameRules>()->characters.Player().rig, corpse.at, corpse.yaw);
+    const GYO::Engine::Math::Matrix4 placed = object_fps_pvp::character::BodyToWorld(corpse.at, corpse.yaw);
     const GYO::Engine::Math::Vec3 expected{placed.values[12], placed.values[13], placed.values[14]};
     const auto lying = std::count_if(parts.begin(), parts.end(), [&](const GYO::Engine::Math::Vec3 at) { return GYO::Engine::Math::Length(at - expected) < 1e-3F; });
     CHECK_MESSAGE(static_cast<std::size_t>(lying) == meshes, "[pvp-i4death-corpse-drawn] where the corpse lies: " << lying);

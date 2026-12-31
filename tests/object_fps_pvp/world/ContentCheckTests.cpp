@@ -390,7 +390,7 @@ TEST_CASE("world: check: a monster's spawn that is wrong says in words what to c
         return CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]},
             "remains_seconds": 1, "blocks": {"body": [1, 1, 1]})" + more + "}";
     };
-    const std::string hits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
+    const std::string hits = HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
     // One that stands and has no slots, and one that walks, hits nobody and has a slot fewer than gun_kit gives.
     content.folder.Kind("post", kind(""), hits);
     content.folder.Kind("walker", kind(R"(, "movement": {"mode": "walk", "movement_speed": 2, "step_height": 0.5, "turn_degrees_per_second": 240}, "corpse_slots": 1,

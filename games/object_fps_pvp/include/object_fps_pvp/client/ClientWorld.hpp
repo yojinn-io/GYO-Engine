@@ -210,10 +210,9 @@ struct ViewmodelDefinition final {
     // an event's): one, or several a shot picks from by sim::AnimationInput::shotClip. An event without a row plays
     // nothing (an abandoned event).
     std::map<std::string, std::vector<ViewmodelClip>, std::less<>> clips;
-    // What a kick turns about: a place of the weapon at the Idle clip's start (no Idle: at rest), and where the rotation
-    // and the definition put it before the camera, in its space. A version 1 definition names a node and writes the offset;
-    // from version 2 on it is the weapon's grip node, and the definition writes only how far the whole is moved from where
-    // it was made: the models' origin is the eye.
+    // What a kick turns about: the weapon's grip node at the Idle clip's start (no Idle: at rest), and where that is before
+    // the camera, in its space. The models' origin is the eye; the definition writes only how far the whole is moved from
+    // where it was made (offset_meters, rotation_degrees; left out: not at all).
     GYO::Engine::Math::Vec3 anchor{};
     GYO::Engine::Math::Vec3 offset{};
     GYO::Engine::Math::Quaternion rotation{};
@@ -227,12 +226,10 @@ struct ViewmodelDefinition final {
     float magazineInSeconds = 0.0F;                            // the event's time in the Reload clip
     present::EventSound reloadSound;                           // the sound of its magazine_in
     std::optional<present::EventSound> shotSound;              // its event sounds' shoot (none: its shots are silent)
-    // The third-person weapon: its weapon.json's world definition (none: nothing in the hand), its model's asset id, the
-    // character's socket it hangs from and its grip there (character::GripMatrix; a file that holds the weapon by its own
-    // grip node: that node brought there).
+    // The third-person weapon: its weapon.json's world definition (none: nothing in the hand), its model's asset id and
+    // its place in the space of the character's weapon node (its own grip node brought there, moved by its file).
     struct Held final {
         std::string model;
-        std::string socket;
         GYO::Engine::Math::Matrix4 grip{};
     };
     std::optional<Held> held;

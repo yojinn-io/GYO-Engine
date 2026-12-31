@@ -23,7 +23,7 @@ namespace {
 using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
 
-const std::string kHits = R"({"version": 2, "shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
+const std::string kHits = HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
 std::string Attack(const std::string& name, const std::string& damage, const std::string& arc, const std::string& times) {
     return R"({"name": ")" + name + R"(", "damage": )" + damage + R"(, "reach_metres": 1, "arc_degrees": )" + arc + ", " + times + "}";
 }

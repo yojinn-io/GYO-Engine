@@ -35,7 +35,7 @@ std::optional<PresentationFile> ParsePresentation(const std::string_view text, s
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the presentation");
-        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported version");
         PresentationFile file;
         file.referenceSpeed = Positive(json, "reference_speed");
         const auto locomotion = data::AsObject(data::Member(json, "locomotion"), "locomotion");
@@ -60,14 +60,6 @@ std::optional<PresentationFile> ParsePresentation(const std::string_view text, s
         const auto aim = data::AsObject(data::Member(json, "aim"), "aim");
         file.aimUpRadians = static_cast<float>(Positive(aim, "up_pitch_radians"));
         file.aimDownRadians = static_cast<float>(Positive(aim, "down_pitch_radians"));
-        if (data::HasMember(json, "sockets")) {
-            for (const auto member : data::AsObject(data::Member(json, "sockets"), "sockets")) {
-                const std::string name{member.key};
-                const auto named = [&name](const auto& socket) { return socket.first == name; };
-                if (std::any_of(file.sockets.begin(), file.sockets.end(), named)) throw std::runtime_error("the socket '" + name + "' is named twice");
-                file.sockets.emplace_back(name, data::String(member.value, "the socket '" + name + "'"));
-            }
-        }
         return file;
     } catch (const std::exception& exception) {
         error = exception.what();
@@ -80,18 +72,12 @@ std::optional<HeldWeaponFile> ParseHeldWeapon(const std::string_view text, std::
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the third-person weapon");
-        const auto version = data::Integer(data::Member(json, "version"), "version");
-        if (version != 1 && version != 2) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
         HeldWeaponFile file;
         file.model = data::String(data::Member(json, "model_asset_id"), "model_asset_id");
-        file.byGripNode = version == 2;
-        if (file.byGripNode) file.grip.socket = kWeaponNode;
-        if (file.byGripNode && !data::HasMember(json, "grip")) return file;
+        if (!data::HasMember(json, "grip")) return file;
         const auto grip = data::AsObject(data::Member(json, "grip"), "grip");
-        // Version 1 writes them all.
-        const auto written = [&](const std::string_view member) { return !file.byGripNode || data::HasMember(grip, member); };
-        if (!file.byGripNode) file.grip.socket = data::String(data::Member(grip, "socket"), "grip socket");
-        if (written("translation")) {
+        if (data::HasMember(grip, "translation")) {
             const auto translation = data::Member(grip, "translation").AsArray();
             if (!translation || translation.value().Size() != 3) throw std::runtime_error("the grip translation is three numbers");
             float t[3]{};
@@ -99,13 +85,12 @@ std::optional<HeldWeaponFile> ParseHeldWeapon(const std::string_view text, std::
             for (const auto v : translation.value()) t[i++] = Component(v, "the grip translation");
             file.grip.translation = {t[0], t[1], t[2]};
         }
-        if (written("rotation_xyzw")) {
+        if (data::HasMember(grip, "rotation_xyzw")) {
             const auto rotation = data::Member(grip, "rotation_xyzw").AsArray();
             if (!rotation || rotation.value().Size() != 4) throw std::runtime_error("the grip rotation is four numbers");
             std::size_t i = 0;
             for (const auto v : rotation.value()) file.grip.rotation[i++] = Component(v, "the grip rotation");
         }
-        if (!file.byGripNode) file.grip.scale = static_cast<float>(Positive(grip, "scale"));
         return file;
     } catch (const std::exception& exception) {
         error = exception.what();
