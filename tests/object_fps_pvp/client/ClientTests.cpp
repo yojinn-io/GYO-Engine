@@ -92,6 +92,7 @@
 #include "engine/ui/UiLayout.hpp"
 #include "engine/ui/UiNode.hpp"
 #include "engine/ui/UiRoot.hpp"
+#include "engine/ui/UiDocumentCodec.hpp"
 #include "engine/ui/UiText.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/input/Input.hpp"
@@ -23425,4 +23426,305 @@ TEST_CASE("client: own quests: a save that does not read, or not settled yet, ta
         CHECK_MESSAGE(!AskQuest(setup).refused.empty(), "[qb-unread]");
         CHECK_MESSAGE(FileText(stage.path) == "{ not a save", "[qb-unread] not written over");
     }
+}
+
+// The board's page in a running Client (client/QuestScreen.hpp; quest-board declaration 4.7); what it shows of each state is
+// QuestTests.cpp's.
+namespace {
+
+const std::string kBoardPrompt = "[E] 依頼を見る";
+const GYO::Engine::Math::Vec3 kAtBoard{15.4F, 0.0F, 9.2F};
+
+struct BoardStage final : HeldStage {
+    using HeldStage::HeldStage;
+    // From the stash chest (HeldStage) to the board on the wall at +X, looking level at it.
+    void GoToBoard() {
+        Setup& s = *setup;
+        World().GetMut<PW::PlayerBody>(own)->feet = kAtBoard;
+        if (multi) REQUIRE(TurnTo(s, World(), own, std::numbers::pi_v<float> / 2));
+        s.Next().motions.push_back(I::MouseMotion{{0.0F, -0.7F / 0.0025F}, {}});
+        REQUIRE_MESSAGE(FramesUntil(s, [&] { return Prompt(s) == kBoardPrompt; }), "[qb-prompt] " << Prompt(s));
+    }
+    void OpenBoard() {
+        Setup& s = *setup;
+        REQUIRE(FramesUntil(s, [&] { return Prompt(s) == kBoardPrompt && PC::StatusOf(s.Client()).captured; }));
+        TapE(s);
+        REQUIRE_MESSAGE(FramesUntil(s, [&] { return CanvasShown(s, "quests"); }, 400), Canvas(s));
+        s.Frames(3);
+    }
+};
+
+std::string Said(Setup& setup) { return PageBinding<std::string>(setup, "said").value_or("(no page)"); }
+bool CanPress(Setup& setup) { return PageBinding<bool>(setup, "button_on") == true; }
+std::string TabOf(Setup& setup) { return PageBinding<std::string>(setup, "tab").value_or("(no page)"); }
+std::string Line(Setup& setup, const object_fps_pvp::present::UiLine line, const std::initializer_list<object_fps_pvp::present::Filled> values = {}) {
+    return object_fps_pvp::present::Tell(LinesOf(setup), line, values);
+}
+// A field of each row of a list of the page.
+std::vector<std::string> ColumnOf(Setup& setup, const std::string_view list, const std::string& field) {
+    std::vector<std::string> column;
+    const auto rows = PageBinding<GYO::Engine::Ui::UiList>(setup, list);
+    REQUIRE_MESSAGE(rows.has_value(), std::string(list));
+    for (const auto& item : rows->items) column.push_back(std::get<std::string>(item.fields.at(field)));
+    return column;
+}
+void ClickOn(Setup& setup, const std::string_view element) {
+    ClickAt(setup, ElementCentre(setup, element));
+    setup.Frames(2);
+}
+using Column = std::vector<std::string>;
+using object_fps_pvp::present::UiLine;
+
+// Case files in two pockets and one in the stash: what the shipped quest asks for.
+PC::PlayerSave PapersStart() {
+    PC::PlayerSave save;
+    save.body.items = {{"case_file", "pocket_1", 0, 0}, {"case_file", "pocket_2", 0, 0}};
+    save.stash = {{"case_file", 0, 0}};
+    save.record = {3, 2};
+    return save;
+}
+
+} // namespace
+
+TEST_CASE("client: quest board: E opens its page and does not turn it, Q and E turn it there; Esc, its button and being hurt close it; looked at, the file is as it was") {
+    bool overNet = false;
+    SUBCASE("single player") {}
+    SUBCASE("a Match") { overNet = true; }
+    BoardStage stage(overNet, PapersStart());
+    Setup& setup = *stage.setup;
+    stage.GoToBoard();
+    const std::string before = FileText(stage.path);
+    const auto closed = [&](const std::string& by) { CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60), "[qb-page-closes] " << by << ": " << Canvas(setup)); };
+    stage.OpenBoard();
+    CHECK_MESSAGE(TabOf(setup) == "todo", "[qb-page-opening-e]");
+    CHECK_MESSAGE(ColumnOf(setup, "rows", "name") == Column{ShippedQuests()->quests.front().name.text}, "[qb-page]");
+    TapKey(setup, I::KeyCode::E);
+    CHECK_MESSAGE(TabOf(setup) == "done", "[qb-page-tabs]");
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "quests"); }, 60));
+    TapKey(setup, I::KeyCode::Q);
+    CHECK_MESSAGE(TabOf(setup) == "todo", "[qb-page-tabs]");
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "quests"); }, 60));
+    ClickOn(setup, "tab_done");
+    CHECK_MESSAGE(TabOf(setup) == "done", "[qb-page-tabs] by its button");
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "quests"); }, 60));
+    ClickOn(setup, "tab_done");
+    CHECK_MESSAGE(TabOf(setup) == "done", "[qb-page-tabs] its own button leaves it");
+    TapEscape(setup);
+    closed("Esc");
+    stage.OpenBoard();
+    CHECK_MESSAGE(TabOf(setup) == "todo", "[qb-page-tabs] opened anew");
+    ClickOn(setup, "close");
+    closed("its button");
+    if (!overNet) {
+        stage.OpenBoard();
+        stage.World().GetMut<PW::PlayerCombat>(stage.own)->hurtTick = TickOf(stage.World());
+        closed("hurt");
+    }
+    setup.Frames(20);
+    CHECK_MESSAGE(FileText(stage.path) == before, "[qb-page-looked-at] " << FileText(stage.path));
+}
+
+TEST_CASE("client: quest board: the shipped quest accepted and delivered on its page: the reward is in the stash, and it stays in the list until the tab is turned") {
+    bool overNet = false;
+    SUBCASE("single player") {}
+    SUBCASE("a Match") { overNet = true; }
+    BoardStage stage(overNet, PapersStart());
+    Setup& setup = *stage.setup;
+    stage.GoToBoard();
+    stage.OpenBoard();
+    CHECK_MESSAGE((CanPress(setup) && ColumnOf(setup, "rows", "state") == Column{Line(setup, UiLine::QuestOpen)}), "[qb-page-open]");
+    // Enter on the row, which has the focus as the page comes.
+    TapKey(setup, I::KeyCode::Enter);
+    setup.Frames(2);
+    CHECK_MESSAGE(Said(setup) == Line(setup, UiLine::QuestTaken), "[qb-page-accept] " << Said(setup));
+    REQUIRE_MESSAGE((CanPress(setup) && ColumnOf(setup, "rows", "state") == Column{Line(setup, UiLine::QuestReady)}), "[qb-page-accept]");
+    const std::string all = Line(setup, UiLine::QuestHave, {{"have", "3"}, {"count", "3"}});
+    ClickOn(setup, "act");
+    // Until the answer it is as it was pressed, and cannot be again.
+    const bool said = FramesUntil(setup, [&] {
+        if (Said(setup) == Line(setup, UiLine::QuestDelivered)) return true;
+        CHECK_MESSAGE((!CanPress(setup) && ColumnOf(setup, "goals", "count") == Column{all}), "[qb-page-waits] " << Said(setup));
+        return false;
+    }, 400);
+    REQUIRE_MESSAGE(said, "[qb-page-deliver] " << Said(setup));
+    const PC::PlayerSave now = stage.Now();
+    CHECK_MESSAGE((now.body.items.empty() && now.stash == std::vector<PC::StashedItem>{{"patchwood_ak", 30, 0}, {"rifle_ammo", 0, 60}}), "[qb-page-deliver]");
+    CHECK_MESSAGE((ColumnOf(setup, "rows", "note") == Column{Line(setup, UiLine::QuestGiven)} && !CanPress(setup)), "[qb-page-stays]");
+    TapKey(setup, I::KeyCode::E);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "quests"); }, 60));
+    CHECK_MESSAGE((TabOf(setup) == "done" && ColumnOf(setup, "rows", "state") == Column{Line(setup, UiLine::QuestDone)}), "[qb-page-stays] with those done");
+    TapKey(setup, I::KeyCode::E);
+    CHECK_MESSAGE((ColumnOf(setup, "rows", "name").empty() && PageBinding<std::string>(setup, "empty_text") == Line(setup, UiLine::QuestAllDone)), "[qb-page-stays] no more to do");
+    TapEscape(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] {
+        const PC::PlayerSave file = ReadBack(stage.directory);
+        return file.quests == std::vector<PC::SaveQuest>{{"lost_papers", true}} && file.stash == now.stash;
+    }, 60), "[qb-page-saved] " << FileText(stage.path));
+}
+
+TEST_CASE("client: quest board: one delivered opens the next on the same page; the arrows select, and what was said of one is not said of another") {
+    BoardStage stage(false, PapersStart());
+    Setup& setup = *stage.setup;
+    PW::QuestContent content;
+    const auto quest = [](const std::string& id, std::vector<std::string> after) {
+        return PC::Quest{id, {"q." + id, id}, {"q.text", "T"}, std::move(after), {{"papers", "case_file", 1}}, {{"rifle_ammo", 0, 60}}};
+    };
+    content.quests = {quest("second", {"first"}), quest("first", {})};
+    OwnStashOf(setup).quests = std::make_shared<const PW::QuestContent>(std::move(content));
+    stage.GoToBoard();
+    stage.OpenBoard();
+    CHECK_MESSAGE((!CanPress(setup) && Said(setup) == Line(setup, UiLine::QuestAfter, {{"quest", "first"}})), "[qb-page-after] " << Said(setup));
+    setup.Press(I::KeyCode::ArrowDown);
+    setup.Next().keys.push_back(Key(I::KeyCode::ArrowDown, I::ButtonState::Released));
+    setup.Frames(3);
+    REQUIRE_MESSAGE(PageBinding<std::string>(setup, "name") == "first", "[qb-page-arrows]");
+    TapKey(setup, I::KeyCode::Enter);
+    setup.Frames(2);
+    TapKey(setup, I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Said(setup) == Line(setup, UiLine::QuestDelivered); }, 400), "[qb-page-deliver] " << Said(setup));
+    ClickOn(setup, "row_0");
+    CHECK_MESSAGE((PageBinding<std::string>(setup, "name") == "second" && CanPress(setup) && Said(setup).empty()), "[qb-page-after] open by now: " << Said(setup));
+    ClickOn(setup, "row_1");
+    CHECK_MESSAGE(Said(setup).empty(), "[qb-page-said] " << Said(setup));
+}
+
+TEST_CASE("client: quest board: a delivery refused, or no longer possible when it is answered, is said on the page") {
+    bool overNet = false;
+    SUBCASE("single player") {}
+    SUBCASE("a Match") { overNet = true; }
+    BoardStage stage(overNet, QuestStart());
+    Setup& setup = *stage.setup;
+    std::uint32_t asks = 0;
+    std::string expected;
+    SUBCASE("refused") {
+        asks = 80;
+        expected = Line(setup, UiLine::RefusalBadCount);
+    }
+    SUBCASE("put away") {
+        asks = 100;
+        expected = Line(setup, UiLine::QuestPutAway);
+    }
+    OnlyQuest(setup, {{"nails", "nail_ammo", asks}});
+    Accept(setup);
+    stage.GoToBoard();
+    stage.OpenBoard();
+    if (asks == 80) stage.World().GetMut<PW::Stack>(PW::ItemInSlot(stage.World(), stage.own, kPocket1))->count = 5;
+    AskQuestAway(setup);
+    if (asks == 100) AskOut(setup, 1, "nail_ammo", stage.own, kPocket1 + 3);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Said(setup) == expected; }, 400), "[qb-page-refused] " << Said(setup));
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "said_tone") == "bad", "[qb-page-refused]");
+}
+
+TEST_CASE("client: quest board: in a Match the page closed and opened again while a delivery waits shows it as it was pressed, and does not ask again") {
+    BoardStage stage(true, PapersStart());
+    Setup& setup = *stage.setup;
+    stage.GoToBoard();
+    stage.OpenBoard();
+    ClickOn(setup, "act");
+    REQUIRE_MESSAGE(CanPress(setup), "the premise: accepted, " << Said(setup));
+    N::MemoryLinkImpairment lost;
+    lost.lossPer10000 = 10000;
+    setup.first.second.SetOutgoingImpairment(lost);
+    ClickOn(setup, "act");
+    REQUIRE(PC::WaitingDelivery(OwnStashOf(setup)).has_value());
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60));
+    stage.OpenBoard();
+    CHECK_MESSAGE((!CanPress(setup) && ColumnOf(setup, "rows", "state") == Column{Line(setup, UiLine::QuestReady)}), "[qb-page-again]");
+    CHECK_MESSAGE(ColumnOf(setup, "goals", "count") == Column{Line(setup, UiLine::QuestHave, {{"have", "3"}, {"count", "3"}})}, "[qb-page-again]");
+    ClickOn(setup, "act");
+    CHECK_MESSAGE(setup.client->Buffer().Find<PC::ClientExchange>()->Stash().All().size() == 1, "[qb-page-again] asked once");
+    setup.first.second.SetOutgoingImpairment({});
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Said(setup) == Line(setup, UiLine::QuestDelivered); }, 1000), "[qb-page-again] " << Said(setup));
+    CHECK_MESSAGE(stage.Now().stash.size() == 2U, "[qb-page-again] one reward");
+}
+
+TEST_CASE("client: quest board: where the stage takes nothing of the save a quest is accepted and not delivered, and the page says so") {
+    bool overNet = false;
+    SUBCASE("single player") {}
+    SUBCASE("a Match") { overNet = true; }
+    PC::PlayerSave start = StashStart();
+    start.stash = {{"case_file", 0, 0}, {"case_file", 0, 0}, {"case_file", 0, 0}};
+    BoardStage stage(overNet, start, SafehouseEntering(sim::CarriedEntry::None));
+    Setup& setup = *stage.setup;
+    stage.GoToBoard();
+    stage.OpenBoard();
+    ClickOn(setup, "act");
+    CHECK_MESSAGE(Said(setup) == Line(setup, UiLine::QuestTaken), "[qb-page-not-here] " << Said(setup));
+    CHECK_MESSAGE(!CanPress(setup), "[qb-page-not-here]");
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60));
+    stage.OpenBoard();
+    CHECK_MESSAGE((Said(setup) == Line(setup, UiLine::QuestNotHere) && !CanPress(setup)), "[qb-page-not-here] " << Said(setup));
+}
+
+// The board is the first page opened: nothing has read the file for the game yet.
+TEST_CASE("client: quest board: in a Match the first page opened has the quests of the file; one that does not read says so, nothing can be pressed and it is not written over") {
+    PC::PlayerSave start = PapersStart();
+    start.quests = {{"lost_papers", false}};
+    BoardStage stage(true, start);
+    Setup& setup = *stage.setup;
+    stage.GoToBoard();
+    SUBCASE("it reads") {
+        stage.OpenBoard();
+        CHECK_MESSAGE((ColumnOf(setup, "rows", "state") == Column{Line(setup, UiLine::QuestReady)} && CanPress(setup)), "[qb-page-first]");
+        CHECK_MESSAGE(ColumnOf(setup, "goals", "where") == Column{Line(setup, UiLine::QuestWhere, {{"carried", "2"}, {"stashed", "1"}})}, "[qb-page-first]");
+    }
+    SUBCASE("it does not") {
+        std::ofstream(stage.path, std::ios::binary) << "{ not a save";
+        stage.OpenBoard();
+        CHECK_MESSAGE((!Said(setup).empty() && !CanPress(setup) && PageBinding<std::string>(setup, "said_tone") == "bad"), "[qb-page-unread] " << Said(setup));
+        ClickOn(setup, "act");
+        TapEscape(setup);
+        setup.Frames(20);
+        CHECK_MESSAGE(FileText(stage.path) == "{ not a save", "[qb-page-unread] not written over");
+    }
+}
+
+TEST_CASE("client: quest board: every sentence of the page fits its box in the font it is drawn in, and so do the words of its canvas") {
+    Setup setup;
+    setup.Shown();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Client().Resource<GYO::Engine::Ui::UiText>()->HasFont(PC::kUiFont); }));
+    const auto fits = [&](const std::string& words, const float size, const float width, const std::size_t most) {
+        const auto* layout = setup.Client().ResourceMut<GYO::Engine::Ui::UiText>()->Layout(PC::kUiFont, size, words, GYO::Engine::Text::HorizontalAlign::Left,
+                                                                                            most > 1 ? std::optional<float>(width) : std::nullopt);
+        REQUIRE(layout != nullptr);
+        CHECK_MESSAGE((layout->width > 0.0F && layout->width <= width && layout->lines.size() <= most), "[qb-page-fits] " << words << ": " << layout->width << " of " << width);
+    };
+    // Counts of four digits, and a name as long as a sentence takes it.
+    const std::string many = "9999";
+    std::string name;
+    for (std::uint32_t i = 0; i < 26; ++i) name += "書";
+    name += "…";
+    for (const std::string& words :
+         {Line(setup, UiLine::QuestTaken), Line(setup, UiLine::QuestDelivered), Line(setup, UiLine::QuestPutAway), Line(setup, UiLine::QuestNotHere), Line(setup, UiLine::StashUnsettled),
+          Line(setup, UiLine::QuestAfter, {{"quest", name}}), Line(setup, UiLine::QuestShort, {{"count", many}}), Line(setup, UiLine::QuestGivesCarried, {{"carried", many}}),
+          Line(setup, UiLine::QuestGivesStashed, {{"stashed", many}}), Line(setup, UiLine::QuestGivesBoth, {{"carried", many}, {"stashed", many}})}) {
+        fits(words, 20.0F, 416.0F, 2);
+    }
+    // Why a Match refuses, as it comes.
+    for (std::size_t line = 0; line < object_fps_pvp::present::kUiLines; ++line) {
+        if (LineId(static_cast<UiLine>(line)).starts_with("refusal.item.")) fits(Line(setup, static_cast<UiLine>(line)), 20.0F, 416.0F, 2);
+    }
+    for (const UiLine state : {UiLine::QuestOpen, UiLine::QuestAccepted, UiLine::QuestReady, UiLine::QuestLocked, UiLine::QuestDone}) fits(Line(setup, state), 20.0F, 160.0F, 1);
+    fits(Line(setup, UiLine::QuestTally, {{"going", many}, {"ready", many}}), 24.0F, 800.0F, 1);
+    fits(Line(setup, UiLine::QuestHave, {{"have", many}, {"count", many}}), 26.0F, 148.0F, 1);
+    fits(Line(setup, UiLine::QuestGiven), 20.0F, 170.0F, 1);
+    fits(Line(setup, UiLine::QuestParts, {{"all", "9"}, {"met", "9"}}), 20.0F, 170.0F, 1);
+    fits(Line(setup, UiLine::QuestWhere, {{"carried", many}, {"stashed", many}}), 20.0F, 272.0F, 1);
+    fits(Line(setup, UiLine::QuestWornFull), 20.0F, 272.0F, 1);
+    fits(Line(setup, UiLine::QuestLeft, {{"count", many}}), 20.0F, 96.0F, 1);
+    for (const UiLine where : {UiLine::QuestRewardGoes, UiLine::QuestRewardWent}) fits(Line(setup, where), 20.0F, 280.0F, 1);
+    for (const UiLine none : {UiLine::QuestNone, UiLine::QuestAllDone, UiLine::QuestNoneDone}) fits(Line(setup, none), 26.0F, 752.0F, 1);
+    const auto parsed = GYO::Engine::Ui::UiDocumentCodec::Parse(FileText(std::string(PVP_CONTENT_ROOT) + "/ui/pvp_quests.json"));
+    REQUIRE(parsed.has_value());
+    const auto walk = [&](const auto& self, const std::vector<GYO::Engine::Ui::UiElement>& elements) -> void {
+        for (const GYO::Engine::Ui::UiElement& element : elements) {
+            if (!element.text.literal.empty()) fits(element.text.literal, element.textStyle.pointSize, element.rect.sizeDelta.x, 1);
+            for (const auto& [value, words] : element.text.cases) fits(words, element.textStyle.pointSize, element.rect.sizeDelta.x, 1);
+            self(self, element.children);
+            self(self, element.itemTemplate);
+        }
+    };
+    walk(walk, parsed->canvases.front().children);
 }

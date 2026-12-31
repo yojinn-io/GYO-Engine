@@ -467,3 +467,16 @@ TEST_CASE("world: loot: a pickup point names a table that gives at most one item
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-loot-point-read] '" << error << "' names '" << named << "'");
     }
 }
+
+// The shipped quest asks for them (assets/object_fps_pvp/quests/lost_papers): without a place they come from it cannot be done.
+TEST_CASE("world: loot: the shipped common crate gives the case files the quests ask for") {
+    const auto content = ContentAsShipped();
+    const auto table = PW::FindLootTable(content->loot, "crate_common");
+    REQUIRE(table.has_value());
+    int crates = 0;
+    for (std::uint64_t id = 0; id < 1'000; ++id) {
+        const auto made = PW::RollLoot(content->loot, {content->weapons, content->items}, *table, {11, PW::LootSource::PickupPoint, id, 0});
+        crates += std::ranges::any_of(made, [&](const PW::ItemInstance& item) { return content->items[item.item.definition].id == "case_file"; }) ? 1 : 0;
+    }
+    CHECK_MESSAGE((crates > 100 && crates < 300), "[qb-loot] of 1000 crates of one to three rolls, one in ten each: " << crates);
+}
