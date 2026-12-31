@@ -187,7 +187,7 @@ TEST_CASE("world: monster models: what does not fit is refused, by the file and 
         {"an attack nobody has", [&](SmallMonster& m) { swap(m.model, R"("attack": "swipe")", R"("attack": "swpie")"); }, {file, "attacks[0]", "swpie"}},
         {"an attack twice",
          [&](SmallMonster& m) { swap(m.model, R"("attacks": [)", R"("attacks": [{"attack": "swipe", "model": "test.walker.clips", "clip": "hurt"}, )"); },
-         {file, "attacks", "twice"}},
+         {file, "attacks", "two are named 'swipe'"}},
         {"a model twice", [&](SmallMonster& m) { m.listed = R"("walker.json", "walker.json")"; }, {"monster_models", "walker.json"}},
         {"a list of a file that is not there", [&](SmallMonster& m) { m.listed = R"("walker.json", "runner.json")"; }, {"monster_models/runner.json"}},
         {"a model that is not listed", [&](SmallMonster& m) { m.character = SmallMonster::Character(R"("model": "runner", )"); }, {"characters/walker", "model", "runner"}},
@@ -272,6 +272,7 @@ TEST_CASE("world: monster models: a monster on a model is put in no spawn yet") 
     });
     CHECK_FALSE_MESSAGE(spawned.has_value(), "[mm-no-spawn]");
     CHECK_MESSAGE(error.find("spawns/walker.json") != std::string::npos, error);
+    CHECK_MESSAGE(error.find("has a model") != std::string::npos, "[mm-no-spawn] " << error);
 }
 
 TEST_CASE("world: monster models: private clips are not asked for where they are not") {
@@ -434,7 +435,7 @@ TEST_CASE("world: monster models: the stride is what goes by under the feet, whi
 
 TEST_CASE("world: monster models: the shipped walk and jog go as fast as their feet tread") {
     const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
-    const std::vector<std::uint32_t> feet{*rig.body->FindNode("foot_l"), *rig.body->FindNode("foot_r")};
+    const std::vector<std::uint32_t> feet{*rig.body->FindNode("ball_l"), *rig.body->FindNode("ball_r")};
     for (const auto& [name, speed] : {std::pair{std::string("Walk_Loop"), 0.98F}, {std::string("Jog_Fwd_Loop"), 6.0F}}) {
         CAPTURE(name);
         const auto clip = std::ranges::find_if(rig.clips, [&](const Model::AnimationClip& one) { return one.name.ends_with(name); });
@@ -490,7 +491,8 @@ TEST_CASE("world: monster models: what is around it holds its shapes in every po
             }
         }
         CHECK_MESSAGE(most <= 0.0F, "[mm-around] out by " << most);
-        CHECK_MESSAGE(most > -0.6F, "[mm-around-close] " << most);
+        // And is no larger than it says: where the hips end as it falls, every bone from there to the hand, the ball on it, and 2 cm.
+        CHECK_MESSAGE(around.radius == doctest::Approx(0.8F + (0.5F + 0.2F + 0.4F + 0.4F) + (0.05F + 0.1F) + 0.02F).epsilon(0.0001), "[mm-around-close] " << around.radius);
     }
     // Its highest and lowest come from the bone that moves above all the others: the hips go down to 0.2 as it falls.
     CHECK_MESSAGE(Walker(Small()).monster->enclosing.bottom == doctest::Approx(0.2F).epsilon(0.001), "[mm-around-moves]");

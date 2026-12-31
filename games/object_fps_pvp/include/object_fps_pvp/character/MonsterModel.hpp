@@ -100,10 +100,10 @@ struct MonsterMoment final {
     // Where in a round of its walk it is, and how much it walks: each from 0 (it stands) to 1.
     float round = 0.0F;
     float walking = 0.0F;
-    std::optional<Act> act;
+    std::optional<Act> act = std::nullopt;
     // The steps it was last hurt and died at.
-    std::optional<std::uint64_t> hurt;
-    std::optional<std::uint64_t> died;
+    std::optional<std::uint64_t> hurt = std::nullopt;
+    std::optional<std::uint64_t> died = std::nullopt;
 };
 // Kept from one pose to the next, so that posing allocates nothing after the first.
 struct MonsterPoser final {

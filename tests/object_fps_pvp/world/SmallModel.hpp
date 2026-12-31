@@ -208,8 +208,8 @@ struct SmallMonster final {
         folder.Write("monster_models/walker.json", model);
         folder.Write("monster_models/monster_models.json", R"({"version": 1, "monster_models": [)" + listed + "]}");
         folder.Kind("walker", character, hits);
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["walker", "player"]})");
-        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": []})");
+        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["walker", "hooded_spirit", "player"]})");
+        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["hooded_spirit.json"]})");
         folder.BareArena();
     }
 };

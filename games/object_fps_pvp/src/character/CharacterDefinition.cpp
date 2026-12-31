@@ -180,7 +180,8 @@ void CheckAttackNames(const MonsterModels& models, const std::vector<CharacterDe
             };
             if (std::ranges::any_of(kinds, strikes)) continue;
             refusal.path = file.path;
-            throw data::FieldRefused("attacks[" + std::to_string(i) + "].attack", "no character with this model has the attack '" + name + "'");
+            const std::string at = "attacks[" + std::to_string(i) + "]";
+            throw data::FieldRefused(at + ".attack", at + ": no character with this model has the attack '" + name + "'");
         }
     }
 }
