@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -70,6 +71,31 @@ std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model) {
     std::vector<Math::Matrix4> nodes(model.nodes.size());
     Model::ComputeModelSpace(model.nodes, rest, nodes);
     return nodes;
+}
+
+float RestHeight(const Model::ModelData& model) {
+    const std::vector<Math::Matrix4> nodes = RestNodes(model);
+    float minimum = std::numeric_limits<float>::max(), maximum = -minimum;
+    for (const Model::Mesh& mesh : model.meshes) {
+        for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
+            Math::Vec3 p{};
+            if (mesh.skin != Model::kNoSkin) {
+                const Model::Skin& skin = model.skins[mesh.skin];
+                for (std::size_t w = 0; w < 4; ++w) {
+                    const float weight = mesh.vertexWeights[v][w];
+                    if (weight == 0.0F) continue;
+                    const std::uint16_t joint = mesh.vertexJoints[v][w];
+                    const Math::Matrix4 m = Math::Multiply(nodes[skin.joints[joint]], skin.inverseBindMatrices[joint]);
+                    p = p + Math::TransformPoint(m, mesh.positions[v]) * weight;
+                }
+            } else {
+                p = Math::TransformPoint(nodes[mesh.node], mesh.positions[v]);
+            }
+            minimum = std::min(minimum, p.y);
+            maximum = std::max(maximum, p.y);
+        }
+    }
+    return maximum - minimum;
 }
 
 std::optional<std::string> ScaleRefusal(const Model::ModelData& model) {

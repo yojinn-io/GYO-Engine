@@ -27,6 +27,8 @@ struct BodyModel {
 
 // Every node's model-space matrix in the pose the file gives the model.
 [[nodiscard]] std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model);
+// Its height in that pose, from its lowest vertex to its highest, skinned as render skins it (model.zh-Hant.md 2.1).
+[[nodiscard]] float RestHeight(const Model::ModelData& model);
 
 // Why the game does not take a model: a node of it is scaled, or a clip scales one. nullopt: every scale is 1. A model is as
 // large in the game as it is made; a scaled node would carry its scale to what hangs from it.

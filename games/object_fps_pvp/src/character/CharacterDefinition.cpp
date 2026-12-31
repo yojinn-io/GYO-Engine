@@ -282,7 +282,7 @@ std::optional<HitShapes> ParseHitShapes(const std::string_view text, const sim::
             std::vector<HitShapeDefinition> shapes;
             for (const auto item : list.value()) shapes.push_back(ReadHitShape(item, parts, node));
             for (const sim::BodyPart& part : parts.list) {
-                if (!first(shapes, parts.Named(part.name))) throw std::runtime_error("no shape of " + member + " is of the part '" + part.name + "'");
+                if (!first(shapes, parts.Named(part.name))) throw std::runtime_error((member == "shapes" ? "" : member + ": ") + "no shape is of the part '" + part.name + "'");
             }
             return shapes;
         };
