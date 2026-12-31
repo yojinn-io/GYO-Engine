@@ -31,11 +31,11 @@
     },
     {
       "name": "private",
-      "displayName": "dev with the private animations, of build/private-assets unless GYO_PRIVATE_ASSETS says another folder",
+      "displayName": "dev with the private animations, of assets/private unless GYO_PRIVATE_ASSETS says another folder",
       "inherits": "dev",
       "cacheVariables": {
         "GYO_OUTPUT_ROOT": "${sourceDir}/build/target-private",
-        "GYO_PRIVATE_ASSETS": "${sourceDir}/build/private-assets"
+        "GYO_PRIVATE_ASSETS": "${sourceDir}/assets/private"
       }
     },
     {

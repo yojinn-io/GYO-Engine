@@ -178,7 +178,7 @@ class AssemblyTests(unittest.TestCase):
             shutil.rmtree(self.assets / "private_assets.json", ignore_errors=True)
 
     def test_a_file_whose_name_changes_only_its_case_is_deployed_by_its_new_name(self):
-        for names in (["clips/walk.fbx", "clips/Walk.fbx"], ["clips/Walk.fbx", "Clips/Walk.fbx"]):
+        for names in (["clips/walk.fbx", "clips/Walk.fbx"], ["clips/Walk.fbx", "Clips/Walk.fbx"], ["clips/old.fbx", "Clips/new.fbx"]):
             for path in names:
                 files = self.deployed(self.pack(self.clip(path=path)))
                 with self.subTest(names=names, path=path):
