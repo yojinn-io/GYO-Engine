@@ -65,13 +65,15 @@ inline const PW::GameContent& Walkers() {
     return content;
 }
 
-// The surface over the ground (20 m x 20 m) and the tops of the boxes for the walker, in squares of edge m: what is half
-// a metre from every box that stands or hangs in its way (each square whole, by its middle). Two heights are never joined: there are no steps.
-inline GYO::Engine::Navigation::NavMesh DrawnOver(const std::vector<Math::Aabb>& boxes, const float edge = 0.25F) {
+// The surface over the ground (20 m x 20 m) and the tops of the boxes for a body, the walker's if none is said, in squares
+// of edge m: what is its radius from every box that stands or hangs in its way (each square whole, by its middle). Two
+// heights are never joined: there are no steps.
+inline GYO::Engine::Navigation::NavMesh DrawnOver(const std::vector<Math::Aabb>& boxes, const float edge = 0.25F,
+                                                  const GYO::Engine::Navigation::NavBody& body = {"walker", 0.5F, 2.0625F, 0.5F}) {
     namespace Nav = GYO::Engine::Navigation;
-    constexpr float kRadius = 0.5F, kRoom = 2.0625F;
+    const float radius = body.radius, room = body.height;
     Nav::NavMeshDocument index;
-    index.body = {"walker", kRadius, kRoom, 0.5F};
+    index.body = body;
     index.horizontalUnit = edge;
     index.verticalUnit = edge;
     index.tiles.push_back({});
@@ -79,12 +81,12 @@ inline GYO::Engine::Navigation::NavMesh DrawnOver(const std::vector<Math::Aabb>&
     std::map<std::vector<std::int32_t>, std::uint32_t> known;
     const auto draw = [&](const float height, const Math::Aabb& within) {
         const auto cell = [edge](const float at) { return static_cast<std::int32_t>(std::lround(at / edge)); };
-        for (std::int32_t x = cell(within.minimum.x + kRadius); x < cell(within.maximum.x - kRadius); ++x) {
-            for (std::int32_t z = cell(within.minimum.z + kRadius); z < cell(within.maximum.z - kRadius); ++z) {
+        for (std::int32_t x = cell(within.minimum.x + radius); x < cell(within.maximum.x - radius); ++x) {
+            for (std::int32_t z = cell(within.minimum.z + radius); z < cell(within.maximum.z - radius); ++z) {
                 const float middleX = (static_cast<float>(x) + 0.5F) * edge, middleZ = (static_cast<float>(z) + 0.5F) * edge;
                 const bool blocked = std::ranges::any_of(boxes, [&](const Math::Aabb& box) {
-                    return box.maximum.y > height && box.minimum.y < height + kRoom && middleX > box.minimum.x - kRadius && middleX < box.maximum.x + kRadius &&
-                           middleZ > box.minimum.z - kRadius && middleZ < box.maximum.z + kRadius;
+                    return box.maximum.y > height && box.minimum.y < height + room && middleX > box.minimum.x - radius && middleX < box.maximum.x + radius &&
+                           middleZ > box.minimum.z - radius && middleZ < box.maximum.z + radius;
                 });
                 if (blocked) continue;
                 Nav::NavPolygon polygon;
