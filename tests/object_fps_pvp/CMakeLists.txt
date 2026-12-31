@@ -229,8 +229,8 @@ endif()
 # is the shortest, for the cases to come; cut them again when one entry takes about twice another (doctest
 # --duration=true gives each case's time).
 gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:18" "19:21" "22:74" "75:102" "103:166" "167:194" "195:208" "209:239" "240:274"
-    "275:286" "287:293" "294:318" "319:339" "340:367" "368:380" "381:394" "395:400" "401:406"
-    "407:422" "423:448" "449:472" "473:")
+    "275:286" "287:293" "294:318" "319:340" "341:368" "369:381" "382:395" "396:401" "402:407"
+    "408:423" "424:449" "450:473" "474:")
 
 # The Client program: the window and the GPU device open, the content loads, 30 frames are drawn and shown, and it
 # closes its window and exits with 0 -- the lobby (main), and the Client with --connect (no Match: it shows that it
