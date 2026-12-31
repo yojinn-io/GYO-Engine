@@ -87,7 +87,7 @@ public:
 
     // What sounds at the clips is saved with everything else.
     [[nodiscard]] Savable& SaveBegins() {
-        timeline_.LetGo();
+        LetGo();
         return soundings_;
     }
     [[nodiscard]] Savable& Part() { return soundings_; }
@@ -169,6 +169,8 @@ private:
     // What there is may be another by now.
     void ReadAgain();
     void Step(Result<void> (Assets::*step)(std::span<const Candidate>));
+    // What is pulled stays where it is by now.
+    void LetGo();
     // Says why it was not done; whether it was.
     bool Done(const Result<void>& result);
 

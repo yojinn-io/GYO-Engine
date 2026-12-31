@@ -245,16 +245,20 @@ void AssetsWindow::LookAgain() {
 
 Result<void> AssetsWindow::Follow(std::shared_ptr<const Project> project) {
     if (auto followed = assets_.Follow(project); !followed) return followed;
+    LetGo();
     project_ = std::move(project);
-    // These point into the description.
-    place_.reset();
-    pulling_.reset();
-    timeline_.LetGo();
+    place_.reset(); // it points into the description
     soundings_.Follow(project_);
     if (importing_ && std::ranges::find(project_->description.assets, importing_->kind, &AssetKind::name) == project_->description.assets.end()) importing_.reset();
     if (replacing_ || importing_) LookAgain();
     else ReadAgain();
     return {};
+}
+
+void AssetsWindow::LetGo() {
+    if (pulling_) soundings_.EndDrag(place_->files);
+    pulling_.reset();
+    timeline_.LetGo();
 }
 
 bool AssetsWindow::Done(const Result<void>& result) {
@@ -844,9 +848,6 @@ void AssetsWindow::Pulled(const Timeline::Pull& pull) {
         Edit(pulling_->from, [&](SoundingEdit& edit) { edit.SetSound(moment.event, sound); });
     } else {
         Edit(pulling_->from, [&](SoundingEdit& edit) { edit.MoveTo(moment, std::clamp(moment.seconds + pull.seconds, 0.0, static_cast<double>(Clip().duration))); });
-        // They are in the order of their times: it may be another in it now.
-        const auto now = std::ranges::find(timeline_.Strips(), moment.place, [](const Strip& strip) { return strip.moment.place; });
-        timeline_.Choose(static_cast<std::size_t>(now - timeline_.Strips().begin()));
     }
     if (!pull.isEnd) return;
     soundings_.EndDrag(place_->files);
@@ -898,7 +899,11 @@ void AssetsWindow::DrawMarkerChoice(const Gui::Speech& speech, const bool isRena
     }
     ImGui::EndPopup();
     if (wanted == nullptr) return;
-    Edit(texts_, [&, moment = isRenamed ? timeline_.Chosen()->moment : Moment()](SoundingEdit& edit) { isRenamed ? edit.Rename(moment, wanted->event) : edit.AddMarker(timeline_.Seconds(), wanted->event); });
+    const Moment moment = isRenamed ? timeline_.Chosen()->moment : Moment();
+    Edit(texts_, [&](SoundingEdit& edit) { isRenamed ? edit.Rename(moment, wanted->event) : edit.AddMarker(timeline_.Seconds(), wanted->event); });
+    if (!isRenamed) return;
+    const auto now = std::ranges::find(timeline_.Strips(), moment.place, [](const Strip& strip) { return strip.moment.place; });
+    if (now != timeline_.Strips().end()) timeline_.Choose(static_cast<std::size_t>(now - timeline_.Strips().begin()));
 }
 
 void AssetsWindow::UseClipKeys() {

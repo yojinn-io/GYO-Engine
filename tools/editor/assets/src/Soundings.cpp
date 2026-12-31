@@ -325,16 +325,29 @@ Result<SoundingTexts> Soundings::Read(const SoundingFiles& files) {
     std::map<std::string, FileVersion> bases;
     auto disk = OnDisk(files, bases);
     if (!disk) return disk;
-    SoundingTexts now = *disk;
-    const auto take = [&](const std::string& path, auto& text) {
+    std::map<std::string, Kept> drafts;
+    bool isOfThese = true; // as the files are; one the save wrote before it stopped is as well
+    for (const std::string& path : {files.markers.path, files.sounds.path, files.from}) {
         auto draft = workspace_.Read(KeptKind::Draft, path);
-        if (!draft || !*draft) return;
-        text = std::move((*draft)->text);
-        bases.insert_or_assign(path, (*draft)->base);
-    };
-    take(files.markers.path, now.markers);
-    take(files.sounds.path, now.sounds);
-    take(files.from, now.from);
+        if (!draft) return Base::Err(std::move(draft).error());
+        if (!*draft) continue;
+        isOfThese = isOfThese && (bases.at(path) == (*draft)->base || bases.at(path) == VersionOf((*draft)->text));
+        drafts.emplace(path, std::move(**draft));
+    }
+    SoundingTexts now = *disk;
+    for (auto& [path, draft] : drafts) {
+        if (isOfThese) {
+            (path == files.from ? now.from : (path == files.markers.path ? now.markers : now.sounds).emplace()) = std::move(draft.text);
+            continue;
+        }
+        // A save would refuse them for good, and one of them without the others says nothing.
+        const std::string name = Workspace::OneMoreOf(path);
+        auto aside = workspace_.Keep(KeptKind::SetAside, name, draft);
+        if (aside) aside = workspace_.Drop(KeptKind::Draft, path);
+        if (!aside) return Base::Err(std::move(aside).error());
+        wrong_.push_back({.severity = Severity::Warning, .path = path,
+                          .message = Phrase{"save.draft_set_aside", {{"file", path}, {"aside", workspace_.PathOf(KeptKind::SetAside, name)}}}});
+    }
     Set set{files, std::move(*disk), std::move(bases), History<SoundingTexts>(now)};
     if (!Differences(set).empty()) set.kept = set.history.Last().number;
     sets_.emplace(files.from, std::move(set));

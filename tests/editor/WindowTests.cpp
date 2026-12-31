@@ -6695,12 +6695,15 @@ TEST_CASE("a sound from outside comes in and is put on the clip that is looked a
 
     for (int time = 0; time < 30; ++time) on.user.Tap(KeyCode::Period);
     ask();
-    on.Choose("rack.wav", WavOf(kLoud));
+    std::string rack = WavOf(kLoud);
+    rack[44 + 2 * 2400 + 1] = 0x7F; // loudest in the middle of its tenth of a second
+    on.Choose("rack.wav", rack);
     on.user.Enter({"properties", "###asset.maker_name"}, "Mika");
     on.Press({"list", "###import_now"});
     CHECK(on.Assets().Place() == "example.clip.bow.load");
     REQUIRE(on.Assets().Time().Strips().size() == 3);
     CHECK(on.Assets().Time().Strips()[0].moment.sound->id == "example.audio.rack");
+    CHECK(on.Assets().Time().Strips()[0].moment.sound->sync == doctest::Approx(0.05));
     CHECK(on.Assets().Time().Strips()[0].moment.seconds == doctest::Approx(0.5));
 }
 
@@ -6721,6 +6724,11 @@ TEST_CASE("the next sound goes where the time is, and one that is tried ends als
     CHECK(time.Strips()[0].moment.seconds == doctest::Approx(0.5));
     CHECK(time.Strips()[1].moment.seconds == doctest::Approx(0.7));
     CHECK(time.Chosen() == &time.Strips()[1]);
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(time.Strips().size() == 3);
+    CHECK(time.Chosen() == nullptr); // not the one that is in its place now
+    on.Assets().Redo();
 
     put(77); // a thirtieth of a second before the end, and the sound is a tenth long
     const double last = time.Strips().back().moment.seconds;
@@ -6755,6 +6763,39 @@ TEST_CASE("with a button of the mouse held down the clip's keys do nothing") {
     on.user.Command(KeyCode::Z); // the pull is one step that is over
     on.user.Settle();
     CHECK(on.Assets().WhereKept() == KeptIn::File);
+}
+
+TEST_CASE("a sound that is pulled is let go of when the game is read again or saved, and can be pulled anew") {
+    const auto root = MakeTownWithClips("window-sounding-let-go");
+    BuildGameWithData(root);
+    OnAsset on(root, "example.clip.bow.load", true);
+    const auto& strips = on.Assets().Time().Strips();
+    const auto pull = [&] {
+        on.user.MoveOver({"timeline", "strip0", "marker"});
+        on.user.Press(MouseButton::Left);
+        for (int time = 0; time < 3; ++time) on.user.MoveBy(-10);
+        return strips[0].moment.seconds;
+    };
+    const auto goesOn = [&](const double at) {
+        on.user.MoveBy(-10);
+        CHECK(strips[0].moment.seconds == at);
+        on.user.Release(MouseButton::Left);
+        on.user.Settle();
+        CHECK(strips[0].moment.seconds == at);
+        on.user.Tap(KeyCode::S);
+        on.user.Settle();
+        CHECK(context->OpenPopupStack.Size == 1);
+        on.user.Tap(KeyCode::Escape);
+        on.user.Settle();
+    };
+    const double first = pull();
+    on.ReadAgain();
+    goesOn(first);
+    const double second = pull();
+    CHECK(second < first);
+    on.user.Command(KeyCode::S);
+    on.user.Until([&] { return !on.user.Window().Saving(); });
+    goesOn(second);
 }
 
 TEST_CASE("a marker that two clips have has one sound, which is said, and taking it from one leaves the other's") {

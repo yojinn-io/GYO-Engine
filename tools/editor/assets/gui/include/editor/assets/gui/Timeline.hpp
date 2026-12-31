@@ -34,6 +34,7 @@ public:
 
     // isSame: of the same clip as before, which goes on from where it is.
     void Show(std::string name, double seconds, bool isSame);
+    // The one that is chosen stays so, wherever it is among them now.
     void Set(std::vector<Strip> strips);
     [[nodiscard]] const std::vector<Strip>& Strips() const noexcept { return strips_; }
 
@@ -58,7 +59,12 @@ public:
         double seconds = 0;    // from where it was
     };
     [[nodiscard]] std::optional<Pull> TakePull() { return std::exchange(pull_, std::nullopt); }
-    void LetGo() { isPulled_ = false; }
+    // Before its end; it is not taken up again until it is pressed anew.
+    void LetGo() {
+        isPulled_ = false;
+        isHeld_ = false;
+        pull_.reset();
+    }
     // One that has no sound was clicked for one.
     [[nodiscard]] bool TakeAsk() { return std::exchange(asks_, false); }
 
@@ -99,6 +105,7 @@ private:
     bool sounds_ = false;   // something may be heard, also past the clip's end
     bool silences_ = false; // with the next Update
     std::optional<std::size_t> chosen_;
+    bool isHeld_ = false; // one that was pressed and not let go of
     bool isPulled_ = false;
     bool asks_ = false;
     std::optional<Pull> pull_;

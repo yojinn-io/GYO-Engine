@@ -767,6 +767,20 @@ TEST_CASE("[assets] what the game would stop at stays a draft, all three files o
           Said{"sounding.no_clip", "sounding.beyond", "sounding.unread", "sounding.no_sound", "sounding.bad_gain", "sounding.no_group", "sounding.bad_sync", "sounding.unread"});
     CHECK(WordsOf(assets::CheckSounding(*axe.project, content, *axe.files, {{kAxe + "events.json", R"({"version": 1})"}, {kAxe + "sounds.json", "{"}}, lengths)) ==
           Said{"sounding.unread", "sounding.unread"});
+
+    // Of a file that others have changed since, all three are put aside; one that cannot be read stays where it is.
+    const Workspace mine = axe.content.Mine();
+    axe.content.example.Write(kAxe + "axe_held.json", std::string(kAxeHeld) + "\n");
+    assets::Soundings later(axe.project, mine);
+    CHECK(later.WhereKept() == KeptIn::File);
+    CHECK(later.Wrong().size() == 3);
+    CHECK(mine.AllOf(KeptKind::Draft).empty());
+    CHECK(mine.AllOf(KeptKind::SetAside).size() == 3);
+    axe.content.example.Write("_editor/drafts/" + kAxe + "sounds.json", "{");
+    assets::Soundings last(axe.project, mine);
+    CHECK_FALSE(last.Read(*axe.files));
+    CHECK(last.BeginSave());
+    CHECK(mine.AllOf(KeptKind::Draft).size() == 1);
 }
 
 TEST_CASE("[assets] a sound is loudest where it is farthest from nothing, whichever way") {

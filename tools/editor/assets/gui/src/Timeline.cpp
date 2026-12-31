@@ -76,6 +76,10 @@ void Timeline::Show(std::string name, const double seconds, const bool isSame) {
 }
 
 void Timeline::Set(std::vector<Strip> strips) {
+    if (const Strip* const chosen = Chosen()) {
+        const auto now = std::ranges::find_if(strips, [&](const Strip& one) { return one.moment.place == chosen->moment.place && one.moment.event == chosen->moment.event; });
+        chosen_ = now == strips.end() ? std::nullopt : std::optional(static_cast<std::size_t>(now - strips.begin()));
+    }
     strips_ = std::move(strips);
     ++schedule_.version;
 }
@@ -216,11 +220,12 @@ void Timeline::Hold(const Scale& scale, const std::size_t at, const bool isMarke
     if (ImGui::IsItemActivated()) {
         Stop();
         chosen_ = at;
+        isHeld_ = true;
     }
     const auto pull = [&](const bool isBegin, const bool isEnd) {
         pull_ = Pull{isBegin, isEnd, isMarker, static_cast<double>(ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0).x / scale.perSecond)};
     };
-    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) pull(!std::exchange(isPulled_, true), false);
+    if (isHeld_ && ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) pull(!std::exchange(isPulled_, true), false);
     else if (ImGui::IsItemDeactivated() && std::exchange(isPulled_, false)) pull(false, true);
 }
 
