@@ -5,9 +5,11 @@ import re
 import shutil
 import sys
 import unittest
+from unittest import mock
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "build"))
 from workspace import TemporaryDirectory
+import assemble_runtime
 from assemble_runtime import assemble
 
 class AssemblyTests(unittest.TestCase):
@@ -156,6 +158,7 @@ class AssemblyTests(unittest.TestCase):
             "a public folder in another case": ([clip(path="Characters/idle.fbx")], {}, "Characters/idle.fbx"),
             "a file where a folder is": ([clip(path="characters")], {}, "characters"),
             "a folder where a file is": ([clip(path="data.txt/idle.fbx")], {}, "data.txt/idle.fbx"),
+            "two paths in two cases": ([clip(id="clip.other", path="clips/Idle.fbx"), clip()], {}, "clips/Idle.fbx"),
             "one path twice": ([clip(), clip(id="clip.other")], {}, "clips/idle.fbx"),
             "a catalog's path": ([clip(path="Asset_catalog.json")], {}, "Asset_catalog.json"),
             "the descriptor's path": ([clip(path="Content.json")], {}, "Content.json"),
@@ -170,6 +173,18 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(self.deployed(), before)
         with self.assertRaisesRegex(ValueError, "private assets require a content descriptor"):
             assemble("sample", self.stage, None, private=self.pack(clip()))
+
+    def test_private_animations_that_are_deployed_in_part_are_marked(self):
+        written = []
+
+        def cut_short(target, data):
+            if target.suffix == ".fbx":
+                raise OSError("the disk is full")
+            written.append(target.name)
+
+        with mock.patch.object(assemble_runtime, "replace_file", cut_short), self.assertRaises(OSError):
+            self.deployed(self.pack(self.clip()))
+        self.assertIn("private_assets.json", written)
 
     def test_the_marker_of_private_animations_is_no_public_file(self):
         for path in ("private_assets.json/data.txt", "Private_assets.json"):

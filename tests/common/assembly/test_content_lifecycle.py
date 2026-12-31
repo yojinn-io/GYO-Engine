@@ -122,6 +122,12 @@ class ContentLifecycleTests(unittest.TestCase):
         (clips / "walk.fbx").unlink()
         self.run_command("cmake", "--build", self.binary, success=False)
         self.assertEqual(deployed(self.output / "sample"), carried)
+        # The folder is watched: that it is gone is seen without another configuration.
+        clips.rename(clips.with_name("elsewhere"))
+        gone = subprocess.run(["cmake", "--build", str(self.binary)], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=60)
+        self.assertIn("has no folder of a product", " ".join((gone.stdout + gone.stderr).split()))
+        self.assertNotEqual(gone.returncode, 0)
         self.run_command("cmake", "-DGYO_PRIVATE_ASSETS=", self.binary)
         self.run_command("cmake", "--build", self.binary)
         self.assertEqual(deployed(self.output / "sample"), public)
