@@ -267,7 +267,7 @@ TEST_CASE("[assets] a name that cannot be used, is taken, or comes twice is said
     const Incoming late = Need(all.LookAt("noise", monster, "late"));
     REQUIRE(ImportOne(all, late));
     CHECK(CodeOf(ImportOne(all, late)) == ErrorCode::CannotPlace);
-    for (const std::string device : {"aux", "COM1.old", "nul"}) {
+    for (const std::string device : {"con", "PRN.wav", "aux", "COM1.old", "nul"}) {
         CHECK(WordsOf(Need(all.LookAt("noise", monster, device)).checked.problems) == Said{"asset.needs_name"});
     }
 
@@ -400,6 +400,98 @@ TEST_CASE("[assets] what is wrong with the files there is said, and with a base 
     CHECK(said == Said{"weapons/axe/held/pictures/Sheet.png asset.no_file", "weapons/bow/held/bow.blend asset.not_registered",
                        "audio/named.wav asset.no_credit", "audio/named.wav asset.has_extras", "audio/click.wav asset.no_credit", "audio/click.wav asset.not_as_played",
                        "weapons/bow/held/pictures/Sheet.png asset.no_credit", "weapons/bow/held/pictures/Sheet.png asset.has_extras"});
+}
+
+TEST_CASE("[assets] of files that are right only who made them is asked, and one that is broken is said once") {
+    const Content content("assets-check-each");
+    const auto said = [&] {
+        std::vector<std::string> all;
+        for (const Problem& one : content.Open().CheckAll({})) all.push_back(one.path + " " + std::get<Phrase>(one.message).word);
+        return all;
+    };
+    const std::string bow = "weapons/bow/held/pictures/Sheet.png";
+    const std::string axe = "weapons/axe/held/pictures/Sheet.png";
+    CHECK(said() == Said{"audio/click.wav asset.no_credit", bow + " asset.no_credit", axe + " asset.no_credit"});
+    content.example.Write(bow, "\xFF\xD8\xFF\xE0 and so on");
+    CHECK(said() == Said{"audio/click.wav asset.no_credit", bow + " asset.no_credit", bow + " asset.is_jpeg", axe + " asset.no_credit"});
+}
+
+TEST_CASE("[assets] the game that is followed is the one that was read last, and one that cannot be read changes nothing") {
+    const Content content("assets-follow");
+    const fs::path description = content.example.root / "editor/description.json";
+    const std::string written = ReadFile(description);
+    const std::string file = content.Outside("rack.wav", Wav(48000, 1, 16, 10));
+    Assets all = content.Open();
+    std::string changed = written;
+    WriteFile(description, changed.replace(changed.find(R"("name": "noise")"), 15, R"("name": "din")"));
+    const auto later = content.Game();
+    const std::string catalog = content.At("asset_catalog.json");
+    content.example.Write("asset_catalog.json", "{");
+    CHECK_FALSE(all.Follow(later));
+    CHECK(all.LookAt("noise", file));
+    CHECK(CodeOf(all.LookAt("din", file)) == ErrorCode::Unknown);
+    content.example.Write("asset_catalog.json", catalog);
+    REQUIRE(all.Follow(later));
+    CHECK(all.LookAt("din", file));
+    CHECK(CodeOf(all.LookAt("noise", file)) == ErrorCode::Unknown);
+}
+
+TEST_CASE("[assets] none comes in or goes out of a kind nothing can be added to") {
+    const Content content("assets-fixed-kind");
+    const fs::path description = content.example.root / "editor/description.json";
+    std::string text = ReadFile(description);
+    WriteFile(description, text.replace(text.find(R"("name": "noise",)"), 16, R"("name": "noise", "new": false,)"));
+    content.example.Write("audio/sounds.json", "{}"); // nothing uses it
+    Assets all = content.Open();
+    CHECK(CodeOf(all.LookAt("noise", content.Outside("rack.wav", Wav(48000, 1, 16, 10)))) == ErrorCode::Unknown);
+    CHECK(CodeOf(all.Remove(Need(all.Find("example.audio.click")))) == ErrorCode::Unknown);
+    CHECK(content.Has("audio/click.wav"));
+}
+
+TEST_CASE("[assets] an id is taken wherever its file is, a place under whatever id, and a picture's place has pictures only") {
+    const Content content("assets-taken");
+    content.example.Change("asset_catalog.json", R"("version": 1, "assets": [)", R"("version": 1, "assets": [
+  {"id": "example.audio.horn", "type": "sound", "path": "old/horn.wav"},
+  {"id": "example.other", "type": "text", "path": "audio/rack.wav"},
+  {"id": "example.picture.note", "type": "text", "path": "weapons/bow/held/pictures/note.png"},)");
+    const Assets all = content.Open();
+    for (const std::string name : {"horn.wav", "rack.wav"}) {
+        CHECK(WordsOf(Need(all.LookAt("noise", content.Outside(name, Wav(48000, 1, 16, 10)))).checked.problems) == Said{"asset.name_taken"});
+    }
+    CHECK(CodeOf(all.Find("example.picture.note")) == ErrorCode::Unknown);
+}
+
+TEST_CASE("[assets] what is put in a picture's place is right and for that place, and who made it stays when nobody is said") {
+    const Content content("assets-replace-right");
+    Assets all = content.Open();
+    const assets::Asset bow = Need(all.Find("example.picture.bow"));
+    const assets::Asset axe = Need(all.Find("example.picture.axe.sheet"));
+    const Incoming right = Need(all.LookAt(bow, content.Outside("b.png", Png(4, 2, 'b'))));
+    CHECK(CodeOf(all.Replace(axe, right)) == ErrorCode::CannotPlace);
+    CHECK(CodeOf(all.Replace(bow, Need(all.LookAt(bow, content.Outside("c.png", "\xFF\xD8\xFF\xE0 and so on"))))) == ErrorCode::CannotPlace);
+    CHECK((content.At(bow.path) == Png(4, 2, 'a') && content.At(axe.path) == Png(4, 2, 'a')));
+
+    REQUIRE(all.Replace(bow, right, {}, kMine));
+    REQUIRE(all.Replace(bow, Need(all.LookAt(bow, content.Outside("d.png", Png(4, 2, 'd'))))));
+    CHECK(content.At(bow.path) == Png(4, 2, 'd'));
+    CHECK(all.CreditOf(bow.id) == kMine);
+
+    fs::remove(content.example.root / "content" / bow.path);
+    const Incoming again = Need(all.LookAt(bow, content.Outside("e.png", Png(8, 2, 'e')))); // no size to tell it from
+    CHECK(again.checked.problems.empty());
+    REQUIRE(all.Replace(bow, again));
+    CHECK(content.At(bow.path) == Png(8, 2, 'e'));
+}
+
+TEST_CASE("[assets] a draft that cannot be read uses what it names") {
+    const Content content("assets-broken-draft");
+    content.example.Write("audio/sounds.json", "{}");
+    Assets all = content.Open();
+    REQUIRE(content.Mine().Keep(KeptKind::Draft, "audio/sounds.json", {"{}", {}}));
+    CHECK(all.UsesOf("example.audio.click").empty());
+    WriteFile(content.Mine().PathOf(KeptKind::Draft, "audio/sounds.json"), R"({"door": "example.audio.click")");
+    CHECK(all.UsesOf("example.audio.click") == std::vector<assets::Use>{{"audio/sounds.json", ""}});
+    CHECK(CodeOf(all.Remove(Need(all.Find("example.audio.click")))) == ErrorCode::CannotPlace);
 }
 
 TEST_CASE("[assets] the command line does each, and its exit status says how it went") {
