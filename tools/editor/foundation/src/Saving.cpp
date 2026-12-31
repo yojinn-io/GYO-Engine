@@ -129,7 +129,9 @@ std::vector<std::string> Workspace::AllOf(const KeptKind kind, const std::string
 }
 
 std::vector<std::string> Workspace::AllOf(const KeptKind kind) const {
-    return FilesUnder(folder_ + "/" + std::string(FolderOf(kind)));
+    std::string folder = PathOf(kind, {});
+    folder.pop_back(); // its last '/'
+    return FilesUnder(folder);
 }
 
 Result<PendingSave> PendingSave::Begin(std::shared_ptr<const Project> project, Workspace workspace, std::vector<SaveRequest> requests,
