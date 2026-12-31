@@ -1,3 +1,6 @@
+// Ported from Bevy (bevy_core_pipeline/src/tonemapping.wesl; 6a911653f), modified. MIT License:
+// engine/modules/render/licenses/Bevy-LICENSE-MIT.txt. The ACES fit and PBR Neutral are of the sources
+// shaders/Tonemapping.hlsli names (MIT; Apache License 2.0).
 #pragma once
 
 // The tests' CPU reference of the tonemapping curves (render-pipeline declaration section 16): the formulas of Bevy's

@@ -1,3 +1,6 @@
+// Ported from Bevy (bevy_anti_alias/src/taa/taa.wesl; 6a911653f), modified. MIT License:
+// engine/modules/render/licenses/Bevy-LICENSE-MIT.txt. In it, the YCoCg and clipping functions are Playdead's (MIT:
+// engine/modules/render/licenses/Playdead-temporal-LICENSE.txt).
 #pragma once
 
 // The tests' CPU reference of the TAA pass (render's shaders/taa.frag.hlsl, Bevy's taa.wesl step for step) over still

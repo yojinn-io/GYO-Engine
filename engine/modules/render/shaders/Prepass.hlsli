@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_pbr/src/render/pbr_prepass.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 #ifndef GYO_RENDER_PREPASS_INCLUDED
 #define GYO_RENDER_PREPASS_INCLUDED
 // The prepass's fragment values (C declaration 5.3 point 3; render-pipeline D declaration 3.3 point 8; the C++ side is

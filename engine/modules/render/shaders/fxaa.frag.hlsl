@@ -1,3 +1,6 @@
+// Ported from Bevy (bevy_anti_alias/src/fxaa/fxaa.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt. Bevy's is after Rendu's and Fyrox's (MIT: licenses/Rendu-LICENSE.txt,
+// licenses/Fyrox-LICENSE.txt) of NVIDIA's FXAA 3.11 (licenses/NVIDIA-FXAA-LICENSE.txt).
 // The FXAA pass, fragment stage (render-pipeline D declaration 2.3 point 4; ShaderAbi.hpp's kFxaa*): NVIDIA's FXAA 3.11
 // over a picture of bytes as large as the target, ported from Bevy's bevy_anti_alias/src/fxaa/fxaa.wesl (itself from
 // Simon Rodriguez's cleaned version in Rendu, resources/common/shaders/screens/fxaa.frag, with mrDIMAS's tweaks in
