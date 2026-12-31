@@ -96,7 +96,7 @@ PW::ActMoment MomentTold(const RemoteView& remote, const ClientView& sim, const 
                          const PW::MonsterAct& act, const PW::MonsterHealth& health) {
     const PW::ActMoment now = MomentNow(remote, sim, monster);
     if (PW::ActsInOwnStep(kind, now.act)) return now;
-    return PW::MomentOf(act, health, static_cast<std::uint64_t>(ShownTick(remote, sim)), sim.stepNanoseconds);
+    return PW::MomentOf(act, health, static_cast<std::uint64_t>(PosedTick(remote, sim)), sim.stepNanoseconds);
 }
 
 PW::SeenMonster SeenAs(const RemoteView& remote, const ClientView& sim, const K::EntityId monster, const PW::MonsterBody& body,

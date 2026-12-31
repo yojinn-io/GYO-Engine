@@ -23556,23 +23556,27 @@ TEST_CASE("client: monster models: where the pictures are late it waits in the p
     K::World& client = setup.Client();
     bool lost = false;
     *setup.loseAtClient = [&lost](const std::span<const std::byte>) { return lost; };
-    int late = 0;
+    int late = 0, striking = 0;
     float apart = 0.0F;
     for (int round = 0; round < 3; ++round) {
         Attacks(game, kSwipe);
         // Into its windup, the arm on its way.
         setup.Frames(30);
         lost = true;
-        for (int i = 0; i < 24; ++i) {
+        // (The Match keeps the bodies of the last 21 steps.)
+        for (int i = 0; i < 16; ++i) {
             setup.Frame();
             if (ShownAt(client) < static_cast<double>(client.Resource<PC::ClientView>()->latestConfirmed.value()) + 3.0) continue;
+            const PW::SeenMonster judged = JudgedNow(game.Match(), client, game.monster);
             ++late;
-            apart = std::max(apart, FromJudged(client, JudgedNow(game.Match(), client, game.monster)));
+            if (judged.act.attack == kSwipe && judged.time > static_cast<double>(judged.act.since) + 5.0 && judged.time < static_cast<double>(judged.act.since) + 48.0) ++striking;
+            apart = std::max(apart, FromJudged(client, judged));
         }
         lost = false;
         setup.Frames(150);
     }
     CHECK_MESSAGE(late > 10, "[mm-late] the premise: " << late);
+    CHECK_MESSAGE(striking == late, "[mm-late] the premise: in its windup " << striking << " of " << late);
     CHECK_MESSAGE(apart < 0.001F, "[mm-late] metres apart: " << apart);
 }
 
