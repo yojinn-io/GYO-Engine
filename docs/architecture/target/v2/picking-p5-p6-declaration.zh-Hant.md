@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：picking P5、P6——2D sprite 與 3D collider 的 backend（`v8-arch-gyo2-picking-p5-p6`）
 
 更新：2026-12-16（修訂 0，新頁）；2026-12-16（修訂 1：敵對式檢查的處置，第 15 節）；2026-12-16（修訂 2：動工前核准、實作與審查的處置，第 16 節）。

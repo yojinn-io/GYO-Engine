@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor/foundation/gui/FlyView.hpp"
+#include "editor/foundation/gui/EyeHand.hpp"
 #include "editor/foundation/gui/Look.hpp"
 #include "editor/level/MapShape.hpp"
 #include "editor/level/gui/Picture.hpp"
@@ -39,7 +39,7 @@ public:
         // None outside the view.
         [[nodiscard]] std::optional<GYO::Engine::Math::Ray> RayAt(ImVec2 mouse) const;
     };
-    enum class Hold : std::uint8_t { None, Look, Orbit, Pan };
+    using Hold = editor::gui::EyeHand::Hold;
 
     // walls: SolidOf the shape, here and below; the document has them.
     MapView(MapShape shape, const MapEntry& map, std::optional<PlayerSize> player, const Solid& walls);
@@ -64,7 +64,7 @@ public:
         float yaw;
     };
     [[nodiscard]] std::optional<Ahead> InMiddle(const Solid& walls) const;
-    [[nodiscard]] Hold Held() const noexcept { return hold_; }
+    [[nodiscard]] Hold Held() const noexcept { return hand_.Held(); }
 
     // The view takes the space there is, and the mouse there moves the eye: about the box when there is one.
     [[nodiscard]] Seen Draw(const Solid& walls, const std::optional<ObjectBox>& around, Picture& picture);
@@ -123,8 +123,7 @@ private:
     ImVec2 size_{1, 1};
     bool lookAtAll_ = true;
     double step_ = 0.5;
-    Hold hold_ = Hold::None;
-    GYO::Engine::Math::Vec3 around_{};
+    editor::gui::EyeHand hand_;
 };
 
 } // namespace editor::level::gui

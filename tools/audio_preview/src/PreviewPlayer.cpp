@@ -20,7 +20,7 @@ Audio::MixerConfig PreviewMixerConfig() noexcept {
 PreviewPlayer::PreviewPlayer(std::optional<Audio::Submitter> submitter, Audio::Mixer* mixer) noexcept
     : submitter_(std::move(submitter)), mixer_(mixer) {}
 
-void PreviewPlayer::Play(Audio::Clip clip, const float gain, const Time::TimePoint at) {
+void PreviewPlayer::Play(Audio::Clip clip, const float gain, const Time::TimePoint at, const std::uint32_t from) {
     if (!submitter_) {
         problem_ = "no audio mixer: the preview is silent";
         return;
@@ -31,7 +31,7 @@ void PreviewPlayer::Play(Audio::Clip clip, const float gain, const Time::TimePoi
         problem_ = "the preview's queue is full; play again";
         return;
     }
-    const Audio::SoundHandle sound = submitter_->Play({.clip = std::move(clip), .at = at, .gainLeft = gain, .gainRight = gain});
+    const Audio::SoundHandle sound = submitter_->Play({.clip = std::move(clip), .at = at, .gainLeft = gain, .gainRight = gain, .clipOffset = from});
     if (!sound.Valid()) {
         problem_ = "the preview's queue is full; play again";
         return;

@@ -25,7 +25,6 @@ const char* ToString(const SaveFailureCode code) noexcept {
     case SaveFailureCode::ReadFailed: return "ReadFailed";
     case SaveFailureCode::BadSave: return "BadSave";
     case SaveFailureCode::WriteFailed: return "WriteFailed";
-    case SaveFailureCode::Unsettled: return "Unsettled";
     }
     return "Unknown";
 }
@@ -465,7 +464,6 @@ std::string SaveText(const present::UiLines& lines, const SaveFailure& failure) 
     case SaveFailureCode::ReadFailed: return present::Tell(lines, UiLine::SaveUnreadable, {{"detail", failure.detail}});
     case SaveFailureCode::BadSave: return present::Tell(lines, UiLine::SaveBad, {{"detail", failure.detail}});
     case SaveFailureCode::WriteFailed: return present::Tell(lines, UiLine::SaveUnwritable, {{"detail", failure.detail}});
-    case SaveFailureCode::Unsettled: return present::Tell(lines, UiLine::StashUnsettled);
     }
     return failure.message;
 }

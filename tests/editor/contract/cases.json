@@ -23,6 +23,7 @@
     {"file": "check_answer_problems.json", "format": "gyo.check_answer", "reads": true, "why": "two objects: one with a field and a message, one with neither"},
     {"file": "check_answer_not_checked.json", "format": "gyo.check_answer", "reads": true, "why": "another file is broken: the scene was not checked"},
     {"file": "check_answer_no_path.json", "format": "gyo.check_answer", "reads": true, "why": "a member inside a group, a member the description does not have, and a problem of no known file"},
+    {"file": "check_answer_warnings.json", "format": "gyo.check_answer", "reads": true, "why": "nothing wrong, and something its author will not have meant"},
     {"file": "bad/check_answer_no_checked.json", "format": "gyo.check_answer", "reads": false, "why": "does not say what was checked"},
     {"file": "bad/check_answer_no_detail.json", "format": "gyo.check_answer", "reads": false, "why": "a problem without its detail"},
     {"file": "play_request.json", "format": "gyo.play_request", "reads": true, "why": "from the inn's upper floor"},

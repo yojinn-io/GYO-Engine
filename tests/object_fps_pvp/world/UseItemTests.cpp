@@ -394,14 +394,6 @@ TEST_CASE("world: use: each reason it does not begin; then no use, and the reloa
                   "[pvp-use-refused] none left");
 }
 
-TEST_CASE("world: use: where the players wear a copy of the save nothing is used, whatever the stage's rule says") {
-    UseMatch match(Kit(), SafehouseEntering(sim::CarriedEntry::Worn, Content()), Stage("safehouse"));
-    CHECK_MESSAGE(match.Ask(match.player, UseOf(match.bandage)).refused == ItemRefusal::WornFromSave, "[pvp-use-worn]");
-    match.World().ResourceMut<PW::GameRules>()->tables.playerActions.useItems = true;
-    CHECK_MESSAGE(match.Ask(match.player, UseOf(match.bandage)).refused == ItemRefusal::WornFromSave, "[pvp-use-worn]");
-    CHECK(!match.Using().Using());
-}
-
 // J6, J11: a round trip of about 100 ms, one datagram in 20 lost.
 TEST_CASE("world: use: a Client's own use, and what it leaves, is the Match's in the end; the other Client poses it as the Match does") {
     std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried;

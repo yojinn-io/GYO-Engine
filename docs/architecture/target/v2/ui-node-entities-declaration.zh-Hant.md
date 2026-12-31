@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：UI 元素載入後每個一個實體（`v8-arch-gyo2-ui-node-entities`）
 
 更新：2026-12-10（修訂 2：拆兩個 PR——PR-1＝B1＋B2、PR-2＝B3～B5，第 6 節、第 8.4 節、第 10～12 節；B2 加 PR-1 審查的處置 2 h，約 78 → 80 h；使用者「#482 選 B」，主會話轉交，HANDOFF `v8-arch-gyo2-1210-482-split-two-prs-b`。同日 B1 實作時的兩處修正記在第 3.2、3.4 節）；2026-12-10（修訂 1：外觀預設值放資料——新增第 3.9 節、UI-11、B4 批，舊 B4 改 B5，約 66 → 78 h；照使用者 2026-12-10「選 B」的「預設值放在資料、Engine 帶預設資料檔」適用所有 Module，HANDOFF `v8-arch-gyo2-1210-defaults-in-data-all-modules`，批次表〈每批的設計審查〉第 6 項）；2026-12-10（新頁）。Owner：UI（GYO2 主會話開出的研究卡接著寫）。**狀態：動工前已核准（使用者「核准」，HANDOFF `v8-arch-gyo2-1210-approve-482-start`），B1 實作中**。作者 Opus 5.5／high。上段：`GYO::Ui`／`GYO::WorldUi` 的公開型別、Design Invariants、節點模型（Architecture 的判斷）。

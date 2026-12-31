@@ -207,6 +207,7 @@ TEST_CASE("world: outside: an item not taken out comes back as it was, and nothi
         {Entry("nail_ammo", "", 0, 61), player, kPocket1, ItemRefusal::BadItem},
         {Entry("pack_basic", "", 0, 0, {Entry("no_such_item", "pack_1", 0, 1)}), player, kPocket1, ItemRefusal::BadItem},
         {Entry("nailer_v2", "", 1, 0, {nails}), player, kPocket1, ItemRefusal::BadItem},
+        {Entry("nailer_v2", "", 1, 5), player, kSecondary, ItemRefusal::BadItem},
         {nails, player, kPrimary, ItemRefusal::WrongKind},
         {nails, player, 99, ItemRefusal::NoSuchSlot},
         {nails, player, 0, ItemRefusal::NoSuchSlot},
@@ -254,7 +255,7 @@ TEST_CASE("world: outside: a request that crosses the World's edge is carried ou
     CHECK_MESSAGE((both[0] == both[1] && CountIn(match.Has(player), "rifle_ammo") == 20U), "[pvp-stash-once] both at once");
 }
 
-TEST_CASE("world: outside: where the rules let nothing be dropped an item is put away; where the players came with nothing only a merchant gives; what is worn of the save is not moved") {
+TEST_CASE("world: outside: where the rules let nothing be dropped an item is put away; where the players came with nothing only a merchant gives") {
     const auto ask = [](OutsideMatch& match, const K::EntityId player) {
         return std::vector{match.PutAway(player, {{match.InSlot(player, kPocket1)}}).refused, match.TakeOut(player, Entry("nail_ammo", "", 0, 5)).refused,
                            match.Give(player, {Entry("rifle_ammo", "", 0, 5)}).refused};
@@ -278,11 +279,6 @@ TEST_CASE("world: outside: where the rules let nothing be dropped an item is put
         OutsideMatch match("safehouse");
         const K::EntityId player = match.Carrying(list);
         CHECK_MESSAGE(ask(match, player) == Refused(3), "[pvp-stash-rules] the shipped safehouse: what is carried is the player's");
-    }
-    {
-        OutsideMatch match("safehouse", SafehouseEntering(sim::CarriedEntry::Worn));
-        const K::EntityId player = match.Carrying(list);
-        CHECK_MESSAGE(ask(match, player) == Refused(3, ItemRefusal::WornFromSave), "[pvp-stash-rules] worn of the save");
     }
 }
 

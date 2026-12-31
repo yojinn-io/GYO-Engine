@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2-research -->
 # 準備階段與安全屋：研究（`v8-research-safehouse`）
 
 2026-12-02 新建。Owner：研究卡（GYO2 重建主會話開出；HANDOFF `v8-arch-gyo2-prep-safehouse`、`-safehouse-research-card`）。作者 Opus 5.5／high。**只研究、不實作**；之後怎麼排實作批由使用者決定。

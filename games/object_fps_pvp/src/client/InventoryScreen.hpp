@@ -29,14 +29,10 @@
 // the exchange, which sends each as a request. The pointer resting on an item shows its tooltip after the delay
 // (ui/inventory.json; not while dragging).
 //
-// The stash page (GamePage::Stash; inventory-i4-ui declaration 4.7) is the same screen over the player's save: what is
-// opened is the stash, the other lists the save's carried tree. A drag released asks what StashDropOf says, each move
-// done to the save file at once (client/Stash.hpp: one read and, when it moved, one write), the page then showing the
-// save the move left and what the move says. No count box (a save's move is of a whole item); Tab or Esc goes back
-// to the game. Like a merchant's pages it goes through no Match and the world goes on. So where the player wears the save's
-// items; where the stage takes them, the items are the World's: the page is the inventory's own, with the stash
-// (client/OwnStash.hpp) opened, and what goes between the two is asked of the authority. A stage that does neither moves
-// nothing.
+// The stash page (GamePage::Stash; inventory-i4-ui declaration 4.7) is the same screen with the stash (client/OwnStash.hpp)
+// opened: what is moved among one's own is asked as on the inventory's page, what goes between it and the stash
+// (StashDropOf) through the stash's requests. Where the stage does not take the save's items nothing goes between the two,
+// and the page says so. Tab or Esc goes back to the game; the world goes on.
 
 #include "client/ClientExchange.hpp"
 #include "object_fps_pvp/client/InventoryView.hpp"
@@ -67,8 +63,7 @@ struct ShownInventory final {
 // Frame World: what the player opened, in the order it did (none: the inventory page is one's own alone). E writes what it
 // was pressed at, Tab none; a double click on a container shut in it or in one's own adds that; the page left forgets all.
 // Of what kind each is says where it is: the holder searched is the page's other column, a container in a tree its
-// window. A page of the save has ids of its own (places in its list), never beside a search: a stage that wears the
-// save's items searches nothing, and each page forgets all as it is left. Not what the Match has searched: that stays
+// window. Each page forgets all as it is left. Not what the Match has searched: that stays
 // after all is found (for what is dragged out of it), so a holder closed long ago would open again.
 struct Opened final {
     static constexpr bool kInSummary = false;

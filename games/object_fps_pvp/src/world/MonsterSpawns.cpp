@@ -70,6 +70,7 @@ const Table<SpawnFields>& FileFields() {
                                          [](const std::string& id, const std::string& at, const SpawnFileTables& tables) {
                                              return LootTableNamed(tables.loot, tables.unreadLoot, id, at + " '" + id + "' is not in loot/loot.json");
                                          })
+                              .Help({"倒したとき、この表を引いて、出る物を決めます", "Rolled as it dies, for what it leaves"})
                               .Choice("to", &LootFields::to, {"落とす場所", "Where"},
                                       {{"corpse", LootPlace::Corpse, {"死体", "Its corpse"}}, {"ground", LootPlace::Ground, {"足もとの地面", "The ground"}}})
                               .Help({"未入力なら、死体に残します", "If empty, in its corpse"})
@@ -83,7 +84,7 @@ const Table<SpawnFields>& FileFields() {
             .Raw("character", &SpawnFields::character, {"キャラクター", "Character"}, &ReadCharacter)
             .Help({"まだここでは変えられません。同じキャラクターのモンスターからコピーしてください",
                    "Not changed here yet: copy a monster of the character you want"})
-            .Reference("brain", &SpawnFields::brain, {"行動", "Behaviour"}, BrainList(), &ReadBrain)
+            .Reference("brain", &SpawnFields::brain, {"行動", "Behaviour"}, sim::BrainFiles(), &ReadBrain)
             .Help({"未入力なら、立っているだけで何もしません", "If empty, it stands there and does nothing"})
             .Group("loot", &SpawnFields::loot, {"落とす物", "Leaves"}, loot)
             .Help({"未入力なら、何も残しません", "If empty, it leaves nothing"})

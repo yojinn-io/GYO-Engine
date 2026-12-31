@@ -8,7 +8,6 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
-#include "object_fps_pvp/world/Brains.hpp"
 #include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/MonsterRoute.hpp"
@@ -24,7 +23,6 @@
 #include "object_fps_pvp/world/UseItems.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WalkableGround.hpp"
-#include "object_fps_pvp/world/WearItems.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
 #include "sim/Records.hpp"
 #include "world/ContentReading.hpp"
@@ -33,6 +31,7 @@
 #include "world/DespawnHeld.hpp"
 #include "world/Hurting.hpp"
 #include "world/ItemStates.hpp"
+#include "world/RouteCheck.hpp"
 #include "world/Wielding.hpp"
 
 #include "object_fps_pvp/match/AdmissionToken.hpp"
@@ -777,8 +776,7 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
                     timing.reloadEndTick = now + sim::TicksFor(magazine.reloadSeconds, step);
                 } else if (trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) {
                     if (rounds > 0) {
-                        // What is worn is a copy: only a change of the save changes its rounds.
-                        if (!rules->tables.entry.Wears()) --rounds;
+                        --rounds;
                         Fire(timing, combat, wielded->rules, now, step);
                     } else if (input.Pressed(kPressFire)) {
                         // The trigger pulled on an empty magazine: a click, once a press (held, an automatic does not
@@ -1503,18 +1501,6 @@ K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns
             continue;
         }
         state.pending[handIn->peer] = PendingHandIn{user, request, handIn->message.items};
-    }
-    return {};
-}
-
-// Match, Main/Update after SeatPlayers: the list a Client says its player wears (WearCarried), for the user of a connection
-// that controls a player; one of a connection that no longer does (a newer one of the user took over) is not taken.
-K::SystemResult TakeWornLists(K::MessageReader<N::FromPeer<WearCarried>> lists, K::Res<SeatedPlayers> seated, K::Res<O::WorldGeneration> generation,
-                              K::ResMut<WornLists> worn) {
-    // They wait, unread, with the connections SeatPlayers holds while the World generates.
-    if (generation->Generating()) return {};
-    for (const N::FromPeer<WearCarried>* list : lists.Read()) {
-        if (seated->byPeer.contains(list->peer)) worn->byUser[list->userId] = list->message.items;
     }
     return {};
 }
@@ -2759,7 +2745,8 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
 void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, const std::vector<UnreadRecord>& unreadLoot,
                 const std::vector<UnreadRecord>& unreadSpawns, GameContent& content) {
     ContentRead& read = reading.Result();
-    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns, content.characters.kinds};
+    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns, content.characters.kinds,
+                             content.brains};
     std::set<std::string> met;
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent& scene = content.scenes.emplace_back();
@@ -2822,13 +2809,11 @@ bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<
         (void)ReadMerchants(reading, items, lines);
         (void)ReadQuests(reading, items, lines);
     }
-    std::string error;
-    auto brains = LoadBrains(root, error);
-    if (!brains) return reading.Stop(error);
-    content.brains = std::move(*brains);
+    if (!ReadBrains(reading, content.brains)) return false;
     MonsterSpawnsRead spawns = ReadMonsterSpawns(reading, content.characters, content.brains, content.loot, loot.unread);
     content.monsterSpawns = std::move(spawns.spawns);
     ReadScenes(reading, list, loot.unread, spawns.unread, content);
+    std::string error;
     auto rules = LoadRules(root, error);
     if (!rules) return reading.Stop(error);
     content.rules = std::move(*rules);
@@ -2860,7 +2845,9 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
 } // namespace
 
 ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced) {
-    return ReadContent(ContentReading(root, replaced), kinds, true);
+    ContentRead read = ReadContent(ContentReading(root, replaced), kinds, true);
+    if (read.content) read.warnings = RouteWarnings(ContentReading(root, replaced), *read.content);
+    return read;
 }
 
 std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error, const std::vector<SceneKind>& kinds) {
@@ -3246,14 +3233,6 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // so their authority numbers and wire ids stay.
     A::AuthorityEntry(setup).Component<PartHealth>("PartHealth", {.rollback = A::RollbackChoice::NoRollback});
     if (networked) N::NetEntry(setup).Replicate<PartHealth>("PartHealth", PartHealthCodec());
-    // What the players wear of the save (pvp-safehouse-body declaration 4.3), after all of the above: every authority number
-    // and wire id before it stays.
-    RegisterWearItems(setup);
-    if (networked) {
-        K::SystemOptions wear = FrameSystem("TakeWornLists", update, N::OnServer());
-        wear.mounts.front().after = {SeatPlayersSystem{}};
-        r.AddSystem<&TakeWornLists>(std::move(wear));
-    }
     // Which kind each character is, after every other registration, as the parts' own HP: written once, at its spawn, so
     // there is nothing to roll back.
     A::AuthorityEntry(setup).Component<CharacterKindId>("CharacterKindId", {.rollback = A::RollbackChoice::NoRollback});
@@ -3281,8 +3260,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     A::AuthorityEntry(setup).Message<StackUsedUp>("StackUsedUp");
     // The monsters' ways, after all of the above: every authority number before them stays.
     RegisterMonsterRoutes(setup);
-    // Their moods, last: every authority number and wire id before them stays.
+    // Their moods, after those: every authority number and wire id before them stays.
     RegisterMonsterMoods(setup);
+    // Their patrols, last, for the same reason.
+    RegisterMonsterPatrols(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];

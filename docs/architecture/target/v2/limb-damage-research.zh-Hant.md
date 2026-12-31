@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 肢體傷害的規則與判定：研究（`v8-arch-limb-damage-research`）
 
 **現況（2026-12-22）**：L1 (1c) 的後半（模式的規則表把標籤對到部位）被 `-monster-u1-a` 推翻，部位表在種類的資料；(Z2) 延後。現況看部位傷害資料化的宣告（冷庫：`tools/cold_lookup.py v8-product-pvp-limb-damage-data`），以下正文是當時的紀錄，不改。

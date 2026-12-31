@@ -944,6 +944,29 @@ TEST_CASE("world: keep seat: a player that extracts in the very frame its connec
     CHECK_MESSAGE(controls->entity == stays, "[pvp-extract-line-dropped-own]");
 }
 
+TEST_CASE("world: hand-in: two Clients: each sees the other's gun in hand, not what is in the other's backpack nor its rounds") {
+    HandInSession session(2);
+    session.Connect(0, 1);
+    session.Connect(1, 2);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(0) && session.Connected(1); }));
+    session.HandIn(0, 1, {Entry("nailer_v2", "primary", 12, 0), Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 30)})});
+    session.HandIn(1, 2, {});
+    session.Frames(200);
+    K::World& match = session.Match();
+    const K::EntityId one = PlayerOf(match, 1);
+    REQUIRE((one != 0 && PlayerOf(match, 2) != 0));
+    const K::EntityId gun = PW::ItemInSlot(match, one, 1);
+    const K::EntityId nails = PW::ItemInSlot(match, PW::ItemInSlot(match, one, 7), 1);
+    REQUIRE((gun != 0 && nails != 0));
+    CHECK_MESSAGE(PW::CarriedOf(session.Client(0), one) == PW::CarriedOf(match, one), "[pvp-wear-own] its own Client sees all of it");
+    K::World& other = session.Client(1);
+    REQUIRE(other.Get<PW::ActiveItem>(one) != nullptr);
+    CHECK_MESSAGE(other.Get<PW::ActiveItem>(one)->slot == 1U, "[pvp-wear-seen] the weapon slot in hand");
+    CHECK_MESSAGE(PW::ItemInSlot(other, one, 1) == gun, "[pvp-wear-seen] the gun");
+    CHECK_MESSAGE(other.Get<PW::Item>(nails) == nullptr, "[pvp-wear-hidden] what is in the backpack");
+    CHECK_MESSAGE(other.Get<PW::Magazine>(gun) == nullptr, "[pvp-wear-hidden] the rounds");
+}
+
 TEST_CASE("world: hand-in: one of two extracts and goes: the other plays on in its seat; the last one gone, no seat is taken") {
     HandInSession session(2);
     const K::EntityId one = SeatUser(session, 0, 1, 183);
@@ -1604,7 +1627,7 @@ TEST_CASE("world: cooperation: what a settled user's request did is known on the
     session.Match().ResourceMut<EndRounds>()->failed.push_back(2);
     REQUIRE(session.MovedTo(1));
     const auto* kept = session.Match().Resource<PW::ItemRequestRecord>()->Find(1, 9001);
-    REQUIRE_MESSAGE(kept != nullptr, "[pvp-stash-next-leg] settled, to a leg that wears the save's");
+    REQUIRE_MESSAGE(kept != nullptr, "[pvp-stash-next-leg] settled, to a leg that takes nothing");
     CHECK(kept->left == 4U);
 }
 
@@ -2303,7 +2326,7 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     deep = {Entry("pouch", "p1", 0, 0, deep)};
     CHECK_FALSE_MESSAGE(RoundTrip(PW::ItemRequestCodec(), PW::ItemRequest{17, {.kind = PW::ItemOpKind::Give}, 0, {}, deep}, back), "[pvp-stash-wire] deeper");
     CHECK_FALSE_MESSAGE(RoundTrip(PW::ItemRequestResultCodec(), PW::ItemRequestResult{0, 17, std::nullopt, 0, deep}, returned), "[pvp-stash-wire] deeper");
-    for (const PW::ItemRefusal refused : {PW::ItemRefusal::NoPlayer, PW::ItemRefusal::BadCount, PW::ItemRefusal::NotRevealed, PW::ItemRefusal::WornFromSave,
+    for (const PW::ItemRefusal refused : {PW::ItemRefusal::NoPlayer, PW::ItemRefusal::BadCount, PW::ItemRefusal::NotRevealed, PW::ItemRefusal::NotEmpty,
                                          PW::ItemRefusal::NotAllowedHere, PW::ItemRefusal::HandsBusy, PW::ItemRefusal::UseDoesNothing}) {
         const PW::ItemRequestResult result{0, 9, refused, 0};
         PW::ItemRequestResult resultBack;
