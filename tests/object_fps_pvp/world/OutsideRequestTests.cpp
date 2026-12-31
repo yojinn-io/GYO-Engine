@@ -28,7 +28,8 @@ constexpr std::uint32_t kSecondary = kPrimary + 1;
 // A game whose players came with what they carry.
 struct OutsideMatch final : ItemMatch {
     // Its own size of a stack: the counts below are of it, not of what is shipped.
-    explicit OutsideMatch(const std::string& stage = "field") : ItemMatch(ShippedContent(), 0, Stage(stage)) {
+    explicit OutsideMatch(const std::string& stage = "field", std::shared_ptr<const PW::GameContent> content = ShippedContent())
+        : ItemMatch(std::move(content), 0, Stage(stage)) {
         PW::GameRules& rules = *World().ResourceMut<PW::GameRules>();
         for (const char* ammo : {"nail_ammo", "rifle_ammo"}) rules.items[*PW::FindItem(rules, ammo)].stack = 60;
     }
@@ -275,6 +276,11 @@ TEST_CASE("world: outside: where the rules let nothing be dropped an item is put
     }
     {
         OutsideMatch match("safehouse");
+        const K::EntityId player = match.Carrying(list);
+        CHECK_MESSAGE(ask(match, player) == Refused(3), "[pvp-stash-rules] the shipped safehouse: what is carried is the player's");
+    }
+    {
+        OutsideMatch match("safehouse", SafehouseEntering(sim::CarriedEntry::Worn));
         const K::EntityId player = match.Carrying(list);
         CHECK_MESSAGE(ask(match, player) == Refused(3, ItemRefusal::WornFromSave), "[pvp-stash-rules] worn of the save");
     }

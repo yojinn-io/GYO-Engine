@@ -55,9 +55,8 @@ using sim::OverGround;
 // How near a corner it turns to the next, and its way's end is the end: more than a step of it, less than its arrival.
 constexpr float kCornerMetres = 0.1F;
 // How far the place may move over the ground before its way is looked for again: a runner has gone that far in a sixth of
-// a second. And how far up or down it is still on the same floor: a player's jump, a step half climbed.
+// a second.
 constexpr float kGoalMoved = 0.5F;
-constexpr float kSameFloor = 0.625F;
 // How far it may be from its way: others push it a little all the time.
 constexpr float kOffWay = 1.0F;
 // Held for so long it does not come forward. It looks for another way then, not more often than so, and only from another
@@ -65,8 +64,6 @@ constexpr float kOffWay = 1.0F;
 constexpr double kHeldSeconds = 0.25;
 constexpr double kLeastAgeSeconds = 1.0;
 constexpr float kElsewhere = 0.25F;
-// How far from a place off the surface it is still worth going near.
-constexpr float kNearPlace = 2.0F;
 // One stopped by the search's limit is looked for again at its end, and gone on only if the new end is this much nearer.
 constexpr float kNearer = 0.5F;
 // What the shortest search counts as, in polygons: finding the surface at both ends costs something too.
@@ -107,6 +104,7 @@ struct Walks final {
     Math::Vec3 feet{};
     WalkShape shape;
     Math::Vec3 place{};
+    bool orStays = false;
     // It has not come forward for kHeldSeconds, on the way it has now.
     bool held = false;
     std::uint64_t now = 0;
@@ -162,9 +160,7 @@ bool NeedsWay(const MonsterRoute& route, const Walks& walks) {
 // Finds route anew. Gives how many polygons that looked at.
 Nav::NavigationResult<std::uint32_t> FindWay(const Nav::NavMesh& surface, Nav::PathSearch& search, const std::uint32_t mostPolygons,
                                              const Walks& walks, MonsterRoute& route) {
-    // Who stands at a wall is nearer to it than the monster can be, by no more than its radius. Half over a step feet are a
-    // step off the floor under them.
-    const Nav::SearchReach at{surface.Body().radius, std::max(surface.Body().maxStep, kSameFloor)};
+    const Nav::SearchReach at = ReachOfEnds(surface);
     const Nav::PathOptions options{.maxPolygons = mostPolygons};
     bool beside = false;
     auto found = Nav::FindPath(surface, search, walks.feet, walks.place, at, options);
@@ -184,8 +180,8 @@ Nav::NavigationResult<std::uint32_t> FindWay(const Nav::NavMesh& surface, Nav::P
             return 0U;
         }
         if (found.error().code != Nav::NavigationErrorCode::GoalNotWalkable) return Base::Err(std::move(found).error());
-        // Nowhere near the place can be stood: what way it had it walks to its end, if it is on it.
-        const bool keeps = !before.corners.empty() && !OffWay(before, walks.feet, walks.shape.height);
+        // Nowhere near the place can be stood: what way it had it walks to its end, if it is on it and is to.
+        const bool keeps = !walks.orStays && !before.corners.empty() && !OffWay(before, walks.feet, walks.shape.height);
         route.kind = RouteKind::Nearest;
         route.corners = keeps ? before.corners : std::vector{walks.feet};
         route.next = keeps ? before.next : 0;
@@ -251,7 +247,7 @@ K::SystemResult RouteMonsters(Travellers travellers, K::Res<WalkableGround> grou
         if (!health.Alive() || !kind.movementAbility) return;
         const WalkShape shape{sim::BodyHeight(kind.bodySize, false), kind.bodySize.radius};
         const std::uint64_t cameForward = std::max(footing.progressTick, route.Read().foundTick);
-        const Walks walks{body.feet, shape, intent.place, now >= cameForward + sim::TicksFor(kHeldSeconds, nanos), now, nanos};
+        const Walks walks{body.feet, shape, intent.place, intent.orStays, now >= cameForward + sim::TicksFor(kHeldSeconds, nanos), now, nanos};
         const auto rests = [&] {
             if (route.Read().waitsSince) route->waitsSince.reset();
         };

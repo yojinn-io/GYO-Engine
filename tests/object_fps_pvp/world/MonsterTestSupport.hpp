@@ -32,12 +32,15 @@ inline std::string Point(const int id, const std::string& spawn, const Math::Vec
     return R"({"id": )" + std::to_string(id) + R"(, "set": "monsters", "data": {"at": )" + At(at) + R"(, "yaw": )" + std::to_string(yaw) +
            R"(, "spawn": ")" + spawn + "\"" + more + "}}";
 }
+// ... whose monster stands where it is until it notices somebody, as these tests have the stalker: without it, it goes about.
+inline constexpr const char* kOnGuard = R"(, "patrol": false)";
+inline std::string Stalker(const int id, const Math::Vec3& at, const float yaw, const std::string& more = "") { return Point(id, "stalker", at, yaw, kOnGuard + more); }
 inline std::string RespawnAfter(const double seconds) { return R"(, "respawn": {"seconds": )" + std::to_string(seconds) + "}"; }
 inline std::string Room(const std::string& objects) { return R"({"version": 1, "id": "room", "objects": [)" + objects + "]}"; }
 
 // A scene read against a content's own tables.
 inline std::optional<PW::SceneContent> Read(const PW::GameContent& content, const std::string& scene, std::string& error) {
-    return PW::ParseScene(scene, content.kinds, PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, {}, {}, content.characters.kinds}, error);
+    return PW::ParseScene(scene, content.kinds, PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, {}, {}, content.characters.kinds, content.brains}, error);
 }
 
 // A content whose arenas have no surface to find a way on: its monsters go straight. The tests here put walls of their own,

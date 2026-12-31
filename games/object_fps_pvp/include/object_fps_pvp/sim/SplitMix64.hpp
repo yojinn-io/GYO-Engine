@@ -23,4 +23,7 @@ inline constexpr std::uint64_t kSplitMix64Step = 0x9E3779B97F4A7C15ULL;
     return mixed;
 }
 
+// One of these numbers as one from 0 to under 1.
+[[nodiscard]] constexpr double ShareOf(const std::uint64_t bits) noexcept { return static_cast<double>(bits >> 11U) * 0x1.0p-53; }
+
 } // namespace object_fps_pvp::sim
