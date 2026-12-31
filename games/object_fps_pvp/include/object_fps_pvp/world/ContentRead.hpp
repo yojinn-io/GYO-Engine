@@ -40,7 +40,7 @@ struct ContentRead final {
     std::vector<ContentUnread> unread;
     // Each replaced file is in one of these, or in unread: read to its end, whether or not it is right;
     std::vector<std::string> checked;
-    // one that no list and no map names;
+    // one that no list and no map names, or of the raw material (world/AssetKinds.hpp), which nothing here reads;
     std::vector<std::string> unlisted;
     // one of no kind this reads.
     std::vector<std::string> unknown;

@@ -1,5 +1,6 @@
 #include "world/GameDescription.hpp"
 
+#include "world/AssetKinds.hpp"
 #include "world/Overloaded.hpp"
 #include "world/Placeables.hpp"
 #include "world/Records.hpp"
@@ -298,6 +299,74 @@ void WriteRecord(Json::Writer& writer, const RecordNote& record) {
     writer.EndObject();
 }
 
+void WritePlace(Json::Writer& writer, const AssetPlace& place) {
+    WriteText(writer, "path", place.path);
+    WriteText(writer, "id", place.id);
+}
+
+void WriteNames(Json::Writer& writer, const std::string_view key, const std::vector<std::string>& names) {
+    writer.Key(key);
+    writer.BeginArray();
+    for (const std::string& name : names) writer.String(name);
+    writer.EndArray();
+}
+
+void WriteEvents(Json::Writer& writer, const std::vector<AssetEvent>& events) {
+    writer.Key("events");
+    writer.BeginArray();
+    for (const AssetEvent& event : events) {
+        writer.BeginObject();
+        WriteText(writer, "event", event.event);
+        WriteTrue(writer, "once", event.once);
+        WriteWords(writer, "label", event.label);
+        if (event.help) WriteWords(writer, "help", *event.help);
+        writer.EndObject();
+    }
+    writer.EndArray();
+}
+
+void WriteAsset(Json::Writer& writer, const AssetKind& kind) {
+    writer.BeginObject();
+    WriteText(writer, "name", kind.name);
+    WriteWords(writer, "label", kind.label);
+    WriteText(writer, "holds", kind.holds);
+    if (kind.owner) WriteWords(writer, "owner", *kind.owner);
+    WritePlace(writer, kind.place);
+    if (!kind.canAdd) {
+        writer.Key("new");
+        writer.Bool(false);
+    }
+    if (kind.pictures) {
+        writer.Key("pictures");
+        writer.BeginObject();
+        WritePlace(writer, *kind.pictures);
+        writer.EndObject();
+    }
+    if (!kind.moves.empty()) WriteNames(writer, "moves", kind.moves);
+    if (kind.markers) {
+        writer.Key("markers");
+        writer.BeginObject();
+        WritePlace(writer, *kind.markers);
+        WriteEvents(writer, kind.events);
+        writer.EndObject();
+    }
+    if (kind.sounds) {
+        writer.Key("sounds");
+        writer.BeginObject();
+        WritePlace(writer, kind.sounds->place);
+        WriteNames(writer, "groups", kind.sounds->groups);
+        WriteEvents(writer, kind.sounds->events);
+        writer.Key("from");
+        writer.BeginObject();
+        WriteText(writer, "path", kind.sounds->from);
+        WriteText(writer, "markers", kind.sounds->markersMember);
+        WriteText(writer, "sounds", kind.sounds->soundsMember);
+        writer.EndObject();
+        writer.EndObject();
+    }
+    writer.EndObject();
+}
+
 } // namespace
 
 std::string DescribeGame() {
@@ -348,6 +417,13 @@ std::string DescribeGame() {
     writer.BeginArray();
     for (const RecordNote& record : ContentRecords()) WriteRecord(writer, record);
     writer.EndArray();
+    writer.Key("assets");
+    writer.BeginObject();
+    writer.Key("kinds");
+    writer.BeginArray();
+    for (const AssetKind& kind : AssetKinds()) WriteAsset(writer, kind);
+    writer.EndArray();
+    writer.EndObject();
     writer.EndObject();
     const bool written = writer.Finish().has_value();
     GYO_ASSERT(written && "the game's own words and numbers are JSON");

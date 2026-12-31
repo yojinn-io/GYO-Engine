@@ -4,6 +4,7 @@
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "world/AssetKinds.hpp"
 #include "world/ContentText.hpp"
 #include "world/Records.hpp"
 
@@ -149,6 +150,12 @@ void ContentReading::Finish(const std::optional<std::set<std::string>>& scenes) 
     for (const ReplacedFile& file : replaced_) {
         const std::string& path = file.path;
         if (std::ranges::find(read_.checked, path) != read_.checked.end()) continue;
+        // Nothing reads one here, also when nothing stops the reading: this has nothing to say of it. One of a weapon's is
+        // in the weapons' folder all the same, so it is not left to wait for a weapon that is wrong.
+        if (IsAssetFile(path)) {
+            read_.unlisted.push_back(path);
+            continue;
+        }
         const std::string index = IndexFor(path);
         const auto list = lists_.find(index);
         // The files of its kind; nullopt: what lists them was not read, because of this file.

@@ -34,7 +34,17 @@
     {"why": "decimals that are no number of places", "written": "\"decimals\": 3", "instead": "\"decimals\": -1", "reads": false},
     {"why": "the rows are of a type this reader does not know: nothing is said about their weights", "written": "\"chances\": \"weight\", \"of\": {\"type\": \"one_of\"", "instead": "\"chances\": \"weight\", \"of\": {\"type\": \"any_of\"", "reads": true},
     {"why": "the weight is of a type this reader does not know", "written": "{\"name\": \"weight\", \"type\": \"integer\"", "instead": "{\"name\": \"weight\", \"type\": \"share\"", "reads": true},
-    {"why": "what no two may have the same is of a type this reader does not know", "written": "{\"name\": \"name\", \"type\": \"id\"", "instead": "{\"name\": \"name\", \"type\": \"uuid\"", "reads": true}
+    {"why": "what no two may have the same is of a type this reader does not know", "written": "{\"name\": \"name\", \"type\": \"id\"", "instead": "{\"name\": \"name\", \"type\": \"uuid\"", "reads": true},
+    {"why": "assets that hold what this reader does not know: that kind is left out", "written": "\"holds\": \"sound\"", "instead": "\"holds\": \"later\"", "reads": true},
+    {"why": "clips played on assets of a kind that is left out", "written": "\"holds\": \"model\"", "instead": "\"holds\": \"later\"", "reads": true},
+    {"why": "clips played on no kind", "written": "\"moves\": [\"held_model\"]", "instead": "\"moves\": [\"model\"]", "reads": false},
+    {"why": "new clips that would be public", "written": "\"private\": true, ", "instead": "", "reads": false},
+    {"why": "a set's folder in a kind that has no sets", "written": "\"path\": \"audio/{file}\"", "instead": "\"path\": \"audio/{owner}/{file}\"", "reads": false},
+    {"why": "a set's folder that is only part of a name", "written": "\"path\": \"weapons/{owner}/held/events.json\"", "instead": "\"path\": \"weapons/a{owner}/held/events.json\"", "reads": false},
+    {"why": "many files with one path", "written": "\"path\": \"audio/{file}\"", "instead": "\"path\": \"audio/a.wav\"", "reads": false},
+    {"why": "many files registered as one", "written": "\"id\": \"example.audio.{name}\"", "instead": "\"id\": \"example.audio\"", "reads": false},
+    {"why": "sounds at no markers", "written": "\"markers\": {", "instead": "\"marks\": {", "reads": false},
+    {"why": "a moment twice", "written": "{\"event\": \"fire\"", "instead": "{\"event\": \"fire\", \"label\": {\"ja\": \"音\", \"en\": \"A\"}}, {\"event\": \"fire\"", "reads": false}
   ],
   "values": [
     {"why": "a tenth", "record": "weapons", "file": "weapons/nailer/weapon.json", "written": "16.125", "instead": "16.1", "tool": true, "game": true},

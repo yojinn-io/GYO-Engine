@@ -24,6 +24,7 @@ struct Part final {
     std::string path;
     std::optional<std::string> text;
     bool changedOutside = false; // others' version is there: it stays a draft, whatever the game would say
+    std::optional<std::string> there{}; // the file as it is; only of one that says what sounds at its clips (SoundingFiles::from)
 };
 
 // What an index is to name, as it writes them.
@@ -102,6 +103,10 @@ private:
     void CheckRemovals(Reasons& reasons) const;
     // Holds what the indexes do not go with: one that cannot be read, a name without a file, a part that is not in one.
     void CheckIndexes(Reasons& reasons) const;
+    // The game does not check the file that names a set's markers and sounds, so nothing else in it may change with them.
+    void CheckSounding(Reasons& reasons) const;
+    // What the set's markers or sounds are registered as; none for another file.
+    [[nodiscard]] std::optional<std::string> SoundingId(const std::string& path) const;
     // Holds those a catalog cannot take.
     void CheckRegistrations(Reasons& reasons) const;
     // The held one that has what every one of the errors misses; none when there is another error.

@@ -26,6 +26,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -661,6 +662,50 @@ TEST_CASE("world: description: a new file goes, and is registered, where the shi
             CHECK_MESSAGE(assets[of(Text(registered, "id"), ids[i])] == std::pair(Text(registered, "type"), file), "[pvp-description-new] " << name << ": " << ids[i]);
         }
     }
+}
+
+TEST_CASE("world: description: every shipped model, clip and sound is of one kind of assets, and what goes with them is as it says") {
+    const auto catalog = Json::Parse(ContentFolder::ReadText(Content() / "asset_catalog.json"));
+    REQUIRE(catalog.has_value());
+    const auto kinds = Objects(The(Object(The(Object(Description().Root()), "assets")), "kinds"));
+    // A set has one name in the path and the id.
+    const auto isAt = [](const Json::ObjectView& place, const Json::ObjectView& asset) {
+        std::string way = std::regex_replace(Text(place, "path") + " " + Text(place, "id"), std::regex("\\."), "\\.");
+        way = std::regex_replace(way, std::regex("\\{file\\}"), "[^/ ]+");
+        way = std::regex_replace(way, std::regex("\\{name\\}"), "[a-z0-9_.]+");
+        way = std::regex_replace(way, std::regex("\\{owner\\}"), "([a-z0-9_]+)", std::regex_constants::format_first_only);
+        way = std::regex_replace(way, std::regex("\\{owner\\}"), "\\1");
+        return std::regex_match(Text(asset, "path") + " " + Text(asset, "id"), std::regex(way));
+    };
+    const auto events = [](const Json::ObjectView& of) {
+        std::set<std::string> names;
+        for (const Json::ObjectView& event : Objects(The(of, "events"))) names.insert(Text(event, "event"));
+        return names;
+    };
+    int sounding = 0;
+    for (const Json::ObjectView& asset : Objects(The(Object(catalog.value().Root()), "assets"))) {
+        const std::string type = Text(asset, "type");
+        int of = 0;
+        for (const Json::ObjectView& kind : kinds) {
+            const std::string holds = Text(kind, "holds");
+            const bool isClips = asset.Find("settings").has_value(); // read without its meshes
+            if (isAt(kind, asset) && type == (holds == "sound" ? "sound" : "model") && isClips == (holds == "clips")) ++of;
+            if (!kind.Find("sounds")) continue;
+            const Json::ObjectView markers = Object(The(kind, "markers"));
+            const Json::ObjectView sounds = Object(The(kind, "sounds"));
+            if (!isAt(sounds, asset)) continue;
+            ++sounding;
+            std::set<std::string> known = events(markers);
+            known.merge(events(sounds));
+            const auto text = Json::Parse(ContentFolder::ReadText(Content() / Text(asset, "path")));
+            for (const Json::Member member : Object(The(Object(text.value().Root()), "events"))) {
+                CHECK_MESSAGE(known.contains(std::string(member.key)), "[pvp-description-assets] no event " << member.key);
+                CHECK_MESSAGE(Text(Object(member.value), "group") == The(sounds, "groups").AsArray().value()[0].AsString().value(), "[pvp-description-assets] group");
+            }
+        }
+        if (type == "model" || type == "sound") CHECK_MESSAGE(of == 1, "[pvp-description-assets] " << Text(asset, "id") << " is of " << of << " kinds");
+    }
+    CHECK(sounding == 2);
 }
 
 TEST_CASE("world: description: where it says the content, the maps and the player's size are is where the game reads them") {

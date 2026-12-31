@@ -77,6 +77,16 @@ void AddDrafts(Requests& requests, const Records& records, const Workspace& work
             if (const auto path = Asset::ResolveReferencePath(kind.index, name)) AddDraft(requests, workspace, *path, unread);
         }
     }
+    // The file that names the two others is always registered; those are perhaps only drafts yet.
+    const auto isSounding = [](const AssetKind& kind) { return kind.sounds.has_value(); };
+    const auto content = std::ranges::any_of(records.Kinds().assets, isSounding) ? Asset::ReadContent(records.Game().content) : Result<Asset::Content>(Asset::Content{});
+    for (const Asset::Catalog& catalog : content ? content->catalogs : std::vector<Asset::Catalog>()) {
+        for (const Asset::CatalogEntry& asset : catalog.assets) {
+            const auto files = records.Kinds().SoundingWith(asset.path);
+            if (!files) continue;
+            for (const std::string& path : {files->from, files->markers.path, files->sounds.path}) AddDraft(requests, workspace, path, unread);
+        }
+    }
     for (const MapEntry& map : records.Game().maps) {
         if (map.scene) AddDraft(requests, workspace, *map.scene, unread);
     }
@@ -184,7 +194,8 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
         const auto there = version(path);
         // One that already says the same was written by a save that did not get to drop its draft.
         const bool changed = !there || (*there != request.document.base && *there != VersionOf(request.document.text));
-        parts.push_back({path, request.document.text, changed});
+        const auto files = project->description.SoundingWith(path);
+        parts.push_back({path, request.document.text, changed, files && files->from == path ? ReadText(project->PathOf(path)) : std::nullopt});
     }
 
     Batch batch(std::move(now), catalogs ? std::optional(std::move(*catalogs)) : std::nullopt, std::move(parts), indexes);

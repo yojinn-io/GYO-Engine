@@ -177,6 +177,73 @@ struct RecordKind final {
     std::vector<Field> fields;
 };
 
+// Raw material of the game's content: files that say nothing of what uses them.
+enum class AssetHolds : std::uint8_t {
+    Model = 1,
+    Clips, // of a skeleton: played on a model of another kind
+    Sound,
+};
+
+// Where a file is, from the content's root, and what it is registered as. {owner} is the folder that a set of files
+// shares, the same wherever it is written; {file} is a file's name, {name} what tells its id from the others'.
+struct AssetPlace final {
+    std::string path;
+    std::string id;
+};
+
+// A moment the game does something at.
+struct AssetEvent final {
+    std::string event;
+    LocalText label;
+    LocalText help;
+    bool once = false; // no clip has it twice
+};
+
+// The moments of a set's clips: gyo.anim_events.
+struct AssetMarkers final {
+    AssetPlace place;
+    std::vector<AssetEvent> events;
+};
+
+// What sounds at them: gyo.event_sounds.
+struct AssetSounds final {
+    AssetPlace place;
+    std::vector<std::string> groups;
+    // Moments that are of no clip.
+    std::vector<AssetEvent> events;
+    // The game finds both files by the ids that two members of this one have.
+    std::string from;
+    std::string markersMember;
+    std::string soundsMember;
+};
+
+struct AssetKind final {
+    std::string name;
+    LocalText label;
+    AssetHolds holds = AssetHolds::Model;
+    LocalText owner; // what a set is called; empty: the kind has no sets
+    AssetPlace place;
+    bool canAdd = true;
+    bool isPrivate = false; // its files are kept out of the public repository
+    std::optional<AssetPlace> pictures;
+    std::vector<std::string> moves; // Clips: the kinds they are played on, all at once
+    std::optional<AssetMarkers> markers;
+    std::optional<AssetSounds> sounds;
+};
+
+// The owner in a path that is written this way, empty when the way has none; nullopt: it is not written this way.
+[[nodiscard]] std::optional<std::string> OwnerIn(std::string_view way, std::string_view path);
+
+// The three files that go together for a set's clips to sound, and the ids the first two are registered as.
+struct SoundingFiles final {
+    AssetPlace markers;
+    AssetPlace sounds;
+    std::string from;
+    const AssetSounds* kind = nullptr;
+
+    [[nodiscard]] bool Has(std::string_view path) const { return path == markers.path || path == sounds.path || path == from; }
+};
+
 struct PlayerSource final {
     std::string file;
     std::string height; // '.' walks into an object
@@ -193,11 +260,17 @@ struct Description final {
     std::vector<Kind> kinds;
     // One written in a way this editor does not know is not here, and what refers to it is Raw.
     std::vector<RecordKind> records;
+    // One that holds what this editor does not know is not here. Empty also for a game from before them.
+    std::vector<AssetKind> assets;
     // Where a text is in one language only: it is shown in that one.
     std::vector<std::string> untranslated;
 
     [[nodiscard]] const Kind* FindKind(std::string_view kind) const noexcept;
     [[nodiscard]] const RecordKind* FindRecord(std::string_view name) const noexcept;
+    // A file of a kind of assets, or one of those that go with it.
+    [[nodiscard]] bool IsAssetFile(std::string_view path) const;
+    // Those the path is one of.
+    [[nodiscard]] std::optional<SoundingFiles> SoundingWith(std::string_view path) const;
 };
 
 // InvalidFormat, naming the member, for what the format does not allow. Members it does not know are skipped.

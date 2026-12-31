@@ -209,6 +209,9 @@ const Entry* Batch::ListedIn(const Records& all, const std::string& path) const 
 std::vector<asset_builder::RegistrationRequest> Batch::Requests() const {
     std::vector<asset_builder::RegistrationRequest> requests;
     for (const Moving& one : moving_) {
+        if (const auto id = catalogs_ && one.part.text ? SoundingId(one.part.path) : std::nullopt; id && !IsRegistered(*catalogs_, one.part.path)) {
+            requests.push_back({.id = *id, .type = "text", .path = one.part.path});
+        }
         const Entry* const entry = catalogs_ && one.part.text ? ListedIn(with_, one.part.path) : nullptr;
         if (entry == nullptr || entry->kind->registerId.empty() || IsRegistered(*catalogs_, entry->path)) continue;
         requests.push_back({.id = WithId(entry->kind->registerId, entry->id), .type = entry->kind->registerType, .path = entry->path});
@@ -258,7 +261,9 @@ std::vector<Part> Batch::Writes() const {
 
     std::set<std::string> written;
     for (const Moving& one : moving_) {
-        if (!one.part.text || ListedIn(now_, one.part.path) != nullptr || ListedIn(with_, one.part.path) == nullptr) continue;
+        const bool isNew = SoundingId(one.part.path) ? !catalogs_ || !IsRegistered(*catalogs_, one.part.path)
+                                                     : ListedIn(now_, one.part.path) == nullptr && ListedIn(with_, one.part.path) != nullptr;
+        if (!one.part.text || !isNew) continue;
         write(one.part.path, *one.part.text);
         written.insert(one.part.path);
     }
@@ -367,6 +372,15 @@ void Batch::Outside(const Problems& problems, const std::set<Place>& before, Rea
 }
 
 bool Batch::Hold(Reasons reasons) {
+    // A clip's sound is in three files. Any of them alone is a sound that is not heard, or a game that does not start.
+    Reasons with;
+    for (const auto& [path, held] : reasons) {
+        const auto files = now_.Kinds().SoundingWith(path);
+        for (const Moving& one : moving_) {
+            if (files && files->Has(one.part.path)) with.try_emplace(one.part.path, HeldPart{one.part.path, {"save.draft_waits", {{"file", path}}}, {}});
+        }
+    }
+    reasons.merge(with);
     DropHeld(reasons);
     std::erase_if(moving_, [&](const Moving& one) { return reasons.contains(one.part.path); });
     const bool any = !reasons.empty();
@@ -403,11 +417,41 @@ void Batch::CheckIndexes(Reasons& reasons) const {
             return kind != nullptr && (std::ranges::any_of(index.names, isIt) || (before != nullptr && before->kind == kind));
         });
         const bool isListed = ListedIn(with_, one.part.path) != nullptr;
-        if (one.part.text ? isListed || with_.IsScene(one.part.path) : !isListed) continue;
+        if (one.part.text ? isListed || with_.IsScene(one.part.path) || with_.Kinds().IsAssetFile(one.part.path) : !isListed) continue;
         // Its index stays as it is, or does not say what this one is.
         Phrase why = edit == indexes_.end() ? Phrase{"save.draft_unlisted", {}}
                                             : Phrase{"save.draft_waits", {{"file", now_.Kinds().FindRecord(edit->kind)->index}}};
         reasons.try_emplace(one.part.path, HeldPart{one.part.path, std::move(why), {}});
+    }
+}
+
+std::optional<std::string> Batch::SoundingId(const std::string& path) const {
+    const auto files = now_.Kinds().SoundingWith(path);
+    if (!files || path == files->from) return std::nullopt;
+    return path == files->markers.path ? files->markers.id : files->sounds.id;
+}
+
+void Batch::CheckSounding(Reasons& reasons) const {
+    for (const Moving& one : moving_) {
+        const auto files = one.content ? now_.Kinds().SoundingWith(one.part.path) : std::nullopt;
+        if (!files || one.part.path != files->from) continue;
+        const auto before = one.part.there ? FileContent::Read(*one.part.there, one.part.path) : Result<std::shared_ptr<const FileContent>>(one.content);
+        const auto isThere = [&](const std::string& path) { return Moves(path) || (catalogs_ && IsRegistered(*catalogs_, path)); };
+        // What a file says but for the two; a member of them may only name the set's own file, and one that is there.
+        const auto others = [&](const FileContent& file, const bool isNew) -> std::optional<std::map<std::string, std::string>> {
+            std::map<std::string, std::string> members;
+            for (const auto member : file.Data()) {
+                const AssetPlace* const named = member.key == files->kind->markersMember ? &files->markers
+                                                : member.key == files->kind->soundsMember ? &files->sounds
+                                                                                          : nullptr;
+                if (named == nullptr) members.emplace(member.key, detail::TextOf(member.value));
+                else if (isNew && (member.value.AsString() != std::string_view(named->id) || !isThere(named->path))) return std::nullopt;
+            }
+            return members;
+        };
+        const auto now = others(*one.content, true);
+        if (one.part.there && before && now && others(**before, false) == now) continue;
+        reasons.try_emplace(one.part.path, HeldPart{one.part.path, {"save.draft_more_than_sounds", {}}, {}});
     }
 }
 
@@ -450,6 +494,7 @@ void Batch::Settle() {
             reasons.emplace(one.part.path, HeldPart{one.part.path, std::move(why), std::move(errors)});
         }
         CheckIndexes(reasons);
+        CheckSounding(reasons);
         CheckRegistrations(reasons);
         DropHeld(reasons);
         // What an index says of a file that stays by now is nobody else's.
@@ -475,6 +520,8 @@ bool Batch::Judge(const CheckAnswer& disk, const CheckAnswer& going) {
         }
         const auto unread = std::ranges::find(going.unread, path, &CheckAnswer::Unread::path);
         if (unread == going.unread.end() && going.Checked(path)) continue;
+        // The game has nothing to say of what it does not read here; its data still needs a place that uses it.
+        if (Has(going.unlisted, path) && now_.Kinds().IsAssetFile(path)) continue;
         // A game that does not say because of which file: the first with something wrong.
         const auto other = std::ranges::find_if(going.problems, [](const Problem& problem) { return !problem.path.empty(); });
         Phrase why{"save.draft_not_reached_unknown", {}};

@@ -221,6 +221,39 @@ TEST_CASE("records: what this editor does not know is left out, or shown as writ
           std::vector<std::string>{"weapons.rules.magazine.caliber.label.en"});
 }
 
+TEST_CASE("assets: a description's kinds of raw material are there to use, and a game from before them has none") {
+    const Description description = Example();
+    CHECK(description.untranslated.empty());
+    REQUIRE(description.assets.size() == 3);
+    const AssetKind& model = description.assets[0];
+    CHECK((model.holds == AssetHolds::Model && !model.canAdd && model.pictures->id == "example.picture.{owner}.{name}" && !model.sounds));
+    const AssetKind& clip = description.assets[1];
+    CHECK((clip.holds == AssetHolds::Clips && clip.canAdd && clip.isPrivate && clip.owner.en == "Held thing" && clip.moves == Said{"held_model"}));
+    CHECK((clip.markers->events.front().event == "load" && clip.markers->events.front().once && clip.markers->events.front().help.en == "The sound is timed to it"));
+    CHECK((clip.sounds->groups == Said{"effects"} && clip.sounds->events.front().event == "fire" && !clip.sounds->events.front().once));
+    CHECK((description.assets[2].holds == AssetHolds::Sound && description.assets[2].owner.Empty() && !description.assets[2].isPrivate));
+
+    for (const std::string_view path : {"weapons/nailer/held/models/a.fbx", "weapons/nailer/held/pictures/a.png", "weapons/nailer/held/clips/a.fbx",
+                                        "weapons/nailer/held/events.json", "weapons/nailer/held/sounds.json", "weapons/nailer/held/nailer_held.json", "audio/a.wav"}) {
+        CHECK_MESSAGE(description.IsAssetFile(path), path);
+    }
+    for (const std::string_view path : {"weapons/nailer/weapon.json", "weapons/nailer/held/smith_held.json", "weapons/a/nailer/held/events.json", "weapons//held/events.json",
+                                        "weapons/nailer/held/events.json.bak", "weapons/nailer/held/models/", "audio/more/a.wav", "audio", "loot/kit.json"}) {
+        CHECK_FALSE_MESSAGE(description.IsAssetFile(path), path);
+    }
+    CHECK(OwnerIn(clip.place.path, "weapons/nailer/held/clips/a.fbx") == "nailer");
+    CHECK(OwnerIn("audio/{file}", "audio/a.wav") == "");
+    const auto files = description.SoundingWith("weapons/smith/held/smith_held.json");
+    REQUIRE(files.has_value());
+    CHECK((files->markers.path == "weapons/smith/held/events.json" && files->markers.id == "example.events.smith"));
+    CHECK((files->sounds.path == "weapons/smith/held/sounds.json" && files->sounds.id == "example.sounds.smith"));
+    CHECK_FALSE(description.SoundingWith("weapons/smith/held/clips/a.fbx").has_value());
+
+    CHECK(Written("\"holds\": \"model\"", "\"holds\": \"later\"").assets.front().moves.empty());
+    const Description before = Written("\"assets\": {", "\"later\": {");
+    CHECK((before.assets.empty() && !before.IsAssetFile("audio/a.wav") && before.records.size() == description.records.size()));
+}
+
 TEST_CASE("records: what is wrong in a part of a kind is refused, and what comes after a part is read") {
     const std::string good = ReadFile(kData / "description.json");
     const auto refusedAt = [&](const std::string& written, const std::string& instead) {

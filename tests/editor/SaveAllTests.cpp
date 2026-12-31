@@ -224,6 +224,15 @@ TEST_CASE("wherever it stops the next save, with nothing open, puts the rest in,
              game.Keep(kNailer, Replaced(game.Text(kNailer), "\"capacity\": 10", "\"capacity\": 5"));
              game.Keep(kKit, Replaced(game.Text(kKit), "[2, 10]", "[2, 5]"));
          }, false},
+        // The first sound of a weapon's clips: two files that are not there yet, and the one that is to name them.
+        {"first-sound", [](const Game& game) {
+             const std::string folder = "weapons/nailer/held/";
+             game.example.Write(folder + "nailer_held.json", R"({"version": 1})");
+             game.example.Write("asset_catalog.json", Replaced(game.Text("asset_catalog.json"), "[", R"([{"id": "example.held.nailer", "type": "text", "path": "weapons/nailer/held/nailer_held.json"}, )"));
+             game.Keep(folder + "nailer_held.json", R"({"version": 1, "events": "example.events.nailer", "event_sounds": "example.sounds.nailer"})");
+             game.Keep(folder + "events.json", R"({"version": 2, "clips": []})");
+             game.Keep(folder + "sounds.json", R"({"version": 2, "events": {}})");
+         }, true},
     };
     for (const Case& one : cases) {
         CAPTURE(one.name);
