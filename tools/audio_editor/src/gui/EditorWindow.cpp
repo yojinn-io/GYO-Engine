@@ -7,7 +7,7 @@
 #include "audio_editor/Edit.hpp"
 #include "audio_editor/Editor.hpp"
 #include "audio_editor/Operations.hpp"
-#include "audio_editor/PreviewPlayer.hpp"
+#include "audio_preview/PreviewPlayer.hpp"
 
 #include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/Mixer.hpp"
@@ -473,7 +473,7 @@ O::ProductDescription DescribeEditor(const std::string& file, const bool windowe
                 mixer = submitter ? port->mixer : nullptr;
             }
             EditorWindowState state;
-            state.editor = std::make_unique<Editor>(PreviewPlayer(std::move(submitter), mixer));
+            state.editor = std::make_unique<Editor>(audio_preview::PreviewPlayer(std::move(submitter), mixer));
             state.editor->SetVolume(state.volume);
             if (!file.empty()) Run(state, OperationForDialog(DialogPurpose::OpenProject), PathArgument(file));
             w.SetResource(std::move(state));

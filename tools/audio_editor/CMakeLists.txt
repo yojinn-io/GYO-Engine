@@ -9,7 +9,6 @@ add_library(gyo_audio_editor_core STATIC
     src/Editor.cpp
     src/FileAccess.cpp
     src/Operations.cpp
-    src/PreviewPlayer.cpp
     src/ProjectFile.cpp
     src/SoundExport.cpp
     src/Wav.cpp
@@ -17,8 +16,10 @@ add_library(gyo_audio_editor_core STATIC
 )
 target_include_directories(gyo_audio_editor_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(gyo_audio_editor_core PUBLIC cxx_std_20)
+# The preview's player, which the content editor has too.
+add_subdirectory(../audio_preview audio_preview)
 target_link_libraries(gyo_audio_editor_core
-    PUBLIC GYO::Base GYO::Audio GYO::Time GYO::Window GYO::Shell GYO::Json
+    PUBLIC gyo_audio_preview GYO::Base GYO::Audio GYO::Time GYO::Window GYO::Shell GYO::Json
     PRIVATE GYO::Asset GYO::IO GYO::OS
 )
 # Reproducible conversion: no fused multiply-add, so a compiler may not round the filter differently from the plain
