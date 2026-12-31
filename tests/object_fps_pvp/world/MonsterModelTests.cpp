@@ -374,16 +374,16 @@ TEST_CASE("world: monster models: the check without playing looks for private cl
     const PW::ContentRead without = check(hidden.model, false);
     CHECK_MESSAGE(without.problems.empty(), "[mm-pack-none] " << wrongIn(without));
     CHECK_MESSAGE(without.checked == std::vector<std::string>{path}, "[mm-pack-none]");
-    REQUIRE_MESSAGE(without.notices.size() == 1, "[mm-pack-notice]");
-    CHECK_MESSAGE(without.notices[0].path == path, "[mm-pack-notice]");
-    CHECK_MESSAGE((!without.notices[0].message.ja.empty() && !without.notices[0].message.en.empty()), "[mm-pack-notice]");
+    REQUIRE_MESSAGE(without.warnings.size() == 1, "[mm-pack-notice]");
+    CHECK_MESSAGE(without.warnings[0].path == path, "[mm-pack-notice]");
+    CHECK_MESSAGE((!without.warnings[0].what.message->ja.empty() && !without.warnings[0].what.message->en.empty()), "[mm-pack-notice]");
     REQUIRE(without.content.has_value());
     CHECK_MESSAGE(Walker(*without.content).monster == nullptr, "[mm-pack-none] as it is played there");
     CHECK_MESSAGE(check(with(R"("clip": "hurt")", R"("clip": "ouch")"), false).problems.empty(), "[mm-pack-none] a clip's name is not known to be wrong");
 
     const PW::ContentRead carried = check(hidden.model, true);
     CHECK_MESSAGE(carried.problems.empty(), "[mm-pack] " << wrongIn(carried));
-    CHECK_MESSAGE(carried.notices.empty(), "[mm-pack-notice] nothing was left out");
+    CHECK_MESSAGE(carried.warnings.empty(), "[mm-pack-notice] nothing was left out");
     REQUIRE(carried.content.has_value());
     CHECK_MESSAGE(Walker(*carried.content).monster != nullptr, "[mm-pack]");
     CHECK_MESSAGE(wrongIn(check(with(R"("clip": "hurt")", R"("clip": "ouch")"), true)) == path + " hurt", "[mm-pack-clip]");
@@ -407,10 +407,10 @@ TEST_CASE("world: monster models: the check without playing looks for private cl
         // One that does not say that its clips are private is as wrong with the pack as without: its clips are not in the content.
         const PW::ContentRead open = check(SmallMonster{}.model, withPack);
         CHECK_MESSAGE(wrongIn(open) == path + " stand", "[mm-pack-unsaid]");
-        CHECK_MESSAGE(open.notices.empty(), "[mm-pack-notice]");
+        CHECK_MESSAGE(open.warnings.empty(), "[mm-pack-notice]");
     }
     // A pack that is gone or does not read is no file's fault: nothing is held back for it, and it is said.
-    const std::string none = without.notices[0].message.ja;
+    const std::string none = without.warnings[0].what.message->ja;
     for (const char* const text : {"", "not a catalog"}) {
         CAPTURE(text);
         if (*text == 0) std::filesystem::rename(pack, folder.root / "elsewhere");
@@ -422,9 +422,9 @@ TEST_CASE("world: monster models: the check without playing looks for private cl
         CHECK_MESSAGE(gone.problems.empty(), "[mm-pack-gone] " << wrongIn(gone));
         CHECK_MESSAGE(gone.unread.empty(), "[mm-pack-gone]");
         CHECK_MESSAGE(gone.checked == std::vector<std::string>{path}, "[mm-pack-gone]");
-        REQUIRE_MESSAGE(gone.notices.size() == 1, "[mm-pack-gone]");
-        CHECK_MESSAGE(gone.notices[0].message.ja != none, "[mm-pack-gone] another sentence than of a build without them");
-        CHECK_MESSAGE(gone.notices[0].detail.find("pack/asset_catalog.json") != std::string::npos, "[mm-pack-gone] " << gone.notices[0].detail);
+        REQUIRE_MESSAGE(gone.warnings.size() == 1, "[mm-pack-gone]");
+        CHECK_MESSAGE(gone.warnings[0].what.message->ja != none, "[mm-pack-gone] another sentence than of a build without them");
+        CHECK_MESSAGE(gone.warnings[0].what.detail.find("pack/asset_catalog.json") != std::string::npos, "[mm-pack-gone] " << gone.warnings[0].what.detail);
     }
     std::filesystem::remove_all(pack);
     std::filesystem::rename(folder.root / "elsewhere", pack);

@@ -1,0 +1,9 @@
+{
+  "schema": "gyo.check_answer",
+  "version": 1,
+  "checked": ["scenes/kiriyu_extraction_250m.json"],
+  "problems": [],
+  "warnings": [
+    {"path": "scenes/kiriyu_extraction_250m.json", "object": 703, "member": "route.points[1].at", "message": {"ja": "地点 1 から 2 へは歩いて行けません", "en": "It cannot walk from point 1 to 2"}, "detail": "route.points[1].at cannot be walked to from the stop before it"}
+  ]
+}

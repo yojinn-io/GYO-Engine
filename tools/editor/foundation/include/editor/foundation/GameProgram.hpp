@@ -19,7 +19,7 @@ namespace editor {
 // A build directory's content/<product>/bake.json.
 struct GameBuild final {
     std::string directory;
-    // The product's executables by role.
+    // The product's executables by role, each a whole path.
     std::map<std::string, std::string, std::less<>> programs;
     // Brings the content the game reads up to date with the project's; empty: there is nothing to run.
     std::vector<std::string> command{};
@@ -62,7 +62,6 @@ struct CheckRequest final {
 struct CheckAnswer final {
     // The replaced paths the game really read.
     std::vector<std::string> checked;
-    // Its notices among them, as warnings: what it could not look at. They say nothing is wrong.
     Problems problems;
     // Not read to its end, because another file is wrong; a scene one by one, by its objects.
     struct Unread final {

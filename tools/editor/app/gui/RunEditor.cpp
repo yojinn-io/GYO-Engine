@@ -6,6 +6,7 @@
 
 #include "engine/base/Error.hpp"
 #include "engine/base/Log.hpp"
+#include "engine/os/Console.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/orchestration/RegisteredUnits.hpp"
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
@@ -27,6 +28,8 @@ void LogError(const std::string& text) { Base::Log(Base::LogLevel::Error, "edito
 } // namespace
 
 int RunEditorWindow(const EditorPaths& paths) {
+    // The console beside the window is closed too, or Ctrl+C pressed in it: the window hears of it (EditorWindow::ShutDown).
+    if (const auto installed = GYO::Engine::OS::Console::InstallShutdownRequests(); !installed) LogError(Base::Describe(installed.error()));
     O::ProductDescription description = DescribeEditor(paths, true);
     GYO::Plugins::SDLAudio::AudioOutputOptions audio;
     audio.mixer = audio_preview::PreviewMixerConfig();

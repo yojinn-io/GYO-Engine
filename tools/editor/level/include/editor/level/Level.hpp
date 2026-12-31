@@ -128,6 +128,8 @@ public:
     // the same map is a file of its own.
     static constexpr std::chrono::minutes kBackupEvery{2};
     [[nodiscard]] Result<void> BackUp(PendingSave::Clock::time_point now);
+    // Whenever the last one was.
+    [[nodiscard]] Result<void> BackUpNow();
     // Nothing here is without one.
     [[nodiscard]] bool IsBackedUp() const { return WhereKept() != KeptIn::Nowhere || backedUp_ == StepNumber(); }
     // What is not saved has been given up.

@@ -30,12 +30,28 @@ void WriteText(Json::Writer& writer, const std::string_view key, const std::stri
     writer.String(text);
 }
 
-void WriteMessage(Json::Writer& writer, const data::Words& message) {
-    writer.Key("message");
-    writer.BeginObject();
-    WriteText(writer, "ja", message.ja);
-    WriteText(writer, "en", message.en);
-    writer.EndObject();
+void WriteProblems(Json::Writer& writer, const std::string_view key, const std::vector<ContentProblem>& problems) {
+    writer.Key(key);
+    writer.BeginArray();
+    for (const ContentProblem& problem : problems) {
+        writer.BeginObject();
+        if (!problem.path.empty()) WriteText(writer, "path", problem.path);
+        if (problem.what.object) {
+            writer.Key("object");
+            writer.Uint(*problem.what.object);
+        }
+        if (!problem.what.member.empty()) WriteText(writer, "member", problem.what.member);
+        if (problem.what.message) {
+            writer.Key("message");
+            writer.BeginObject();
+            WriteText(writer, "ja", problem.what.message->ja);
+            WriteText(writer, "en", problem.what.message->en);
+            writer.EndObject();
+        }
+        WriteText(writer, "detail", problem.what.detail);
+        writer.EndObject();
+    }
+    writer.EndArray();
 }
 
 } // namespace
@@ -80,21 +96,8 @@ std::string CheckAnswerText(const ContentRead& read) {
     writer.BeginArray();
     for (const std::string& path : read.checked) writer.String(path);
     writer.EndArray();
-    writer.Key("problems");
-    writer.BeginArray();
-    for (const ContentProblem& problem : read.problems) {
-        writer.BeginObject();
-        if (!problem.path.empty()) WriteText(writer, "path", problem.path);
-        if (problem.what.object) {
-            writer.Key("object");
-            writer.Uint(*problem.what.object);
-        }
-        if (!problem.what.member.empty()) WriteText(writer, "member", problem.what.member);
-        if (problem.what.message) WriteMessage(writer, *problem.what.message);
-        WriteText(writer, "detail", problem.what.detail);
-        writer.EndObject();
-    }
-    writer.EndArray();
+    WriteProblems(writer, "problems", read.problems);
+    if (!read.warnings.empty()) WriteProblems(writer, "warnings", read.warnings);
     if (!read.unread.empty()) {
         writer.Key("unread");
         writer.BeginArray();
@@ -114,18 +117,6 @@ std::string CheckAnswerText(const ContentRead& read) {
         writer.Key("unlisted");
         writer.BeginArray();
         for (const std::string& path : read.unlisted) writer.String(path);
-        writer.EndArray();
-    }
-    if (!read.notices.empty()) {
-        writer.Key("notices");
-        writer.BeginArray();
-        for (const ContentNotice& notice : read.notices) {
-            writer.BeginObject();
-            WriteText(writer, "path", notice.path);
-            WriteMessage(writer, notice.message);
-            WriteText(writer, "detail", notice.detail);
-            writer.EndObject();
-        }
         writer.EndArray();
     }
     writer.EndObject();

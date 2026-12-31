@@ -94,20 +94,6 @@ TEST_CASE("a build says where the private animations it carries are, and the gam
     CHECK(asked().find(R"("private_assets": "/a pack/object_fps_pvp")") != std::string::npos);
 }
 
-TEST_CASE("what the game could not look at is a warning, which holds nothing back") {
-    const auto answered = [](const std::string& notice) {
-        return ParseCheckAnswer(R"({"schema": "gyo.check_answer", "version": 1, "checked": ["a.json"], "problems": [], "notices": )" + notice + "}");
-    };
-    const CheckAnswer answer = Need(answered(R"([{"path": "a.json", "message": {"en": "Not looked at"}, "detail": "no clips"}])"));
-    REQUIRE(answer.problems.size() == 1);
-    CHECK(answer.problems[0].severity == Severity::Warning);
-    CHECK(answer.problems[0].path == "a.json");
-    CHECK(answer.problems[0].Message(Words::Foundation(), Language::English) == "Not looked at");
-    CHECK_FALSE(HasErrorIn(answer.problems, "a.json"));
-    CHECK_FALSE(answered("5").has_value());
-    CHECK_FALSE(answered(R"([{"path": "../a.json", "message": {"en": "Not looked at"}, "detail": "no clips"}])").has_value());
-}
-
 TEST_CASE("a game opens from its content files: maps, lists, the player's size") {
     const auto root = MakeProject("project-open");
     const Project project = Need(OpenProject(ProjectFolder(root)));
@@ -214,6 +200,20 @@ TEST_CASE("the build asked is the one whose inspect is newest") {
     }
 }
 
+TEST_CASE("a build that is unpacked anywhere says where its programs are from its bake.json") {
+    const auto root = WorkFolder("relative-programs");
+    WriteBake(root / "pack", "../../../bin/inspect.exe");
+    CHECK(Need(ReadBuild(Utf8(root / "pack"), "object_fps_pvp")).Inspect() == Utf8(root / "bin/inspect.exe"));
+    WriteBake(root / "pack", Utf8(root / "elsewhere/inspect"));
+    CHECK(Need(ReadBuild(Utf8(root / "pack"), "object_fps_pvp")).Inspect() == Utf8(root / "elsewhere/inspect"));
+    WriteBake(root / "pack", "..\\inspect.exe");
+    CHECK_FALSE(ReadBuild(Utf8(root / "pack"), "object_fps_pvp").has_value());
+    // As tools/pack_editor.py puts it: found from the game's folder.
+    WriteBake(root / "bin/build/target/_build/pack", "../../../../../../inspect.exe");
+    WriteFile(root / "bin/inspect.exe", "program");
+    CHECK(Need(FindBuild(Utf8(root / "bin/games/object_fps_pvp"), "object_fps_pvp")).Inspect() == Utf8(root / "bin/inspect.exe"));
+}
+
 TEST_CASE("a build chosen by hand is asked though another is newer, and none is asked in its place") {
     const auto root = MakeProject("project-chosen-build");
     const auto builds = root / "build/target/_build";
@@ -223,7 +223,7 @@ TEST_CASE("a build chosen by hand is asked though another is newer, and none is 
     WriteBake(root / "elsewhere", Utf8(root / "chosen"));
     WriteBake(root / "silent", "");
     const Project project = Need(OpenProject(ProjectFolder(root)));
-    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", project.folder);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", project.folder, Utf8(ContentFolder(root)));
     CHECK(Need(BuildToAsk(project, workspace)).directory == Utf8(builds / "newest"));
     LastView view;
     view.build = Utf8(root / "elsewhere");

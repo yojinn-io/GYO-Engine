@@ -30,13 +30,6 @@ struct ContentUnread final {
     std::string because;
 };
 
-// What is not known of a file though nothing wrong was found in it. Its words are for who makes the content.
-struct ContentNotice final {
-    std::string path;
-    data::Words message;
-    std::string detail;
-};
-
 struct ContentRead final {
     // None with a problem.
     std::optional<GameContent> content;
@@ -45,7 +38,9 @@ struct ContentRead final {
     // whatever the others are.
     std::vector<ContentProblem> problems;
     std::vector<ContentUnread> unread;
-    std::vector<ContentNotice> notices;
+    // What the game plays all the same, but not as its author will have meant it (CheckGameContent, once there is content); and
+    // that the clips of a private model were not looked at.
+    std::vector<ContentProblem> warnings;
     // Each replaced file is in one of these, or in unread: read to its end, whether or not it is right;
     std::vector<std::string> checked;
     // one that no list and no map names;
@@ -62,7 +57,7 @@ struct ReplacedFile final {
 
 // Reads the content as LoadGameContent does, and what only a Client reads: the sounds, the controls, the merchants and the quests.
 // privateRoot: the content root of the private animations, when root has none in it (a build puts them there). Without it, or
-// when it does not read, a model that plays them is read as far as it can be, and a notice says that its clips were not.
+// when it does not read, a model that plays them is read as far as it can be, and a warning says that its clips were not.
 [[nodiscard]] ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced,
                                            const std::optional<std::string>& privateRoot = {});
 

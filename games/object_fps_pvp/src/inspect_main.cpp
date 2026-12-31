@@ -7,7 +7,7 @@
 //                                               content's, and writes what does not read to ANSWER (world/ContentCheck.hpp)
 //
 // Ends with 0 when it did what was asked, 1 when it could not (said on the standard error), 2 when it was not asked
-// rightly. It is not installed with the game: only who makes the levels runs it.
+// rightly. Only who makes the levels runs it: it is in the package for the editor, not for a player.
 
 #include "object_fps_pvp/world/SceneKinds.hpp"
 #include "object_fps_pvp/world/ContentCheck.hpp"
