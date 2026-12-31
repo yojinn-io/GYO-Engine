@@ -47,9 +47,12 @@ const Table<ExpeditionFields>& FileFields() {
                              .Help({"このステージで遊ぶマップ", "The map this stage is played on"})
                              // The first of the list takes no save's items and keeps none: rarely what a new stage is for.
                              .Reference("stage", &ExpeditionFile::Leg::stage, {"ルール", "Rules"}, StageList(), named, "field")
-                             .Help({"safehouse：傷つかず、撃てない。raid：死ぬか時間切れで失敗し、みんなで遊ぶときは持ち物を全部、一人のときはその回に拾った物を失う。field：死んでも復活し、持ち物は残る。"
+                             .Help({"safehouse：傷つかず、撃てない。raid：死ぬか時間切れで失敗。"
+                                    "失敗すると、みんなで遊ぶときは持ち物を全部、一人のときはその回に拾った物を失う。"
+                                    "field：死んでも復活し、持ち物は残る。"
                                     "training：持ち物を使わず、残さない",
-                                    "safehouse: no harm, no shooting. raid: a death or the time running out fails it; with others all that is carried is lost, alone what was picked up this time. "
+                                    "safehouse: no harm, no shooting. raid: a death or the time running out fails it. "
+                                    "A failure loses all that is carried when playing with others, what was picked up this time when alone. "
                                     "field: the dead come back with everything. training: nothing is brought in or kept"});
         const auto afterFailure =
             Table<AfterFailureFields>()
