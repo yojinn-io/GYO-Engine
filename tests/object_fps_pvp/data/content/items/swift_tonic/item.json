@@ -1,0 +1,4 @@
+{ "version": 5, "id": "swift_tonic", "name": { "line": "item.swift_tonic.name", "text": "俊足薬" },
+  "description": { "line": "item.swift_tonic.description", "text": "飲むと足が軽くなる。" },
+  "slots": ["quick", "pocket", "pack"], "stack": 3,
+  "ground": { "size": [0.1, 0.2, 0.1] }, "look": { "color": [0.25, 0.65, 0.6] } }

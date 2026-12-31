@@ -12,4 +12,7 @@ that count on it.
 `spawns/hooded_spirit.json` gives the shipped scene's monster no brain: a test in that arena that is not about monsters is
 not to be hunted in the middle of it. What the shipped one does is checked on the shipped content itself (`PVP_SHIPPED_ROOT`).
 
+`items/bandage`, `items/swift_tonic` and `characters/hooded_spirit` do nothing here: they name no effect, so that a test may
+write a list of effects of its own. The items used and the blows that give effects are the tests' own (in their code).
+
 A change to the shipped files or to these is laid out by a build: build before running the tests.

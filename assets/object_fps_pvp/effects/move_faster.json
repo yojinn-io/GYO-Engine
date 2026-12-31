@@ -1,0 +1,2 @@
+{ "version": 1, "id": "move_faster", "name": { "line": "effect.move_faster.name", "text": "移動が速い" },
+  "good": true, "changes": { "movement_speed": 400 } }

@@ -184,14 +184,14 @@ TEST_CASE("client: inventory: a corpse's slots stand in parts of their own: its 
         return PC::CellsOf(inventory, ShippedLines(), layout, PC::InventoryPageState{0, page, std::nullopt}).Of(PC::InventoryList::Opened);
     };
     const PC::InventoryCells::List first = opened(0);
-    REQUIRE_MESSAGE((first.pages == 2U && first.rows.size() == 9U + 18U), "[pvp-corpse-parts]");
+    REQUIRE_MESSAGE((first.pages == 2U && first.rows.size() == 10U + 18U), "[pvp-corpse-parts]");
     std::uint32_t pocket = 0;
     for (std::size_t i = 0; i < first.rows.size(); ++i) {
         CAPTURE(i);
         const std::array<double, 2> at{Number(first.list.items[i], "x"), Number(first.list.items[i], "y")};
         const auto is = [&](const std::array<float, 2> origin, const std::array<float, 2> in) { return at == std::array<double, 2>{origin[0] + in[0], origin[1] + in[1]}; };
-        if (i >= 9U) {
-            CHECK_MESSAGE((first.rows[i].holder == 6 && is(layout.corpse.pack, present::PlaceIn(layout.pack, static_cast<std::uint32_t>(i - 9)))), "[pvp-corpse-parts] in the pack");
+        if (i >= 10U) {
+            CHECK_MESSAGE((first.rows[i].holder == 6 && is(layout.corpse.pack, present::PlaceIn(layout.pack, static_cast<std::uint32_t>(i - 10)))), "[pvp-corpse-parts] in the pack");
         } else if (const present::SlotPlace* place = layout.PlaceOf(inventory.searched[0].slots[i].name)) {
             CHECK_MESSAGE(is({}, place->atCorpse), "[pvp-corpse-parts] a place of its own");
         } else {
@@ -199,7 +199,7 @@ TEST_CASE("client: inventory: a corpse's slots stand in parts of their own: its 
         }
     }
     CHECK_MESSAGE(pocket == 6U, "[pvp-corpse-parts]");
-    CHECK_MESSAGE((opened(1).rows.size() == 9U + 2U && opened(1).rows[9].slot == 19U), "[pvp-corpse-parts] its own slots on every page");
+    CHECK_MESSAGE((opened(1).rows.size() == 10U + 2U && opened(1).rows[10].slot == 19U), "[pvp-corpse-parts] its own slots on every page");
 }
 
 // J5: the shipped canvas and settings together.
@@ -309,9 +309,9 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
                 all.push_back(box);
             }
         }
-        // Of the equipment only the worn pack's cell, and that only while a holder is searched.
+        // Of the equipment only the quick slot's cell, and the worn pack's only while a holder is searched.
         const std::size_t hidden = on == On::Nothing ? 0U : on == On::Stash ? 3U : 2U;
-        CHECK_MESSAGE(all.size() == inventory.own->slots.size() - hidden + 18U + (!opened ? 0U : corpse ? 27U : 30U), "[pvp-wear-cell] " << all.size());
+        CHECK_MESSAGE(all.size() == inventory.own->slots.size() - hidden + 18U + (!opened ? 0U : corpse ? 28U : 30U), "[pvp-wear-cell] " << all.size());
         CHECK_MESSAGE(cells.wear == (on == On::Ground || on == On::Corpse), "[pvp-wear-cell]");
         if (cells.wear) {
             const GYO::Engine::Ui::UiListItem& cell = cells.Of(PC::InventoryList::Pocket).list.items.back();

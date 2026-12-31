@@ -124,10 +124,11 @@ struct InventoryRow final {
 // None: gone.
 [[nodiscard]] std::optional<InventoryRow> RowNow(const InventorySnapshot& inventory, const InventoryRow& was);
 
-// The page's lists: the character's weapon slots and its other equipment, its pockets (and, while a holder is searched,
-// after them the equipment that has a place there: present::SlotPlace::atSearched), the slots of the containers it wears, those of what is opened (the holder it searches; on the stash page, the stash),
+// The page's lists: the character's weapon slots, its other equipment and what a key uses, its pockets (and, while a holder
+// is searched or on the page of the stash, after them those of the others that have a place there:
+// present::SlotPlace::atSearched, atStash), the slots of the containers it wears, those of what is opened (the holder it searches; on the stash page, the stash),
 // and those of the container its window shows.
-enum class InventoryList : std::uint8_t { Weapon, Gear, Pocket, Pack, Opened, Window };
+enum class InventoryList : std::uint8_t { Weapon, Gear, Quick, Pocket, Pack, Opened, Window };
 inline constexpr std::size_t kInventoryLists = static_cast<std::size_t>(InventoryList::Window) + 1;
 // A list's binding, and the list of a binding (none: not one of the page's).
 [[nodiscard]] std::string_view BindingOf(InventoryList list) noexcept;
@@ -143,7 +144,8 @@ struct InventoryPageState final {
 // The page's cells, by InventoryList: each list's rows and the list as the canvas binds it, one list item per row: x, y
 // (its place in the list), label (its slot.<name> line, empty when not written), item (the item as it reads; empty:
 // none), name and count (the same in two: a stack's count or a weapon's rounds, empty when there is none), key (the
-// number key of the slot), filled, selected (its item, or the container the window shows), waiting (its item waits for a request's result). A list that turns has the
+// number key of the slot; of what a key uses, that key), but for the weapons and the equipment picture (its look's icon), pictured and
+// plain (it has one, or none; neither: no item), filled, selected (its item, or the container the window shows), waiting (its item waits for a request's result). A list that turns has the
 // rows of its page only; pages: how many there are (from 1), page: the one shown (the last, when it is past it). The
 // stash's page is filled with free rows of slot 0. A corpse's slots, its character's, are all on every page; what it wears turns.
 struct InventoryCells final {
@@ -157,11 +159,13 @@ struct InventoryCells final {
     std::optional<std::array<float, 2>> carried;  // where the pockets and the pack stand in the page's inv_stage (none: no layout)
     std::optional<std::array<float, 2>> window;   // where the window stands there (none: no window)
     bool wear = false;                            // the pockets' list has equipment too
+    bool quick = false;                           // ... and what a key uses
     [[nodiscard]] const List& Of(const InventoryList list) const noexcept { return lists[static_cast<std::size_t>(list)]; }
 };
 // Without a layout no slot shows, nor the pockets' and the pack's titles.
 [[nodiscard]] InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLines& lines,
-                                     const std::optional<present::InventoryLayout>& layout, const InventoryPageState& page);
+                                     const std::optional<present::InventoryLayout>& layout, const InventoryPageState& page,
+                                     std::span<const sim::ItemLook> looks = {});
 
 // What 装備 does with the item selected: whether it is offered (nothing is opened, the item goes in a slot whose item can be held in the
 // hand, sim::EquipmentSlot::wield, and is not in one already) and the first free one of them (none: all taken; nothing
@@ -172,6 +176,13 @@ struct InventoryEquip final {
     friend bool operator==(const InventoryEquip&, const InventoryEquip&) = default;
 };
 [[nodiscard]] InventoryEquip EquipOf(const world::GameRules& rules, const InventorySnapshot& inventory, const std::optional<InventoryRow>& selected);
+
+// Whether 使う is offered for the item selected: one of the player's own that is used (sim::ItemDefinition::take), where
+// the rules let it be; not on the page of the stash. playing: the game has begun. That it would do something now, or that the
+// hands are free, is the authority's to say (a refusal comes back as the result).
+[[nodiscard]] bool UseOffered(const world::GameRules& rules, const InventorySnapshot& inventory, const std::optional<InventoryRow>& selected, bool playing);
+// How much of its time an item in use has had at tick, in [0, 1].
+[[nodiscard]] double UseDone(const world::ItemUse& use, std::uint64_t tick) noexcept;
 
 // Whether an item let go on this row goes into the container that is in it: one of the container's slots takes the item
 // (a pack goes in none of a pack's: the two change places).
@@ -246,13 +257,19 @@ struct SplitCount final {
 // the line is not written (what it says does not show).
 [[nodiscard]] std::string ResultText(const std::optional<world::ItemRequestResult>& result, const present::UiLines& lines);
 
+// The use of the page's item in its bindings: inv_use_shown and inv_use_opened_shown (使う, offered: where nothing is opened,
+// and where something is: there it stands in the box of what the page says of the item), inv_detail_wide_shown (that box,
+// something opened, without it), inv_use_label (what it says), inv_use_running and inv_use_done (use: the item the player
+// uses now, whichever it is, as far as it has come at tick; nullptr or none: none).
+void SetUse(GYO::Engine::Ui::UiBindings& bindings, const InventorySnapshot& inventory, const present::UiLines& lines, bool offered, const world::ItemUse* use,
+            std::uint64_t tick);
 // The lists of a page's cells set in its bindings (BindingOf).
 void SetCells(GYO::Engine::Ui::UiBindings& bindings, const InventoryCells& cells);
-// The page's bindings (assets/object_fps_pvp/ui/pvp_inventory.json) but for its lists (SetCells): inv_pack_paged,
+// The page's bindings (assets/object_fps_pvp/ui/pvp_inventory.json) but for its lists (SetCells) and the use of an item (SetUse): inv_pack_paged,
 // inv_pack_page, inv_opened_paged and inv_opened_page (a list of more than one page, and "page / pages"), inv_page,
 // inv_standing_name (what the standing holder searched is called: its own text, or its holder.<name> line, empty when not written),
 // inv_worn_shown and inv_opened_shown (the equipment, on the left, or what is opened, on the right), inv_corpse_shown and
-// inv_corpse_pack_shown (a corpse's titles, and those of the pack it wears), inv_wear_shown (InventoryCells::wear), inv_placed (there is
+// inv_corpse_pack_shown (a corpse's titles, and those of the pack it wears), inv_wear_shown and inv_quick_shown (InventoryCells::wear and quick), inv_quick_key (the key that uses it), inv_placed (there is
 // a layout: the carried part, the pockets and the pack, shows), inv_carried_x and inv_carried_y (its place),
 // inv_pack_shown (the pack's titles) and inv_no_pack (the line that none is worn, nothing opened), inv_search_running, inv_search_percent and
 // inv_search_bar (the search's progress, while something is left to reveal: shown, in whole percents, and a part of the bar

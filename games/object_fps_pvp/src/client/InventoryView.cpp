@@ -4,6 +4,8 @@
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Containers.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
+#include "object_fps_pvp/world/UseItems.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -16,6 +18,15 @@ namespace PW = object_fps_pvp::world;
 namespace Ui = GYO::Engine::Ui;
 
 namespace {
+
+InventoryList ListOf(const present::SlotList list) {
+    switch (list) {
+    case present::SlotList::Weapon: return InventoryList::Weapon;
+    case present::SlotList::Gear: return InventoryList::Gear;
+    case present::SlotList::Quick: return InventoryList::Quick;
+    }
+    return InventoryList::Gear;
+}
 
 // How an item of the page reads: its name with a stack's count or a weapon's rounds.
 std::string ItemText(const present::UiLines& lines, const InventoryItemSnapshot& item) {
@@ -163,7 +174,7 @@ std::string WindowTitle(const InventorySnapshot& inventory, const InventoryShutS
 } // namespace
 
 InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLines& lines, const std::optional<present::InventoryLayout>& layout,
-                       const InventoryPageState& page) {
+                       const InventoryPageState& page, const std::span<const sim::ItemLook> looks) {
     InventoryCells cells;
     if (!layout) return cells;
     const auto add = [&](const InventoryList to, const InventorySlotSnapshot& slot, const std::array<float, 2> at) {
@@ -179,10 +190,17 @@ InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLine
         item.fields["item"] = in ? ItemText(lines, *in) : std::string();
         item.fields["name"] = in ? in->name : std::string();
         item.fields["count"] = number != 0 ? std::to_string(number) : std::string();
-        item.fields["key"] = std::to_string(slot.slot);
+        item.fields["key"] = to == InventoryList::Quick ? std::string(kQuickUseKey.name) : std::to_string(slot.slot);
         item.fields["filled"] = in.has_value();
         item.fields["selected"] = selected;
         item.fields["waiting"] = in && in->waiting;
+        if (to != InventoryList::Weapon && to != InventoryList::Gear) {
+            const auto look = in ? std::ranges::find(looks, in->item, &sim::ItemLook::id) : looks.end();
+            std::string picture = look != looks.end() ? look->icon : std::string();
+            item.fields["pictured"] = !picture.empty();
+            item.fields["plain"] = in && picture.empty();
+            item.fields["picture"] = std::move(picture);
+        }
         // While the search has something left, a slot of what is searched that shows nothing is not known to be free: the
         // Client is not told which of them holds something.
         if (to == InventoryList::Opened || to == InventoryList::Window) {
@@ -206,13 +224,15 @@ InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLine
     };
     if (inventory.own) {
         character(*inventory.own, InventoryList::Pocket, {}, [&](const InventorySlotSnapshot& slot, const present::SlotPlace& place) {
-            add(place.list == present::SlotList::Weapon ? InventoryList::Weapon : InventoryList::Gear, slot, place.at);
+            add(ListOf(place.list), slot, place.at);
         });
         for (const InventorySlotSnapshot& slot : inventory.own->slots) {
             const present::SlotPlace* place = layout->PlaceOf(slot.name);
-            if (inventory.stash || inventory.searched.empty() || place == nullptr || !place->atSearched) continue;
-            add(InventoryList::Pocket, slot, *place->atSearched);
-            cells.wear = true;
+            if (place == nullptr || !SomethingOpened(inventory)) continue;
+            const std::optional<std::array<float, 2>>& at = inventory.stash ? place->atStash : place->atSearched;
+            if (!at) continue;
+            add(InventoryList::Pocket, slot, *at);
+            (place->list == present::SlotList::Quick ? cells.quick : cells.wear) = true;
         }
     }
     // filled: the page's cells past the last slot are drawn too, as cells of no slot (0).
@@ -264,6 +284,20 @@ InventoryEquip EquipOf(const PW::GameRules& rules, const InventorySnapshot& inve
         if (!equip.to && !slot.item) equip.to = InventoryRow{slot.holder, slot.slot, std::nullopt};
     }
     return equip;
+}
+
+bool UseOffered(const PW::GameRules& rules, const InventorySnapshot& inventory, const std::optional<InventoryRow>& selected, const bool playing) {
+    if (inventory.stash || !selected || !selected->item || OfSearched(inventory, selected->holder)) return false;
+    const std::optional<std::uint32_t> definition = PW::FindItem(rules, selected->item->item);
+    if (!definition || PW::TakeOf(rules, *definition) == nullptr) return false;
+    const PW::Item item{*definition};
+    // A page is open only while the own player lives.
+    return !PW::JudgeAction({.action = PW::PlayerAction::Use, .rules = rules, .playing = playing, .alive = true, .item = &item});
+}
+
+double UseDone(const PW::ItemUse& use, const std::uint64_t tick) noexcept {
+    if (tick >= use.endTick) return 1.0;
+    return tick > use.startTick ? static_cast<double>(tick - use.startTick) / static_cast<double>(use.endTick - use.startTick) : 0.0;
 }
 
 std::optional<double> SearchProgress(const PW::Searching& searching, const std::uint64_t per, const double t) {
@@ -318,6 +352,18 @@ std::string ResultText(const std::optional<PW::ItemRequestResult>& result, const
     return said.value_or(std::string());
 }
 
+void SetUse(Ui::UiBindings& bindings, const InventorySnapshot& inventory, const present::UiLines& lines, const bool offered, const PW::ItemUse* use,
+            const std::uint64_t tick) {
+    const bool something = SomethingOpened(inventory);
+    const bool running = use != nullptr && use->Using();
+    bindings.Set("inv_use_shown", offered && !something);
+    bindings.Set("inv_use_opened_shown", offered && something);
+    bindings.Set("inv_detail_wide_shown", something && !offered);
+    bindings.Set("inv_use_label", present::Say(lines, running ? present::UiLine::ItemUsing : present::UiLine::ItemUse, {}).value_or(std::string()));
+    bindings.Set("inv_use_running", running);
+    bindings.Set("inv_use_done", running ? UseDone(*use, tick) : 0.0);
+}
+
 void SetCells(Ui::UiBindings& bindings, const InventoryCells& cells) {
     for (std::size_t list = 0; list < kInventoryLists; ++list) {
         bindings.Set(std::string(BindingOf(static_cast<InventoryList>(list))), cells.lists[list].list);
@@ -340,6 +386,8 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     bindings.Set("inv_standing_name", standing != nullptr ? StandingName(*standing, lines) : std::string());
     bindings.Set("inv_worn_shown", !something);
     bindings.Set("inv_wear_shown", cells.wear);
+    bindings.Set("inv_quick_shown", cells.quick);
+    bindings.Set("inv_quick_key", std::string(kQuickUseKey.name));
     const bool body = BodySearched(inventory);
     bindings.Set("inv_corpse_shown", body);
     bindings.Set("inv_corpse_pack_shown", body && inventory.searched.size() > 1);
@@ -383,6 +431,7 @@ std::string_view BindingOf(const InventoryList list) noexcept {
     switch (list) {
     case InventoryList::Weapon: return "inv_weapon";
     case InventoryList::Gear: return "inv_gear";
+    case InventoryList::Quick: return "inv_quick";
     case InventoryList::Pocket: return "inv_pocket";
     case InventoryList::Pack: return "inv_pack";
     case InventoryList::Opened: return "inv_opened";

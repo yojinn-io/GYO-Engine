@@ -212,8 +212,9 @@ TEST_CASE("world: the shipped content: the weapons and items as their files say,
                   "[pvp-shipped-health]");
     const std::vector<sim::EquipmentSlot> slots = {{"primary", "weapon", true}, {"secondary", "weapon", true}, {"pocket_1", "pocket"},
                                                    {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"},
-                                                   {"backpack", "backpack", false, true}, {"pocket_5", "pocket"}, {"pocket_6", "pocket"}};
-    CHECK_MESSAGE(content.characters.Player().equipmentSlots == slots, "[pvp-shipped-slots] nine slots in order, the later pockets after the backpack");
+                                                   {"backpack", "backpack", false, true}, {"pocket_5", "pocket"}, {"pocket_6", "pocket"},
+                                                   {"quick", "quick"}};
+    CHECK_MESSAGE(content.characters.Player().equipmentSlots == slots, "[pvp-shipped-slots] ten slots in order, each one added after those there were");
     REQUIRE_FALSE(content.rules.teamRules.empty());
     for (std::size_t index = 0; index < content.rules.teamRules.size(); ++index) {
         CAPTURE(content.rules.teamRules[index].id);

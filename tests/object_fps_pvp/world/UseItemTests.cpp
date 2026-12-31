@@ -41,17 +41,23 @@ std::shared_ptr<PW::GameContent> Content() {
     content->effects = {{.id = "bleeding", .name = {"effect.bleeding.name", "b"}, .every = sim::EffectBeat{2.0, -1, 1U}, .changes = {}},
                         {.id = "poison", .name = {"effect.poison.name", "p"}, .every = sim::EffectBeat{2.0, -30, std::nullopt}, .changes = {}},
                         {.id = "slow", .name = {"effect.slow.name", "s"}, .every = {}, .changes = sim::EffectChanges{-200}}};
+    // The content has a bandage of its own: this one stands in its place.
+    const auto put = [&](const sim::ItemDefinition& item) {
+        const auto same = std::ranges::find(content->items, item.id, &sim::ItemDefinition::id);
+        if (same != content->items.end()) *same = item;
+        else content->items.push_back(item);
+    };
     sim::ItemDefinition item = content->items[*PW::FindItem(MatchRules(*content), "nail_ammo")];
     item.ammoCaliber.reset();
     item.stack = 5;
     item.id = "bandage";
     item.name = {"item.bandage.name", "bandage"};
     item.take = sim::ItemTake{.seconds = 3.0, .walk = 500, .hp = 20, .gives = {}, .cures = {{"bleeding", kBleeding}}};
-    content->items.push_back(item);
+    put(item);
     item.id = "syrup";
     item.name = {"item.syrup.name", "syrup"};
     item.take = sim::ItemTake{.seconds = 1.0, .walk = 1000, .hp = std::nullopt, .gives = {{{"slow", kSlow}, 5.0}}, .cures = {{"slow", kSlow}}};
-    content->items.push_back(item);
+    put(item);
     return content;
 }
 
@@ -464,12 +470,11 @@ namespace {
 // After the backpack are two more pockets.
 constexpr std::uint32_t kQuick = kBackpack + 3;
 
-// Content's, the player with two slots of the kind quick after its others; what is used goes in them, in the pockets and in packs.
+// Content's, the player with a second slot of the kind quick after its own; what is used goes in them, in the pockets and in packs.
 std::shared_ptr<PW::GameContent> QuickContent() {
     auto content = Content();
     std::vector<sim::EquipmentSlot>& slots = content->characters.kinds[content->characters.player].equipmentSlots;
-    REQUIRE(slots.size() == kQuick - 1);
-    slots.push_back({"quick", "quick"});
+    REQUIRE((slots.size() == kQuick && slots.back() == sim::EquipmentSlot{"quick", "quick"}));
     slots.push_back({"quick_2", "quick"});
     for (sim::ItemDefinition& item : content->items) {
         if (item.take) item.slots = {"quick", "pocket", "pack"};

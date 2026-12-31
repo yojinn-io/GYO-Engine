@@ -134,12 +134,6 @@ std::optional<double> ReloadDone(const HeldView& held, const ClientView& sim) {
     return steps > 0.0 ? std::clamp(1.0 - left / steps, 0.0, 1.0) : 1.0;
 }
 
-// How much of its time an item in use has had at tick, in [0, 1].
-double UseDone(const PW::ItemUse& use, const std::uint64_t tick) {
-    if (tick >= use.endTick) return 1.0;
-    return tick > use.startTick ? static_cast<double>(tick - use.startTick) / static_cast<double>(use.endTick - use.startTick) : 0.0;
-}
-
 // The effects on the own player's body, a row each, the topmost first: how many more there are, the good ones, the bad
 // ones. Each place is a share of the corner, which the document makes as high as all the rows there can be.
 void SetEffects(Ui::UiBindings& bindings, const PW::BodyEffects& body, const ClientView& sim, const PW::GameRules& rules, const present::HudSettings::Effects& settings) {
