@@ -23,7 +23,7 @@ enum class AfterDeath : std::uint8_t {
 // What follows a player's death (rules/death_rules.json and the stages' own, version 3; rule kind "death", required;
 // inventory-i1 declaration 2.6, inventory-i4-death declaration 4.1): after_death holds one way, respawn or
 // end, after seconds; a respawn also says whether the magazines the player holds are full again (pvp-stage-item-rules
-// declaration 8.3; version 2: they were but on a stage that wears the save's items); items says where the items go at a
+// declaration 8.3; version 2 did not say: they were); items says where the items go at a
 // death:
 //
 //   { "version": 3, "after_death": { "respawn": { "seconds": 3, "refill_magazines": true } }, "items": { "on_death": "keep" } }
