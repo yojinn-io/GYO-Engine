@@ -1049,8 +1049,8 @@ struct ContentFolder {
             if (!arena) continue;
             expeditions += (first ? "\"" : ", \"") + arena->id + ".json\"";
             first = false;
-            Write("expeditions/" + arena->id + ".json", R"({"version": 4, "id": ")" + arena->id + R"(", "name": ")" + arena->id +
-                                                            R"(", "legs": [{"arena": ")" + arena->id + R"(", "stage": "training"}], "after_last": "leave", "after_failure": "leave"})");
+            Write("expeditions/" + arena->id + ".json", R"({"version": 5, "id": ")" + arena->id + R"(", "name": ")" + arena->id +
+                                                            R"(", "legs": [{"arena": ")" + arena->id + R"(", "stage": "training"}], "after_last": "leave", "after_failure": {"leave": true}})");
         }
         Write("maps/arenas.json", list + "]}");
         Write("expeditions/expeditions.json", expeditions + "]}");
@@ -1111,8 +1111,8 @@ inline void AddHideout(const std::filesystem::path& root, const std::string& act
     write("rules/hideout_actions.json", actions);
     write("stages/hideout.json", R"({"version": 1, "id": "hideout", "rules": {"death": "rules/death_safehouse.json", "record": "rules/record_none.json", "harm": "rules/harm_none.json",)"
                                  R"( "entry": "rules/entry_worn.json", "player_actions": "rules/hideout_actions.json"}})");
-    write("expeditions/hideout.json", R"({"version": 4, "id": "hideout", "name": "隠れ家", "legs": [{"arena": "hideout", "stage": "hideout"}, {"arena": ")" +
-                                          raidArena + R"(", "stage": "raid"}], "after_last": "first", "after_failure": {"leg": 0}})");
+    write("expeditions/hideout.json", R"({"version": 5, "id": "hideout", "name": "隠れ家", "legs": [{"arena": "hideout", "stage": "hideout"}, {"arena": ")" +
+                                          raidArena + R"(", "stage": "raid"}], "after_last": "first", "after_failure": {"leg": 1}})");
 }
 inline const std::string kHideoutActions = R"({"version": 2, "drop_and_take_items": false, "fire_guns": true, "use_items": true})";
 

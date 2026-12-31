@@ -360,8 +360,8 @@ TEST_CASE("world: check: an expedition is checked after all it names; two of one
     CHECK_MESSAGE(good.content->expeditions[0].afterLast == PW::AfterLast::First, "[pvp-check-expedition] the one on the disk was read");
 
     const PW::ContentRead nowhere = content.Read({content.With(kTrip, "\"training\"", "\"no_stage\"")});
-    Same(Problems(nowhere), {std::string(kTrip) + " "}, "a stage that is not there");
-    CHECK(nowhere.problems[0].what.detail == "leg 0: no installed stage has the id 'no_stage'");
+    Same(Problems(nowhere), {std::string(kTrip) + " legs[0].stage"}, "a stage that is not there");
+    CHECK(nowhere.problems[0].what.detail == "legs[0].stage: no installed stage has the id 'no_stage'");
     Same(nowhere.checked, {kTrip}, "a stage that is not there");
 
     // A scene that is wrong stops nothing; a weapon does.
@@ -371,6 +371,13 @@ TEST_CASE("world: check: an expedition is checked after all it names; two of one
     const PW::ReplacedFile weapon = content.With("weapons/patchwood_ak/weapon.json", "\"version\": 3", "\"version\": 1");
     Same(Unread(content.Read({again, weapon})), {std::string(kTrip) + " < " + weapon.path}, "behind a weapon");
     CHECK_MESSAGE(content.Read({{"expeditions/inn.json", "{"}}).unlisted == Paths{"expeditions/inn.json"}, "[pvp-check-unlisted]");
+
+    // Each says its own.
+    const std::string whole = content.With(kTrip, "\"id\": \"pvp_training_v1\"", "\"id\": \"inn\"").text;
+    const PW::ContentRead both = content.Read({content.With(kTrips, "\"pvp_training_v1.json\"", "\"pvp_training_v1.json\", \"far.json\", \"inn.json\""),
+                                               content.With(kTrip, "{\"leave\": true}", R"({"leg": 2})"), {"expeditions/far.json", "{"}, {"expeditions/inn.json", whole}});
+    Same(Problems(both), {std::string(kTrip) + " after_failure.leg", "expeditions/far.json "}, "two that are wrong");
+    Same(both.checked, {kTrips, kTrip, "expeditions/far.json", "expeditions/inn.json"}, "two that are wrong");
 
     const auto twice = [&](const std::string& index, const std::string& one, const std::string& other) {
         const PW::ContentRead read = content.Read({content.With(index, "\"" + one.substr(one.rfind('/') + 1) + "\"", "\"" + one.substr(one.rfind('/') + 1) + "\", \"inn.json\""),
@@ -389,6 +396,55 @@ TEST_CASE("world: check: an expedition is checked after all it names; two of one
     const PW::ContentRead ruleless = content.Read({again});
     Same(Problems(ruleless), {std::string(kStage) + " "}, "a stage without a rule");
     Same(Unread(ruleless), {std::string(kTrip) + " < " + kStage}, "a stage without a rule");
+}
+
+TEST_CASE("world: check: a leg nobody can finish is a warning at its map, and the content is read all the same") {
+    const Checked content;
+    constexpr const char* kTrip = "expeditions/pvp_training_v1.json";
+    const std::string gate = ObjectOf(501, "deploy", R"({"at": [9, 0, 7], "yaw": 0, "size": [0.2, 2.2, 1.4], "color": [0.2, 0.6, 0.3]})");
+    // The one arena on each of the stages; what its scene has.
+    const auto warned = [&](const Paths& stages, const std::string& afterLast, const std::string& objects) {
+        std::string legs;
+        for (const std::string& stage : stages) legs += (legs.empty() ? "" : ", ") + (R"({"arena": "pvp_training_v1", "stage": ")" + stage + "\"}");
+        PW::ContentRead read = content.Read({{kTrip, R"({"version": 5, "id": "pvp_training_v1", "name": "", "legs": [)" + legs + R"(], "after_last": ")" + afterLast +
+                                                         R"(", "after_failure": {"leave": true}})"},
+                                             {kScene, SceneOf(objects)}});
+        CHECK_MESSAGE((read.content.has_value() && read.problems.empty()), "[pvp-exp-warning] it is read: " << Joined(Problems(read)));
+        Paths said;
+        for (const PW::ContentProblem& one : read.warnings) {
+            CHECK_MESSAGE((one.path == kTrip && !one.what.object), "[pvp-exp-warning] of the expedition");
+            const std::string& words = one.what.message.value().ja;
+            said.push_back(one.what.member + (words.ends_with("必ず失敗します") ? " fails" : words.ends_with("先へ進めません") ? " stays" : words));
+        }
+        return said;
+    };
+    const auto same = [](const Paths& said, const Paths& expected) { CHECK_MESSAGE(said == expected, "[pvp-exp-warning] " << Joined(said)); };
+    same(warned({"field"}, "leave", ""), {}); // left by the menu, and nothing comes after it
+    same(warned({"field"}, "first", ""), {"legs[0].arena stays"});
+    same(warned({"field", "field"}, "leave", ""), {"legs[0].arena stays"});
+    same(warned({"field", "field"}, "first", ""), {"legs[0].arena stays", "legs[1].arena stays"});
+    same(warned({"raid"}, "leave", ""), {"legs[0].arena fails"});
+    same(warned({"field", "raid"}, "first", Extract(601, "[1, 2, 1]")), {});
+    same(warned({"field", "raid"}, "first", gate), {});
+
+    // By what the rules are, not by their name; a limit of time is enough.
+    content.folder.Write("stages/raid.json", content.With("stages/raid.json", "\"id\": \"raid\"", "\"id\": \"dusk\"").text);
+    same(warned({"dusk"}, "leave", ""), {"legs[0].arena fails"});
+    content.folder.Write("stages/raid.json", content.With("stages/raid.json", "rules/death_raid.json", "rules/death_rules.json").text);
+    same(warned({"dusk"}, "leave", ""), {"legs[0].arena fails"});
+
+    // A map without a scene has neither.
+    std::string bare = ContentFolder::ReadText(content.folder.root / "maps/pvp_arena.json");
+    const std::size_t scene = bare.find("\"scene\":");
+    REQUIRE(scene != std::string::npos);
+    content.folder.Write("maps/pvp_arena.json", bare.erase(scene, bare.find(',', scene) + 1 - scene));
+    const PW::ContentRead sceneless = content.Read({content.With(kTrip, "\"leave\"", "\"first\"")});
+    CHECK_MESSAGE(sceneless.warnings.size() == 1U, "[pvp-exp-warning] a map without a scene");
+
+    // Those the tests play are all right.
+    for (const PW::ContentProblem& one : PW::CheckGameContent(PVP_CONTENT_ROOT, PW::SceneKinds(), {}).warnings) {
+        CHECK_FALSE_MESSAGE(one.path.starts_with("expeditions/"), "[pvp-exp-warning] " << one.error);
+    }
 }
 
 TEST_CASE("world: check: what is wrong with the sounds or the controls is said at its field, in words; it stops no other file, and none stops it") {

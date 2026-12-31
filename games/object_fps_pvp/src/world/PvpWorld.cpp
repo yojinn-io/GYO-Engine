@@ -2838,7 +2838,8 @@ bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<
     auto rules = LoadRules(root, error);
     if (!rules) return reading.Stop(error);
     content.rules = std::move(*rules);
-    return ReadExpeditions(reading, content.arenas, content.rules.stages, content.expeditions);
+    content.expeditions = ReadExpeditions(reading, content.arenas, content.rules.stages);
+    return true;
 }
 
 ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const bool withClientContent) {
@@ -2864,7 +2865,10 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
 
 ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced) {
     ContentRead read = ReadContent(ContentReading(root, replaced), kinds, true);
-    if (read.content) read.warnings = RouteWarnings(ContentReading(root, replaced), *read.content);
+    if (read.content) {
+        read.warnings = RouteWarnings(ContentReading(root, replaced), *read.content);
+        for (ContentProblem& of : ExpeditionWarnings(ContentReading(root, replaced), *read.content)) read.warnings.push_back(std::move(of));
+    }
     return read;
 }
 

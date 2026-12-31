@@ -1949,6 +1949,58 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: next leg: whoever sets off*",
    "expect": "pvp\\-next\\-(carry|loading)"
+  },
+  {
+   "id": "pvp-exp-failure-from-0",
+   "what": "the stage a failure leads to is counted from 0: a round goes back to the one after it",
+   "guards": [
+    "v8-arch-gyo2-tools-expeditions 9.1 E1"
+   ],
+   "file": "games/object_fps_pvp/src/world/Expeditions.cpp",
+   "find": "file.afterFailure = to->leg - 1;",
+   "replace": "file.afterFailure = to->leg;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: expeditions: a list and its files read*",
+   "expect": "pvp\\-res\\-failure\\-read"
+  },
+  {
+   "id": "pvp-exp-first-wrong-only",
+   "what": "after one expedition that is wrong the others are not read",
+   "guards": [
+    "v8-arch-gyo2-tools-expeditions 7 X-3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Expeditions.cpp",
+   "find": "            reading.Refuse(file.path, std::move(refusal));\n            continue;",
+   "replace": "            reading.Refuse(file.path, std::move(refusal));\n            break;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: check: an expedition is checked*",
+   "expect": "two that are wrong"
+  },
+  {
+   "id": "pvp-exp-warning-last",
+   "what": "of the last leg nothing is said, though the first comes after it again",
+   "guards": [
+    "v8-arch-gyo2-tools-expeditions 7 X-7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Expeditions.cpp",
+   "find": "(!failing && !LegAfter(expedition, i))",
+   "replace": "(!failing && i + 1 == expedition.legs.size())",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: check: a leg nobody can finish*",
+   "expect": "pvp\\-exp\\-warning"
+  },
+  {
+   "id": "pvp-exp-warning-time",
+   "what": "a limit of time alone is not known to fail those who stay",
+   "guards": [
+    "v8-arch-gyo2-tools-expeditions 7 X-7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Expeditions.cpp",
+   "find": "rules.death.after == sim::AfterDeath::End || rules.timeLimit.seconds.has_value()",
+   "replace": "rules.death.after == sim::AfterDeath::End",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: check: a leg nobody can finish*",
+   "expect": "pvp\\-exp\\-warning"
   }
  ]
 }

@@ -17,8 +17,8 @@ namespace {
 
 // An expedition file's text.
 std::string ExpeditionText(const std::string& id, const std::string& legs = R"([{"arena": "pvp_training_v1", "stage": "training"}])",
-                           const std::string& afterLast = R"("leave")", const std::string& afterFailure = R"("leave")") {
-    return R"({"version": 4, "id": ")" + id + R"(", "name": "N", "legs": )" + legs + R"(, "after_last": )" + afterLast + R"(, "after_failure": )" +
+                           const std::string& afterLast = R"("leave")", const std::string& afterFailure = R"({"leave": true})") {
+    return R"({"version": 5, "id": ")" + id + R"(", "name": "N", "legs": )" + legs + R"(, "after_last": )" + afterLast + R"(, "after_failure": )" +
            afterFailure + "}";
 }
 
@@ -30,7 +30,7 @@ TEST_CASE("world: expeditions: a list and its files read: the legs in order, eac
     REQUIRE_MESSAGE(list.has_value(), error);
     CHECK(*list == std::vector<std::string>{"a.json", "b.json"});
     const auto file = PW::ParseExpedition(
-        R"({"version": 4, "id": "trip", "name": "旅", "legs": [{"arena": "home", "stage": "safe"}, {"arena": "far", "stage": "wild"}], "after_last": "first", "after_failure": {"leg": 1}})", error);
+        R"({"version": 5, "id": "trip", "name": "旅", "legs": [{"arena": "home", "stage": "safe"}, {"arena": "far", "stage": "wild"}], "after_last": "first", "after_failure": {"leg": 2}})", error);
     REQUIRE_MESSAGE(file.has_value(), error);
     CHECK(file->id == "trip");
     CHECK(file->name == "旅");
@@ -60,35 +60,40 @@ TEST_CASE("world: expeditions: a list or a file that says what the game does not
         CHECK_FALSE_MESSAGE(PW::ParseExpedition(text, error).has_value(), "refused: " << expected);
         CHECK_MESSAGE(error.find(expected) != std::string::npos, "[pvp-exp-read] " << error);
     };
-    // Version 3: a failure followed after_last; version 2: a leg was an arena alone; version 1: a leg had a mode.
-    refused(R"({"version": 3, "id": "a", "name": "N", "legs": [{"arena": "x", "stage": "s"}], "after_last": "leave"})", "unsupported expedition version");
-    refused(R"({"version": 2, "id": "a", "name": "N", "legs": [{"arena": "x"}], "after_last": "leave"})", "unsupported expedition version");
-    refused(R"({"version": 1, "id": "a", "name": "N", "legs": [{"arena": "x"}], "after_last": "leave"})", "unsupported expedition version");
-    refused(R"({"version": 4, "name": "N", "legs": [{"arena": "x", "stage": "s"}], "after_last": "leave"})", "missing member id");
-    refused(ExpeditionText(""), "id is 1 to 64 characters");
-    refused(ExpeditionText(std::string(65, 'a')), "id is 1 to 64 characters");
-    refused(R"({"version": 4, "id": "a", "legs": [{"arena": "x", "stage": "s"}], "after_last": "leave"})", "missing member name");
+    // Version 4: after_failure was "leave" or a leg counted from 0; version 3: a failure followed after_last; version 2: a leg was an arena alone; version 1: a leg had a mode.
+    refused(R"({"version": 4, "id": "a", "name": "N", "legs": [{"arena": "x", "stage": "s"}], "after_last": "leave", "after_failure": "leave"})", "unsupported version");
+    refused(R"({"version": 3, "id": "a", "name": "N", "legs": [{"arena": "x", "stage": "s"}], "after_last": "leave"})", "unsupported version");
+    refused(R"({"version": 2, "id": "a", "name": "N", "legs": [{"arena": "x"}], "after_last": "leave"})", "unsupported version");
+    refused(R"({"version": 1, "id": "a", "name": "N", "legs": [{"arena": "x"}], "after_last": "leave"})", "unsupported version");
+    refused(R"({"version": 5, "name": "N", "legs": [{"arena": "x", "stage": "s"}], "after_last": "leave"})", "missing member id");
+    refused(ExpeditionText(""), "id is 1 to 64 bytes");
+    refused(ExpeditionText(std::string(65, 'a')), "id is 1 to 64 bytes");
+    // The rooms service takes no other id (services/rooms/rooms.go).
+    for (const char* const id : {"Inn", "the inn", "the-inn"}) refused(ExpeditionText(id), "is not only a to z, 0 to 9 and _");
+    refused(R"({"version": 5, "id": "a", "legs": [{"arena": "x", "stage": "s"}], "after_last": "leave"})", "missing member name");
     refused(ExpeditionText("a", R"({"arena": "x", "stage": "s"})"), "legs is not an array");
     refused(ExpeditionText("a", "[]"), "legs is empty");
-    refused(ExpeditionText("a", R"([{"stage": "s"}])"), "missing member arena");
-    refused(ExpeditionText("a", R"([{"arena": "x"}])"), "missing member stage");
-    refused(ExpeditionText("a", R"([{"arena": "", "stage": "s"}])"), "leg 0 names no arena");
-    refused(ExpeditionText("a", R"([{"arena": "x", "stage": "s"}, {"arena": "y", "stage": ""}])"), "leg 1 names no stage");
+    refused(ExpeditionText("a", R"([{"stage": "s"}])"), "missing member arena in legs[0]");
+    refused(ExpeditionText("a", R"([{"arena": "x"}])"), "missing member stage in legs[0]");
+    refused(ExpeditionText("a", R"([{"arena": "", "stage": "s"}])"), "legs[0].arena is empty");
+    refused(ExpeditionText("a", R"([{"arena": "x", "stage": "s"}, {"arena": "y", "stage": ""}])"), "legs[1].stage is empty");
     // A leg names its stage, not a team rule (map-is-map declaration 4).
-    refused(ExpeditionText("a", R"([{"arena": "x", "stage": "s", "mode": "room"}])"), "a leg takes no 'mode'");
-    refused(ExpeditionText("a", R"([{"arena": "x", "stage": "s"}])", R"("next")"), "after_last is not \"first\" or \"leave\": next");
-    refused(R"({"version": 4, "id": "a", "name": "N", "legs": [{"arena": "x", "stage": "s"}]})", "missing member after_last");
-    refused(R"({"version": 4, "id": "a", "name": "N", "legs": [{"arena": "x", "stage": "s"}], "after_last": "leave"})", "missing member after_failure");
+    refused(ExpeditionText("a", R"([{"arena": "x", "stage": "s", "mode": "room"}])"), "legs[0] takes no 'mode'");
+    refused(ExpeditionText("a", R"([{"arena": "x", "stage": "s"}])", R"("next")"), "after_last is not 'first' or 'leave'");
+    refused(R"({"version": 5, "id": "a", "name": "N", "legs": [{"arena": "x", "stage": "s"}]})", "missing member after_last");
+    refused(R"({"version": 5, "id": "a", "name": "N", "legs": [{"arena": "x", "stage": "s"}], "after_last": "leave"})", "missing member after_failure");
     const auto failureRefused = [&](const std::string& afterFailure, const std::string& expected) {
         refused(ExpeditionText("a", R"([{"arena": "x", "stage": "s"}, {"arena": "y", "stage": "s"}])", R"("leave")", afterFailure), expected);
     };
-    failureRefused(R"("first")", "after_failure is not \"leave\" or a leg: first");
-    failureRefused("0", "after_failure");
-    failureRefused("{}", "missing member leg");
-    failureRefused(R"({"leg": 2})", "after_failure.leg is 2, of 2 legs");
+    for (const char* const text : {R"("first")", R"("leave")", "0"}) failureRefused(text, "after_failure");
+    failureRefused("{}", "after_failure names 0 of leave and leg");
+    failureRefused(R"({"leave": true, "leg": 1})", "after_failure names 2 of leave and leg");
+    failureRefused(R"({"leave": false})", "after_failure.leave is not true");
+    failureRefused(R"({"leg": 3})", "after_failure.leg is 3, of 2 legs");
+    failureRefused(R"({"leg": 0})", "after_failure.leg");
     failureRefused(R"({"leg": -1})", "after_failure.leg");
     failureRefused(R"({"leg": 0.5})", "after_failure.leg");
-    failureRefused(R"({"leg": 0, "stage": "s"})", "after_failure takes no 'stage'");
+    failureRefused(R"({"leg": 1, "stage": "s"})", "after_failure takes no 'stage'");
 }
 
 TEST_CASE("world: expeditions: a leg names an installed arena and an installed stage") {
@@ -105,7 +110,7 @@ TEST_CASE("world: expeditions: a leg names an installed arena and an installed s
     };
     std::string error;
     const auto good = resolve(ExpeditionText("trip", R"([{"arena": "pvp_training_v1", "stage": "training"}, {"arena": "pvp_corners_v1", "stage": "field"}])",
-                                             R"("first")", R"({"leg": 1})"),
+                                             R"("first")", R"({"leg": 2})"),
                               error);
     REQUIRE_MESSAGE(good.has_value(), error);
     CHECK(good->id == "trip");
@@ -118,10 +123,10 @@ TEST_CASE("world: expeditions: a leg names an installed arena and an installed s
     CHECK_MESSAGE(good->afterFailure == std::optional<std::size_t>{1}, "[pvp-res-failure-read] resolved");
     std::string why;
     CHECK_FALSE(resolve(ExpeditionText("a", R"([{"arena": "pvp_training_v1", "stage": "field"}, {"arena": "no_such_arena", "stage": "field"}])"), why).has_value());
-    CHECK_MESSAGE(why.find("leg 1: no installed arena has the id 'no_such_arena'") != std::string::npos, "[pvp-exp-resolve] " << why);
+    CHECK_MESSAGE(why.find("legs[1].arena: no installed arena has the id 'no_such_arena'") != std::string::npos, "[pvp-exp-resolve] " << why);
     CHECK_FALSE(resolve(ExpeditionText("a", R"([{"arena": "pvp_training_v1", "stage": "field"}, {"arena": "pvp_corners_v1", "stage": "no_such_stage"}])"), why)
                     .has_value());
-    CHECK_MESSAGE(why.find("leg 1: no installed stage has the id 'no_such_stage'") != std::string::npos, "[pvp-stage-leg-resolve] " << why);
+    CHECK_MESSAGE(why.find("legs[1].stage: no installed stage has the id 'no_such_stage'") != std::string::npos, "[pvp-stage-leg-resolve] " << why);
 }
 
 TEST_CASE("world: expeditions: content with two expeditions of one id, or an expedition that does not resolve, does not load") {
@@ -141,7 +146,7 @@ TEST_CASE("world: expeditions: content with two expeditions of one id, or an exp
         ContentFolder folder;
         folder.Write("expeditions/expeditions.json", R"({"version": 1, "expeditions": ["a.json"]})");
         folder.Write("expeditions/a.json", ExpeditionText("a", R"([{"arena": "pvp_corners_v1", "stage": "field"}])"));
-        refused(folder, "a.json: leg 0: no installed arena has the id 'pvp_corners_v1'");
+        refused(folder, "a.json: legs[0].arena: no installed arena has the id 'pvp_corners_v1'");
     }
     {
         ContentFolder folder;
