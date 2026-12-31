@@ -137,7 +137,7 @@ c = b ×（1000 ＋ 身上所有 damage_taken 的和）÷ 1000，去掉小數   
 - 測試自己寫的效果檔版本 1 → 2：`EffectTests.cpp`、`MonsterGivesTests.cpp`、`ContentCheckTests.cpp`、`InventoryTests.cpp`；`EffectTests.cpp:91`「不認得的版本」從 2 改成 1。檢查的內容不變。
 - `DescriptionTests.cpp:600`（用編輯器說明組出來的檔，遊戲都要收）：版本 1 → 2，並點名 `movement_speed`、`damage_taken` 要填值；不點名的話，它會組出空的 `changes`。寫法和同一張表的 `items` 相同。**原本漏列，2027-01-01 補上。**
 - 「`changes` 是空的要拒絕」照舊拒絕，訊息裡仍有 `movement_speed`，判定不用改。
-- 核准：`EffectTests.cpp:91` 在使用者的常設同意內（2026-12-31 18:39，「不支援的版本」的例子）。其他檔的版本 1 → 2 只是輸入，主會話裁定可以改，使用者沒有另外被問過。`DescriptionTests.cpp:600` 要另外請主會話裁定。
+- 核准：`EffectTests.cpp:91` 在使用者的常設同意內（2026-12-31 18:39，「不支援的版本」的例子）。其他檔的版本 1 → 2 只是輸入，`DescriptionTests.cpp:600` 也只是點名兩個欄位：這兩項主會話裁定可以直接改，使用者沒有另外被問過，核准頁逐條列。
 
 **手寫的突變**：先乘再套上限；沒有下限；沒有 32 位元的上限；`TakeHit` 不看效果；只有怪物的打擊會乘；打怪物也乘；digest 漏算。
 
