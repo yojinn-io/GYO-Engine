@@ -472,7 +472,7 @@ TEST_CASE("world: check: a character not saved yet is read, and one that is wron
     };
     const std::string hand = R"(, {"name": "hand", "permille": 1000, "color": [1, 1, 1]})";
     const std::string box = R"({"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]})";
-    const auto hits = [](const std::string& shapes) { return R"({"version": 2, "shapes": [)" + shapes + "]}"; };
+    const auto hits = [](const std::string& shapes) { return HitboxHead() + R"("shapes": [)" + shapes + "]}"; };
     const auto its = [&](const std::string& id, const std::string& hitbox, const std::string& members) {
         return PW::ReplacedFile{"characters/" + id + "/character.json",
                                 CharacterHead() + R"("id": ")" + id + R"(", "hitbox": ")" + hitbox + R"(", )" + members + "}"};
