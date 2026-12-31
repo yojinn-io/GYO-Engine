@@ -65,7 +65,7 @@ struct SoundMoment final {
     // The timeline's name, for what is told of it; and the timeline (nullptr: not there, and nothing is heard).
     std::string_view name;
     const GYO::Engine::Timeline::Timeline* timeline = nullptr;
-    // Its playhead, and whether it goes on (false: paused).
+    // Its playhead, which goes on by one second a second, and whether it does now (false: paused).
     float time = 0.0F;
     bool goesOn = true;
     // Seconds of the clock the playhead goes by, from any start: how far a sound has come since it began.
@@ -85,7 +85,7 @@ public:
 
     // Every frame, after the timelines advance.
     void Follow(const SoundMoment& at, const present::SoundSettings& settings, const ClipOf& clipOf);
-    // Lets go of every sound: for when the player is taken away.
+    // Lets go of every sound, and reads the timeline anew after that: for when the player is taken away, too.
     void LetGo(GYO::Engine::Time::TimePoint now);
 
 private:
@@ -116,9 +116,10 @@ private:
         // As asked for, no longer than the first and the last segment.
         std::optional<float> fadeIn;
         std::optional<float> fadeOut;
-        float last = 0.0F;  // how long the last segment is
+        float lastLength = 0.0F;
         std::vector<Piece> pieces;
         std::optional<Voice> voice;
+        [[nodiscard]] const Piece& PieceAt(float time) const;
     };
 
     [[nodiscard]] bool IsRead(const GYO::Engine::Timeline::Timeline& timeline) const;

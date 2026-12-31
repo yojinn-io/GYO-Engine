@@ -27,6 +27,8 @@ constexpr float kSame = 0.001F;
 // The mixer begins a request its schedule delay after its time. A time this long gone is still in time for it, and the
 // rest of the delay is for the block that is being mixed.
 constexpr TM::Duration kStillInTime = AU::MixerConfig{}.scheduleDelay / 2;
+// Seconds: a segment is entered by a frame no later than this after its start, unless the timeline came into its middle.
+constexpr double kFrameLate = 0.05;
 // How long after a fade is over on the clock it is for the mixer, too: its delay and a block.
 constexpr double kMixerBehind = 0.1;
 
@@ -74,6 +76,14 @@ std::vector<std::vector<std::uint32_t>> ChainsOf(const TL::Segments& segments, c
     return chains;
 }
 
+const TimelineSounds::Piece& TimelineSounds::Chain::PieceAt(const float time) const {
+    const Piece* found = &pieces.front();
+    for (const Piece& each : pieces) {
+        if (each.start <= time) found = &each;
+    }
+    return *found;
+}
+
 void TimelineSounds::Follow(const SoundMoment& at, const present::SoundSettings& settings, const ClipOf& clipOf) {
     if (out_ == nullptr) return;
     if (at.timeline == nullptr || !at.goesOn) return LetGo(at.now);
@@ -90,8 +100,9 @@ void TimelineSounds::Follow(const SoundMoment& at, const present::SoundSettings&
 void TimelineSounds::LetGo(const TM::TimePoint now) {
     for (Chain& chain : chains_) {
         if (chain.voice) FadeAway(*chain.voice, fades_.letGo, now);
-        chain.voice.reset();
     }
+    chains_.clear();
+    read_.clear();
 }
 
 bool TimelineSounds::IsRead(const TL::Timeline& timeline) const {
@@ -107,8 +118,6 @@ bool TimelineSounds::IsRead(const TL::Timeline& timeline) const {
 }
 
 void TimelineSounds::Read(const SoundMoment& at, const present::SoundSettings& settings) {
-    read_.clear();
-    chains_.clear();
     const std::vector<TL::Track>& tracks = at.timeline->Data().tracks;
     for (std::size_t track = 0; track < tracks.size(); ++track) {
         const TL::Segments* const found = SoundsOf(tracks[track]);
@@ -127,6 +136,10 @@ void TimelineSounds::Read(const SoundMoment& at, const present::SoundSettings& s
                 sound.reset();
                 error = "a sound's speed can only be 1";
             }
+            if (sound && segments[i].offset < 0.0F) {
+                sound.reset();
+                error = "it begins before its sound does (offset)";
+            }
             if (!sound) TellOnce(nameOf(i) + " is not played: " + error);
             sounds.push_back(sound);
         }
@@ -134,10 +147,10 @@ void TimelineSounds::Read(const SoundMoment& at, const present::SoundSettings& s
             const TL::Segment& first = segments[members.front()];
             const TL::Segment& last = segments[members.back()];
             Chain chain{.name = nameOf(members.front()), .asset = first.asset, .start = first.start, .end = last.end, .offset = first.offset,
-                        .fadeIn = sounds[members.front()]->fadeIn, .fadeOut = sounds[members.back()]->fadeOut, .last = last.end - last.start,
+                        .fadeIn = sounds[members.front()]->fadeIn, .fadeOut = sounds[members.back()]->fadeOut, .lastLength = last.end - last.start,
                         .pieces = {}, .voice = std::nullopt};
             if (chain.fadeIn) chain.fadeIn = std::min(*chain.fadeIn, first.end - first.start);
-            if (chain.fadeOut) chain.fadeOut = std::min(*chain.fadeOut, chain.last);
+            if (chain.fadeOut) chain.fadeOut = std::min(*chain.fadeOut, chain.lastLength);
             for (const std::uint32_t member : members) {
                 const present::SegmentSound& sound = *sounds[member];
                 chain.pieces.push_back({segments[member].start, present::Grouped(present::CentredGains(sound.volume), sound.group, settings)});
@@ -151,30 +164,31 @@ void TimelineSounds::Begin(Chain& chain, const SoundMoment& at, const ClipOf& cl
     // The timeline's dependency: held by the asset store as long as the timeline is.
     const AU::Clip* clip = clipOf(chain.asset);
     if (clip == nullptr) return TellOnce(chain.name + " is not played: its sound " + chain.asset + " is not there");
-    // A frame comes a little after the start: still in time for the mixer, it begins there, with the file's first sample.
-    // Any later, it is joined part way through.
+    // A frame comes a little after the start: as far as the mixer is still in time for it, it begins there, with the file's
+    // first sample. Otherwise it is joined part way through.
     const double into = static_cast<double>(at.time - chain.start);
-    const double back = into <= InSeconds(kStillInTime) ? into : 0.0;
+    const double back = into <= kFrameLate ? std::min(into, InSeconds(kStillInTime)) : 0.0;
     const double joinedAt = into - back;
-    const double from = std::max(0.0, static_cast<double>(chain.offset) + joinedAt);
+    const double from = static_cast<double>(chain.offset) + joinedAt;
     const double fileSeconds = static_cast<double>(clip->View().frames) / static_cast<double>(AU::kSampleRate);
+    if (static_cast<double>(chain.offset) >= fileSeconds) return TellOnce(chain.name + " is not played: its sound is over before it begins (offset)");
     if (from >= fileSeconds) return;
 
     const bool fileGoesOn = fileSeconds > static_cast<double>(chain.offset + (chain.end - chain.start) + kSame);
-    const float fadeOut = std::min(chain.fadeOut.value_or(fileGoesOn ? fades_.edge : 0.0F), chain.last);
-    const float left = chain.end - chain.start - static_cast<float>(joinedAt);
+    const float fadeOut = std::min(chain.fadeOut.value_or(fileGoesOn ? fades_.edge : 0.0F), chain.lastLength);
+    const float remains = chain.end - chain.start - static_cast<float>(joinedAt);
     // Joined while it fades out, it comes in no louder than it would be by then, and what is left of the fade is sent once
     // the mixer has it there: for less there is no time.
-    if (joinedAt > 0.0 && left < fadeOut && static_cast<double>(left) < kMixerBehind) return;
+    if (joinedAt > 0.0 && remains < fadeOut && static_cast<double>(remains) < kMixerBehind) return;
     const float least = joinedAt > 0.0 || (!chain.fadeIn && chain.offset > 0.0F) ? fades_.edge : 0.0F;
     const float asked = chain.fadeIn.value_or(0.0F) - static_cast<float>(joinedAt);
-    // It comes in before it goes out: a fade in over all that is left would never be heard.
-    const float fadeIn = std::min(std::max(asked, least), std::max(left - fadeOut, left / 2.0F));
-    const float level = fadeOut > 0.0F ? std::clamp((left - fadeIn) / fadeOut, 0.0F, 1.0F) : 1.0F;
+    // It comes in before it goes out: a fade in over all that is left would never be heard. (Without room
+    // for both, half of what is left is the fade in's.)
+    const float fadeIn = std::min(std::max(asked, least), std::max(remains - fadeOut, remains / 2.0F));
+    const float level = fadeOut > 0.0F ? std::clamp((remains - fadeIn) / fadeOut, 0.0F, 1.0F) : 1.0F;
 
     Voice voice;
-    const auto piece = std::ranges::find_if(chain.pieces.rbegin(), chain.pieces.rend(), [&](const Piece& each) { return each.start <= at.time; });
-    voice.gains = piece != chain.pieces.rend() ? piece->gains : chain.pieces.front().gains;
+    voice.gains = chain.PieceAt(at.time).gains;
     const present::StereoGains whole{voice.gains.left * level, voice.gains.right * level};
     const present::StereoGains first = fadeIn > 0.0F ? present::StereoGains{} : whole;
     const TM::TimePoint begins = at.now - Seconds(back);
@@ -204,14 +218,11 @@ void TimelineSounds::Keep(Chain& chain, const SoundMoment& at) {
     }
     voice.endsAt = at.now + Seconds(chain.end - at.time);
     const bool over = at.time >= chain.end;
-    const Piece* piece = &chain.pieces.front();
-    for (const Piece& each : chain.pieces) {
-        if (each.start <= at.time) piece = &each;
-    }
-    if (!voice.ending && !over && at.clock >= voice.settled && !SameGains(voice.gains, piece->gains)) {
-        const TM::TimePoint seam = std::max(at.now - Seconds(at.time - piece->start), at.now - kStillInTime);
-        if (out_->SetGain(voice.handle, piece->gains.left, piece->gains.right, seam, Seconds(fades_.edge))) {
-            voice.gains = piece->gains;
+    const Piece& piece = chain.PieceAt(at.time);
+    if (!voice.ending && !over && at.clock >= voice.settled && !SameGains(voice.gains, piece.gains)) {
+        const TM::TimePoint seam = std::max(at.now - Seconds(at.time - piece.start), at.now - kStillInTime);
+        if (out_->SetGain(voice.handle, piece.gains.left, piece.gains.right, seam, Seconds(fades_.edge))) {
+            voice.gains = piece.gains;
             voice.settled = at.clock + static_cast<double>(fades_.edge) + kMixerBehind;
         }
     }

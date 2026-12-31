@@ -55,13 +55,18 @@ class Heard final {
 public:
     explicit Heard(TL::Segments segments, const PC::SoundFades& fades = {}, const double framesPerSecond = 60.0)
         : perFrame_(1.0 / framesPerSecond), sounds_(&submitter_, fades) {
+        Becomes(std::move(segments));
+        settings_.groups = std::vector<object_fps_pvp::present::SoundSettings::Group>{{"effects", 1.0F}, {"music", 0.5F}};
+    }
+    // Another timeline in its place.
+    Heard& Becomes(TL::Segments segments) {
         TL::TimelineData data;
         data.duration = 10.0F;
         data.tracks.push_back({std::string(PC::kTimelineSoundTrack), "sky", std::move(segments)});
         auto made = TL::Timeline::Make(std::move(data));
         REQUIRE(made.has_value());
         timeline_ = std::make_unique<TL::Timeline>(std::move(made).value());
-        settings_.groups = std::vector<object_fps_pvp::present::SoundSettings::Group>{{"effects", 1.0F}, {"music", 0.5F}};
+        return *this;
     }
 
     // The timeline is at this time now, and goes on from there.
@@ -212,6 +217,18 @@ TEST_CASE("client: timeline sounds: a segment begins with the first of its file,
             CHECK_MESSAGE((heard.Gain(start - 0.004F) == 0.0 && heard.Gain(start + 0.004F) != 0.0), "[show-onset] at its time");
         }
     }
+}
+
+TEST_CASE("client: timeline sounds: at 30 frames a second, entered later than the mixer is in time for, it is there as soon as it can be") {
+    Heard heard({Piece(1.0015F, 2.0F)}, {}, 30.0);
+    heard.At(0.0).For(1.5);
+    CHECK_MESSAGE((heard.Gain(0.999) == 0.0 && heard.Gain(1.01) > 0.1), "[show-onset-late] " << heard.Gain(1.01));
+}
+
+TEST_CASE("client: timeline sounds: another timeline in its place: the sounds of the one before fade away, its own are heard") {
+    Heard heard({Piece(0.0F, 3.0F)});
+    heard.At(0.0).For(1.0).Becomes({Piece(1.5F, 3.0F, 0.0F, "music")}).For(1.0);
+    CHECK_MESSAGE((heard.Plays() == 2U && std::abs(heard.Gain(1.15) - 0.5) < 0.1 && heard.Gain(1.4) == 0.0 && heard.Gain(1.7) == 0.5), "[show-replaced]");
 }
 
 TEST_CASE("client: timeline sounds: the volume, the group and the fades of the payload; 0 is no fade") {
@@ -421,12 +438,14 @@ TEST_CASE("client: timeline sounds: a segment that cannot be played is told of o
     const auto before = GYO::Engine::Base::SetLogHandler([](const GYO::Engine::Base::LogMessage& message) noexcept { told.emplace_back(message.text); });
     TL::Segment faster = Piece(2.5F, 2.6F);
     faster.speed = 2.0F;
-    Heard heard({Piece(0.5F, 1.0F, 0.0F, "effects loud"), Piece(1.0F, 1.5F, 0.0F, "effects", "nowhere"), Piece(2.0F, 2.5F), faster});
+    Heard heard({Piece(0.5F, 1.0F, 0.0F, "effects loud"), Piece(1.0F, 1.5F, 0.0F, "effects", "nowhere"), Piece(2.0F, 2.5F), faster, Piece(2.6F, 2.7F, -1.0F), Piece(2.7F, 2.8F, 9.0F)});
     heard.At(0.0).For(1.6).At(0.0).For(3.0);
     GYO::Engine::Base::SetLogHandler(before);
-    REQUIRE_MESSAGE(told.size() == 3U, "[show-payload-told] " << told.size());
+    REQUIRE_MESSAGE(told.size() == 5U, "[show-payload-told] " << told.size());
     CHECK_MESSAGE((told[0].starts_with("the timeline test, track 1, segment 1 is not played: ") && told[0].find("loud") != std::string::npos), "[show-payload-told] " << told[0]);
     CHECK_MESSAGE((told[1].starts_with("the timeline test, track 1, segment 4 is not played: ") && told[1].find("speed") != std::string::npos), "[show-payload-told] " << told[1]);
-    CHECK_MESSAGE((told[2].starts_with("the timeline test, track 1, segment 2 is not played: ") && told[2].find("nowhere") != std::string::npos), "[show-payload-told] " << told[2]);
+    CHECK_MESSAGE((told[2].find("segment 5 is") != std::string::npos && told[2].find("offset") != std::string::npos), "[show-payload-told] " << told[2]);
+    CHECK_MESSAGE((told[4].find("segment 6 is") != std::string::npos && told[4].find("offset") != std::string::npos), "[show-payload-told] " << told[4]);
+    CHECK_MESSAGE((told[3].starts_with("the timeline test, track 1, segment 2 is not played: ") && told[3].find("nowhere") != std::string::npos), "[show-payload-told] " << told[3]);
     CHECK_MESSAGE(heard.Gain(1.6 + 2.25) == 1.0, "[show-payload-told] the third");
 }
