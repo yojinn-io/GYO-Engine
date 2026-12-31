@@ -20,10 +20,15 @@ namespace Base = GYO::Engine::Base;
 
 namespace {
 
-// How much larger the body is than the skeleton its clips were made on. 1 when the bones both have stand at the same
-// places at rest; else the ratio of the heights of the first such bone, in the body's order, that is off the ground in both.
-// No bone is known by its name: skeletons call their hips differently. nullopt: no such bone.
-std::optional<float> LibraryScale(const Model::ModelData& library, const Model::ModelData& body) {
+struct RestFit final {
+    // How much larger the body is than the skeleton its clips were made on. 1 when the bones both have stand at the same
+    // places at rest; else the ratio of the heights of the first such bone, in the body's order, that is off the ground in
+    // both. No bone is known by its name: skeletons call their hips differently. nullopt: no such bone.
+    std::optional<float> scale;
+    // LibraryBinding::elsewhere.
+    std::optional<std::string> elsewhere;
+};
+RestFit FitAtRest(const Model::ModelData& library, const Model::ModelData& body) {
     // The same pose, but for what an exporter rounds off.
     constexpr float kSamePlace = 1e-4F;
     // Lower, a root on the ground: how much larger one is does not show in it.
@@ -31,24 +36,23 @@ std::optional<float> LibraryScale(const Model::ModelData& library, const Model::
     const std::vector<bool> bones = BonesOf(body);
     const std::vector<Math::Matrix4> from = RestNodes(library), to = RestNodes(body);
     const auto at = [](const Math::Matrix4& m) { return Math::Vec3{m.values[12], m.values[13], m.values[14]}; };
-    bool shared = false, same = true;
-    std::optional<float> scale;
+    bool shared = false;
+    RestFit fit;
     for (std::size_t i = 0; i < body.nodes.size(); ++i) {
         if (!bones[i]) continue;
         const std::optional<std::uint32_t> source = library.FindNode(body.nodes[i].name);
         if (!source) continue;
         shared = true;
         const Math::Vec3 a = at(from[*source]), b = at(to[i]);
-        same = same && Math::Length(b - a) <= kSamePlace;
-        if (!scale && a.y > kOffGround && b.y > kOffGround) scale = b.y / a.y;
+        if (!fit.elsewhere && !(Math::Length(b - a) <= kSamePlace)) fit.elsewhere = body.nodes[i].name;
+        if (!fit.scale && a.y > kOffGround && b.y > kOffGround) fit.scale = b.y / a.y;
     }
-    return shared && same ? 1.0F : scale;
+    if (shared && !fit.elsewhere) fit.scale = 1.0F;
+    return fit;
 }
 
 } // namespace
 
-// The bones of the model, by node: the nodes a skin moves, and those between two of them (one with no vertex of its own
-// still carries what hangs from it).
 std::vector<bool> BonesOf(const Model::ModelData& model) {
     std::vector<bool> joints(model.nodes.size(), false);
     for (const Model::Skin& skin : model.skins) {
@@ -148,13 +152,13 @@ std::optional<LibraryBinding> BindLibrary(const Model::ModelData& library, const
         error = "the nodes: " + Base::Describe(covered.error());
         return std::nullopt;
     }
-    const std::optional<float> scale = LibraryScale(library, body);
-    if (!scale) {
+    RestFit fit = FitAtRest(library, body);
+    if (!fit.scale) {
         error = "it and the body share no bone off the ground: how much larger one is cannot be told";
         return std::nullopt;
     }
-    LibraryBinding binding{std::move(bound->bindings), {}};
-    binding.settings.translationScale = *scale;
+    LibraryBinding binding{std::move(bound->bindings), {}, std::move(fit.elsewhere)};
+    binding.settings.translationScale = *fit.scale;
     return binding;
 }
 

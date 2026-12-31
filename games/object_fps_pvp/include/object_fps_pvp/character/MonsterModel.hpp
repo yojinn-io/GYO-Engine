@@ -1,51 +1,22 @@
 #pragma once
 
-// The model of a monster (pvp-monster-model declaration 3, 4.1): its file (monster_models/<id>.json), which clip each thing
-// a monster does plays, and its pose at a moment. Both ends make the pose, each from what the monster's components say, and
+// The model of a monster (pvp-monster-model declaration 3, 4.1): which clip each thing a monster does plays, as its file
+// (MonsterModelFile) says, and its pose at a moment. Both ends make the pose, each from what the monster's components say, and
 // have the same one: nothing of a pose before is kept.
 
 #include "object_fps_pvp/character/BodyModel.hpp"
 #include "object_fps_pvp/character/CharacterDefinition.hpp"
+#include "object_fps_pvp/character/MonsterModelFile.hpp"
 #include "object_fps_pvp/data/Refusal.hpp"
-#include "object_fps_pvp/sim/PlayerAnimation.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::character {
-
-// The file, as it is written; its models, clips and events by their catalog ids and names.
-struct MonsterModelFile final {
-    struct Attack final {
-        // The attack's name in the character.json of the monsters.
-        std::string attack;
-        std::string model;
-        std::string clip;
-    };
-    std::string id;
-    std::string model;
-    // A gyo.anim_events file: the "hit" of an attack's clip is when it strikes.
-    std::optional<std::string> events;
-    // Whether its clips are private animations: a build without those has none of this model (its monsters are blocks).
-    std::optional<bool> isPrivate;
-    // The two bones that touch the ground. nullopt: it has no feet, and walks at its clip's own speed.
-    std::optional<std::vector<std::string>> feet;
-    // How long one of its moves turns into another.
-    float fadeSeconds = 0.0F;
-    sim::ClipRef stand;
-    std::optional<sim::ClipRef> walk;
-    std::optional<sim::ClipRef> hurt;
-    std::optional<sim::ClipRef> fall;
-    std::optional<std::vector<Attack>> attacks;
-    // Where it is, from the content's root (its reader's to say).
-    std::string path;
-};
-[[nodiscard]] std::optional<MonsterModelFile> ParseMonsterModel(std::string_view text, data::Refusal& refusal);
 
 // The moves of the file, put onto its model. A clip by its place in clips.
 struct MonsterModel final : BodyModel {
@@ -81,12 +52,13 @@ struct MonsterRig final {
     UprightCapsule enclosing;
 };
 
-// One around the shapes (balls and capsules), wherever the clips and any mix of them put the bones they hang from: a ray
-// that misses it meets none of them in any pose, so that a monster nobody aims near is never posed.
-[[nodiscard]] UprightCapsule EnclosingCapsule(const BodyModel& model, const std::vector<HitShapeDefinition>& shapes);
+// One around the shapes (balls and capsules), wherever the clips it is alive in and any mix of them put the bones they hang
+// from: a ray that misses it meets none of them in any pose, so that a monster nobody aims near is never posed. The dead stop
+// no shot: a clip that only the fall plays is not looked at.
+[[nodiscard]] UprightCapsule EnclosingCapsule(const MonsterModel& model, const std::vector<HitShapeDefinition>& shapes);
 
 // What a monster does at a moment, as its components say it. What began after the moment has not begun.
-struct MonsterMoment final {
+struct PoseMoment final {
     struct Act final {
         // The place in the kind's attacks, and the step it began.
         std::size_t attack = 0;
@@ -100,8 +72,10 @@ struct MonsterMoment final {
     // Where in a round of its walk it is, and how much it walks: each from 0 (it stands) to 1.
     float round = 0.0F;
     float walking = 0.0F;
+    // Only its death ends one before it is over.
     std::optional<Act> act = std::nullopt;
-    // The steps it was last hurt and died at.
+    // The steps it was last hurt and died at. Who keeps it takes no hurt while the clip of the last one plays, nor while it
+    // attacks: the pose would jump back to the clip's beginning.
     std::optional<std::uint64_t> hurt = std::nullopt;
     std::optional<std::uint64_t> died = std::nullopt;
 };
@@ -114,6 +88,6 @@ struct MonsterPoser final {
 // what is under it: it stands or walks; it is hurt; it attacks, its clip's strike at the attack's own; it is dead, and falls
 // from where it was at its death. Each begins and, but for the fall, ends mixed with what is under it for fade_seconds, or for
 // half of what it has when that is shorter: a strike is always the attack's own pose.
-const std::vector<Model::LocalTransform>& PoseMonster(const CharacterDefinition& kind, const MonsterMoment& moment, MonsterPoser& poser);
+const std::vector<Model::LocalTransform>& PoseMonster(const CharacterDefinition& kind, const PoseMoment& moment, MonsterPoser& poser);
 
 } // namespace object_fps_pvp::character

@@ -4,6 +4,7 @@
 // and hitbox.json, and the table of them (characters/characters.json). What every kind has is here, with no model needed;
 // the model and its animation are the rig's (character/CharacterRig.hpp), which a kind may go without.
 
+#include "object_fps_pvp/character/MonsterModelFile.hpp"
 #include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/sim/BodyParts.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
@@ -32,7 +33,6 @@ namespace object_fps_pvp::character {
 namespace Math = GYO::Engine::Math;
 
 struct CharacterRig;
-struct MonsterModelFile;
 struct MonsterRig;
 
 // A hit shape of a kind of character (hitbox.json): the part it is of, and where it hangs. radius and half are in world

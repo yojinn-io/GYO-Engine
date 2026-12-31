@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -18,11 +19,13 @@ namespace object_fps_pvp::character {
 
 namespace {
 
-// read, its error behind the member of the file it is of.
+// read, its error behind the member of the file it is of; what refuses a member further in already does.
 template <typename Read>
 auto Of(const std::string& member, Read&& read) {
     try {
         return read();
+    } catch (const data::FieldRefused&) {
+        throw;
     } catch (const std::runtime_error& failure) {
         throw data::FieldRefused(member, member + ": " + failure.what());
     }
@@ -54,9 +57,9 @@ std::vector<std::uint32_t> ReadFeet(const std::vector<std::string>& names, const
     return feet;
 }
 
-// The second of the clip an attack strikes at.
-std::optional<float> ReadStrike(ModelFiles& files, const std::string& events, const MonsterModelFile::Attack& attack, const float duration) {
-    const std::vector<float> hits = data::EventSeconds(files.Text(events), events, attack.model, attack.clip, "hit");
+// The second of the clip an attack strikes at. events: the file's id, marks its text.
+std::optional<float> ReadStrike(const std::string& events, const std::string& marks, const MonsterModelFile::Attack& attack, const float duration) {
+    const std::vector<float> hits = Of("events", [&] { return data::EventSeconds(marks, events, attack.model, attack.clip, "hit"); });
     if (hits.empty()) return std::nullopt;
     if (hits.size() > 1) throw std::runtime_error("the clip '" + attack.clip + "' has more than one hit in " + events);
     if (!(hits.front() > 0.0F && hits.front() < duration)) {
@@ -65,7 +68,7 @@ std::optional<float> ReadStrike(ModelFiles& files, const std::string& events, co
     return hits.front();
 }
 
-// A node of a model over all of its clips and its rest: every place it is at in its parent's space, and whether it ever
+// A node of a model over all of the clips it is alive in and its rest: every place it is at in its parent's space, and whether it ever
 // leaves its rest.
 struct NodeMotion final {
     std::vector<Math::Vec3> places;
@@ -78,7 +81,13 @@ struct NodeMotion final {
         return longest;
     }
 };
-std::vector<NodeMotion> MotionsOf(const BodyModel& model) {
+std::vector<NodeMotion> MotionsOf(const MonsterModel& model) {
+    std::vector<bool> alive(model.clips.size(), false);
+    alive[model.stand] = true;
+    if (model.walk) alive[*model.walk] = true;
+    if (model.hurt) alive[*model.hurt] = true;
+    for (const MonsterModel::Attack& attack : model.attacks) alive[attack.clip] = true;
+
     // What an exporter rounds off, a node that nothing moves having keys too: a tenth of a millimetre, and an angle that
     // moves what is three metres away by as little.
     constexpr float kSamePlace = 1e-4F;
@@ -86,8 +95,9 @@ std::vector<NodeMotion> MotionsOf(const BodyModel& model) {
     const std::vector<Model::Node>& nodes = model.body->nodes;
     std::vector<NodeMotion> motions(nodes.size());
     for (std::size_t i = 0; i < nodes.size(); ++i) motions[i].places.push_back(nodes[i].rest.translation);
-    for (const Model::AnimationClip& clip : model.clips) {
-        for (const Model::Track& track : clip.tracks) {
+    for (std::size_t i = 0; i < model.clips.size(); ++i) {
+        if (!alive[i]) continue;
+        for (const Model::Track& track : model.clips[i].tracks) {
             const Model::LocalTransform& rest = nodes[track.node].rest;
             NodeMotion& motion = motions[track.node];
             for (const Math::Vec3& place : track.translation.values) {
@@ -115,7 +125,11 @@ std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const Mons
         MonsterModel model;
         model.fadeSeconds = file.fadeSeconds;
         model.bodyAssetId = file.model;
-        const auto body = Of("model", [&] { return std::make_shared<const Model::ModelData>(files.Fbx(file.model)); });
+        const auto body = Of("model", [&] {
+            auto read = std::make_shared<const Model::ModelData>(files.Fbx(file.model));
+            if (std::ranges::none_of(BonesOf(*read), std::identity{})) throw std::runtime_error("no bone moves a vertex of it");
+            return read;
+        });
         model.body = body;
         ClipPool pool(files, *body, model.clips, ClipPool::Size::Same);
         const auto put = [&pool](const std::string& member, const std::optional<sim::ClipRef>& clip) {
@@ -139,12 +153,13 @@ std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const Mons
                 if (!model.stride) throw data::FieldRefused("walk", "walk: " + error);
             }
         }
+        const std::string marks = file.events ? Of("events", [&] { return files.Text(*file.events); }) : std::string();
         const std::vector<MonsterModelFile::Attack> attacks = file.attacks.value_or(std::vector<MonsterModelFile::Attack>{});
         for (std::size_t i = 0; i < attacks.size(); ++i) {
             const MonsterModelFile::Attack& attack = attacks[i];
             Of("attacks[" + std::to_string(i) + "]", [&] {
                 const std::uint32_t clip = pool.Index({attack.model, attack.clip});
-                const auto strike = file.events ? ReadStrike(files, *file.events, attack, model.clips[clip].duration) : std::nullopt;
+                const auto strike = file.events ? ReadStrike(*file.events, marks, attack, model.clips[clip].duration) : std::nullopt;
                 model.attacks.push_back({attack.attack, clip, strike});
             });
         }
@@ -152,7 +167,7 @@ std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const Mons
     });
 }
 
-UprightCapsule EnclosingCapsule(const BodyModel& model, const std::vector<HitShapeDefinition>& shapes) {
+UprightCapsule EnclosingCapsule(const MonsterModel& model, const std::vector<HitShapeDefinition>& shapes) {
     constexpr float kSlack = 0.02F;
     GYO_ASSERT(!shapes.empty() && "a kind has a shape of each of its parts, one at least");
     const std::vector<Model::Node>& nodes = model.body->nodes;
@@ -195,7 +210,7 @@ UprightCapsule EnclosingCapsule(const BodyModel& model, const std::vector<HitSha
     return around;
 }
 
-const std::vector<Model::LocalTransform>& PoseMonster(const CharacterDefinition& kind, const MonsterMoment& moment, MonsterPoser& poser) {
+const std::vector<Model::LocalTransform>& PoseMonster(const CharacterDefinition& kind, const PoseMoment& moment, MonsterPoser& poser) {
     GYO_ASSERT(kind.monster != nullptr && "a kind without a model has no pose");
     const MonsterModel& model = *kind.monster->model;
     const std::vector<Model::Node>& nodes = model.body->nodes;

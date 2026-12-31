@@ -2699,7 +2699,8 @@ bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameCon
     return true;
 }
 
-// monster_models/monster_models.json and the files it lists. nullopt: one of them does not read.
+// monster_models/monster_models.json and the files it lists. nullopt: one of them does not read. None is read to its end
+// yet: what they name is, with the characters.
 std::optional<std::vector<character::MonsterModelFile>> ReadMonsterModels(ContentReading& reading) {
     const auto list = [](const std::string_view text, std::string& error) {
         data::Refusal refusal;
@@ -2720,7 +2721,6 @@ std::optional<std::vector<character::MonsterModelFile>> ReadMonsterModels(Conten
             reading.Refuse(file.path, std::move(refusal));
             return std::nullopt;
         }
-        reading.Read(file.path);
         model->path = file.path;
         models.push_back(std::move(*model));
     }
@@ -2743,6 +2743,7 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
         return reading.Stop();
     }
     content.characters = std::move(*characters);
+    for (const character::MonsterModelFile& model : *models) reading.Read(model.path);
     for (const character::CharacterDefinition& kind : content.characters.kinds) {
         if (auto wrong = character::AddLines(lines, kind)) {
             reading.Refuse("characters/" + kind.name + "/character.json", std::move(*wrong));

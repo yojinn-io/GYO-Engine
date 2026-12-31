@@ -8,7 +8,6 @@
 #include "engine/model/FbxLoader.hpp"
 #include "engine/model/Retarget.hpp"
 
-#include <cmath>
 #include <cstddef>
 #include <sstream>
 #include <stdexcept>
@@ -95,8 +94,6 @@ std::uint32_t ClipPool::Index(const sim::ClipRef& ref) {
 }
 
 const ClipPool::Library& ClipPool::LibraryOf(const std::string& id) {
-    // How far off 1 the two sizes may be: what an exporter rounds off.
-    constexpr float kSameSize = 1e-4F;
     if (const auto found = libraries_.find(id); found != libraries_.end()) return found->second;
     Library library{files_.Fbx(id), {}};
     const std::string its = "the animation library '" + id + "' (" + files_.PathOf(id) + "): ";
@@ -104,9 +101,10 @@ const ClipPool::Library& ClipPool::LibraryOf(const std::string& id) {
     auto binding = BindLibrary(library.model, body_, error);
     if (!binding) throw std::runtime_error(its + error);
     library.binding = std::move(*binding);
-    const float larger = library.binding.settings.translationScale;
-    if (size_ == Size::Same && std::fabs(larger - 1.0F) > kSameSize) {
-        throw std::runtime_error(its + "the model is " + Written(larger) + " times as large as its skeleton: make the two the same size, and export again");
+    if (size_ == Size::Same && library.binding.elsewhere) {
+        throw std::runtime_error(its + "its bone '" + *library.binding.elsewhere + "' is not where the model has it at rest (the model is " +
+                                 Written(library.binding.settings.translationScale) +
+                                 " times as large as its skeleton): give the two the same skeleton of the same size, and export again");
     }
     return libraries_.emplace(id, std::move(library)).first->second;
 }

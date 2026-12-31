@@ -25,6 +25,10 @@ struct BodyModel {
     std::vector<Model::AnimationClip> clips;
 };
 
+// The bones of the model, by node: the nodes a skin moves, and those between two of them (one with no vertex of its own
+// still carries what hangs from it).
+[[nodiscard]] std::vector<bool> BonesOf(const Model::ModelData& model);
+
 // Every node's model-space matrix in the pose the file gives the model.
 [[nodiscard]] std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model);
 // Its height in that pose, from its lowest vertex to its highest, skinned as render skins it (model.zh-Hant.md 2.1).
@@ -37,6 +41,8 @@ struct BodyModel {
 struct LibraryBinding final {
     std::vector<Model::JointBinding> bindings;
     Model::RetargetSettings settings;
+    // The first bone, in the body's order, that the library has elsewhere at rest. nullopt: both have the same rest pose.
+    std::optional<std::string> elsewhere;
 };
 // An animation library bound to a body, node by node of one name. Nodes that are no bones are bound too: a clip may move
 // what a hand holds; they may also stay still (every one that is no bone of a skin, nor between two). The clips'

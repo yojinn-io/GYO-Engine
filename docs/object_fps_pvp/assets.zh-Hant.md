@@ -380,7 +380,7 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
   "model": "object_fps_pvp.model.monster.long_armed_husk",
   "events": "object_fps_pvp.anim_events.monster.long_armed_husk",
   "private": true,
-  "feet": ["mixamorig:LeftFoot", "mixamorig:RightFoot"],
+  "feet": ["mixamorig:LeftToeBase", "mixamorig:RightToeBase"],
   "fade_seconds": 0.15,
   "stand": { "model": "object_fps_pvp.clip.monster.long_armed_husk.idle", "clip": "idle" },
   "walk": { "model": "object_fps_pvp.clip.monster.long_armed_husk.running", "clip": "running" },
@@ -398,11 +398,11 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 | `stand`、`walk`、`hurt`、`fall` | 站著、走路、被打中、倒下，各寫動作檔的 AssetId 與片段名。走路要在原地：頭尾差超過 1 公分就拒收 | `stand` 拒收；其他的照站著的樣子 |
 | `attacks` | 哪一招播哪一段；`attack` 是 `character.json` 裡招式的 `name`，同一招只能寫一次 | 那一招站著打 |
 | `events` | `gyo.anim_events` 檔的 AssetId。招式片段的 `hit` 會對齊招式打到的那一刻，一段最多一個，不能在片段的頭或尾 | 招式照片段原本的速度播 |
-| `feet` | 著地的兩根骨頭。走路的快慢會跟著走過的距離，一圈多長由遊戲算 | 走路照片段原本的速度播（沒有腳的怪物） |
+| `feet` | 著地的兩根骨頭，寫前腳掌（例 `LeftToeBase`、`ball_l`），不寫腳踝：腳踝在踩地時還會往前轉，算出來的一圈會偏短。走路的快慢會跟著走過的距離，一圈多長由遊戲算 | 走路照片段原本的速度播（沒有腳的怪物） |
 | `fade_seconds` | 兩個動作之間混多久 | 拒收 |
 | `private` | 動作在私人素材包。沒帶包的建置裡，用它的怪物是方塊 | `false` |
 
-`hitbox.json` 可以多一段 `model_shapes`：有模型時子彈打的形狀，掛在骨頭上的球或膠囊（不收盒子），每個部位都要有。沒寫就用 `shapes`。
+`hitbox.json` 可以多一段 `model_shapes`：有模型時子彈打的形狀，掛在骨頭上的球或膠囊（不收盒子），每個部位都要有；沒寫骨頭的掛在怪物身上，不跟著動作。沒寫就用 `shapes`。
 
 有 `model` 的角色不能有 `solid_part`，招式不能有 `moves` 或 `exposes`。現在還不能放進 `spawns/`：命中和畫面還沒接上。
 

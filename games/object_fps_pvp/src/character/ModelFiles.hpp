@@ -45,7 +45,8 @@ private:
 // Clips put onto the body, each once: each library read once and bound to the body by node name (BindLibrary).
 class ClipPool final {
 public:
-    // Whether a library may be of another size than the body, its clips made as much larger.
+    // Whether a library may be of another size than the body, its clips made as much larger; Same: every bone of the two is at
+    // the same place at rest.
     enum class Size : std::uint8_t { Any, Same };
 
     ClipPool(ModelFiles& files, const Model::ModelData& body, std::vector<Model::AnimationClip>& clips, const Size size = Size::Any)
@@ -71,9 +72,5 @@ private:
 
 // As a person writes it: 1.8, not 1.800000.
 [[nodiscard]] std::string Written(float value);
-
-// The bones of the model, by node: the nodes a skin moves, and those between two of them (one with no vertex of its own
-// still carries what hangs from it).
-[[nodiscard]] std::vector<bool> BonesOf(const Model::ModelData& model);
 
 } // namespace object_fps_pvp::character

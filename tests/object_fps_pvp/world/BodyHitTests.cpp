@@ -160,10 +160,12 @@ TEST_CASE("world: hits: what a hitbox.json is refused for") {
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[lt-hitbox-refused] " << error << " names " << named);
     };
     const auto with = [](const std::string& shape) { return HitboxHead() + R"("shapes": [)" + shape + "]}"; };
-    // Version 2 had a shape on a bone in the space the bones had then, under the same names: not read as version 3.
-    std::string old = kCubeShapes;
-    old.replace(old.find(HitboxHead()), HitboxHead().size(), R"({"version": 2,)");
-    refused(old, "unsupported version");
+    // Version 2 had a shape on a bone in the space the bones had then, under the same names; version 3 no shapes for a monster's model.
+    for (const char* const version : {R"({"version": 2,)", R"({"version": 3,)"}) {
+        std::string old = kCubeShapes;
+        old.replace(old.find(HitboxHead()), HitboxHead().size(), version);
+        refused(old, "unsupported version");
+    }
     refused(with(R"({"part": "head", "kind": "sphere", "offset": [0, 0, 0], "radius": 1})"), "no part 'head'");
     refused(with(R"({"part": "body", "kind": "sphere", "offset": [0, 0, 0], "radius": 1})"), "no shape is of the part 'core'");
     refused(with(R"({"part": "body", "kind": "sphere", "bone": "Head", "offset": [0, 0, 0], "radius": 1})"), "no node 'Head'");

@@ -1,4 +1,4 @@
-// Monsters on models, as data (pvp-monster-model declaration 3, 8.2: K2 to K5, K7, K11, K13, K16): what the files say and
+// Monsters on models, as data (pvp-monster-model declaration 3, 8.2: K2 to K5, K7 but for its rays, K11, K13, K16): what the files say and
 // what is refused, the pose of a moment, the stride of a walk, what is around all the poses, and the characters' digest.
 #include <doctest/doctest.h>
 
@@ -57,7 +57,7 @@ const PW::GameContent& Small() {
 }
 
 using Pose = std::vector<Model::LocalTransform>;
-Pose At(const C::CharacterDefinition& kind, C::MonsterMoment moment) {
+Pose At(const C::CharacterDefinition& kind, C::PoseMoment moment) {
     moment.stepNanoseconds = kStep;
     C::MonsterPoser poser;
     return C::PoseMonster(kind, moment, poser);
@@ -124,7 +124,7 @@ TEST_CASE("world: monster models: what the file leaves out is taken, and falls b
     CHECK_MESSAGE(kind.monster->shapes[0].kind == C::HitShapeDefinition::Kind::Box, "[mm-no-shapes]");
     // Whatever it does, it stands.
     const Pose stands = At(kind, {.step = 100});
-    CHECK_MESSAGE(Apart(kind, stands, At(kind, {.step = 100, .round = 0.3F, .walking = 1.0F, .act = C::MonsterMoment::Act{kSwipe, 70}, .hurt = 95, .died = 100})) < kSame, "[mm-fallback]");
+    CHECK_MESSAGE(Apart(kind, stands, At(kind, {.step = 100, .round = 0.3F, .walking = 1.0F, .act = C::PoseMoment::Act{kSwipe, 70}, .hurt = 95, .died = 100})) < kSame, "[mm-fallback]");
     CHECK_MESSAGE(Apart(kind, stands, At(kind, {.step = 164, .died = 100})) < kSame, "[mm-no-fall] it stops as it stood");
     // Without feet the walk has no stride; the clip is taken all the same.
     SmallMonster legless;
@@ -139,8 +139,8 @@ TEST_CASE("world: monster models: what the file leaves out is taken, and falls b
     const C::CharacterDefinition& other = Walker(plain);
     const std::uint32_t swipe = other.monster->model->attacks[0].clip;
     CHECK(!other.monster->model->attacks[0].strike.has_value());
-    CHECK_MESSAGE(Apart(other, At(other, {.step = 132, .act = C::MonsterMoment::Act{kSwipe, 100}}), Clip(other, swipe, 0.5F)) < kSame, "[mm-unmarked]");
-    CHECK_MESSAGE(Apart(other, At(other, {.step = 170, .act = C::MonsterMoment::Act{kSwipe, 100}}), Clip(other, swipe, 1.0F)) < kSame, "[mm-unmarked-end]");
+    CHECK_MESSAGE(Apart(other, At(other, {.step = 132, .act = C::PoseMoment::Act{kSwipe, 100}}), Clip(other, swipe, 0.5F)) < kSame, "[mm-unmarked]");
+    CHECK_MESSAGE(Apart(other, At(other, {.step = 170, .act = C::PoseMoment::Act{kSwipe, 100}}), Clip(other, swipe, 1.0F)) < kSame, "[mm-unmarked-end]");
 }
 
 TEST_CASE("world: monster models: what does not fit is refused, by the file and the member") {
@@ -173,6 +173,15 @@ TEST_CASE("world: monster models: what does not fit is refused, by the file and 
          },
          {file, "stand: ", "Head"}},
         {"a skeleton of another size", [&](SmallMonster& m) { m.clips = clips([](auto&) {}, 0.5F); }, {file, "stand: ", "2 times"}},
+        {"a skeleton as high to the hips, of a longer neck",
+         [&](SmallMonster& m) {
+             auto bones = SmallBones();
+             bones[2].at.y = 0.4F;
+             m.clips = SmallFbx(bones, SmallClips(), false);
+         },
+         {file, "stand: ", "its bone 'Head'"}},
+        {"a model that is scaled", [&](SmallMonster& m) { swap(m.body, R"(P: "Lcl Translation")", R"(P: "Lcl Scaling", "Lcl Scaling", "", "A",2,2,2 P: "Lcl Translation")"); }, {file, "model: ", "scale 2"}},
+        {"a model without bones", [&](SmallMonster& m) { m.body = SmallFbx(SmallBones(), {}, false); }, {file, "model: ", "no bone"}},
         {"a walk that goes away",
          [&](SmallMonster& m) { m.clips = clips([](auto& all) { all[1].tracks.push_back({"Hips", false, {{0, {0, 1, 0}}, {1, {0, 1, 0.02F}}}}); }); },
          {file, "walk: ", "ends"}},
@@ -180,7 +189,9 @@ TEST_CASE("world: monster models: what does not fit is refused, by the file and 
         {"one foot twice", [&](SmallMonster& m) { swap(m.model, R"(["FootL", "FootR"])", R"(["FootL", "FootL"])"); }, {file, "feet: ", "FootL"}},
         {"a foot that is no bone", [&](SmallMonster& m) { swap(m.model, R"(["FootL", "FootR"])", R"(["FootL", "Paw"])"); }, {file, "feet: ", "Paw"}},
         {"a walk that stands", [&](SmallMonster& m) { swap(m.model, R"("clip": "walk")", R"("clip": "idle")"); }, {file, "walk: ", "do not tread"}},
-        {"no such events", [&](SmallMonster& m) { swap(m.model, "test.walker.events", "test.walker.marks"); }, {file, "attacks[0]", "test.walker.marks"}},
+        {"no such events", [&](SmallMonster& m) { swap(m.model, "test.walker.events", "test.walker.marks"); }, {file, "events: ", "test.walker.marks"}},
+        {"events that are no JSON", [&](SmallMonster& m) { m.events = "hit"; }, {file, "events: test.walker.events: ", "JSON"}},
+        {"events without a version", [&](SmallMonster& m) { swap(m.events, R"("version": 2, )", ""); }, {file, "events: test.walker.events: ", "version"}},
         {"two hits", [&](SmallMonster& m) { m.events = SmallMonster::Events(R"({"seconds": 0.6, "event": "hit"}, {"seconds": 0.7, "event": "hit"})"); }, {file, "attacks[0]", "more than one hit"}},
         {"a hit at the beginning", [&](SmallMonster& m) { m.events = SmallMonster::Events(R"({"seconds": 0, "event": "hit"})"); }, {file, "attacks[0]", "not between"}},
         {"a hit at the end", [&](SmallMonster& m) { m.events = SmallMonster::Events(R"({"seconds": 1, "event": "hit"})"); }, {file, "attacks[0]", "not between"}},
@@ -189,6 +200,7 @@ TEST_CASE("world: monster models: what does not fit is refused, by the file and 
          [&](SmallMonster& m) { swap(m.model, R"("attacks": [)", R"("attacks": [{"attack": "swipe", "model": "test.walker.clips", "clip": "hurt"}, )"); },
          {file, "attacks", "two are named 'swipe'"}},
         {"a model twice", [&](SmallMonster& m) { m.listed = R"("walker.json", "walker.json")"; }, {"monster_models", "walker.json"}},
+        {"a list that is none", [&](SmallMonster& m) { m.listed = "7"; }, {"monster_models/monster_models.json"}},
         {"a list of a file that is not there", [&](SmallMonster& m) { m.listed = R"("walker.json", "runner.json")"; }, {"monster_models/runner.json"}},
         {"a model that is not listed", [&](SmallMonster& m) { m.character = SmallMonster::Character(R"("model": "runner", )"); }, {"characters/walker", "model", "runner"}},
         {"both models", [&](SmallMonster& m) { swap(m.character, R"("model": "walker", )", R"("model": "walker", "model_asset_id": "test.walker", )"); }, {"characters/walker", "model"}},
@@ -205,6 +217,7 @@ TEST_CASE("world: monster models: what does not fit is refused, by the file and 
         {"a box on the model",
          [&](SmallMonster& m) { swap(m.hits, R"({"part": "hand", "kind": "sphere", "bone": "Hand", "offset": [0, 0, 0.05], "radius": 0.1})", R"({"part": "hand", "kind": "box", "offset": [0, 1, 0], "half": [0.1, 0.1, 0.1]})"); },
          {"characters/walker", "model_shapes", "box"}},
+        {"a shape of no part", [&](SmallMonster& m) { swap(m.hits, R"("part": "hand", "kind": "sphere")", R"("part": "tail", "kind": "sphere")"); }, {"characters/walker", "no part 'tail'"}},
         {"a part with no shape", [&](SmallMonster& m) { swap(m.hits, R"("part": "hand", "kind": "sphere")", R"("part": "body", "kind": "sphere")"); }, {"characters/walker", "model_shapes", "hand"}},
     };
     for (const Wrong& wrong : wrongs) {
@@ -215,8 +228,12 @@ TEST_CASE("world: monster models: what does not fit is refused, by the file and 
         CHECK_FALSE_MESSAGE(Load(monster, error).has_value(), "[mm-refused]");
         for (const std::string& said : wrong.said) CHECK_MESSAGE(error.find(said) != std::string::npos, "[mm-refused-said] " << said << " in: " << error);
     }
-    // The players' character has its own.
     std::string error;
+    SmallMonster again;
+    again.listed = R"("walker.json", "again.json")";
+    CHECK_FALSE_MESSAGE(Load(again, error, [&](const ContentFolder& folder) { folder.Write("monster_models/again.json", again.model); }).has_value(), "[mm-refused-id]");
+    CHECK_MESSAGE(error.find("monster_models/again.json: another monster model has the id 'walker'") != std::string::npos, "[mm-refused-id] " << error);
+    // The players' character has its own.
     const auto change = [](const std::string& path, const std::string& from, const std::string& to) {
         return [=](const ContentFolder& folder) {
             std::string text = ContentFolder::ReadText(folder.root / path);
@@ -253,6 +270,17 @@ TEST_CASE("world: monster models: the check without playing says what is wrong o
     second.model.replace(second.model.find(R"("walker")"), 8, R"("strider")");
     folder.Write("monster_models/strider.json", second.model);
     CHECK_MESSAGE(check("monster_models/monster_models.json", R"({"version": 1, "monster_models": ["walker.json", "strider.json"]})").content.has_value(), "[mm-check-second]");
+    // The first of the two names a clip that is not there: what the second names was not looked at, and nothing says it was.
+    folder.Write("monster_models/monster_models.json", R"({"version": 1, "monster_models": ["walker.json", "strider.json"]})");
+    std::string broken = small.model;
+    broken.replace(broken.find(R"("clip": "hurt")"), std::string_view(R"("clip": "hurt")").size(), R"("clip": "ouch")");
+    folder.Write(path, broken);
+    const PW::ContentRead behind = check("monster_models/strider.json", second.model);
+    CHECK_MESSAGE(behind.checked.empty(), "[mm-check-unread]");
+    REQUIRE_MESSAGE(behind.unread.size() == 1, "[mm-check-unread]");
+    CHECK_MESSAGE(behind.unread[0].path == "monster_models/strider.json", "[mm-check-unread]");
+    CHECK_MESSAGE(behind.unread[0].because == path, "[mm-check-unread] " << behind.unread[0].because);
+    small.Write(folder);
     // One that does not read, and one that reads and names a clip that is not there.
     for (const auto& [from, to, member] : {std::tuple{R"("fade_seconds": 0.1)", R"("fade_seconds": 0)", "fade_seconds"}, {R"("clip": "hurt")", R"("clip": "ouch")", "hurt"}}) {
         std::string text = small.model;
@@ -307,11 +335,11 @@ TEST_CASE("world: monster models: an attack's clip strikes as the attack does, w
         const C::CharacterDefinition& kind = Walker(content);
         const C::MonsterModel::Attack& attack = kind.monster->model->attacks[0];
         const sim::AttackSteps steps = sim::StepsOf(kind.attacks[kSwipe], kStep);
-        const C::MonsterMoment under{.step = 0, .round = 0.4F, .walking = 0.7F};
+        const C::PoseMoment under{.step = 0, .round = 0.4F, .walking = 0.7F};
         const auto pose = [&](const double step, const bool acts = true) {
-            C::MonsterMoment moment = under;
+            C::PoseMoment moment = under;
             moment.step = 1000 + step;
-            if (acts) moment.act = C::MonsterMoment::Act{kSwipe, 1000};
+            if (acts) moment.act = C::PoseMoment::Act{kSwipe, 1000};
             return At(kind, moment);
         };
         CHECK_MESSAGE(Apart(kind, pose(static_cast<double>(steps.strike)), Clip(kind, attack.clip, *attack.strike)) < kSame, "[mm-attack-strikes]");
@@ -335,30 +363,30 @@ TEST_CASE("world: monster models: whatever begins or ends, no bone jumps from on
     constexpr float kMost = 0.25F;
     struct Course final {
         std::string what;
-        std::function<C::MonsterMoment(std::uint64_t)> at;
+        std::function<C::PoseMoment(std::uint64_t)> at;
     };
     const auto walks = [](const std::uint64_t step) {
-        return C::MonsterMoment{.step = static_cast<double>(step), .round = static_cast<float>(std::fmod(static_cast<double>(step) * 0.01, 1.0)), .walking = 0.8F};
+        return C::PoseMoment{.step = static_cast<double>(step), .round = static_cast<float>(std::fmod(static_cast<double>(step) * 0.01, 1.0)), .walking = 0.8F};
     };
     const std::vector<Course> courses{
         {"one attack behind another",
          [&](const std::uint64_t step) {
              auto moment = walks(step);
-             moment.act = C::MonsterMoment::Act{kSwipe, step < 20 + steps.over ? 20 : 20 + steps.over};
+             moment.act = C::PoseMoment::Act{kSwipe, step < 20 + steps.over ? 20 : 20 + steps.over};
              return moment;
          }},
         {"hurt, then attacks",
          [&](const std::uint64_t step) {
              auto moment = walks(step);
              moment.hurt = 20;
-             moment.act = C::MonsterMoment::Act{kSwipe, 28};
+             moment.act = C::PoseMoment::Act{kSwipe, 28};
              return moment;
          }},
         {"dies as it attacks",
          [&](const std::uint64_t step) {
              auto moment = walks(std::min<std::uint64_t>(step, 50));
              moment.step = static_cast<double>(step);
-             moment.act = C::MonsterMoment::Act{kSwipe, 20};
+             moment.act = C::PoseMoment::Act{kSwipe, 20};
              moment.died = 50;
              return moment;
          }},
@@ -381,8 +409,8 @@ TEST_CASE("world: monster models: it is hurt for its clip, and falls from where 
     CHECK_MESSAGE(Apart(kind, hurt(112.8), Clip(kind, *model.hurt, 0.2F)) < kSame, "[mm-hurt]");
     CHECK_MESSAGE(Apart(kind, hurt(125.59), hurt(125.59, false)) < 0.001F, "[mm-hurt-ends]");
     CHECK_MESSAGE(Apart(kind, hurt(130), hurt(130, false)) < kSame, "[mm-hurt-ends]");
-    const C::MonsterMoment dying{.step = 100, .round = 0.3F, .walking = 1.0F, .act = C::MonsterMoment::Act{kSwipe, 60}};
-    C::MonsterMoment dead = dying;
+    const C::PoseMoment dying{.step = 100, .round = 0.3F, .walking = 1.0F, .act = C::PoseMoment::Act{kSwipe, 60}};
+    C::PoseMoment dead = dying;
     dead.died = 100;
     CHECK_MESSAGE(Apart(kind, At(kind, dead), At(kind, dying)) < kSame, "[mm-dies] as it was");
     dead.step = 100 + 0.05 / kStepSeconds;
@@ -410,7 +438,7 @@ TEST_CASE("world: monster models: it stands and walks by what it is told, and tw
     CHECK_MESSAGE(Apart(kind, At(kind, {.step = 7, .round = 0.25F, .walking = 0.5F}), half) < kSame, "[mm-walks-half]");
     // The poser is a place to write: what was in it does not show.
     C::MonsterPoser poser;
-    C::MonsterMoment moment{.step = 90, .stepNanoseconds = kStep, .act = C::MonsterMoment::Act{kSwipe, 70}};
+    C::PoseMoment moment{.step = 90, .stepNanoseconds = kStep, .act = C::PoseMoment::Act{kSwipe, 70}};
     static_cast<void>(C::PoseMonster(kind, moment, poser));
     moment = {.step = 64, .stepNanoseconds = kStep};
     CHECK_MESSAGE(Apart(kind, C::PoseMonster(kind, moment, poser), Clip(kind, model.stand, 1.0F)) < kSame, "[mm-poser]");
@@ -462,8 +490,26 @@ TEST_CASE("world: monster models: what is around it holds its shapes in every po
     monster.clips = SmallFbx(SmallBones(), clips, false);
     monster.events = SmallMonster::Events("");
     const PW::GameContent bent = Loaded(monster);
-    for (const C::CharacterDefinition* kind : {&Walker(Small()), &Walker(bent)}) {
+    // Its hips, the bone that moves above all the others, pushed back and down.
+    SmallMonster shoved;
+    clips = SmallClips();
+    clips[2] = {"hurt", {{"Hips", false, {{0, {0, 1, 0}}, {0.5, {0, 0.7F, -0.3F}}, {1, {0, 1, 0}}}}}};
+    shoved.clips = SmallFbx(SmallBones(), clips, false);
+    const PW::GameContent pushed = Loaded(shoved);
+    // Hurt by the clip it also falls by: 0.8 m away, and down to 0.2.
+    SmallMonster fallen;
+    fallen.model.replace(fallen.model.find(R"("clip": "hurt")"), std::string_view(R"("clip": "hurt")").size(), R"("clip": "fall")");
+    const PW::GameContent knocked = Loaded(fallen);
+    struct Case final {
+        const PW::GameContent& content;
+        // Where its hips go: the farthest from its axis, and the lowest.
+        float away, lowest;
+    };
+    for (const Case& one : {Case{Small(), 0.0F, 0.95F}, {bent, 0.0F, 0.95F}, {pushed, 0.3F, 0.7F}, {knocked, 0.8F, 0.2F}}) {
+        const C::CharacterDefinition* const kind = &Walker(one.content);
         const C::MonsterRig& rig = *kind->monster;
+        // The dead stop no shot.
+        const auto dead = [&model = *rig.model](const std::uint32_t clip) { return clip == model.fall && model.hurt != model.fall; };
         const C::UprightCapsule around = rig.enclosing;
         // How far out of it the most of a ball is; under 0: inside.
         const auto out = [&](const Math::Vec3& middle, const float radius) {
@@ -481,6 +527,7 @@ TEST_CASE("world: monster models: what is around it holds its shapes in every po
         };
         for (std::uint32_t a = 0; a < rig.model->clips.size(); ++a) {
             for (std::uint32_t b = 0; b < rig.model->clips.size(); ++b) {
+                if (dead(a) || dead(b)) continue;
                 for (const float at : {0.0F, 0.33F, 0.6F, 1.0F}) {
                     for (const float share : {0.0F, 0.25F, 0.5F, 0.75F}) {
                         Pose mix = Clip(*kind, a, at);
@@ -491,12 +538,11 @@ TEST_CASE("world: monster models: what is around it holds its shapes in every po
             }
         }
         CHECK_MESSAGE(most <= 0.0F, "[mm-around] out by " << most);
-        // And is no larger than it says: where the hips end as it falls, every bone from there to the hand, the ball on it, and 2 cm.
-        CHECK_MESSAGE(around.radius == doctest::Approx(0.8F + (0.5F + 0.2F + 0.4F + 0.4F) + (0.05F + 0.1F) + 0.02F).epsilon(0.0001), "[mm-around-close] " << around.radius);
+        // And is no larger than it says: where the hips go, every bone from there to the hand, the ball on it, and 2 cm.
+        CHECK_MESSAGE(around.radius == doctest::Approx(one.away + (0.5F + 0.2F + 0.4F + 0.4F) + (0.05F + 0.1F) + 0.02F).epsilon(0.0001), "[mm-around-close] " << around.radius);
+        CHECK_MESSAGE(around.bottom == doctest::Approx(one.lowest).epsilon(0.001), "[mm-around-moves] " << around.bottom);
+        CHECK(around.top == doctest::Approx(1.0F).epsilon(0.001));
     }
-    // Its highest and lowest come from the bone that moves above all the others: the hips go down to 0.2 as it falls.
-    CHECK_MESSAGE(Walker(Small()).monster->enclosing.bottom == doctest::Approx(0.2F).epsilon(0.001), "[mm-around-moves]");
-    CHECK(Walker(Small()).monster->enclosing.top == doctest::Approx(1.0F).epsilon(0.001));
     // Without shapes for the model, those of the blocks, which no pose moves.
     SmallMonster boxes;
     boxes.hits = SmallMonster::Hits("");
@@ -554,6 +600,21 @@ TEST_CASE("world: monster models: another model, clip, move or shape is another 
         CHECK_MESSAGE(changed != base, "[mm-digest] " << what);
         digests.emplace(what, changed);
     }
+    // Each move is in it for itself: two that differ in it alone, and have the same clips.
+    const std::string walks = R"("walk": {"model": "test.walker.clips", "clip": "walk"},)", hurts = R"("hurt": {"model": "test.walker.clips", "clip": "hurt"},)",
+                      falls = R"("fall": {"model": "test.walker.clips", "clip": "fall"},)", feet = R"("feet": ["FootL", "FootR"],)";
+    const auto idles = [](std::string move) { return move.replace(move.find(R"("clip": ")"), std::string::npos, R"("clip": "idle"},)"); };
+    for (const std::string& move : {walks, hurts, falls}) {
+        const auto with = [&](const std::string& to) {
+            return digest([&](SmallMonster& monster) {
+                swap(&SmallMonster::model, feet, "")(monster);
+                swap(&SmallMonster::model, move, to)(monster);
+            });
+        };
+        CHECK_MESSAGE(with("") != with(idles(move)), "[mm-digest-move] " << move);
+    }
+    CHECK_MESSAGE(digest(swap(&SmallMonster::model, R"("clip": "swipe")", R"("clip": "idle")")) != digest(swap(&SmallMonster::model, R"("clip": "swipe")", R"("clip": "fall")")),
+                  "[mm-digest-move] an attack's");
     CHECK_MESSAGE(digest(swap(&SmallMonster::events, "whoosh", "swoosh")) == base, "[mm-digest-same] an event the play does not read");
     // The stride and what is around it are the machine's own.
     PW::GameContent content = Small();
