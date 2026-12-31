@@ -99,7 +99,8 @@ gyo_game_add_library(character OUT_TARGET object_fps_pvp_character
     PRIVATE_LIBRARIES GYO::Asset GYO::IO GYO::Json
     SOURCES
     src/character/CharacterDefinition.cpp
-    src/character/CharacterRig.cpp)
+    src/character/CharacterRig.cpp
+    src/character/PrivateAssets.cpp)
 target_include_directories(${object_fps_pvp_character} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
