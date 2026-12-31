@@ -139,7 +139,7 @@ std::size_t TrainingArena() {
 // The box round a collider where it stands.
 Math::Aabb BoxAround(const P::Collider& collider, const GYO::Engine::Transform::Transform& at) {
     const P::Cuboid* cuboid = std::get_if<P::Cuboid>(&collider.shape);
-    REQUIRE_MESSAGE(cuboid != nullptr, "a scene's object that is no box: say here how much room it takes");
+    REQUIRE_MESSAGE(cuboid != nullptr, "a scene's object that is no box (a prop: the bake does not know props yet, so a map a monster finds its way on has none)");
     Math::Aabb box{at.translation, at.translation};
     for (int corner = 0; corner < 8; ++corner) {
         const Math::Vec3& half = cuboid->halfExtents;

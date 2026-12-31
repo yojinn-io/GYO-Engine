@@ -6,6 +6,7 @@
 #include "SceneFieldSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/world/Props.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
 #include <array>
@@ -51,9 +52,11 @@ inline std::string RoomObject(const RoomSaid& said = {}, const std::uint32_t id 
 inline std::string ShellAndRoom(const ShellSaid& shell = {}, const RoomSaid& room = {}) { return ShellObject(shell) + ", " + RoomObject(room); }
 
 // The scene of these objects on an arena of the content, read and linked (none: error says why).
-inline std::optional<PW::SceneContent> LinkedScene(const PW::GameContent& content, const std::string& objects, const std::size_t arena, std::string& error) {
+// props: what its props' models take up.
+inline std::optional<PW::SceneContent> LinkedScene(const PW::GameContent& content, const std::string& objects, const std::size_t arena, std::string& error,
+                                                   const PW::PropModels& props = PW::PropModelsUnder(PVP_CONTENT_ROOT)) {
     auto scene = PW::ParseScene(SceneOf(objects), content.kinds,
-                                PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, {}, {}, content.characters.kinds}, error);
+                                PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, {}, {}, content.characters.kinds, props}, error);
     if (!scene) return std::nullopt;
     if (const auto wrong = PW::LinkScene(*scene, content.kinds, PW::SceneSite{content.arenas.at(arena), content.characters.Player().bodySize})) {
         error = wrong->detail;
@@ -63,11 +66,12 @@ inline std::optional<PW::SceneContent> LinkedScene(const PW::GameContent& conten
 }
 
 // The shipped content with an arena (none: the bare one) furnished by these objects.
-inline std::shared_ptr<PW::GameContent> FurnishedWith(const std::string& objects, const std::optional<std::size_t> arena = std::nullopt) {
+inline std::shared_ptr<PW::GameContent> FurnishedWith(const std::string& objects, const std::optional<std::size_t> arena = std::nullopt,
+                                                      const PW::PropModels& props = PW::PropModelsUnder(PVP_CONTENT_ROOT)) {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
     const std::size_t at = arena.value_or(BareArena());
     std::string error;
-    auto scene = LinkedScene(*content, objects, at, error);
+    auto scene = LinkedScene(*content, objects, at, error, props);
     REQUIRE_MESSAGE(scene.has_value(), error);
     content->scenes.at(at) = std::move(*scene);
     return content;

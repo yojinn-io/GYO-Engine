@@ -26,6 +26,8 @@
 
 namespace object_fps_pvp::world {
 
+namespace Json = GYO::Engine::Json;
+namespace Math = GYO::Engine::Math;
 namespace P = GYO::Engine::Physics3d;
 namespace T = GYO::Engine::Transform;
 
@@ -55,9 +57,9 @@ const FieldTable<Prop>& PropTable() {
     static const FieldTable<Prop> table =
         FieldTable<Prop>()
             .Reference("model", &Prop::model, {"モデル", "Model"}, PropModelList(),
-                       [](std::string id, const std::string&, const SceneTables& tables) {
+                       [](std::string id, const std::string& at, const SceneTables& tables) {
                            if (!tables.propModel) throw std::runtime_error("there are no prop models here");
-                           auto model = tables.propModel(id);
+                           auto model = tables.propModel(id, at);
                            return PropName{std::move(id), std::move(model)};
                        })
             .Position("at", &Prop::at, {"位置", "Position"})
@@ -223,11 +225,11 @@ PropModels PropModelsUnder(std::string root) {
         std::optional<character::CatalogModels> catalog;
         std::map<std::string, Read> models;
     };
-    return [root = std::move(root), known = std::make_shared<Known>()](const std::string& id) {
+    return [root = std::move(root), known = std::make_shared<Known>()](const std::string& id, const std::string& at) {
         if (!known->catalog) known->catalog.emplace(root);
         const std::string* const path = known->catalog->PathOf(id);
         if (path == nullptr || !IsOfKind(kPropModel, id, *path)) {
-            throw data::FieldRefused("model", "'" + id + "' is no prop model of the catalog",
+            throw data::FieldRefused(at, "'" + id + "' is no prop model of the catalog",
                                      Words{"小道具のモデルの一覧にありません", "Not in the list of prop models"});
         }
         const auto [entry, isNew] = known->models.try_emplace(id);
@@ -240,7 +242,8 @@ PropModels PropModelsUnder(std::string root) {
             }
         }
         if (!read.model) {
-            throw data::FieldRefused("model", "the prop model '" + id + "': " + read.why, Words{"このモデルはゲームで使えません", "The game cannot use this model"});
+            throw data::FieldRefused(at, "the prop model '" + id + "': " + read.why,
+                                     Words{"このモデルはゲームで使えません", "The game cannot use this model"});
         }
         return read.model;
     };

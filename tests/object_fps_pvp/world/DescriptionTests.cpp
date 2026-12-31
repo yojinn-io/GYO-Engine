@@ -15,6 +15,7 @@
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
+#include "object_fps_pvp/world/Props.hpp"
 #include "object_fps_pvp/world/Quests.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
@@ -153,6 +154,26 @@ Json::ObjectView Listed(const std::string& name) {
     return Object(Description().Root());
 }
 
+// Whether an asset is one of the kinds a list of the catalog is of (all: it says none), for kinds without sets
+// (game-contract 2.4).
+bool IsOfListedKind(const Json::ObjectView& list, const std::string& id, const std::string& path) {
+    const auto wanted = list.Find("asset_kind");
+    if (!wanted) return true;
+    const auto fits = [](const std::string& way, const std::string& place, const std::string& written) {
+        const std::string before = way.substr(0, way.find(place));
+        REQUIRE_MESSAGE(before.size() + place.size() == way.size(), "a kind this test cannot tell: " << way);
+        return written.starts_with(before) && written.size() > before.size() && written.find('/', before.size()) == std::string::npos;
+    };
+    const auto kinds = The(Object(The(Object(Description().Root()), "assets")), "kinds").AsArray();
+    for (const auto name : wanted->AsArray().value()) {
+        for (const auto kind : kinds.value()) {
+            if (Text(Object(kind), "name") != name.AsString().value()) continue;
+            if (fits(Text(Object(kind), "path"), "{file}", path) && fits(Text(Object(kind), "id"), "{name}", id)) return true;
+        }
+    }
+    return false;
+}
+
 // The ids of a list, or its files as it names them (files), read as the editor reads them (game-contract 2.1).
 std::vector<std::string> ReadList(const std::string& name, const bool files = false) {
     const Json::ObjectView list = Listed(name);
@@ -168,7 +189,8 @@ std::vector<std::string> ReadList(const std::string& name, const bool files = fa
         const auto assets = The(Object(catalog.Root()), "assets").AsArray();
         REQUIRE(assets.has_value());
         for (const auto asset : assets.value()) {
-            if (Text(Object(asset), "type") == Text(list, "catalog_type")) ids.push_back(Text(Object(asset), "id"));
+            const std::string id = Text(Object(asset), "id");
+            if (Text(Object(asset), "type") == Text(list, "catalog_type") && IsOfListedKind(list, id, Text(Object(asset), "path"))) ids.push_back(id);
         }
         return ids;
     }
@@ -548,6 +570,17 @@ OwnTables ListedTables() {
 }
 
 } // namespace
+
+TEST_CASE("world: description: the models a prop can be are the prop models, of all the content's") {
+    const std::vector<std::string> ids = ReadList("prop_models");
+    REQUIRE_FALSE(ids.empty());
+    const PW::PropModels models = PW::PropModelsUnder(Content().string());
+    for (const std::string& id : ids) {
+        CAPTURE(id);
+        CHECK_MESSAGE(id.starts_with("object_fps_pvp.model.prop."), "[pvp-prop-list]");
+        CHECK_MESSAGE(!models(id, "model")->boxes.empty(), "[pvp-prop-list] each can be read");
+    }
+}
 
 TEST_CASE("world: description: what it says a field may be is what the game takes") {
     const OwnTables tables = ListedTables();

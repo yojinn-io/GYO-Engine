@@ -66,8 +66,9 @@ struct UnreadRecord final {
 };
 
 struct PropModel;
-// What the prop model of an asset id takes up (world/Props.hpp); throws data::FieldRefused, or another std::exception, for one the game does not take.
-using PropModels = std::function<std::shared_ptr<const PropModel>(const std::string& id)>;
+// What the prop model of an asset id takes up (world/Props.hpp). Throws std::exception, data::FieldRefused of the field at
+// that names it, for one the game does not take.
+using PropModels = std::function<std::shared_ptr<const PropModel>(const std::string& id, const std::string& at)>;
 
 // The content's tables a scene's objects may name something of: a kind that names another table is a member here, not
 // another parameter of every kind's reader.

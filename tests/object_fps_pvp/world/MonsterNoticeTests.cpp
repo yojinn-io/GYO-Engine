@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "MonsterTestSupport.hpp"
+#include "PropSupport.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/world/MonsterMind.hpp"
@@ -69,7 +70,9 @@ Math::Vec3 From(const float metres, const float degrees) { return Around(metres,
 struct NoticeMatch : MindMatch {
     K::EntityId monster = 0;
     explicit NoticeMatch(std::vector<Math::Aabb> boxes = {}, const Math::Vec3& from = kAway, const std::string& spawn = "stalker", const Math::Vec3& at = kMiddle)
-        : MindMatch(Furnished(Noticing(), Point(701, spawn, at, 0.0F)), std::move(boxes), from) {
+        : NoticeMatch(Furnished(Noticing(), Point(701, spawn, at, 0.0F)), std::move(boxes), from) {}
+    NoticeMatch(std::shared_ptr<const PW::GameContent> content, std::vector<Math::Aabb> boxes, const Math::Vec3& from)
+        : MindMatch(std::move(content), std::move(boxes), from) {
         monster = Out();
         Disarm(monster);
     }
@@ -215,6 +218,26 @@ TEST_CASE("world: noticing: behind a wall he may go where he likes: it knows whe
         hides(match, behind, 4.5F);
         CHECK_MESSAGE(!match.Certain(match.shooter), "[mn-wall]");
     }
+}
+
+TEST_CASE("world: noticing: it does not see through props") {
+    const Math::Vec3 ahead{10.0F, 0.0F, 16.0F};
+    const auto notices = [&](const bool hidden) {
+        std::string objects = Point(701, "stalker", kMiddle, 0.0F);
+        // Crates three wide and two high.
+        for (std::uint32_t i = 0; hidden && i < 6; ++i) {
+            objects += ", " + PropObject(2001 + i, kCrate, {9.0F + static_cast<float>(i % 3), static_cast<float>(i / 3), 13.0F});
+        }
+        auto content = std::make_shared<PW::GameContent>(Noticing());
+        std::string error;
+        auto scene = LinkedScene(*content, objects, 0, error);
+        REQUIRE_MESSAGE(scene.has_value(), error);
+        content->scenes.front() = std::move(*scene);
+        NoticeMatch match(content, {}, ahead);
+        return match.Until([&] { return match.Noticed(match.shooter).has_value(); }, 2.0).has_value();
+    };
+    CHECK_MESSAGE(notices(false), "the premise");
+    CHECK_MESSAGE(!notices(true), "[pvp-prop-sight]");
 }
 
 TEST_CASE("world: noticing: shot from behind it turns, and is after him once it sees him; so for five seconds, not longer") {

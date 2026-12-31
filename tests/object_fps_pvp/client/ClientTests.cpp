@@ -6,7 +6,7 @@
 
 #include "../world/BindingSupport.hpp"
 #include "../world/ChestTestSupport.hpp"
-#include "../world/PortalRoomSupport.hpp"
+#include "../world/PropSupport.hpp"
 #include "../world/WorldTestSupport.hpp"
 #include "client/FrameEntities.hpp"
 #include "client/GameEnd.hpp"
@@ -16,6 +16,7 @@
 #include "client/OwnStash.hpp"
 #include "client/OwnHurt.hpp"
 #include "client/Pages.hpp"
+#include "client/PropView.hpp"
 #include "client/RemoteView.hpp"
 #include "world/Corpses.hpp"
 #include "client/SceneLight.hpp"
@@ -21925,6 +21926,66 @@ TEST_CASE("client: portal rooms: the name of a player behind a shell does not sh
     };
     CHECK_MESSAGE(shows(7.5F), "[portal-name] before the shell");
     CHECK_MESSAGE(!shows(12.0F), "[portal-name] behind it");
+}
+
+namespace {
+
+// How many meshes of each prop the Client shows.
+std::map<K::EntityId, int> PropsShown(K::World& world) {
+    std::map<K::EntityId, int> shown;
+    for (const K::EntityId id : world.Entities()) {
+        if (const auto* prop = world.Get<PC::ShownProp>(id)) ++shown[prop->prop];
+    }
+    return shown;
+}
+
+} // namespace
+
+TEST_CASE("client: props: each is drawn as its model where the scene stands it, and once; none is left in a map without") {
+    const GYO::Engine::Math::Vec3 at{12.0F, 0.0F, 5.0F};
+    auto content = FurnishedWith(PropObject(2001, kCrate, {8.0F, 0.0F, 5.0F}) + ", " + PropObject(2002, kTable, at, 0.5F) + ", " + PropObject(2003, kTable, {8.0F, 0.0F, 9.0F}), 0);
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, content);
+    setup.Shown();
+    const std::map<K::EntityId, int> wanted{{PW::SceneEntity(2001), 1}, {PW::SceneEntity(2002), 1}, {PW::SceneEntity(2003), 1}};
+    CHECK_MESSAGE(PropsShown(setup.Client()) == wanted, "[pvp-prop-shown]");
+    setup.Frames(60);
+    CHECK_MESSAGE(PropsShown(setup.Client()) == wanted, "[pvp-prop-shown] once");
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* prop = setup.Client().Get<PC::ShownProp>(id);
+        if (prop == nullptr || prop->prop != PW::SceneEntity(2002)) continue;
+        const GYO::Engine::Math::Matrix4 drawn = setup.Client().Get<T::GlobalTransform>(id)->matrix;
+        const GYO::Engine::Math::Vec3 corner = GYO::Engine::Math::TransformPoint(drawn, {0.8F, 0.75F, 0.4F});
+        const GYO::Engine::Math::Vec3 there =
+            at + GYO::Engine::Math::Rotate(GYO::Engine::Math::MakeQuaternionFromAxisAngle({0.0F, 1.0F, 0.0F}, 0.5F), {0.8F, 0.75F, 0.4F});
+        CHECK_MESSAGE(GYO::Engine::Math::Distance(corner, there) < 1e-3F, "[pvp-prop-shown] where it stands");
+    }
+    Setup bare(1, 4, BareArena(), std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, content);
+    bare.Shown();
+    CHECK_MESSAGE(PropsShown(bare.Client()).empty(), "[pvp-prop-shown] another map's");
+}
+
+TEST_CASE("client: props: the name of a player behind crates does not show through them") {
+    // Two high: a player's name is over the head.
+    std::string crates;
+    for (std::uint32_t i = 0; i < 9; ++i) {
+        crates += (i == 0 ? "" : ", ") + PropObject(2001 + i, kCrate, {4.0F + static_cast<float>(i % 3), static_cast<float>(i / 3), 9.0F});
+    }
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, FurnishedWith(crates, 0));
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    match.GetMut<PW::PlayerBody>(own)->feet = {5.0F, 0.0F, 5.0F};
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    const auto shows = [&](const float z) {
+        const K::EntityId rival = PlayerOf(match, 2);
+        REQUIRE(rival != 0);
+        match.GetMut<PW::PlayerBody>(rival)->feet = {5.0F, 0.0F, z};
+        setup.Frames(120);
+        const LabelParts parts = PartsOf(setup.Client(), rival);
+        return parts.name != 0 && NameShows(setup.Client(), parts.name);
+    };
+    CHECK_MESSAGE(shows(7.5F), "[pvp-prop-name] before them");
+    CHECK_MESSAGE(!shows(12.0F), "[pvp-prop-name] behind them");
 }
 
 namespace {
