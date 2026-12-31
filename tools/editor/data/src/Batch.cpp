@@ -445,7 +445,7 @@ void Batch::CheckSounding(Reasons& reasons) const {
                                                 : member.key == files->kind->soundsMember ? &files->sounds
                                                                                           : nullptr;
                 if (named == nullptr) members.emplace(member.key, detail::TextOf(member.value));
-                else if (isNew && (member.value.AsString() != std::string_view(named->id) || !isThere(named->path))) return std::nullopt;
+                else if (const auto id = member.value.AsString(); isNew && (!id || *id != named->id || !isThere(named->path))) return std::nullopt;
             }
             return members;
         };

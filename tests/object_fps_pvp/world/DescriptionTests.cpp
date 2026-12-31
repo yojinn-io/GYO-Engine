@@ -698,9 +698,11 @@ TEST_CASE("world: description: every shipped model, clip and sound is of one kin
             std::set<std::string> known = events(markers);
             known.merge(events(sounds));
             const auto text = Json::Parse(ContentFolder::ReadText(Content() / Text(asset, "path")));
-            for (const Json::Member member : Object(The(Object(text.value().Root()), "events"))) {
+            const std::string group((*The(sounds, "groups").AsArray().value().begin()).AsString().value());
+            const Json::ObjectView written = Object(The(Object(text.value().Root()), "events"));
+            for (const Json::Member member : written) {
                 CHECK_MESSAGE(known.contains(std::string(member.key)), "[pvp-description-assets] no event " << member.key);
-                CHECK_MESSAGE(Text(Object(member.value), "group") == The(sounds, "groups").AsArray().value()[0].AsString().value(), "[pvp-description-assets] group");
+                CHECK_MESSAGE(Text(Object(member.value), "group") == group, "[pvp-description-assets] group");
             }
         }
         if (type == "model" || type == "sound") CHECK_MESSAGE(of == 1, "[pvp-description-assets] " << Text(asset, "id") << " is of " << of << " kinds");

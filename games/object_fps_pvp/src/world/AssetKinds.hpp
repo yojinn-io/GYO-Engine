@@ -40,7 +40,7 @@ struct AssetKind final {
     std::string name;
     data::Words label;
     std::string holds; // "model", "clips", "sound"
-    std::optional<data::Words> owner;
+    std::optional<data::Words> owner{};
     AssetPlace place;
     bool canAdd = true;
     std::optional<AssetPlace> pictures{};

@@ -605,5 +605,91 @@
         {"name": "loot", "type": "group", "label": {"ja": "落とす物", "en": "Leaves"}, "help": {"ja": "未入力なら、何も残しません", "en": "If empty, it leaves nothing"}, "optional": true, "fields": [{"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "list": "loot_tables"}, {"name": "to", "type": "choice", "label": {"ja": "落とす場所", "en": "Where"}, "help": {"ja": "未入力なら、死体に残します", "en": "If empty, in its corpse"}, "optional": true, "choices": [{"value": "corpse", "label": {"ja": "死体", "en": "Its corpse"}}, {"value": "ground", "label": {"ja": "足もとの地面", "en": "The ground"}}], "initial": "corpse"}, {"name": "seconds", "type": "number", "label": {"ja": "消えるまでの時間", "en": "Goes after"}, "help": {"ja": "未入力なら、対戦が終わるまで残ります。再出現するモンスターには必要です", "en": "If empty, it stays until the match ends. A monster that comes again needs it"}, "unit": "s", "optional": true, "above": 0.0, "initial": 60.0}]}
       ]
     }
-  ]
+  ],
+  "assets": {
+    "kinds": [
+      {
+        "name": "player_model",
+        "label": {"ja": "プレイヤーのモデル", "en": "Player model"},
+        "holds": "model",
+        "path": "characters/player/models/{file}",
+        "id": "object_fps_pvp.model.character.{name}",
+        "new": false,
+        "pictures": {"path": "characters/player/textures/{file}", "id": "object_fps_pvp.texture.player.{name}"}
+      },
+      {
+        "name": "arms_model",
+        "label": {"ja": "腕のモデル", "en": "Arms model"},
+        "holds": "model",
+        "path": "characters/player/arms/models/{file}",
+        "id": "object_fps_pvp.model.player.{name}",
+        "new": false,
+        "pictures": {"path": "characters/player/arms/textures/{file}", "id": "object_fps_pvp.texture.player.arms.{name}"}
+      },
+      {
+        "name": "viewmodel",
+        "label": {"ja": "手元の武器のモデル", "en": "First-person weapon model"},
+        "holds": "model",
+        "owner": {"ja": "武器", "en": "Weapon"},
+        "path": "weapons/{owner}/viewmodel/models/{file}",
+        "id": "object_fps_pvp.model.{owner}",
+        "new": false,
+        "pictures": {"path": "weapons/{owner}/viewmodel/textures/{file}", "id": "object_fps_pvp.texture.{owner}.{name}"}
+      },
+      {
+        "name": "world_weapon",
+        "label": {"ja": "ほかの人が持つ武器のモデル", "en": "Third-person weapon model"},
+        "holds": "model",
+        "owner": {"ja": "武器", "en": "Weapon"},
+        "path": "weapons/{owner}/world/models/{file}",
+        "id": "object_fps_pvp.model.weapon.{owner}.world",
+        "new": false,
+        "pictures": {"path": "weapons/{owner}/world/textures/{file}", "id": "object_fps_pvp.texture.weapon.{owner}.world.{name}"}
+      },
+      {
+        "name": "body_clip",
+        "label": {"ja": "全身の動き", "en": "Full-body animation"},
+        "holds": "clips",
+        "path": "animations/ual_mannequin/{file}",
+        "id": "object_fps_pvp.model.animation.{name}",
+        "new": false,
+        "moves": ["player_model"]
+      },
+      {
+        "name": "player_clip",
+        "label": {"ja": "全身の動き（プレイヤー用）", "en": "Full-body animation (the player's own)"},
+        "holds": "clips",
+        "path": "characters/player/animations/{file}",
+        "id": "object_fps_pvp.model.player.{name}",
+        "new": false,
+        "moves": ["player_model"]
+      },
+      {
+        "name": "viewmodel_clip",
+        "label": {"ja": "手元の武器の動き", "en": "First-person animation"},
+        "holds": "clips",
+        "owner": {"ja": "武器", "en": "Weapon"},
+        "path": "weapons/{owner}/viewmodel/animations/{file}",
+        "id": "object_fps_pvp.model.animation.{owner}.viewmodel.{name}",
+        "new": false,
+        "moves": ["viewmodel", "arms_model"],
+        "markers": {"path": "weapons/{owner}/viewmodel/viewmodel.anim_events.json", "id": "object_fps_pvp.anim_events.{owner}.viewmodel", "events": [{"event": "magazine_in", "once": true, "label": {"ja": "弾倉が入る", "en": "Magazine goes in"}, "help": {"ja": "リロードの音を、この時刻に合わせます", "en": "The reload's sound is timed to it"}}]},
+        "sounds": {"path": "weapons/{owner}/viewmodel/viewmodel.event_sounds.json", "id": "object_fps_pvp.event_sounds.{owner}.viewmodel", "groups": ["effects"], "events": [{"event": "shoot", "label": {"ja": "撃った時", "en": "When it is fired"}}], "from": {"path": "weapons/{owner}/viewmodel/{owner}_viewmodel.json", "markers": "animation_events_asset_id", "sounds": "event_sounds_asset_id"}}
+      },
+      {
+        "name": "sound",
+        "label": {"ja": "音", "en": "Sound"},
+        "holds": "sound",
+        "path": "audio/{file}",
+        "id": "object_fps_pvp.audio.{name}"
+      },
+      {
+        "name": "music",
+        "label": {"ja": "BGM", "en": "Music"},
+        "holds": "sound",
+        "path": "audio/{file}",
+        "id": "object_fps_pvp.bgm.{name}"
+      }
+    ]
+  }
 }
