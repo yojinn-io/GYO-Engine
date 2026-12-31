@@ -87,8 +87,8 @@ TEST_CASE("PvP moods: a character's moods read, each by its number; what the lis
     CHECK_MESSAGE(MoodNumber(*most, "m254") == 255U, "[mv-most]");
     const std::vector<std::pair<std::string, std::string>> refused{
         {R"("moods": {})", "moods is not an array"},         {R"("moods": [])", "moods does not have 1 to 255 names"},
-        {many(kMaxMoods + 1), "moods does not have 1 to 255 names"}, {R"("moods": [1])", "a mood"},
-        {R"("moods": [{"name": ""}])", "a mood's name is empty"},      {R"("moods": [{"name": "a"}, {"name": "b"}, {"name": "a"}])", "moods has 'a' twice"},
+        {many(kMaxMoods + 1), "moods does not have 1 to 255 names"}, {R"("moods": [1])", "moods[0]: wrong kind"},
+        {R"("moods": [{"name": ""}])", "moods[0].name is empty"},      {R"("moods": [{"name": "a"}, {"name": "b"}, {"name": "a"}])", "moods: two are named 'a'"},
     };
     for (const auto& [text, why] : refused) {
         CHECK_FALSE_MESSAGE(ParseMoods(text, error).has_value(), "[mv-refused] " << why);

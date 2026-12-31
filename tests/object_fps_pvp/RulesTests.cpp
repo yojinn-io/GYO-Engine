@@ -202,9 +202,9 @@ TEST_CASE("PvP movement ability: what a character's movement says and what it re
     CHECK_MESSAGE(walks->sprintSpeedScale == 1.0F, "[mm-movement-absent] the sprint is the walk: " << walks->sprintSpeedScale);
     CHECK_MESSAGE(walks->stepHeight == 0.0F, "[mm-movement-absent] no step: " << walks->stepHeight);
     for (const auto& [text, why] : std::vector<std::pair<std::string, std::string>>{
-             {character("{}"), "missing member mode"},
-             {character(R"({"mode": "fly"})"), "movement has no mode 'fly'"},
-             {character(R"({"mode": "walk"})"), "missing member movement_speed"}}) {
+             {character("{}"), "missing member mode in movement"},
+             {character(R"({"mode": "fly"})"), "movement.mode is not 'walk'"},
+             {character(R"({"mode": "walk"})"), "missing member movement_speed in movement"}}) {
         CAPTURE(text);
         CHECK_FALSE_MESSAGE(ParseMovementAbility(text, true, error).has_value(), "[mb-movement-mode] " << text);
         CHECK_MESSAGE(error == why, "[mb-movement-mode] " << error);
@@ -234,9 +234,9 @@ TEST_CASE("PvP movement ability: what a character's movement says and what it re
     CHECK_FALSE_MESSAGE(ParseMovementAbility(character("[]"), true, error).has_value(), "[pvp-movement-ability-read] not an object");
     // The scales: crouching in (0, 1], sprinting in (0, 3].
     CHECK(refused(R"("movement_speed": 3, "crouch_speed_scale": 1.5)"));
-    CHECK(error == "crouch_speed_scale is above 1");
+    CHECK(error == "movement.crouch_speed_scale is not above 0 and at most 1");
     CHECK(refused(R"("movement_speed": 3, "sprint_speed_scale": 3.5)"));
-    CHECK_MESSAGE(error == "sprint_speed_scale is above 3", "[pvp-movement-ability-sprint-range] " << error);
+    CHECK_MESSAGE(error == "movement.sprint_speed_scale is not above 0 and at most 3", "[pvp-movement-ability-sprint-range] " << error);
     CHECK_FALSE(refused(R"("movement_speed": 3, "crouch_speed_scale": 1, "sprint_speed_scale": 3)"));
     // A member it does not know: the world's gravity, the old jump height.
     for (const char* member : {"gravity", "jump_height", "hold_jump"}) {
@@ -256,12 +256,14 @@ TEST_CASE("PvP movement ability: a step height and a turn are another character'
     CHECK_MESSAGE(monster->stepHeight == 0.5F, "[mm-movement-step]");
     CHECK_MESSAGE(monster->turnDegreesPerSecond == 240.0F, "[mm-movement-turn]");
     CHECK_FALSE_MESSAGE(read("", false).has_value(), "[mm-movement-turn] it must say how fast it turns");
-    CHECK_MESSAGE(error == "missing member turn_degrees_per_second", "[mm-movement-turn] " << error);
+    CHECK_MESSAGE(error == "missing member turn_degrees_per_second in movement", "[mm-movement-turn] " << error);
     CHECK_MESSAGE(read(R"(, "turn_degrees_per_second": 240)", false).has_value(), "[mm-movement-step] it need not step: " << error);
     for (const std::string name : {"step_height", "turn_degrees_per_second"}) {
         for (const std::string value : {"1", "0"}) {
             CHECK_FALSE_MESSAGE(read(", \"" + name + "\": " + value, true).has_value(), "[mm-movement-players] " << name);
-            CHECK_MESSAGE(error == name + " of the players' character", "[mm-movement-players] " << error);
+            // (A 0 no character may have is told as that.)
+            const std::string why = value == "0" ? " is not a finite positive number" : " of the players' character";
+            CHECK_MESSAGE(error == "movement." + name + why, "[mm-movement-players] " << error);
         }
     }
     MovementRules world;
