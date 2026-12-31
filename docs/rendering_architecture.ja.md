@@ -1,3 +1,4 @@
+<!-- batch: old-rendering_architecture -->
 # GYO レンダリング設計とクロスプラットフォームビルド
 
 [繁體中文](rendering_architecture.zh-Hant.md) · [全体設計](architecture.md)

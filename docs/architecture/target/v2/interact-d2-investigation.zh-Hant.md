@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # D2 調查：交互鍵放 `PlayerInput` 還是另一個輸入型別（`v8-arch-gyo2-interact-door` 附錄）
 
 任務卡，2026-11-27。主會話轉交的調查（HANDOFF `v8-arch-gyo2-interact-d2-direction`）。**這份只報告調查結果**；使用者核准之後才寫進宣告（`interact-door-declaration.zh-Hant.md` 10.2）。作者 Opus 5.5／high。
