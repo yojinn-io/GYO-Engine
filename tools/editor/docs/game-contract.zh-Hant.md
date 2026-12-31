@@ -76,7 +76,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 |---|---|
 | `points` | 路線的點，一個 `list`；每一個是 `group`，裡面的 `position` 是那一點的位置。起點是這個東西自己的 `at`，不在裡面 |
 | `loop`、`loop_value` | 一個 `choice`，和它的哪一個值表示最後一點接回起點；別的值是原路折返 |
-| `on` | 一個 `boolean`：沒開時路線留著，但不走 |
+| `on` | 一個 `boolean`：沒開時路線留著，但不走。在地圖上開始畫線時，工具把它一起打開（寫成 `true`） |
 | `radius` | 一個 `number`：開著而沒有路線時，在起點周圍多遠內走動 |
 
 ### 2.3 欄位

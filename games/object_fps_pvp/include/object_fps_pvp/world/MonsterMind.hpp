@@ -83,6 +83,9 @@ struct MonsterIntent final {
     std::optional<float> yaw{};
     // Go's: how fast, of what its character walks.
     float speedScale = 1.0F;
+    // Go's: where nobody can stand near place it stays where it is. Else it walks the way it was on to its end, as after
+    // somebody it chases.
+    bool orStays = false;
     // Glance's: the yaws it has yet to turn to, how long it holds each, and how long it has held the first.
     std::vector<float> glances{};
     double holdSeconds = 0.0;

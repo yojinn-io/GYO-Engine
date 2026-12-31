@@ -411,6 +411,30 @@ TEST_CASE("world: patrol: without a route it stays out of the next room, and in 
     }
 }
 
+TEST_CASE("world: patrol: without a route, called away on its way it goes there after all; called away as it looks, it looks no more") {
+    PatrolMatch match(Point(701, "stalker", {8.0F, 0.0F, 8.0F}, 0.0F));
+    const Math::Vec3 noise{12.0F, 0.0F, 5.0F};
+    REQUIRE(match.Until([&] { return match.Does() == "stroll" && OverGround(match.Patrol().post, {8.0F, 0.0F, 8.0F}) > 1.0F; }, 20.0));
+    const Math::Vec3 to = match.Patrol().post;
+    match.Tell(noise);
+    REQUIRE(match.Until([&] { return match.Does() == "stare"; }, 0.3));
+    REQUIRE(match.Until([&] { return match.Does() == "rest"; }, 60.0));
+    CHECK_MESSAGE(OverGround(match.Feet(), to) <= sim::kArriveMetres + 0.01F, "[mp2-wander-away]");
+    match.Tell(noise);
+    Math::Vec3 at{};
+    while (match.Does() != "stare") {
+        // As if it had found none yet.
+        PW::MonsterPatrol& patrol = *match.World().GetMut<PW::MonsterPatrol>(match.monster);
+        patrol.postState = PW::PostState::Looking;
+        patrol.tries = 0;
+        at = patrol.post;
+        match.Run(1);
+        REQUIRE(match.Does() != "stroll");
+    }
+    match.Run(static_cast<int>(Ticks(0.5)));
+    CHECK_MESSAGE(Same(match.Patrol().post, at), "[mp2-wander-away] it goes back to where it was going");
+}
+
 TEST_CASE("world: patrol: one whose point is over the floor it drops to goes about as any other") {
     PatrolMatch match(Point(701, "stalker", {8.0F, 0.75F, 8.0F}, 0.0F));
     const auto stops = match.Stops(4, 60.0);

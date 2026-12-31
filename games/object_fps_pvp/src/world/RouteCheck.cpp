@@ -128,7 +128,9 @@ std::vector<ContentProblem> RouteWarnings(ContentReading reading, const GameCont
         std::erase_if(patrols, [&](const PatrolOf& one) {
             const std::optional<std::uint32_t> brain = content.monsterSpawns[one.spawn].brain;
             const bool has = brain && content.brains[*brain].behaviours.test(patrol);
-            return !has || (!one.habits.route && !one.habits.behaviours.test(patrol));
+            // One without legs never goes, whatever its brain says it has.
+            const bool walks = content.characters.kinds[content.monsterSpawns[one.spawn].character].movementAbility.has_value();
+            return !has || !walks || (!one.habits.route && !one.habits.behaviours.test(patrol));
         });
         if (patrols.empty()) continue;
         const std::optional<WalkableGround> ground = GroundOf(reading, arena);

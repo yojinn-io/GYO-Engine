@@ -51,13 +51,14 @@ struct MonsterHabits final {
 };
 void HashValue(K::Hasher& h, const MonsterHabits& v);
 
-// The look for a post of its own.
-struct PostSearch final {
-    std::uint64_t since = 0;
-    // How many places were no good. At kMostPostTries it is looked for no more.
-    std::uint32_t tries = 0;
+// How it stands with its post.
+enum class PostState : std::uint8_t {
+    Known,
+    // It draws places of its own, one a step (PickPosts).
+    Looking,
+    // It is home and found none: it stays until its rest is over, and looks again (KeepResting).
+    Nowhere,
 };
-inline constexpr std::uint32_t kMostPostTries = 8;
 
 // Decision data, never rolled back, not replicated.
 struct MonsterPatrol final {
@@ -67,12 +68,16 @@ struct MonsterPatrol final {
     // Which stop of its route the post is (0: home), and whether it is on its way back.
     std::uint32_t stop = 0;
     bool back = false;
+    // Whether it went for its post since it last rested. Only then a rest is at it, and the next post is due.
+    bool setOut = false;
     // Its rest: until when, and the way it looks about from, with where it stood as it took that (none: it has not rested).
     std::uint64_t restUntil = 0;
     float restYaw = 0.0F;
     std::optional<Math::Vec3> restedAt{};
-    // None: it knows its post.
-    std::optional<PostSearch> search{};
+    PostState postState = PostState::Known;
+    // Looking's: since when, and how many places were no good.
+    std::uint64_t lookedSince = 0;
+    std::uint32_t tries = 0;
 };
 void HashValue(K::Hasher& h, const MonsterPatrol& v);
 

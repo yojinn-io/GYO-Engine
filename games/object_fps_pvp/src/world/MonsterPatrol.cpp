@@ -57,15 +57,14 @@ void HashValue(K::Hasher& h, const MonsterPatrol& v) {
     HashPlace(h, v.post);
     HashValue(h, v.stop);
     HashFlag(h, v.back);
+    HashFlag(h, v.setOut);
     HashValue(h, v.restUntil);
     HashValue(h, v.restYaw);
     HashFlag(h, v.restedAt.has_value());
     if (v.restedAt) HashPlace(h, *v.restedAt);
-    HashFlag(h, v.search.has_value());
-    if (v.search) {
-        HashValue(h, v.search->since);
-        HashValue(h, v.search->tries);
-    }
+    HashValue(h, static_cast<std::uint8_t>(v.postState));
+    HashValue(h, v.lookedSince);
+    HashValue(h, v.tries);
 }
 
 namespace {
@@ -77,12 +76,20 @@ constexpr float kAsideMetres = 1.0F;
 // How many polygons one look for a post may look at: past it the place is too far around, and a step takes no longer on a
 // large map than on a small one.
 constexpr std::uint32_t kPostPolygons = 256;
+// How many places it draws before it gives up.
+constexpr std::uint32_t kMostPostTries = 8;
 
 std::uint64_t RestEnd(const std::optional<PatrolRoute>& route, const Resting& resting) {
     const sim::Rest& rest = resting.rest;
     const bool own = route && route->restSeconds;
     const double seconds = sim::DrawnSeconds(own ? *route->restSeconds : rest.seconds, own ? route->restToSeconds : rest.toSeconds, resting.monster, resting.now);
     return resting.now + sim::TicksFor(seconds, resting.stepNanos);
+}
+
+void LookForPost(MonsterPatrol& patrol, const std::uint64_t now) {
+    patrol.postState = PostState::Looking;
+    patrol.lookedSince = now;
+    patrol.tries = 0;
 }
 
 // The stop after the one it is at.
@@ -126,12 +133,12 @@ Nav::NavigationResult<std::optional<Math::Vec3>> DrawPost(const Seeker& seeker, 
     auto stands = Nav::NearestPoint(surface, DrawnPlace(seeker.home, seeker.wander->radius, seeker.monster, now), {kAsideMetres, seeker.height});
     if (!stands) return Base::Err(std::move(stands).error());
     if (!*stands || OverGround(**stands, seeker.home) > seeker.wander->radius || OverGround(**stands, seeker.feet) < seeker.wander->least) return Post{};
-    const auto way = Nav::FindPath(surface, search, seeker.home, **stands, ReachOfEnds(surface), {.maxPolygons = kPostPolygons});
-    if (!way) {
-        const bool stood = way.error().code != Nav::NavigationErrorCode::StartNotWalkable && way.error().code != Nav::NavigationErrorCode::GoalNotWalkable;
-        if (stood) return Base::Err(way.error());
-        return Post{};
-    }
+    // A point may be over the floor its monster drops to.
+    const auto from = Nav::NearestPoint(surface, seeker.home, {kNearPlace, seeker.height});
+    if (!from) return Base::Err(from.error());
+    if (!*from) return Post{};
+    const auto way = Nav::FindPath(surface, search, **from, **stands, ReachOfEnds(surface), {.maxPolygons = kPostPolygons});
+    if (!way) return Base::Err(way.error());
     if (way->end != Nav::PathEnd::Goal || way->length > seeker.wander->way) return Post{};
     // As high as its feet are as it walks there: an area that begins at the floor holds who stands on it.
     const Math::Vec3 feet{0.0F, StandingGap(), 0.0F};
@@ -149,20 +156,19 @@ K::SystemResult PickPosts(Seekers seekers, Areas areas, K::Res<WalkableGround> g
     std::optional<Seeker> first;
     // It found none: it goes home, or, there, stays until its rest is over (KeepResting).
     const auto givesUp = [](MonsterPatrol& patrol, const bool atHome, const Math::Vec3& home) {
-        patrol.search->tries = kMostPostTries;
-        if (atHome) return;
-        patrol.post = home;
-        patrol.search.reset();
+        patrol.postState = atHome ? PostState::Nowhere : PostState::Known;
+        if (!atHome) patrol.post = home;
     };
     const auto atHome = [](const MonsterRoute& route, const Math::Vec3& feet, const float height, const Math::Vec3& home) { return HasArrived(route, feet, height, home); };
     seekers.ForEach([&](const K::EntityId id, K::Mut<MonsterPatrol> patrol, const MonsterBrain& mind, const MonsterRoute& route, const MonsterBody& body,
                         const MonsterHealth& health, const CharacterKindId& kindId) {
-        if (!health.Alive() || !patrol.Read().search || patrol.Read().search->tries >= kMostPostTries) return;
+        if (!health.Alive() || patrol.Read().postState != PostState::Looking) return;
         const character::CharacterDefinition& kind = KindOf(*rules, kindId);
         const float height = sim::BodyHeight(kind.bodySize, false);
+        // (Who has no legs has no brain that rests: ParseMonsterSpawn.)
         const Nav::NavMesh* const surface = SurfaceFor(*ground, {height, kind.bodySize.radius}, kind.movementAbility->stepHeight);
         if (surface == nullptr) return givesUp(patrol.Get(), atHome(route, body.feet, height, mind.home), mind.home);
-        const Seeker seeker{patrol.Read().search->since, id, surface, &*rules->brains[mind.brain].wander, mind.home, body.feet, height};
+        const Seeker seeker{patrol.Read().lookedSince, id, surface, &*rules->brains[mind.brain].wander, mind.home, body.feet, height};
         if (!first || std::tie(seeker.since, seeker.monster) < std::tie(first->since, first->monster)) first = seeker;
     });
     if (!first) return {};
@@ -171,8 +177,8 @@ K::SystemResult PickPosts(Seekers seekers, Areas areas, K::Res<WalkableGround> g
     MonsterPatrol& patrol = *seekers.GetMut<MonsterPatrol>(first->monster);
     if (*post) {
         patrol.post = **post;
-        patrol.search.reset();
-    } else if (++patrol.search->tries == kMostPostTries) {
+        patrol.postState = PostState::Known;
+    } else if (++patrol.tries == kMostPostTries) {
         givesUp(patrol, atHome(*seekers.Get<MonsterRoute>(first->monster), first->feet, first->height, first->home), first->home);
     }
     return {};
@@ -190,17 +196,18 @@ void BeginRest(MonsterPatrol& patrol, const std::optional<PatrolRoute>& route, c
         patrol.restYaw = resting.yaw;
     }
     if (!again) patrol.restedAt = resting.feet;
+    if (!std::exchange(patrol.setOut, false)) return;
     if (route) {
         NextStop(patrol, *route, resting.home);
     } else {
-        patrol.search = PostSearch{.since = resting.now};
+        LookForPost(patrol, resting.now);
     }
 }
 
 void KeepResting(MonsterPatrol& patrol, const std::optional<PatrolRoute>& route, const Resting& resting) {
-    if (!patrol.search || patrol.search->tries < kMostPostTries || resting.now < patrol.restUntil) return;
+    if (patrol.postState != PostState::Nowhere || resting.now < patrol.restUntil) return;
     patrol.restUntil = RestEnd(route, resting);
-    patrol.search = PostSearch{.since = resting.now};
+    LookForPost(patrol, resting.now);
 }
 
 void RegisterMonsterPatrols(O::WorldSetup& setup) {

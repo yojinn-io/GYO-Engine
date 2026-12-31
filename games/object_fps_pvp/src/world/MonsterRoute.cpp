@@ -104,6 +104,7 @@ struct Walks final {
     Math::Vec3 feet{};
     WalkShape shape;
     Math::Vec3 place{};
+    bool orStays = false;
     // It has not come forward for kHeldSeconds, on the way it has now.
     bool held = false;
     std::uint64_t now = 0;
@@ -179,8 +180,8 @@ Nav::NavigationResult<std::uint32_t> FindWay(const Nav::NavMesh& surface, Nav::P
             return 0U;
         }
         if (found.error().code != Nav::NavigationErrorCode::GoalNotWalkable) return Base::Err(std::move(found).error());
-        // Nowhere near the place can be stood: what way it had it walks to its end, if it is on it.
-        const bool keeps = !before.corners.empty() && !OffWay(before, walks.feet, walks.shape.height);
+        // Nowhere near the place can be stood: what way it had it walks to its end, if it is on it and is to.
+        const bool keeps = !walks.orStays && !before.corners.empty() && !OffWay(before, walks.feet, walks.shape.height);
         route.kind = RouteKind::Nearest;
         route.corners = keeps ? before.corners : std::vector{walks.feet};
         route.next = keeps ? before.next : 0;
@@ -246,7 +247,7 @@ K::SystemResult RouteMonsters(Travellers travellers, K::Res<WalkableGround> grou
         if (!health.Alive() || !kind.movementAbility) return;
         const WalkShape shape{sim::BodyHeight(kind.bodySize, false), kind.bodySize.radius};
         const std::uint64_t cameForward = std::max(footing.progressTick, route.Read().foundTick);
-        const Walks walks{body.feet, shape, intent.place, now >= cameForward + sim::TicksFor(kHeldSeconds, nanos), now, nanos};
+        const Walks walks{body.feet, shape, intent.place, intent.orStays, now >= cameForward + sim::TicksFor(kHeldSeconds, nanos), now, nanos};
         const auto rests = [&] {
             if (route.Read().waitsSince) route->waitsSince.reset();
         };

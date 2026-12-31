@@ -93,6 +93,7 @@ void HashValue(K::Hasher& h, const MonsterIntent& v) {
     HashFlag(h, v.yaw.has_value());
     HashValue(h, v.yaw.value_or(0.0F));
     HashValue(h, v.speedScale);
+    HashFlag(h, v.orStays);
     HashValue(h, static_cast<std::uint64_t>(v.glances.size()));
     for (const float yaw : v.glances) HashValue(h, yaw);
     HashValue(h, v.holdSeconds);
@@ -304,7 +305,7 @@ MonsterIntent IntentOf(const sim::BrainDecision& decision, const MonsterBrain& m
         switch (place) {
             case sim::BrainPlace::LastKnown: return mind.lastKnown ? MonsterIntent{.aim = MonsterAim::Go, .place = *mind.lastKnown} : MonsterIntent{};
             case sim::BrainPlace::Home: return MonsterIntent{.aim = MonsterAim::Go, .place = mind.home, .yaw = mind.homeYaw};
-            case sim::BrainPlace::Post: return MonsterIntent{.aim = MonsterAim::Go, .place = patrol.post};
+            case sim::BrainPlace::Post: return MonsterIntent{.aim = MonsterAim::Go, .place = patrol.post, .orStays = true};
         }
         GYO_ASSERT(false && "every place is above");
         return MonsterIntent{};
@@ -378,7 +379,7 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, K::Query<K::Read<MonsterHabits>
         facts.atLastKnown = !mind.lastKnown || HasArrived(route, body.feet, height, *mind.lastKnown);
         facts.atHome = HasArrived(route, body.feet, height, mind.home);
         facts.atPost = HasArrived(route, body.feet, height, patrol.Read().post);
-        facts.rested = now >= patrol.Read().restUntil && !patrol.Read().search;
+        facts.rested = now >= patrol.Read().restUntil && patrol.Read().postState == PostState::Known;
         facts.behaviours = mind.behaviours;
         facts.progressTick = footing.progressTick;
         const sim::BrainDecision decision = sim::Decide(brain, mind.standing, facts);
@@ -388,10 +389,12 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, K::Query<K::Read<MonsterHabits>
             GYO_ASSERT(says != nullptr && "every point has its habits (ReadMonsterPoint)");
             const Resting resting{id, *rest, mind.home, mind.homeYaw, facts.atHome, body.feet, body.yaw, now, nanos};
             (decision.begins ? &BeginRest : &KeepResting)(patrol.Get(), says->route, resting);
-        } else if (patrol.Read().search) {
+        } else if (patrol.Read().postState != PostState::Known) {
             // Called away before it found one: it goes back to the post it was at.
-            patrol->search.reset();
+            patrol->postState = PostState::Known;
         }
+        const auto* const goes = std::get_if<sim::GoTo>(&decision.action);
+        if (goes != nullptr && goes->place == sim::BrainPlace::Post && !patrol.Read().setOut) patrol->setOut = true;
         *intent = IntentOf(decision, mind, patrol.Read(), body.yaw, intent.Read());
         const MonsterMood said{sim::MoodNumber(kind.moods, decision.mood)};
         GYO_ASSERT((said.mood != 0 || decision.mood.empty()) && "a spawn's character has every mood its brain names (ParseMonsterSpawn)");
