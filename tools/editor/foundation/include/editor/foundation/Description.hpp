@@ -139,6 +139,9 @@ struct Kind final {
     std::vector<KindAction> actions;
     // Its things are on or off, and two of such can always be the same.
     bool onOff = false;
+    // The yes or no a thing of it starts with; where it is not written it starts as the one whose state it has, or off.
+    // Empty: the game does not say which field that is.
+    std::string starts;
 
     // '.' goes into a group.
     [[nodiscard]] const Field* FindField(std::string_view path) const noexcept;
