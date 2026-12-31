@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 交互與 NPC 台本：成熟方案比較（`v8-arch-interaction-dialogue-research`）
 
 更新：2026-11-26（同日補：inkcpp 照源碼確認）。Owner：研究卡（由 GYO2 重建主會話開出）。**狀態：研究，不實作。Q1～Q6 已由使用者決定（2026-11-26，第 6 節）；這份文件不改其他已定的決定。**

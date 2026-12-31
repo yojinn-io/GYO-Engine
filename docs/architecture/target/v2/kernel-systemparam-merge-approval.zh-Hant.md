@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 合併前核准：Kernel SystemParam 打包（`v8-arch-gyo2-kernel-systemparam`）
 
 更新：2026-12-13。**狀態：等合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#506](https://github.com/yojinn-io/GYO-Engine/pull/506)（draft，base `gyo2`）。宣告：[kernel-systemparam-declaration.zh-Hant.md](kernel-systemparam-declaration.zh-Hant.md) 修訂 1（2026-12-12 動工前核准：Q1～Q4＝A）。dev_log：[2026_12_12_gyo2_kernel_systemparam.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_kernel_systemparam.zh-Hant.md)。

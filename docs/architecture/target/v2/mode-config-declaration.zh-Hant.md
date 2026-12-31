@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 模式配置：研究與事前宣告（`v8-arch-gyo2-mode-config`）
 
 任務卡，2026-11-27。這一階段只做研究與事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。使用者的決定記在第 10 節（主會話轉交）。

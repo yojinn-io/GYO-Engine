@@ -3,8 +3,9 @@
 // How a monster decides (monster-brain declaration 4.1): its brain is data, a tree of states, and Decide is the one
 // place that reads it. Nothing here knows the World: the caller says what is so (BrainFacts) and does what is decided.
 //
-//   brains/<id>.json   version 3:
-//   { "version": 3, "id": "stalker", "think_seconds": 0.1, "hearing": 1,
+//   brains/<id>.json   version 4:
+//   { "version": 4, "id": "stalker", "think_seconds": 0.1, "hearing": 1, "hearing_behaviour": "investigate",
+//     "behaviours": { "patrol": true, "investigate": true }, "wander": { "radius_metres": 5, "least_metres": 2, "way_metres": 10 },
 //     "sight": { "zones": [ { "degrees": 120, "from_metres": 0, "to_metres": 8, "near_seconds": 0.4, "far_seconds": 2 } ],
 //                "crouch_scale": 3, "wary_at": 0.4, "forget_seconds": 5, "lose_seconds": 1 },
 //     "states": [ { "name": "calm", "mood": "calm", "do": { "action": "go", "to": "home" },
@@ -15,7 +16,13 @@
 // when holds, the highest score, the first written of equals). The first state is where it begins. mood (optional, of any
 // state and option): what whoever is near is told of it, by a name of its character's moods (sim/Moods.hpp); one that says
 // none has that of the state it is in.
+//
+// behaviours: those of sim/Behaviours.hpp that a point may have off, which are the ones it asks for (the condition has, and
+// hearing_behaviour, without which it hears nothing). What it does without one is the next to that holds: nothing is cut
+// out of the tree. wander: how it picks its next post where its point gives it no route.
 
+#include "object_fps_pvp/data/Refusal.hpp"
+#include "object_fps_pvp/sim/Behaviours.hpp"
 #include "object_fps_pvp/sim/Noticing.hpp"
 
 #include <array>
@@ -42,6 +49,8 @@ enum class BrainPlace : std::uint8_t {
     LastKnown,
     // Where it was brought out, turned as it was.
     Home,
+    // Where its patrol takes it next (world/MonsterPatrol.hpp).
+    Post,
 };
 
 struct Stand final {
@@ -62,12 +71,20 @@ struct Glance final {
     double holdSeconds = 0.0;
     friend bool operator==(const Glance&, const Glance&) = default;
 };
+// It looks about, over and over, for from seconds to toSeconds (0: always seconds), another time each time it begins. As it
+// begins the post is the next one, or is looked for.
+struct Rest final {
+    Glance looks;
+    double seconds = 0.0;
+    double toSeconds = 0.0;
+    friend bool operator==(const Rest&, const Rest&) = default;
+};
 // It stands and deals one of its kind's attacks, by its name (sim::MeleeAttack), once that may begin again.
 struct Attack final {
     std::string name;
     friend bool operator==(const Attack&, const Attack&) = default;
 };
-using BrainAction = std::variant<Stand, GoTo, FaceTarget, Glance, Attack>;
+using BrainAction = std::variant<Stand, GoTo, FaceTarget, Glance, Attack, Rest>;
 
 enum class BrainConditionKind : std::uint8_t {
     // It has it in view, and is certain of it (sim/Noticing.hpp).
@@ -92,6 +109,10 @@ enum class BrainConditionKind : std::uint8_t {
     // The state the condition is written in was entered value seconds ago; with to_seconds, from value to that, another time
     // each time it is entered, so that a player cannot count it out.
     InState,
+    // The state's rest is over, and where it goes next is known.
+    Rested,
+    // Its point has the behaviour on.
+    Has,
 };
 struct BrainCondition final {
     BrainConditionKind is = BrainConditionKind::SeesTarget;
@@ -100,6 +121,8 @@ struct BrainCondition final {
     double upTo = 0.0;
     // AttackReady's: the attack's name.
     std::string attack{};
+    // Has': a place in kBehaviours.
+    std::size_t behaviour = 0;
     friend bool operator==(const BrainCondition&, const BrainCondition&) = default;
 };
 
@@ -151,12 +174,27 @@ struct BrainState final {
     friend bool operator==(const BrainState&, const BrainState&) = default;
 };
 
+// Where it picks a post of its own (world::PickPosts), in metres: at most radius from its home, at least least from where it
+// stands, and no farther from home than way as it walks there, so not around into the next room.
+struct Wander final {
+    float radius = 0.0F;
+    float least = 0.0F;
+    float way = 0.0F;
+    friend bool operator==(const Wander&, const Wander&) = default;
+};
+
 struct Brain final {
     std::string id;
     double thinkSeconds = 0.0;
     Sight sight;
     // It hears a shot as far as the weapon's noise_metres times this (0: it hears nothing).
     float hearing = 0.0F;
+    // The behaviour without which it hears nothing (none: it always hears).
+    std::optional<std::size_t> hearingBehaviour{};
+    // Those a point may have off.
+    BehaviourSet behaviours{};
+    // Of every one that rests or goes to its post.
+    std::optional<Wander> wander{};
     // Every state, a state before those in it. The first is where it begins.
     std::vector<BrainState> states;
     friend bool operator==(const Brain&, const Brain&) = default;
@@ -168,20 +206,29 @@ struct Brain final {
 [[nodiscard]] std::vector<std::string> AttacksOf(const Brain& brain);
 // The moods it names.
 [[nodiscard]] std::vector<std::string> MoodsOf(const Brain& brain);
+// How well it hears with these behaviours on: hearing, or 0.
+[[nodiscard]] float HearingOf(const Brain& brain, const BehaviourSet& on) noexcept;
 // The mood it begins in, before its first thought (empty: none).
 [[nodiscard]] std::string_view FirstMood(const Brain& brain) noexcept;
 
-// Reads a brain's file. nullopt with error, naming the state: not version 3; a member, a condition or an action it does
+// Reads a brain's file. nullopt with error, naming the state: not version 4; a member, a condition or an action it does
 // not know; one missing; an id not of 1 to kMaxContentIdBytes bytes; a number that is not finite and positive (hearing
 // may be 0, a score is any finite number); a sight without zones, a zone that ends where it begins or before, over 360 degrees or with one of
 // its two times alone; crouch_scale (at least 1), wary_at (over 0, to 1), forget_seconds or lose_seconds missing where a zone
 // takes time, or written where none does; a glance of no angle or of one over half a turn; a to_seconds under its seconds; a line whose two ends measure the same; a state with none or several of do,
 // steps and choices, or with an empty one, or with an empty mood; two states of one name; a to that names no state, or one that is neither
 // beside it nor beside a state it is in; a state nothing leads to; a condition where it cannot be asked (heard, hurt,
-// arrived, stuck and in_state only in a to; arrived and stuck only of a state that goes); an option with a to or with
+// arrived, stuck, in_state and rested only in a to; arrived and stuck only of a state that goes, rested of one that rests); an option with a to or with
 // states in it; choices each of which has a when (none might be left to pick); more than kMaxBrainLevels levels or
-// kMaxBrainStates states.
+// kMaxBrainStates states; a behaviour that is none of kBehaviours', or behaviours other than those it asks for; a state
+// something leads out of, but nothing with some of them off; a wander out of its ranges, or none where it rests or goes to
+// its post.
+[[nodiscard]] std::optional<Brain> ParseBrain(std::string_view text, data::Refusal& refusal);
 [[nodiscard]] std::optional<Brain> ParseBrain(std::string_view text, std::string& error);
+
+// A time from least to most, for what a monster (self) does from tick on. Drawn from the two, not by a generator: nothing is
+// to be kept, and the same Match draws the same.
+[[nodiscard]] double DrawnSeconds(double least, double most, std::uint64_t self, std::uint64_t tick) noexcept;
 
 // Where a mind is in its brain.
 struct BrainStanding final {
@@ -211,9 +258,13 @@ struct BrainFacts final {
     float healthShare = 1.0F;
     bool heard = false;
     bool hurt = false;
-    // It is where it last knew somebody to be (or knows of nobody); it is home.
+    // It is where it last knew somebody to be (or knows of nobody); it is home; it is at its post.
     bool atLastKnown = false;
     bool atHome = false;
+    bool atPost = false;
+    // Its rest is over, and its next post known.
+    bool rested = false;
+    BehaviourSet behaviours{};
     // When its legs last came forward, or had nowhere to go.
     std::uint64_t progressTick = 0;
 };

@@ -9,6 +9,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // A game opened by its folder: its description, its maps and the ids its lists have. It is read from the content files
@@ -47,6 +48,8 @@ struct Project final {
 
     // The native path of a content path.
     [[nodiscard]] std::string PathOf(const std::string& contentPath) const;
+    // The content path of what the catalogs have by that id.
+    [[nodiscard]] std::optional<std::string> PathOfId(std::string_view id) const;
 };
 
 // <folder>/editor/description.json: a folder that has it is a game the editor opens.

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣言：Windows L1 用 WARP＋D3D12 驗證層跑 gpu 測試（v8-arch-gyo2-windows-warp-ci）修訂 1
 
 - 日期：2026-12-08

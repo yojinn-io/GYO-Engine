@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2-research -->
 # 遊戲內的情境資訊顯示：研究（`v8-research-ingame-info`）
 
 研究卡，2026-12-09（主會話開，使用者要求）。只做研究、只改文件，不寫產品程式。作者 Opus 5.5／high；別家原始碼的偵察交一個子 agent（Opus／high），結論本文抽查過行號。
