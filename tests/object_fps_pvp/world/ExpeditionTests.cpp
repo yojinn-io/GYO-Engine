@@ -1,6 +1,6 @@
 // The game's expeditions (world/Expeditions.hpp; safehouse research #414, section 6.4.4; safehouse phase 1 declaration,
-// E1, T; map-is-map declaration 4): what a room chooses as its map, read from the content; the shipped ones. A leg is an
-// arena and a stage: any team rule plays it.
+// E1, T; map-is-map declaration 4): what a room chooses as its map, read from the content; the shipped ones and the tests'
+// own. A leg is an arena and a stage: any team rule plays it.
 #include <doctest/doctest.h>
 
 #include "WorldTestSupport.hpp"
@@ -157,7 +157,9 @@ TEST_CASE("world: expeditions: content with two expeditions of one id, or an exp
     }
 }
 
-TEST_CASE("world: expeditions: every shipped one is found by its id; the training ground's is on the training stage, the safehouse's goes to the extraction map and back") {
+// Which ones ship, their legs and where they end are their authors' to change: that they read, with every map and stage
+// they name there, is what is held of them.
+TEST_CASE("world: expeditions: every shipped one reads and is found by its id") {
     const PW::GameContent& content = *ContentAsShipped();
     REQUIRE_FALSE(content.expeditions.empty());
     for (std::size_t i = 0; i < content.expeditions.size(); ++i) {
@@ -165,10 +167,15 @@ TEST_CASE("world: expeditions: every shipped one is found by its id; the trainin
         CHECK_MESSAGE(content.FindExpedition(expedition.id) == std::optional<std::size_t>{i}, "[pvp-exp-shipped] " << expedition.id);
     }
     CHECK_FALSE(content.FindExpedition("no_such_trip").has_value());
+}
 
-    // Their author may take one away; while it is there, it is this.
+// The ones the tests play (data/content).
+TEST_CASE("world: expeditions: the training ground's is on the training stage, the safehouse's goes to the extraction map and back") {
+    const PW::GameContent& content = *ShippedContent();
     // The training ground does not touch the save (map-is-map declaration 4).
-    if (const auto ground = content.FindExpedition("pvp_training_v1")) {
+    const auto ground = content.FindExpedition("pvp_training_v1");
+    REQUIRE_MESSAGE(ground.has_value(), "[pvp-exp-shipped]");
+    {
         const PW::ExpeditionContent& expedition = content.expeditions[*ground];
         CHECK_MESSAGE(expedition.legs[0].arena == content.FindArena("pvp_training_v1"), "[pvp-exp-shipped]");
         CHECK_MESSAGE(expedition.legs[0].stage == content.FindStage("training"), "[pvp-stage-shipped]");
@@ -178,7 +185,9 @@ TEST_CASE("world: expeditions: every shipped one is found by its id; the trainin
     }
     // The safehouse is a stage of its own; out to the extraction map, on the raid stage, then the safehouse again
     // (pvp-extraction-loop declaration 2.2).
-    if (const auto trip = content.FindExpedition("safehouse_team")) {
+    const auto trip = content.FindExpedition("safehouse_team");
+    REQUIRE_MESSAGE(trip.has_value(), "[pvp-exp-shipped]");
+    {
         const PW::ExpeditionContent& expedition = content.expeditions[*trip];
         REQUIRE_MESSAGE(expedition.legs.size() == 2, "[pvp-legs-shipped]");
         CHECK_MESSAGE(expedition.legs[0].arena == content.FindArena("safehouse_team"), "[pvp-exp-shipped]");
