@@ -141,6 +141,7 @@
 - 版本號寫 18 是照 master；真實大小的 PR 也要用，**合併時查當時的 master 再加 1**。
 - 數字一個都不改（判定 C-1）。倍率仍是千分之幾，武器也這樣寫，只在說明裡寫清楚。
 - **一張欄位表**：讀檔和說明檔用同一張，和武器、物品一樣，換掉現在 10 段手寫的讀法。玩家與怪物用同一張；「玩家不能寫招式」這類由遊戲說，並指到那一欄。怪物模型要加的 `model` 之後是表上的一行。
+- **招式的名字也被模型用到**：怪物模型的 `monster_models/<id>.json` 用招式的名字配動作（`"attacks": [ { "attack": "swipe", … } ]`）。在角色頁把那一招改名或刪掉之後，用這套模型的怪物若沒有一隻還有那個名字，遊戲就不收。後合併的那一邊要讓錯的句子說出是哪一套模型、哪一個名字。模型那個檔的頁面在素材卡的 PR 8。
 
 | 塊 | 欄位（畫面上的字） |
 |---|---|
@@ -166,7 +167,7 @@
 
 ### 3.4 命中形狀：最後，接在怪物模型的 `-data` 後面
 
-那張卡的格式（它的宣告 `bc21084ab` 第 3.1 節）：`hitbox.json` 多一段選填的 `model_shapes`（掛在骨頭上的膠囊與球），原本的 `shapes`（盒子）照舊必寫，部位屬於那一隻怪物、不屬於模型。併檔時：
+那張卡的格式（它的宣告第 3.1 節，PR 754，查的時候是 `a29ab470a`）：`hitbox.json` 多一段選填的 `model_shapes`（掛在骨頭上的膠囊與球），原本的 `shapes`（盒子）照舊必寫，部位屬於那一隻怪物、不屬於模型。併檔時：
 
 - `shapes` 與 `model_shapes` 一起搬進角色檔，`hitbox` 那一格拿掉，形狀共用的也各自有一份。
 - 種類改當名字：`{ "part": "body", "box": { "offset": …, "size": … } }`、`"capsule"`、`"sphere"`。盒子的 `half`（一半）改成 `size`（整個），判定不變。
@@ -313,7 +314,7 @@ B 不擋 A：以後要做流程的編輯，名字照用。
 | 誰 | 撞在哪裡 | 建議的先後 |
 |---|---|---|
 | 巡邏的遊戲端（`claude/pvp-monster-patrol`） | `Brain.cpp`、`stalker.json`、說明檔、`Records.hpp`、`ContentCheckTests` | 它先。聲音與角色只在說明檔與測試的清單上碰到幾行，不用等 |
-| 怪物模型（`claude/pvp-monster-model-c89337`，還沒核准動工） | `LoadCharacters`、`character.json` 加一格 `model`、`hitbox.json` 加 `model_shapes` | 角色-1、-2 不動 `hitbox.json` 的內容，**誰先都可以**，後面的在欄位表加一行。角色-3 一定在它後面 |
+| 怪物模型（`claude/pvp-monster-model-c89337`；`-data` 寫完了，還沒編譯驗證、沒推） | `LoadCharacters`、招式的名字（第 3.3 節）、`character.json` 加一格 `model`、`hitbox.json` 加 `model_shapes` | 角色-1、-2 不動 `hitbox.json` 的內容，**誰先都可以**，後面的在欄位表加一行。角色-3 一定在它後面 |
 | 真實大小的三個 PR | `character.json` 與 `hitbox.json` 都換版本 | 它先。角色-1 不動 `hitbox.json` 的內容，只會撞版本號，合併時加 1 |
 | 怪物模型的改名（`hooded_spirit`、`inn_keeper` 換代號） | 同一批資料檔 | 改名是小 PR，在角色-1 之前或角色-2 之後，不要夾在中間 |
 | 攻擊的三個小批（只有設計） | 三份行為檔、招式多 `bolt` 與 `leap` | 行為先進比較省：三份都抄 `stalker`，抄之前換好格式就只抄一次。`bolt` 用有沒有 `flies` 認。各自在表上加行 |
