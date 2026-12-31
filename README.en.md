@@ -64,7 +64,7 @@ The two games are independent. Delete either one, and the engine and the other g
 
 | Tool | What it does |
 |---|---|
-| GYO Editor (`editor`) | Places objects in a game's maps, links them together and edits the game's data. Still in development, so it is not included in the downloads; build it from source |
+| GYO Editor (`editor`) | Places objects in a game's maps, links them together and edits the game's data (in development) |
 | `voxel_map_editor` | Edits voxel maps |
 | `ui_editor` | Edits a game's UI screens |
 | `item_editor` | Edits item data |
@@ -72,7 +72,7 @@ The two games are independent. Delete either one, and the engine and the other g
 | `model_viewer` | Shows models and edits their animation events |
 | `asset_builder` | Imports assets and builds game data |
 
-The tools only produce data, so games run without them. How to build them is in [Registering and building design tools](docs/tool_projects.md).
+Prebuilt tools are on the Releases page, in the releases whose names start with `tools-snapshot-` (the games' data is not included). The tools only produce data, so games run without them. How to build them is in [Registering and building design tools](docs/tool_projects.md).
 
 ## Make your own game
 

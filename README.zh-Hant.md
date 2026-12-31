@@ -64,7 +64,7 @@ cmake --build --preset dev --target gyo_object_connect
 
 | 工具 | 用途 |
 |---|---|
-| GYO Editor（`editor`） | 在遊戲的地圖上擺放物件、把物件連起來、修改遊戲資料。還在製作，下載包裡沒有，要從原始碼建置 |
+| GYO Editor（`editor`） | 在遊戲的地圖上擺放物件、把物件連起來、修改遊戲資料（開發中） |
 | `voxel_map_editor` | 編輯體素地圖 |
 | `ui_editor` | 編輯遊戲的 UI 畫面 |
 | `item_editor` | 編輯物品資料 |
@@ -72,7 +72,7 @@ cmake --build --preset dev --target gyo_object_connect
 | `model_viewer` | 檢視模型、編輯動畫事件 |
 | `asset_builder` | 匯入素材、產生遊戲資料 |
 
-工具只輸出資料，所以遊戲沒有工具也能執行。建置方法見[工具的登記與建置](docs/tool_projects.md)（英文）。
+建置好的工具在 Releases 裡名稱以 `tools-snapshot-` 開頭的項目（不含遊戲的資料）。工具只輸出資料，所以遊戲沒有工具也能執行。建置方法見[工具的登記與建置](docs/tool_projects.md)（英文）。
 
 ## 做自己的遊戲
 

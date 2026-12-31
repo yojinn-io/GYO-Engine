@@ -64,7 +64,7 @@ cmake --build --preset dev --target gyo_object_connect
 
 | ツール | できること |
 |---|---|
-| GYO Editor（`editor`） | マップへのオブジェクトの配置、オブジェクト同士の接続、ゲームデータの編集。開発中のため配布物には含まれません（ソースからビルドしてください） |
+| GYO Editor（`editor`） | マップへのオブジェクトの配置、オブジェクト同士の接続、ゲームデータの編集（開発中） |
 | `voxel_map_editor` | ボクセルマップの編集 |
 | `ui_editor` | ゲームの UI 画面の編集 |
 | `item_editor` | アイテムデータの編集 |
@@ -72,7 +72,7 @@ cmake --build --preset dev --target gyo_object_connect
 | `model_viewer` | モデルの表示、アニメーションイベントの編集 |
 | `asset_builder` | 素材の取り込み、ゲームデータの生成 |
 
-ツールはデータを書き出すだけなので、ゲームはツールがなくても動きます。ビルドの方法は[ツールの登録とビルド](docs/tool_projects.md)（英語）にあります。
+ビルド済みのツールは、Releases の `tools-snapshot-` で始まるリリースにあります（ゲームのデータは含まれません）。ツールはデータを書き出すだけなので、ゲームはツールがなくても動きます。ビルドの方法は[ツールの登録とビルド](docs/tool_projects.md)（英語）にあります。
 
 ## 自分のゲームを作る
 
