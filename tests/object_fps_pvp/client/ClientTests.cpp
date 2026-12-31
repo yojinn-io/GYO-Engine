@@ -23290,7 +23290,10 @@ TEST_CASE("client: ambience: a change of volume goes on from where the one befor
     auto* const ambience = setup->client->Buffer().Find<PC::Ambience>();
     ambience->ChangeVolume(0.5F, 0.1);
     setup->Frames(2);
-    CHECK_MESSAGE(Listen(*setup, 3.0).back() == doctest::Approx(kHumLevel * 0.5).epsilon(0.01), "[pvp-ambience-leaving] the one that goes is gone");
+    // Early on the one that goes is most of what is heard: it takes its 2 s, not the 0.1 s of what is changed.
+    const std::vector<int> leaving = Listen(*setup, 3.0);
+    CHECK_MESSAGE(leaving.at(GYO::Engine::Audio::kSampleRate * 3 / 10) > kWindLevel * 0.7, "[pvp-ambience-leaving] it goes as it did: " << leaving.at(GYO::Engine::Audio::kSampleRate * 3 / 10));
+    CHECK_MESSAGE(leaving.back() == doctest::Approx(kHumLevel * 0.5).epsilon(0.01), "[pvp-ambience-leaving] the one that goes is gone");
     CHECK(AmbiencePlaying(*setup) == Plays{2});
 
     ambience->ChangeVolume(0.0F, 10.0);
@@ -23395,6 +23398,7 @@ TEST_CASE("client: ambience: a game joined again from the start has the title sc
     const auto setup = StartSetup(directory, std::nullopt, {}, Sounding({{0, Place{kHum, 1.0F}}}, HoldContent(30.0)));
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
     CHECK_MESSAGE(SoundsSubmitted(*setup->client) == 0, "[pvp-ambience-splash] nothing under the logo");
+    CHECK_MESSAGE(setup->client->Buffer().Find<PC::Ambience>()->HasPlace(), "[pvp-ambience-start] the reconnection's page has it already");
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame; }, 100));
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400));
     REQUIRE_MESSAGE(ComesToPlay(*setup, 1), "[pvp-ambience-start]");
