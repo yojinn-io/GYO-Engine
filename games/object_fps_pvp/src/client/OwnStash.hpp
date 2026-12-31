@@ -28,6 +28,8 @@
 
 namespace object_fps_pvp::client {
 
+struct GameOrigin;
+
 // Frame World. save: as it is now (inMemory: the one that counts, of which only the stash is used; else the file as last
 // read). read: it was. writeAsked: a page was closed that the file is written at (inMemory). answers: what came this
 // frame of what was asked, its items in the stash already. waitingSince: when a change of the screen began to wait for the rest.
@@ -86,7 +88,8 @@ void BuildOwnStash(GYO::Engine::Orchestration::WorldSetup& setup, StashRequests&
 // out, so a picture taken with no request waiting is one with all of them in it.
 void TakeStashAnswers(GYO::Kernel::World& world);
 
-// The Worlds of a multiplayer game are gone: what the Match answered, and what was never sent, goes into the file at path.
-void SettleStash(StashRequests& requests, const std::string& path);
+// The Worlds of a multiplayer game are gone: what the Match answered, and what was never sent, goes into the save the game
+// was played from (origin's).
+void SettleStash(StashRequests& requests, const GameOrigin& origin);
 
 } // namespace object_fps_pvp::client

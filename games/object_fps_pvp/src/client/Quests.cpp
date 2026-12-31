@@ -125,7 +125,7 @@ std::optional<QuestRefusal> DeliverQuest(PlayerSave& save, const PW::ItemTables&
     for (const QuestObjective& objective : quest.objectives) left.push_back(objective.count);
     TakePieces(tables, save.body.items, quest.objectives, left);
     TakePieces(tables, save.stash, quest.objectives, left);
-    for (const PW::QuestReward& given : quest.reward) save.stash.push_back(StashedItem{given.item, given.rounds, given.count});
+    for (const PW::QuestReward& given : quest.reward) AddToStash(save, tables, {given.item, {}, given.rounds, given.count});
     kept->done = true;
     return std::nullopt;
 }

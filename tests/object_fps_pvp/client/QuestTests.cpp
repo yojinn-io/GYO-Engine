@@ -76,7 +76,8 @@ PC::Quest QuestFor(const std::vector<std::pair<std::string, std::uint32_t>>& wan
 
 const std::vector<PC::StashedItem> kRewardStashed{{"patchwood_ak", 30, 0}, {"rifle_ammo", 0, 60}};
 
-// The save after the quest's delivery, accepted first; the reward taken off the stash's end again.
+// The save after the quest's delivery, accepted first, the reward taken off the stash's end again (the save has no rifle
+// rounds in the stash it would join).
 PC::PlayerSave Delivered(PC::PlayerSave save, const PC::Quest& quest) {
     save.quests = {{quest.id, false}};
     const auto refused = PC::DeliverQuest(save, ShippedTables(), quest);
@@ -351,6 +352,15 @@ TEST_CASE("client: quests: a delivery takes the carried items first, in their or
                   "[qc-take-weapon] the carried one and the stash's first, their rounds gone with them");
 }
 
+TEST_CASE("client: quests: a reward that stacks fills the stash's stacks of it; the gun is one of its own, with its rounds") {
+    const PC::Quest quest = QuestFor({{"nail_ammo", 5}});
+    PC::PlayerSave save = SaveOf({Carried("nail_ammo", "pocket_1", 0, 5)}, {{"rifle_ammo", 0, 20}, {"patchwood_ak", 30, 0}});
+    save.quests = {{quest.id, false}};
+    REQUIRE_FALSE(PC::DeliverQuest(save, ShippedTables(), quest).has_value());
+    CHECK_MESSAGE((save.stash == std::vector<PC::StashedItem>{{"rifle_ammo", 0, 60}, {"patchwood_ak", 30, 0}, {"patchwood_ak", 30, 0}, {"rifle_ammo", 0, 20}}),
+                  "[pvp-stash-every-way] a quest's reward");
+}
+
 TEST_CASE("client: quests: a container with something in it does not count and is not taken, nor an item in a state it cannot have") {
     const PW::ItemTables tables = ShippedTables();
     const auto have = [&](const PC::Quest& quest, const PC::PlayerSave& save) { return PC::StatusOf(quest, save, tables).have[0]; };
@@ -408,7 +418,7 @@ TEST_CASE("client: quests: over a thousand deliveries what leaves a save is what
     while (delivered < 1000) {
         PC::PlayerSave save = SaveOf({}, {});
         for (std::uint32_t i = below(8); i > 0; --i) save.body.items.push_back(anyTree("pocket_" + std::to_string(i)));
-        for (std::uint32_t i = below(8); i > 0; --i) PC::AddToStash(save, anyTree(""));
+        for (std::uint32_t i = below(8); i > 0; --i) PC::AddToStash(save, tables, anyTree(""));
         const std::uint32_t nails = 1 + below(150);
         const std::uint32_t guns = 1 + below(3);
         const PC::Quest quest = QuestFor({{"nail_ammo", nails}, {"nailer_v2", guns}});

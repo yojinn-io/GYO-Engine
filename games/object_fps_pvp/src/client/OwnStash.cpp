@@ -19,11 +19,12 @@ using present::UiLine;
 
 namespace {
 
-// What came back of the requests into the stash: a TakeOut's where its item was, else at the end.
-void PutBack(PlayerSave& save, const std::vector<StashAnswer>& answers) {
+// What came back of the requests into the stash (AddToStash). What joined no stack is at the end; of a TakeOut's, it goes
+// where its item was.
+void PutBack(PlayerSave& save, const PW::ItemTables& tables, const std::vector<StashAnswer>& answers) {
     for (const StashAnswer& answer : answers) {
         const std::size_t end = save.stash.size();
-        for (const PW::CarriedItem& item : answer.result.back) AddToStash(save, item);
+        for (const PW::CarriedItem& item : answer.result.back) AddToStash(save, tables, item);
         if (answer.asked.request.op.kind != PW::ItemOpKind::TakeOut || answer.asked.place >= end) continue;
         std::rotate(save.stash.begin() + static_cast<std::ptrdiff_t>(answer.asked.place), save.stash.begin() + static_cast<std::ptrdiff_t>(end), save.stash.end());
     }
@@ -165,7 +166,7 @@ void TakeStashAnswers(K::World& world) {
     OwnStash& own = *world.ResourceMut<OwnStash>();
     if (BringBack(answers)) {
         const auto put = ChangeOwn(own, [&](PlayerSave& save) {
-            PutBack(save, answers);
+            PutBack(save, ItemTablesOf(*world.Resource<GameOrigin>()), answers);
             return true;
         });
         if (!put) LogSaveFailure("what came back into the stash", put.error());
@@ -173,10 +174,12 @@ void TakeStashAnswers(K::World& world) {
     own.answers = std::move(answers);
 }
 
-void SettleStash(StashRequests& requests, const std::string& path) {
+void SettleStash(StashRequests& requests, const GameOrigin& origin) {
     const std::vector<StashAnswer> answers = requests.TakeAsWorldsGo();
     if (!BringBack(answers)) return;
-    if (const auto put = RewriteSave(path, [&](PlayerSave& save) { PutBack(save, answers); }); !put) LogSaveFailure("what came back into the stash", put.error());
+    if (const auto put = RewriteSave(origin.savePath, [&](PlayerSave& save) { PutBack(save, ItemTablesOf(origin), answers); }); !put) {
+        LogSaveFailure("what came back into the stash", put.error());
+    }
 }
 
 } // namespace object_fps_pvp::client

@@ -14954,7 +14954,7 @@ TEST_CASE("client: stash: a carried item dragged to another slot of the worn pac
     CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "", "[st-page-carried-move] nothing said, as on the other maps");
     // The pack's second item onto the stash (an item inside a container, by its place).
     DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 2), ElementCentre(setup, "inv_opened_list"));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened") == "[|釘 ×30][|釘 ×40]"; }), "[st-page-carried-move] " << RowsOf(setup, "inv_opened"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened") == "[|釘 ×60][|釘 ×10]"; }), "[st-page-carried-move] [pvp-stash-every-way] " << RowsOf(setup, "inv_opened"));
     CHECK_MESSAGE((carried() == std::vector<PW::CarriedItem>{{"pack_basic", "backpack", 0, 0, {{"nailer_v2", "pack_1", 12, 0}}}}),
                   "[st-page-carried-move] the pack's box put away, the other stays");
 }
@@ -14968,13 +14968,13 @@ TEST_CASE("client: stash: with no pack worn, the pockets put away and take out; 
     PC::PlayerSave expected = StashStart();
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), ElementCentre(setup, "inv_opened_list"));
     expected.body.items.pop_back();
-    expected.stash.push_back({"nail_ammo", 0, 40});
+    expected.stash = {{"nail_ammo", 0, 60}, {"nail_ammo", 0, 10}};
     CHECK_MESSAGE(FramesUntil(setup, [&] { return stage.Now() == BySlot(expected); }), "[pvp-stash-pockets] put away");
     DragFromTo(setup, RowCentre(setup, "inv_opened_cell", 0), RowCentre(setup, "inv_pocket_cell", 4));
-    expected.body.items.push_back({"nail_ammo", "pocket_5", 0, 30});
+    expected.body.items.push_back({"nail_ammo", "pocket_5", 0, 60});
     expected.stash.erase(expected.stash.begin());
     CHECK_MESSAGE(FramesUntil(setup, [&] { return stage.Now() == BySlot(expected); }), "[pvp-stash-pockets] taken out");
-    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "釘 ×30 → 所持品 5", "[pvp-stash-pockets]");
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "釘 ×60 → 所持品 5", "[pvp-stash-pockets]");
 }
 
 // J8: the stash's free cells.
@@ -15318,6 +15318,14 @@ TEST_CASE("client: stash: any order of moves, put-aways, take-outs and gifts, as
         REQUIRE_MESSAGE(CountsOf(now) == stage.began, "[pvp-wear-conserved]");
         REQUIRE_MESSAGE(PW::PlanCarried(*stage.World().Resource<PW::GameRules>(), 1, now.body.items).refused.empty(), "[pvp-wear-conserved] the next stage takes it all");
         done += now != before ? 1U : 0U;
+        // Take-outs leave the stash as they are asked, before anything asked with them comes back into it: a stack more than
+        // there were was begun with the others full, and none after it is taken out of them.
+        for (const char* item : {"nail_ammo", "rifle_ammo"}) {
+            const auto stacks = [&](const PC::PlayerSave& save) { return std::ranges::count(save.stash, item, &PC::StashedItem::item); };
+            if (stacks(now) <= stacks(before)) continue;
+            const auto room = std::ranges::count_if(now.stash, [&](const PC::StashedItem& each) { return each.item == item && each.count < 60; });
+            REQUIRE_MESSAGE(room <= 1, "[pvp-wear-conserved] a stack more, with room in " << room << " of " << item);
+        }
     }
     stage.CheckHeld("200 asked");
     CHECK_MESSAGE((done > 40 && refused > 0 && parted > 0 && gifts > 0),
@@ -22660,6 +22668,22 @@ TEST_CASE("client: stash: in a Match, the screen changed before what was asked i
     CHECK(!StashWaits(setup));
 }
 
+TEST_CASE("client: stash: in a Match, a stack asked out and not sent before the screen changed joins the stash's") {
+    StashGame stage;
+    Setup& setup = stage.setup;
+    PC::PlayerSave save = ReadBack(stage.directory);
+    REQUIRE((save.stash.size() == 2 && save.stash[0] == PC::StashedItem{"nail_ammo", 0, 5}));
+    save.stash.push_back({"nail_ammo", 0, 3});
+    REQUIRE(PC::WriteSave(PC::SavePath(stage.directory.Utf8()), save).has_value());
+    AskOut(setup, 2, "nail_ammo", stage.Own(), kPocket1);
+    REQUIRE_MESSAGE(ReadBack(stage.directory).stash.size() == 2, "the premise: out of the file");
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
+    REQUIRE(PC::ChangeScreen(*setup.client).has_value());
+    save.stash.pop_back();
+    save.stash[0].count = 8;
+    CHECK_MESSAGE(ReadBack(stage.directory) == save, "[pvp-stash-every-way] the Worlds gone " << stage.game.File());
+}
+
 TEST_CASE("client: stash: a single player's game goes on, by the gate and by the extraction, only once what was asked is answered") {
     PC::PlayerSave start = RaidSave();
     start.stash.push_back({"nailer_v2", 9, 0});
@@ -22784,7 +22808,6 @@ TEST_CASE("client: safehouse carried: in Tab X and a drag off the page put the i
     SUBCASE("a Match") { overNet = true; }
     HeldStage stage(overNet, StashStart());
     Setup& setup = *stage.setup;
-    const std::vector<PC::StashedItem> stash = stage.Now().stash;
     const auto onGround = [&](const std::string& item) {
         std::uint32_t count = 0;
         for (const K::EntityId id : stage.World().Keys<PW::OnGround>()) {
@@ -22803,8 +22826,7 @@ TEST_CASE("client: safehouse carried: in Tab X and a drag off the page put the i
     ClickAt(setup, ElementCentre(setup, "inv_split_ok"));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return OwnRowsOf(setup) == CarriedRows("ネイラー（12）", "釘 ×20", "釘 ×20"); }, 60), "[pvp-safe-split] " << OwnRowsOf(setup));
     CHECK_MESSAGE(!split(RowCentre(setup, "inv_opened_cell", 3)), "[pvp-safe-split] to the stash: whole");
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return stage.Now().stash.size() == stash.size() + 1; }, 60), "[pvp-safe-split] to the stash");
-    CHECK_MESSAGE((stage.Now().stash.back() == PC::StashedItem{"nail_ammo", 0, 20}), "[pvp-safe-split] to the stash: all of the stack");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return stage.Now().stash == std::vector<PC::StashedItem>{{"nail_ammo", 0, 50}}; }, 60), "[pvp-safe-split] to the stash: all of the stack");
     stage.Leave();
     const std::vector<PC::StashedItem> after = stage.Now().stash;
     stage.OpenTab();

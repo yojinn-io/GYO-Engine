@@ -628,7 +628,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    StashAll(save, split.refused);\n    save.body.items = std::move(split.kept);",
+   "find": "    StashAll(save, tables, split.refused);\n    save.body.items = std::move(split.kept);",
    "replace": "    save.body.items = std::move(split.kept);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: the single player's refused entries*",
@@ -654,7 +654,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    StashRefused(*save, entry.Read().entered, sim->refused);\n",
+   "find": "    StashRefused(*save, ItemTablesOf(*origin), entry.Read().entered, sim->refused);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the save's carried list is the player's*",
@@ -771,7 +771,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    StashAll(save, SplitRefused(entered, RefusedOf(entered, refused)).refused);\n    save.body.items.clear();",
+   "find": "    StashAll(save, tables, SplitRefused(entered, RefusedOf(entered, refused)).refused);\n    save.body.items.clear();",
    "replace": "    save.body.items.clear();",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: the receipt empties*",
@@ -784,8 +784,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    } else {\n        StashAll(save, save.body.items);\n    }",
-   "replace": "    }\n    StashAll(save, save.body.items);",
+   "find": "    } else {\n        StashAll(save, tables, save.body.items);\n    }",
+   "replace": "    }\n    StashAll(save, tables, save.body.items);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a settlement whose receipt was not taken*",
    "expect": "sv-settle-without-receipt"
@@ -1195,17 +1195,30 @@
    "expect": "mc-give-to-save"
   },
   {
+   "id": "pvp-stash-stack-drops-rest",
+   "what": "what the stacks in the stash have no room for is lost",
+   "guards": [
+    "pvp-currency-declaration 3.3, 7 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "        if (added.count == 0) return;\n",
+   "replace": "        return;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: what stacks fills*",
+   "expect": "pvp-stash-stacks"
+  },
+  {
    "id": "pvp-stash-put-loses-state",
    "what": "a carried item put away loses its state (its rounds and count)",
    "guards": [
-    "safehouse-phase1-declaration 4.4"
+    "pvp-currency-declaration 3.3, 7 (M6)"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    save.stash.push_back(StashedItem{item.item, item.rounds, item.count, item.contents});",
-   "replace": "    save.stash.push_back(StashedItem{item.item, 0, 0, item.contents});",
+   "find": "    StashedItem added{item.item, item.rounds, item.count, item.contents};",
+   "replace": "    StashedItem added{item.item, 0, 0, item.contents};",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: stash: putting away*",
-   "expect": "st-put"
+   "cases": "client: save: what does not stack*",
+   "expect": "pvp-stash-apart"
   },
   {
    "id": "pvp-stash-put-keeps-carried",
@@ -1263,15 +1276,14 @@
    "id": "pvp-stash-put-drops-contents",
    "what": "a container put away loses what is inside it",
    "guards": [
-    "safehouse-phase1-declaration 4.8",
-    "inventory-i4-data-declaration 4.5, 4.9"
+    "pvp-currency-declaration 3.3, 7 (M6)"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    save.stash.push_back(StashedItem{item.item, item.rounds, item.count, item.contents});",
-   "replace": "    save.stash.push_back(StashedItem{item.item, item.rounds, item.count, {}});",
+   "find": "    StashedItem added{item.item, item.rounds, item.count, item.contents};",
+   "replace": "    StashedItem added{item.item, item.rounds, item.count, {}};",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: stash: a container moves*",
-   "expect": "st-contents"
+   "cases": "client: save: what does not stack*",
+   "expect": "pvp-stash-apart"
   },
   {
    "id": "pvp-profile-match-fades-reset",

@@ -2,6 +2,7 @@
 #include "object_fps_pvp/client/DeveloperMode.hpp"
 
 #include "client/ClientExchange.hpp"
+#include "client/GameOrigin.hpp"
 #include "client/OwnStash.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "client/ScreenFigures.hpp"
@@ -313,7 +314,7 @@ Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
     if (exchange != nullptr) {
         // Before the next Frame World, which reads the save. A single player's game has written what it leaves (or leaves the
         // file as it was), and the Match a request went to is not come back to from one.
-        if (simBefore && start != nullptr) SettleStash(exchange->Stash(), SavePath(start->dataDirectory));
+        if (simBefore) SettleStash(exchange->Stash(), *std::as_const(product.World("Frame").GetWorld()).Resource<GameOrigin>());
         if (soloBefore || soloAfter) exchange->Stash().Clear();
     }
     return product.ReplaceWorld("Frame", {});
