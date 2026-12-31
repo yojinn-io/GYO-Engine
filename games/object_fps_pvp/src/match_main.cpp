@@ -282,6 +282,7 @@ int main(int argc, char** argv) {
         Log(GYO::Engine::Base::LogLevel::Error, "the content did not load: " + error);
         return 1;
     }
+    Log(GYO::Engine::Base::LogLevel::Info, "the content has " + object_fps_pvp::character::Describe(content->privateAssets));
     auto config = PW::ReadMatchConfig(*contentRoot, error);
     if (!config) {
         Log(GYO::Engine::Base::LogLevel::Error, "the match's settings did not load: " + error);

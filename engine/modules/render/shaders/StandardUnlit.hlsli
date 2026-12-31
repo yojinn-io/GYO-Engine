@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_pbr/src/render/pbr.wesl, pbr_functions.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 #ifndef GYO_RENDER_STANDARD_UNLIT_INCLUDED
 #define GYO_RENDER_STANDARD_UNLIT_INCLUDED
 // StandardMaterial with unlit (render-pipeline declaration 19.3 point 4; the user's Q-B4-1): its one texture, the base

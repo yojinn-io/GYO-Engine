@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_core_pipeline/src/skybox/skybox.wesl; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 #ifndef GYO_RENDER_SKYBOX_INCLUDED
 #define GYO_RENDER_SKYBOX_INCLUDED
 // The sky's fragment stage (C declaration 4.3 point 3; Design Invariant RD-30; the C++ side is ShaderAbi.hpp's

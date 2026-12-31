@@ -3,6 +3,7 @@
 #include "editor/data/Records.hpp"
 
 #include "RecordsExample.hpp"
+#include "SoundsExample.hpp"
 #include "TestSupport.hpp"
 
 #include <algorithm>
@@ -171,6 +172,34 @@ TEST_CASE("what refers to a record: other records at any depth, and the things i
     CHECK(Uses(all, "loot_tables", "crate") == Said{"scenes/town.json#801 table"});
     CHECK(Uses(all, "weapons", "nailer/weapon.json") == Said{"items/nailer/item.json weapon"});
     CHECK(Uses(all, "weapons", "hands/weapon.json") == Said{});
+}
+
+TEST_CASE("the one file of a kind is there without a list, also when it cannot be read") {
+    const Example example("records-one-file");
+    AddSounds(example.root / "editor/description.json", example.root / "content");
+    const Records all = example.Read();
+    CHECK(Wrong(all) == Said{});
+    REQUIRE(all.Of("played") != nullptr);
+    REQUIRE(all.Of("played")->size() == 1);
+    CHECK(all.Of("played")->front().path == kSounds);
+    CHECK(all.EntryAt(kSounds) == &all.Of("played")->front());
+    CHECK_FALSE(all.Lists().contains("played"));
+    CHECK_FALSE(all.Lists().contains("played:files"));
+    CHECK(all.UsesOf(all.Of("played")->front()).empty());
+
+    example.Change(kSounds, "sample.door", "sample.gone");
+    REQUIRE(Wrong(example.Read()).size() == 1);
+    CHECK(Wrong(example.Read()).front().find(kSounds + " door.clip") == 0);
+    for (const bool isThere : {true, false}) {
+        if (isThere) example.Write(kSounds, "{");
+        else fs::remove(example.root / "content" / kSounds);
+        const Records unread = example.Read();
+        REQUIRE(Wrong(unread).size() == 1);
+        CHECK(Wrong(unread).front().find(kSounds) == 0);
+        REQUIRE(unread.EntryAt(kSounds) != nullptr);
+        CHECK(unread.EntryAt(kSounds)->content == nullptr);
+        CHECK(unread.Of("items")->size() == 3);
+    }
 }
 
 TEST_CASE("a thing of a map is found by its scene and its id") {

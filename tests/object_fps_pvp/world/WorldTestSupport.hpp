@@ -997,6 +997,11 @@ struct ContentFolder {
         for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "effects", "loot", "merchants", "quests", "brains", "spawns"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
+        // The check of the content reads these two of what the Client plays.
+        for (const char* file : {"audio/sfx.json", "controls/controls.json"}) {
+            std::filesystem::create_directories((root / file).parent_path());
+            std::filesystem::copy_file(shipped / file, root / file);
+        }
         std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");
         Arenas({{"pvp_arena.json", ReadText(shipped / "maps" / "pvp_arena.json")}});
     }

@@ -1,3 +1,5 @@
+// Ported from Bevy (bevy_anti_alias/src/taa/mod.rs; bevy_render/src/camera.rs; 6a911653f), modified. MIT License:
+// licenses/Bevy-LICENSE-MIT.txt.
 // A 3D camera's temporal anti-aliasing (Taa.hpp).
 #include "engine/render/Taa.hpp"
 

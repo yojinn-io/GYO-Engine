@@ -95,6 +95,13 @@ struct FieldNote final {
     // A reference's; byFile: the file writes the file the list names, not the thing's id.
     std::optional<ContentList> list{};
     bool byFile = false;
+    // A sound's: the fields beside it that say how loud it is (a number) and in which of the sound groups (a choice), for
+    // the editor to play it as the game does (data-contract 2.3).
+    struct Listen final {
+        std::string volume;
+        std::string group;
+    };
+    std::optional<Listen> listen{};
     // A group's.
     std::vector<FieldNote> fields{};
     // One of several's, whose fields are those every case has: what tells the case (a field only it has) and its fields.
@@ -117,7 +124,7 @@ struct FieldNote final {
 // A kind of the content's files that the editor shows and changes (data-contract.zh-Hant.md 1), from the tables that read
 // them.
 struct RecordNote final {
-    // Its name, its label, and the file that lists its files.
+    // Its name, its label, and the file that lists its files; or the one file that it is.
     ContentList files;
     // Where a new one's file goes ("items/{id}/item.json"), and the catalog entry it gets; none: the editor adds none.
     struct New final {
@@ -518,6 +525,13 @@ public:
     FieldTable& Help(Words help) {
         GYO_ASSERT(!entries_.empty() && "there is a field to say it of");
         entries_.back().note.help = std::move(help);
+        return *this;
+    }
+
+    // The last field added names a sound that the editor can play: FieldNote::Listen.
+    FieldTable& Listen(std::string volume, std::string group) {
+        GYO_ASSERT(!entries_.empty() && entries_.back().note.type == FieldType::Reference && "what is played is named");
+        entries_.back().note.listen = {std::move(volume), std::move(group)};
         return *this;
     }
 

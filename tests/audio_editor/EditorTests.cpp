@@ -25,7 +25,7 @@ namespace {
 
 namespace Window = GYO::Engine::Window;
 
-Editor Silent() { return Editor(PreviewPlayer(std::nullopt, nullptr)); }
+Editor Silent() { return Editor(audio_preview::PreviewPlayer(std::nullopt, nullptr)); }
 
 const std::string kSource = Utf8(kReference / "mono_44100_pcm16.wav");
 

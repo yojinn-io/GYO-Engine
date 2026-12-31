@@ -111,6 +111,12 @@ void Records::SayNoFile(const std::string& path, const File& file, const Severit
 }
 
 void Records::ListEntries(const RecordKind& kind) {
+    if (kind.IsOneFile()) { // no list: nothing refers to it
+        const File& file = FileAt(kind.file);
+        if (!file.content) SayNoFile(kind.file, file, Severity::Error, {.path = kind.file});
+        entries_[kind.name] = {{&kind, kind.file, kind.file, {}, file.content}};
+        return;
+    }
     lists_.erase(ListKey(kind.name, false)); // the project's, where a list has the same name
     const File& index = FileAt(kind.index);
     if (!index.content) return SayNoFile(kind.index, index, Severity::Error, {.path = kind.index});
@@ -317,6 +323,29 @@ std::vector<Use> Records::UsesOf(const Entry& entry) const {
         if (named.list == entry.kind->name && !value.empty() && named.value == value) uses.push_back(named.where);
     }
     return uses;
+}
+
+Listened ListenTo(const Records& records, const Entry& entry, const Field& field, const std::string_view member) {
+    // A number the description allows there; none when it does not, or when there is none.
+    const auto number = [&](const Entry& in, const std::string& place) -> std::optional<double> {
+        const Json::Value root = in.content->Root();
+        const Field* const of = FindField(in.kind->fields, root, place);
+        const auto value = FindValue(root, place);
+        if (of == nullptr || !value || !CheckValue(*of, *value, records.Lists()).empty()) return std::nullopt;
+        const auto written = value->AsDouble();
+        return written ? std::optional(*written) : std::nullopt;
+    };
+    const std::string beside(member.substr(0, member.rfind('.') + 1));
+    const auto volume = number(entry, beside + field.listen->volume);
+    if (!volume) return {.silent = "data.bad_volume"};
+    const auto& groups = records.Kinds().soundGroups;
+    if (!groups) return {.gain = *volume};
+    const std::vector<Entry>* const files = records.Of(groups->record);
+    const auto named = FindValue(entry.content->Root(), beside + field.listen->group);
+    const auto name = named ? named->AsString() : Json::JsonResult<std::string_view>(std::string_view());
+    const auto size = files != nullptr && files->front().content && name ? number(files->front(), groups->field + "." + std::string(*name)) : std::nullopt;
+    if (!size) return {.silent = "data.group_silent"};
+    return {.gain = *volume * *size};
 }
 
 } // namespace editor::data
