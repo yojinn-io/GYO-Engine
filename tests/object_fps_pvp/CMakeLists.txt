@@ -79,14 +79,18 @@ set_tests_properties(object_fps_pvp.logic PROPERTIES LABELS "cpu" TIMEOUT 60)
 # their authors' to change, not a test's to know, and the monster of the shipped scene, without the brain that would hunt every test's player. The
 # lists stay the shipped ones: a new weapon or item is there, as shipped. What is checked of the shipped data itself reads
 # it where it is (PVP_SHIPPED_ROOT). The list of the files is written to a file of its own: the content is laid out again
-# when one goes, too.
+# when one goes, too. The editor's drafts are no content: _editor is left out by the pattern, not from the list after it,
+# which would configure the build again for every draft.
 set(object_fps_pvp_shipped "${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp")
 set(object_fps_pvp_tested "${CMAKE_CURRENT_BINARY_DIR}/content")
-file(GLOB_RECURSE object_fps_pvp_tested_files CONFIGURE_DEPENDS "${object_fps_pvp_shipped}/*" "${CMAKE_CURRENT_SOURCE_DIR}/data/content/*")
+file(GLOB object_fps_pvp_top_files LIST_DIRECTORIES false CONFIGURE_DEPENDS "${object_fps_pvp_shipped}/*")
+file(GLOB_RECURSE object_fps_pvp_tested_files CONFIGURE_DEPENDS "${object_fps_pvp_shipped}/[^_]*/*" "${CMAKE_CURRENT_SOURCE_DIR}/data/content/*")
+list(APPEND object_fps_pvp_tested_files ${object_fps_pvp_top_files})
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/content-files.txt" CONTENT "${object_fps_pvp_tested_files}" @ONLY)
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/content.stamp"
     COMMAND "${CMAKE_COMMAND}" -E rm -rf "${object_fps_pvp_tested}"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${object_fps_pvp_shipped}" "${CMAKE_CURRENT_SOURCE_DIR}/data/content" "${object_fps_pvp_tested}"
+    COMMAND "${CMAKE_COMMAND}" -E rm -rf "${object_fps_pvp_tested}/_editor"
     COMMAND "${CMAKE_COMMAND}" -E touch "${CMAKE_CURRENT_BINARY_DIR}/content.stamp"
     DEPENDS ${object_fps_pvp_tested_files} "${CMAKE_CURRENT_BINARY_DIR}/content-files.txt"
     COMMENT "Laying out the content the object_fps_pvp tests play" VERBATIM)
@@ -109,7 +113,7 @@ add_dependencies(gyo_object_fps_pvp_world_tests gyo_object_fps_pvp_tested_conten
 target_compile_definitions(gyo_object_fps_pvp_world_tests PRIVATE
     PVP_CONTENT_ROOT="${object_fps_pvp_tested}"
     PVP_SHIPPED_ROOT="${object_fps_pvp_shipped}"
-    PVP_MAPS_SOURCE="${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/maps-src"
+    PVP_MAPS_SOURCE="${object_fps_pvp_shipped}/maps-src"
     PVP_DESCRIPTION="${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/editor/description.json"
     PVP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 if(MSVC)
