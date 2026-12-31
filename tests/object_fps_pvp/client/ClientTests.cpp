@@ -23493,6 +23493,7 @@ TEST_CASE("client: ambience: a game joined again from the start has the title sc
     const auto setup = StartSetup(directory, std::nullopt, {}, Sounding({{0, Place{kHum, 1.0F}}}, HoldContent(30.0)));
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
     CHECK_MESSAGE(SoundsSubmitted(*setup->client) == 0, "[pvp-ambience-splash] nothing under the logo");
+    CHECK_MESSAGE(setup->client->Buffer().Find<PC::Ambience>()->HasPlace(), "[pvp-ambience-start] the reconnection's page has it already");
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame; }, 100));
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400));
     REQUIRE_MESSAGE(ComesToPlay(*setup, 1), "[pvp-ambience-start]");
