@@ -1,0 +1,221 @@
+// Opening a new map: what is written, what is left wherever that stops, and what is refused (declaration, N-2 to N-5).
+#include "editor/level/Level.hpp"
+#include "editor/level/MapCommands.hpp"
+#include "editor/level/NewMap.hpp"
+
+#include "NewMapExample.hpp"
+#include "TownMap.hpp"
+
+#include <map>
+#include <memory>
+#include <span>
+#include <sstream>
+
+using namespace editor;
+using namespace editor::level;
+using namespace editor_tests;
+
+namespace {
+
+namespace fs = std::filesystem;
+
+using Files = std::map<std::string, std::string>;
+
+const NewMapRequest kInn{"inn", "宿", 20, 12};
+const std::string kTrips = "trips/trips.json";
+
+// The game takes everything.
+Result<CheckAnswer> Taken(const std::vector<Candidate>& candidates) {
+    CheckAnswer answer;
+    for (const Candidate& one : candidates) answer.checked.push_back(one.path);
+    return answer;
+}
+
+struct Town final {
+    explicit Town(const std::string& name) : root(MakeTown(name)), content(ContentFolder(root)) { AddNewMap(root); }
+
+    [[nodiscard]] Project Read() const { return Need(OpenProject(ProjectFolder(root))); }
+    [[nodiscard]] Workspace Kept() const { return {Utf8(root / "user"), "object_fps_pvp", Utf8(root), Utf8(content)}; }
+    [[nodiscard]] MapPlan Plan(const NewMapRequest& asked, const PendingSave::Ask& ask = Taken) const { return Need(PlanNewMap(Read(), Kept(), asked, ask)); }
+    [[nodiscard]] std::vector<FileStep> Steps(const NewMapRequest& asked) const {
+        const MapPlan plan = Plan(asked);
+        REQUIRE(plan.change.has_value());
+        return Need(StepsOf(*plan.change, Read()));
+    }
+    // The game's, without what the editor keeps beside them.
+    [[nodiscard]] Files All() const {
+        Files files;
+        for (const std::string& path : FilesUnder(Utf8(content))) {
+            if (!path.starts_with("_editor/")) files[path] = ReadFile(content / path);
+        }
+        return files;
+    }
+    [[nodiscard]] std::string Text(const std::string& path) const { return ReadFile(content / path); }
+
+    fs::path root;
+    fs::path content;
+};
+
+} // namespace
+
+TEST_CASE("a new map is flat ground with somewhere to start; it is in the game's lists and opens as any other, beside what others registered meanwhile") {
+    const Town town("new-map");
+    const Files before = town.All();
+    const MapPlan plan = town.Plan({"inn", "{id}の宿", 20, 12});
+    REQUIRE(plan.change.has_value());
+    CHECK(town.All() == before); // it was only worked out
+    WriteFile(town.content / "asset_catalog.json", R"({"version": 1, "assets": [{"id": "sample.map.town", "type": "voxel_map", "path": "maps/town/map.json"},
+        {"id": "sample.note", "type": "text", "path": "note.txt"}]})");
+    REQUIRE(Do(Need(StepsOf(*plan.change, town.Read()))).has_value());
+
+    const auto project = std::make_shared<const Project>(town.Read());
+    const MapEntry map = project->maps.back();
+    CHECK(map.width == 20.0);
+    CHECK(map.depth == 12.0);
+    const Level level = Need(Level::Open(project, town.Kept(), "inn")); // its ground too
+    CHECK(level.Objects().Find(801) == nullptr);
+    CHECK(town.Text(kTrips).find("inn.json") != std::string::npos);
+    CHECK(town.Text("trips/inn.json").find("{id}の宿") != std::string::npos); // what was typed is no place
+    const std::string arena = town.Text("maps/inn.json");
+    for (const char* const spawn : {"[9.0, 0.0, 5.0]", "[11.0, 0.0, 7.0]", "[11.0, 0.0, 5.0]", "[9.0, 0.0, 7.0]"}) CHECK_MESSAGE(arena.find(spawn) != std::string::npos, arena);
+    // A part of the ground is registered by its file's name, which others in it change.
+    const std::string part = FilesUnder(Utf8(town.content / "maps/inn/regions")).front();
+    CHECK(project->PathOfId("sample.map.inn." + part.substr(0, part.size() - 5)) == "maps/inn/regions/" + part);
+    CHECK(project->PathOfId("sample.note") == "note.txt");
+    // Nothing else is another by now.
+    for (const auto& [path, text] : before) {
+        if (path != "maps/arenas.json" && path != kTrips && path != "asset_catalog.json") CHECK_MESSAGE(town.Text(path) == text, path);
+    }
+}
+
+TEST_CASE("wherever opening one stops, the other maps are whole, and once more makes it as if it had never stopped") {
+    const NewMapRequest again{"inn", "別の宿", 30, 16};
+    const Files whole = [&] {
+        const Town town("new-map-whole");
+        REQUIRE(Do(town.Steps(again)).has_value());
+        return town.All();
+    }();
+    const std::size_t count = Town("new-map-count").Steps(kInn).size();
+    REQUIRE(count == 9); // the ground's three, the three files, a catalog and two lists
+    for (std::size_t done = 0; done < count; ++done) {
+        CAPTURE(done);
+        const Town town("new-map-stopped");
+        const auto steps = town.Steps(kInn);
+        REQUIRE(Do(std::span(steps).first(done)).has_value());
+        CHECK(Level::Open(std::make_shared<const Project>(town.Read()), town.Kept(), "town").has_value());
+        // In both lists but the last the map is whole, and somebody may have worked on it.
+        const bool isWhole = done + 1 == count;
+        const std::string scene = isWhole ? town.Text("scenes/inn.json") + "\n" : "";
+        if (isWhole) WriteFile(town.content / "scenes/inn.json", scene);
+        if (done > 0) {
+            REQUIRE(town.Kept().Keep(KeptKind::Draft, "scenes/inn.json", {"a draft of before", {}}).has_value());
+        }
+
+        const MapPlan plan = town.Plan(again);
+        REQUIRE(plan.change.has_value());
+        REQUIRE(Do(Need(StepsOf(*plan.change, town.Read()))).has_value());
+        const bool isDraftThere = Need(town.Kept().Read(KeptKind::Draft, "scenes/inn.json")).has_value();
+        if (isWhole) {
+            CHECK(plan.change->done.word == "new_map.finished");
+            CHECK(town.Text("scenes/inn.json") == scene);
+            CHECK(town.Read().maps.back().width == 20.0);
+            CHECK(town.Text("trips/inn.json").find("別の宿") != std::string::npos);
+            CHECK(town.Text(kTrips) == whole.at(kTrips));
+            CHECK(isDraftThere);
+        } else {
+            CHECK(town.All() == whole);
+            CHECK_FALSE(isDraftThere); // taken up, it would put what was there into this one
+            CHECK(fs::exists(town.content / "_editor/removed_maps/inn/maps-src/inn/terrain.voxel_grid.json") == (done > 0));
+        }
+    }
+
+    // A file that cannot be written stops it as well.
+    const Town town("new-map-failed");
+    const auto steps = town.Steps(kInn);
+    WriteFile(town.content / "trips/inn.json/in_the_way", "");
+    CHECK_FALSE(Do(steps).has_value());
+    fs::remove_all(town.content / "trips/inn.json");
+    REQUIRE(Do(town.Steps(again)).has_value());
+    CHECK(town.All() == whole);
+}
+
+TEST_CASE("one that the game does not take, or did not get to, is not written; what was wrong elsewhere before is not its own") {
+    const Town town("new-map-refused");
+    const Files before = town.All();
+    const auto saying = [&](const std::string& path, const std::string& unread) {
+        return town.Plan(kInn, [=](const std::vector<Candidate>& candidates) {
+            CheckAnswer answer = Need(Taken(candidates));
+            std::erase(answer.checked, unread);
+            answer.problems.push_back({.path = path, .detail = "wrong"});
+            return Result<CheckAnswer>(std::move(answer));
+        });
+    };
+    const MapPlan refused = saying("maps/inn.json", "");
+    CHECK_FALSE(refused.change.has_value());
+    CHECK(refused.isGames);
+    REQUIRE(refused.problems.size() == 1);
+    CHECK(refused.problems.front().detail == "wrong");
+    const MapPlan stopped = saying("loot/crate.json", "maps/inn.json");
+    CHECK_FALSE(stopped.change.has_value());
+    REQUIRE(stopped.problems.size() == 2); // with what the game stopped at
+    CHECK(std::get<Phrase>(stopped.problems.front().message).word == "maps.not_reached");
+    CHECK(saying("loot/crate.json", "").change.has_value());
+    CHECK(town.All() == before);
+}
+
+TEST_CASE("an id that is taken, by a map, a file or a registration, and what is no id, no name or no size are refused before the game is asked") {
+    const Town town("new-map-taken");
+    WriteFile(town.content / "maps/quay.json", R"({"id": "quay_trial", "map": "sample.map.town"})");
+    WriteFile(town.content / "maps/arenas.json", R"({"version": 1, "arenas": ["town.json", "quay.json"]})");
+    WriteFile(town.content / "asset_catalog.json", R"({"version": 1, "assets": [{"id": "sample.map.town", "type": "voxel_map", "path": "maps/town/map.json"},
+        {"id": "sample.arena.barn", "type": "text", "path": "maps/town.json"}]})");
+    const Files before = town.All();
+    const auto refused = [&](const NewMapRequest& asked) {
+        const MapPlan plan = town.Plan(asked, [](const std::vector<Candidate>&) -> Result<CheckAnswer> {
+            FAIL("the game was asked");
+            return CheckAnswer{};
+        });
+        CHECK_FALSE(plan.change.has_value());
+        REQUIRE(plan.problems.size() == 1);
+        const std::string word = std::get<Phrase>(plan.problems.front().message).word;
+        CHECK(AllWords().Has(word));
+        return word;
+    };
+    // bare.json is in no list; "arenas" would be the list itself.
+    for (const char* const id : {"town", "quay", "quay_trial", "bare", "barn", "arenas", "trips"}) CHECK_MESSAGE(refused({id, "宿"}) == "new_map.taken", id);
+    for (const char* const id : {"", "Inn", "in-n", "../inn", "宿"}) CHECK_MESSAGE(refused({id, "宿"}) == "new_map.not_an_id", id);
+    CHECK(refused({std::string(kMostIdBytes + 1, 'a'), "宿"}) == "new_map.not_an_id");
+    for (const char* const id : {"con", "nul", "com1", "lpt9"}) CHECK_MESSAGE(refused({id, "宿"}) == "new_map.windows_own", id);
+    CHECK(refused({"inn", ""}) == "new_map.no_name");
+    CHECK(refused({"inn", "宿", kLeastSize - 1, kMostSize}) == "new_map.size");
+    CHECK(refused({"inn", "宿", kLeastSize, kMostSize + 1}) == "new_map.size");
+    REQUIRE(town.Kept().Keep(KeptKind::Draft, kTrips, {"{}", {}}).has_value());
+    CHECK(refused(kInn) == "maps.save_first");
+    CHECK(town.All() == before);
+}
+
+TEST_CASE("the command line opens one, or says why not, also by how it ends") {
+    const Town town("new-map-command");
+    std::ostringstream said;
+    const auto ends = [&](const std::vector<std::string>& words) {
+        said.str("");
+        return RunMapCommand(words, Utf8(town.root / "user"), said, said);
+    };
+    const std::string name(op::kNewMap);
+    const std::string game = ProjectFolder(town.root);
+    CHECK(ends({name}) == 2);
+    CHECK(ends({name, game, "inn"}) == 2);
+    CHECK(ends({name, game, "inn", "宿", "--width", "7"}) == 2);
+    CHECK(ends({name, Utf8(town.root / "nowhere"), "inn", "宿"}) == 3);
+    CHECK(ends({name, game, "town", "宿"}) == 4);
+    CHECK(said.str().find("maps/town.json") != std::string::npos);
+    CHECK(ends({name, game, "inn", "宿"}) == 4); // there is no build to ask
+    WriteFile(town.root / "build/target/_build/core/content/object_fps_pvp/bake.json",
+              std::string(R"({"version": 1, "programs": {"inspect": ")") + GYO_EDITOR_INSPECT_PROBE + "\"}}");
+    AnswerInn(town.Kept().Folder(), R"({"path": "maps/inn.json", "detail": "too small"})");
+    CHECK(ends({name, game, "inn", "宿"}) == 5);
+    CHECK(said.str().find("too small") != std::string::npos);
+    AnswerInn(town.Kept().Folder(), "");
+    CHECK(ends({name, game, "inn", "宿", "--width", "8"}) == 0);
+    CHECK(town.Read().maps.back().width == 8.0);
+}

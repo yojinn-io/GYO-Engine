@@ -3,6 +3,7 @@
 #include "EditorWindow.hpp"
 
 #include "AssetsExample.hpp"
+#include "NewMapExample.hpp"
 #include "RoutesExample.hpp"
 #include "SoundsExample.hpp"
 
@@ -435,9 +436,9 @@ bool IsTextApart(const ImGuiWindow& part) {
 }
 
 // From the south and above, so that both sides of the wall are seen.
-void LookDown(User& user) {
+void LookDown(User& user, const std::string& map = "town") {
     LastView above;
-    above.map = "town";
+    above.map = map;
     above.eye = {5, 14, -3};
     above.pitch = 1.0;
     user.Map().LookFrom(above);
@@ -7069,6 +7070,99 @@ TEST_CASE("beside a map stands what its data says, saved or not, and one goes fr
     CHECK(saved.find("\"volume\": 2.25") != std::string::npos);
     CHECK(saved.find(R"("nav": {"surfaces": ["a"]})") != std::string::npos);
     CHECK(saved.find(R"({"position": [1, 0, 2.50], "yaw": 0})") != std::string::npos);
+}
+
+namespace {
+
+std::string OpenPopup() {
+    REQUIRE(context->OpenPopupStack.Size == 1);
+    return context->OpenPopupStack[0].Window->Name;
+}
+
+void AskNewMap(User& user, const std::string& id) {
+    user.Activate({"list", "###new_map"});
+    user.Settle();
+    user.Enter({OpenPopup(), "##id"}, id);
+    user.Enter({OpenPopup(), "##name"}, "宿");
+    user.Activate({OpenPopup(), "###make"});
+}
+
+} // namespace
+
+TEST_CASE("a new map opens once it is made, and is worked on as the others; what is not saved elsewhere stays as it was") {
+    const auto root = MakeTownWithData("window-new-map");
+    AddNewMap(root);
+    BuildGame(root);
+    AnswerInn(GivenOf(root), "");
+    const std::string kNailer = "weapons/nailer/weapon.json";
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Window().Show(app::EditorWindow::Part::Data);
+    REQUIRE(DataOf(user).GoTo(kNailer));
+    user.Settle();
+    user.Enter({"page", kNailer, "rules", "magazine", "capacity", "##value"}, "12");
+    user.Tap(KeyCode::Enter);
+    user.Window().Show(app::EditorWindow::Part::Maps);
+    user.Settle();
+
+    AskNewMap(user, "inn");
+    user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().id == "inn"; });
+    user.Settle();
+    CHECK(context->OpenPopupStack.Size == 0);
+    CHECK(Says("マップ「inn」を作りました"));
+    CHECK(DataOf(user).Document().Changed().size() == 1);
+    CHECK(ReadFile(ContentFolder(root) / kNailer).find("\"capacity\": 10") != std::string::npos);
+
+    LookDown(user, "inn");
+    user.MoveOver({"list", "###new chests"});
+    user.Press(MouseButton::Left);
+    user.MoveTo(Math::Vec3{5, 0, 6});
+    user.Release(MouseButton::Left);
+    CHECK(user.Map().Document().Objects().objects.size() == 1);
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    CHECK(ReadFile(ContentFolder(root) / "scenes/inn.json").find("\"chests\"") != std::string::npos);
+    CHECK(ReadFile(ContentFolder(root) / kNailer).find("\"capacity\": 12") != std::string::npos);
+
+    user.Window().Show(app::EditorWindow::Part::Data);
+    REQUIRE(DataOf(user).GoTo("loot/kit.json"));
+    user.Settle();
+    user.Activate({"page", "###remove"});
+    user.Settle();
+    CHECK(Says("使っている所があるので、削除できません"));
+    CHECK(Says("マップ  inn"));
+}
+
+TEST_CASE("no map is made when the game says no, a list changed meanwhile or another map was opened; why is said where it was asked") {
+    const auto root = MakeTown("window-new-map-not");
+    AddNewMap(root);
+    BuildGame(root);
+    AnswerInn(GivenOf(root), R"({"path": "maps/inn.json", "detail": "too small"})");
+    const fs::path trips = ContentFolder(root) / "trips/trips.json";
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    AskNewMap(user, "inn");
+    user.Until([] { return Says("too small"); });
+    AnswerInn(GivenOf(root), "");
+
+    const auto meanwhile = [&](const char* const why, const auto& happens) {
+        WriteFile(WaitOf(root), "");
+        user.Activate({OpenPopup(), "###make"});
+        happens();
+        user.Settle();
+        fs::remove(WaitOf(root));
+        user.Until([&] { return Says(why); });
+        user.Settle();
+    };
+    meanwhile("確認している間に、ファイルが変更されました", [&] { WriteFile(trips, ReadFile(trips) + "\n"); });
+    meanwhile("確認している間に別のマップを開いた", [&] { user.Window().OpenMap("town"); });
+    CHECK(user.Map().Document().Map().id == "town");
+    CHECK(FilesUnder(Utf8(ContentFolder(root) / "maps-src")).empty());
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "maps/inn.json"));
+
+    user.Activate({OpenPopup(), "###make"}); // with what was typed before
+    user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().id == "inn"; });
 }
 
 TEST_CASE("a sound that a map is given and not saved is in use there") {
