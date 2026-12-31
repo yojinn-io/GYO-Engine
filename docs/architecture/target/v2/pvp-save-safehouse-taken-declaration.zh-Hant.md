@@ -3,7 +3,7 @@
 
 2026-12-30，存檔卡，作者 Opus 5.6。上層：主會話（架構師）。設計在 `pvp-save-flow-design.zh-Hant.md`，這是第 5.1 節的第 5 個 PR，也是最後一個。
 
-**狀態：使用者 2026-12-30 核准動工（`v8-product-pvp-save-4-5-start`）；主會話同日同意拆成 5(a)、5(b)。第 8 節的一題使用者 2026-12-31 選 A。做過一次敵對式檢查（第 11 節）。5(a) 寫好、審查過；背包頁的 X 與按鍵使用者 2026-12-31 選 A（第 8 節），測試的期待已照改，還沒推。5(b) 只列了清單。**
+**狀態：使用者 2026-12-30 核准動工（`v8-product-pvp-save-4-5-start`）；主會話同日同意拆成 5(a)、5(b)。第 8 節的一題使用者 2026-12-31 選 A。做過一次敵對式檢查（第 11 節）。5(a) 寫好、審查過；背包頁的 X 與按鍵使用者 2026-12-31 選 A（第 8 節），測試的期待已照改，還沒推。5(b) 的刪除與測試在本機寫好，還沒編譯、沒跑。**
 
 種類：功能（遊戲層），上段（存檔、連線內容）。不改 `engine/**` 與服務，不改存檔的格式與版本號。
 
@@ -101,7 +101,7 @@
 |---|---|
 | 對局 | `WearItems.*`、`WearCarried` 訊息、`TakeWornLists`、開槍不扣彈的例外、`RefuseWorn`、`CarriedEntry::Worn` 與 `EntryRules::Wears`、「worn 要配哪些規則」的兩個檢查 |
 | Client | `WornSave.*`、`wearsCarried`、`ClientExchange` 的 `AskWear`／`TakeWear`、`WriteOutcome` 裡的 `WearWritten` 分支、`SoloScreen` 與 `RoomChoices` 看 `Wears()` 的地方、存檔專用的背包頁與倉庫頁（`ShownStash`、`EnterSavePage`、`MoveInSavePage`、`ShowSavePage`、`MoveShown`） |
-| 直接改存檔的路 | `Stash.*` 整個、`GiveOfferToSave`、`SaveFailureCode::Unsettled`、`OfferText`、`CarriedPlacer::Move` 與 `PlaceIn`、`Followed` 與 `SlotPathOf` |
+| 直接改存檔的路 | `Stash.*` 整個、`GiveOfferToSave`、`SaveFailureCode::Unsettled`、`OfferText`、`CarriedPlacer::Move` 與 `PlaceIn`、`Followed` 與 `SlotPathOf`、`StashDropKind::Move`（倉庫頁裡身上自己的搬動改由 `DropOf` 答） |
 | 文字 | `refusal.item.worn_from_save`、`refusal.stash.` 的 `unknown_item`、`bad_state`、`no_slot`、`no_room` |
 | 建置、清單、文件 | `CMakeLists.txt` 三處（`docs/mutations.json` 對不上的條目不在這裡刪，照 `card-flow.zh-Hant.md` 留到發 release 前）；`docs/game-flow.zh-Hant.md` 第 24 行（5(a) 已改）、`docs/game-flow-declaration.zh-Hant.md` 第 304 行、`docs/object_fps_pvp/assets.zh-Hant.md` 第 78 行、`LICENSES/SOURCES.zh-Hant.md` 第 30 行 |
 
