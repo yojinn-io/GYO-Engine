@@ -407,10 +407,8 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 ## 8. 來源與授權、原始檔
 
-- 每個不是 text 的 catalog 項目（model、texture、font、sound），在 `tests/object_fps_pvp/asset_sources.json` 記一筆：
-  - `source`：來自哪裡（pack 名、交付者、轉換方式）。
-  - `license`：授權。沒有資料時寫 `unrecorded`，不猜。
-  - `record`：這個事實記在哪裡（文件、commit、檔案本身的 metadata）。
+- 用內容編輯器匯入或換掉的素材，記在 `assets/object_fps_pvp/LICENSES/sources.json`：誰做的；別人做的再加授權和網址。編輯器寫，格式見 [game-contract.zh-Hant.md](../../tools/editor/docs/game-contract.zh-Hant.md) 第 2.4 節。
+- 之前的，和不是用編輯器放進來的，記在 `assets/object_fps_pvp/LICENSES/SOURCES.zh-Hant.md`。沒有資料時寫明沒有，不猜。
 - pack 的授權（例如 Universal Animation Library、Universal Base Characters 為 CC0）記錄在[附錄 A](#附錄-a素材包清單與授權記錄)。只在那裡維護，不在兩處維護同一事實。
 - text 項目由作者在 repo 裡寫，來源就是 git 歷史，不用記。
 - 原始檔（DCC 原檔、交付包、原始錄音）不進 repo，放 repo 外的美術儲存：主 checkout 的 `build/art-source/object_fps_pvp/<對象>/<交付版本>/`（git 不追蹤，不上 GitHub）。對象的路徑和本資料夾裡的一致，例如 `weapons/nailer_v2/viewmodel/version02/`。
