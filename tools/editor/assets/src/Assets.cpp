@@ -257,7 +257,7 @@ Result<Incoming> Assets::LookAt(const std::string_view kind, const std::string& 
     }
     const auto bytes = ReadText(file, kMostSourceBytes);
     if (!bytes) return Base::Err(bytes.error());
-    Incoming incoming{.checked = CheckSound(*bytes, FileNameOf(file))};
+    Incoming incoming{{}, {}, CheckSound(*bytes, FileNameOf(file))};
     Problems& problems = incoming.checked.problems;
     const std::string source = FileNameOf(file);
     const auto called = AssetName(name ? *name : source.substr(0, source.find_last_of('.')));

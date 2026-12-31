@@ -68,7 +68,9 @@ gyo_embed_text(gyo_editor_data FILE data/words.json NAMESPACE editor::detail
 
 # The raw material: sounds, models and their pictures, by the kinds its description says.
 add_library(gyo_editor_assets STATIC assets/src/Assets.cpp assets/src/Checks.cpp assets/src/Credits.cpp assets/src/Operations.cpp)
-target_include_directories(gyo_editor_assets PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/assets/include")
+target_include_directories(gyo_editor_assets
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/assets/include"
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/assets/src")
 # A WAV becomes a clip as the audio editor makes one: that tool may not be in this build itself.
 add_subdirectory(../audio_editor/conversion audio_editor_conversion)
 target_link_libraries(gyo_editor_assets PUBLIC gyo_editor_foundation GYO::Asset GYO::Shell
