@@ -940,15 +940,15 @@ TEST_CASE("client: inventory: the quick slot: beside the weapons, and among what
     REQUIRE((place != layout.places.end() && place->atSearched && place->atStash));
     const auto cells = [&] { return PC::CellsOf(inventory, lines, layout, {}, looks); };
     const auto among = [&] {
-        const auto& rows = cells().Of(PC::InventoryList::Pocket).rows;
-        return std::ranges::count(rows, slot->slot, &PC::InventoryRow::slot);
+        const PC::InventoryCells now = cells();
+        return std::ranges::count(now.Of(PC::InventoryList::Pocket).rows, slot->slot, &PC::InventoryRow::slot);
     };
-    const auto& own = cells().Of(PC::InventoryList::Quick);
+    const PC::InventoryCells::List own = cells().Of(PC::InventoryList::Quick);
     REQUIRE(own.rows.size() == 1U);
     CHECK_MESSAGE((own.rows[0].slot == slot->slot && Field(own.list.items[0], "label") == "クイック" && Field(own.list.items[0], "key") == "Q"), "[pvp-invui-quick]");
     CHECK_MESSAGE((Field(own.list.items[0], "picture") == "a.picture" && Flag(own.list.items[0], "pictured") && !Flag(own.list.items[0], "plain")), "[pvp-invui-picture]");
     slot->item = Shipped(rules, 41, "pack_basic");
-    const auto& unpictured = cells().Of(PC::InventoryList::Quick);
+    const PC::InventoryCells::List unpictured = cells().Of(PC::InventoryList::Quick);
     CHECK_MESSAGE((!Flag(unpictured.list.items[0], "pictured") && Flag(unpictured.list.items[0], "plain")), "[pvp-invui-picture] of no picture: its name");
     CHECK_MESSAGE((among() == 0 && !cells().quick), "[pvp-invui-quick] nothing opened: in its own place alone");
     inventory.searched = {Filled(5, 3)};
@@ -963,7 +963,7 @@ TEST_CASE("client: inventory: the quick slot: beside the weapons, and among what
 
 TEST_CASE("client: inventory: 使う is offered for one's own item that is used, where the rules let it be: not of what is searched, nor at the stash") {
     PW::GameRules rules = ShippedRules();
-    rules.items[*PW::FindItem(rules, "nail_ammo")].take = object_fps_pvp::sim::ItemTake{.seconds = 1.0, .hp = 5};
+    rules.items[*PW::FindItem(rules, "nail_ammo")].take = object_fps_pvp::sim::ItemTake{.seconds = 1.0, .walk = 1000, .hp = 5, .gives = {}, .cures = {}};
     PC::InventorySnapshot inventory;
     inventory.own = ShippedOwn();
     const PC::InventoryRow nails{1, 3, Shipped(rules, 41, "nail_ammo", 20U)};

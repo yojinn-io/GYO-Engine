@@ -23003,7 +23003,6 @@ TEST_CASE("client: inventory: the quick slot on the page: an item dragged in and
 }
 
 TEST_CASE("client: inventory: a chest and a corpse opened: the quick slot is there to drag to, 使う is for one's own alone, a refusal beside it") {
-    using object_fps_pvp::test::kChest;
     bool body = false;
     SUBCASE("a chest") {}
     SUBCASE("a corpse") { body = true; }

@@ -405,7 +405,7 @@ TEST_CASE("world: extraction: in a session: the one who extracts is settled with
 TEST_CASE("world: extraction: what a player has in its quick slot is taken out with it") {
     const auto content = PointContent();
     std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers();
-    carried[1].push_back(Entry("bandage", "quick", 0, 2));
+    carried[1].push_back(PW::CarriedItem{"bandage", "quick", 0, 2});
     Session session(1, 4, SafehouseArena(), content, {}, 60, std::nullopt, content, Survival(), {}, carried, &WithSeenRounds,
                     [](PW::WorldOptions& options) { options.stage = Stage("raid"); });
     session.Frames(60);
