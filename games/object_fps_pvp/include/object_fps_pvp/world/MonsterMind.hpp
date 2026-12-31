@@ -11,8 +11,8 @@
 //                                           one that falls out dies
 //   FixedUpdate/PostUpdate  SenseMonsters   each step, after StrikePlayers: who shot this step, and whether at it
 //
-// All the authority's alone, and from the start tick on, as the players' input. Nothing here is replicated: a Client sees
-// where a monster is (MonsterBody) and the attack it begins (MonsterAct).
+// All the authority's alone, and from the start tick on, as the players' input. Of all this a Client is told one thing, the
+// mood (MonsterMood); it sees where a monster is (MonsterBody) and the attack it begins (MonsterAct).
 
 #include "object_fps_pvp/sim/Brain.hpp"
 #include "object_fps_pvp/world/Components.hpp"
@@ -81,6 +81,15 @@ struct MonsterFooting final {
 };
 void HashValue(K::Hasher& h, const MonsterFooting& v);
 
+// The mood its brain says it is in: a number of its kind's (sim::MoodNumber; 0: none). Written only as it changes: the tick
+// it began is not told, a Client that sees it change knows it. Not in MonsterAct, which changes at other times: each would
+// send the other. Decision data, never rolled back, replicated.
+struct MonsterMood final {
+    std::uint8_t mood = 0;
+    friend bool operator==(const MonsterMood&, const MonsterMood&) = default;
+};
+void HashValue(K::Hasher& h, const MonsterMood& v);
+
 struct ThinkMonstersSystem final {
     static constexpr std::string_view kName = "ThinkMonsters";
 };
@@ -88,5 +97,7 @@ struct ThinkMonstersSystem final {
 // The components and the Systems, in every World. Called after RegisterMonsterStrikes, so the authority numbers before them
 // stay.
 void RegisterMonsterMinds(O::WorldSetup& setup);
+// The mood and its replication, in every World. Called after every other registration, for the same reason.
+void RegisterMonsterMoods(O::WorldSetup& setup);
 
 } // namespace object_fps_pvp::world

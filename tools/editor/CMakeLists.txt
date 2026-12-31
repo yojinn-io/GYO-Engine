@@ -37,6 +37,7 @@ target_compile_features(gyo_editor_foundation_gui PUBLIC cxx_std_20)
 
 add_library(gyo_editor_level STATIC
     level/src/Level.cpp
+    level/src/Links.cpp
     level/src/MapShape.cpp
     level/src/Operations.cpp
     level/src/Picking.cpp
