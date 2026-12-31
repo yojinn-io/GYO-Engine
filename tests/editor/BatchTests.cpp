@@ -430,8 +430,7 @@ TEST_CASE("the files a clip sounds by go into the game together or stay together
     CHECK(Held(given.Of({events, sounds})) == Said{events.path + " save.draft_waits " + held, sounds.path + " save.draft_waits " + held});
     CHECK(Held(given.Of({from(silent, silent), events})) == Said{events.path + " save.draft_waits " + held, held + " save.draft_waits " + events.path});
     CHECK(Held(given.Of({from(silent, named)})).empty()); // silent again
-    // One that goes is not registered on its way out.
-    given.example.Write(sounds.path, "{}");
+    given.example.Write(sounds.path, "{}"); // one that goes is not registered on its way out
     const Batch goes = given.Of({{sounds.path, std::nullopt}});
     CHECK((goes.Writes().size() == 1 && Away(goes) == Said{sounds.path}));
 }
