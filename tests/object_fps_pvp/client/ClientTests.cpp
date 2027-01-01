@@ -11,6 +11,7 @@
 #include "client/FrameEntities.hpp"
 #include "client/GameEnd.hpp"
 #include "client/GameOrigin.hpp"
+#include "client/InventoryScreen.hpp"
 #include "client/ItemRequestsSent.hpp"
 #include "client/MonsterView.hpp"
 #include "client/OwnQuests.hpp"
@@ -23203,6 +23204,7 @@ TEST_CASE("client: own quests: a gun is delivered out of the hand; with nothing 
             Accept(setup);
             AskQuestAway(setup);
             CHECK_MESSAGE(EndOfDelivery(setup) == PC::DeliveryEnd::Delivered, "[qb-delivery-gun]");
+            setup.Frames(5);  // the hand sees that its weapon is gone, and only then begins to change
             CHECK_MESSAGE((stage.Now().body.items.empty() && stage.Hand() == 0), "[qb-delivery-gun] the fists");
             CHECK_MESSAGE((stage.Now().stash == std::vector<PC::StashedItem>{{"nailer_v2", 12, 0}, {"nail_ammo", 0, 30}, {"patchwood_ak", 30, 0}}), "[qb-delivery-gun]");
         }
@@ -23432,7 +23434,7 @@ TEST_CASE("client: own quests: in a Match, cut off with a delivery asked, or mov
     setup.Frames(5);
     const PC::PlayerSave now = ReadBack(stage.directory);
     const Tally left = stage.Saved() + stage.There();
-    if (!next || arrives || QuestDone(now)) {
+    if (!next || arrives) {
         CHECK_MESSAGE((QuestDone(now) && RewardsIn(now) == 1), "[qb-reconnect] done, one reward");
         CHECK_MESSAGE(left.guns == total.guns - 1, "[qb-reconnect] one gun given");
     } else {
