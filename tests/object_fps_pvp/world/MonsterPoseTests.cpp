@@ -45,10 +45,10 @@ std::string Without(std::string text, const std::string& part) {
 const std::string kFeet = R"("feet": ["FootL", "FootR"], )";
 
 // Its brain: it goes to whom it sees, or stands and swipes at whoever is near.
-const std::string kGoes = R"({"version": 4, "id": "goes", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 30}]}, "hearing": 0, "states": [
+const std::string kGoes = R"({"version": 5, "id": "goes", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 30}]}, "hearing": 0, "states": [
     {"name": "hunt", "choices": [{"name": "chase", "score": 1, "when": [{"is": "sees_target"}], "do": {"action": "go", "to": "last_known"}},
                                  {"name": "wait", "score": 0, "do": {"action": "stand"}}]}]})";
-const std::string kSwipes = R"({"version": 4, "id": "swipes", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
+const std::string kSwipes = R"({"version": 5, "id": "swipes", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
     {"name": "guard", "choices": [{"name": "strike", "score": 1, "when": [{"is": "attack_ready", "attack": "swipe"}], "do": {"action": "attack", "attack": "swipe"}},
                                   {"name": "wait", "score": 0, "do": {"action": "stand"}}]}]})";
 

@@ -57,6 +57,11 @@ const ModelFiles::Entry& ModelFiles::EntryOf(const std::string& id) const {
     return found->second;
 }
 
+const std::string* ModelFiles::FindPath(const std::string& id) const {
+    const auto found = entries_.find(id);
+    return found != entries_.end() ? &found->second.path : nullptr;
+}
+
 std::string ModelFiles::TextAt(const std::string& path) {
     const std::vector<std::byte> bytes = ReadBytes(fs_, root_ + "/" + path);
     return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size());

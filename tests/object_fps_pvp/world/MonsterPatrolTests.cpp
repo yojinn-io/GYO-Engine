@@ -324,7 +324,7 @@ TEST_CASE("world: patrol: one that does not search leaves where he was gone from
     const Math::Vec3 at{10.0F, 0.0F, 3.0F}, hidden{0.5F, 0.0F, 19.5F};
     for (const bool searches : {true, false}) {
         CAPTURE(searches);
-        PatrolMatch match(Point(701, "stalker", at, 0.0F, Switched(false, true, searches)), {}, hidden);
+        PatrolMatch match(Point(701, "seeker", at, 0.0F, Switched(false, true, searches)), {}, hidden);
         match.InFront(4.0F);
         REQUIRE(match.Until([&] { return match.Does() == "chase"; }, 5.0));
         // Off before it is with him: the last it sees is 7 m away.
@@ -340,7 +340,7 @@ TEST_CASE("world: patrol: one that does not search leaves where he was gone from
         CHECK_MESSAGE((searches ? closest <= 0.5F : closest > 1.5F), "[mp2-no-search] " << closest);
     }
     const Math::Vec3 from{10.0F, 0.0F, 10.0F}, middle{10.0F, 0.0F, 16.0F};
-    PatrolMatch match(Point(701, "stalker", middle, 0.0F, Switched(false, true, false)), {}, hidden);
+    PatrolMatch match(Point(701, "seeker", middle, 0.0F, Switched(false, true, false)), {}, hidden);
     float closest = 100.0F;
     for (std::uint64_t step = 0; step < Ticks(10.0); ++step) {
         if (step % 15 == 0) match.Strike(from);
@@ -354,7 +354,7 @@ TEST_CASE("world: patrol: hit as it looks about where it came to, one that does 
     const Math::Vec3 from{5.0F, 0.0F, 10.0F};
     for (const bool searches : {true, false}) {
         CAPTURE(searches);
-        PatrolMatch match(Point(701, "stalker", {10.0F, 0.0F, 3.0F}, 0.0F, Switched(false, false, searches)));
+        PatrolMatch match(Point(701, "seeker", {10.0F, 0.0F, 3.0F}, 0.0F, Switched(false, false, searches)));
         match.Tell({14.0F, 0.0F, 8.0F});
         REQUIRE(match.Until([&] { return match.Does() == "peer"; }, 20.0));
         match.Strike(from);
@@ -518,7 +518,7 @@ TEST_CASE("world: patrol: one that goes about takes notice as one that stands do
         REQUIRE(match.Until([&] { return match.Does() != before && match.Does() != "stroll" && match.Does() != "rest"; }, 3.0));
         return match.Does();
     };
-    const std::vector<std::string> expected{"stare", "stare", "walk"};
+    const std::vector<std::string> expected{"stare", "stare", "look"};
     for (int what = 0; what < 3; ++what) {
         CAPTURE(what);
         CHECK_MESSAGE(turnsTo("", what) == expected[static_cast<std::size_t>(what)], "[mp2-same-temper]");
