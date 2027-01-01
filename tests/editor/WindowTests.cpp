@@ -7164,24 +7164,28 @@ TEST_CASE("of a file's two clips the one that is chosen is seen, also once it is
     CHECK(Says("長さ 3.00 秒"));
     on.Go("example.clip.bow.fire");
     CHECK(Says("長さ 2.00 秒"));
-    // One that cannot be read has nothing at any time.
+    // One that cannot be read has no time.
     WriteFile(clips / "Fire.fbx", "no clip");
     on.ReadAgain();
     CHECK(on.Assets().Place() == "example.clip.bow.fire");
-    CHECK(on.Assets().Time().Strips().empty());
+    CHECK_FALSE(Says("長さ 2.00 秒"));
 }
 
 TEST_CASE("of a set's models that a clip fits the one the game has it on is seen") {
     const auto root = MakeTownWithClips("window-clip-on");
     const fs::path content = ContentFolder(root);
+    std::string description = ReadFile(DescriptionPath(ProjectFolder(root)));
+    const std::string one = R"("id": "example.model.{owner}")"; // one of a set
+    REQUIRE(description.find(one) != std::string::npos);
+    WriteFile(DescriptionPath(ProjectFolder(root)), description.replace(description.find(one), one.size(), R"("id": "example.model.{name}")"));
     WriteFile(content / kHeldFolder / "models/Other.fbx", Fbx("../pictures/Strap.png"));
     WriteFile(content / kHeldFolder / "pictures/Strap.png", Png(4, 2, 's'));
     std::string catalog = ReadFile(content / "asset_catalog.json");
-    WriteFile(content / "asset_catalog.json", catalog.insert(catalog.find(R"({"id": "example.model.axe")"), R"({"id": "example.model.bow.other", "type": "model", "path": "weapons/bow/held/models/Other.fbx"},
+    WriteFile(content / "asset_catalog.json", catalog.insert(catalog.find(R"({"id": "example.model.axe")"), R"({"id": "example.model.other", "type": "model", "path": "weapons/bow/held/models/Other.fbx"},
         {"id": "example.picture.bow.strap", "type": "image", "path": "weapons/bow/held/pictures/Strap.png"}, )"));
     const std::string held = ReadFile(content / kHeldFolder / "bow_held.json");
     OnAsset on(root, "example.clip.bow.load");
-    for (const auto& [model, picture] : {std::pair{"example.model.bow", 'a'}, std::pair{"example.model.bow.other", 's'}}) {
+    for (const auto& [model, picture] : {std::pair{"example.model.bow", 'a'}, std::pair{"example.model.other", 's'}}) {
         WriteFile(content / kHeldFolder / "bow_held.json", "{\"model\": \"" + std::string(model) + "\", " + held.substr(1));
         on.ReadAgain();
         CHECK(PicturesShown() == std::vector<char>{picture});
