@@ -17,6 +17,9 @@ cbuffer Hall : GYO_MATERIAL_PARAMETERS_REGISTER
     float doll;        // 1: the thing drawn is the doll, texture 0 its skin; 0: the hall, texture 0 the sky's eyes
     float split;       // how far the three colours are always apart, in half widths of an eye
     float brightness;  // of the screens
+    float3 shares;     // of the screens that are an eye, snow, a dull glow while each shows what it likes
+    float shortest;    // ... and for how long each does: from this, up to longer more
+    float longer;
 };
 
 #ifdef GYO_STAGE_VERTEX
@@ -72,15 +75,15 @@ float3 ShownBy(int seed, float place, float asleep)
         return float3(0.0f, HashAt(int3(seed, int(floor(seconds * 5.0f)), 1)) < 0.02f ? 0.35f : 0.0f, 0.0f);
     }
     if (asleep > 0.5f) return float3(0.0f, 0.0f, 0.0f);
-    const float every = 0.9f + Own(seed, 2) * 3.2f;
+    const float every = shortest + Own(seed, 2) * longer;
     const float now = seconds + Own(seed, 3) * 9.0f;
     const float turn = floor(now / every);
     const float since = now - turn * every;
     if (since < 0.13f) return float3(0.0f, 0.8f, 0.0f);
     const float what = HashAt(int3(seed, int(turn), 2));
-    if (what < 0.30f) return float3(since < 0.25f ? 0.6f : 1.0f, 0.0f, 0.0f);
-    if (what < 0.47f) return float3(0.0f, 0.7f, 0.0f);
-    if (what < 0.60f) return float3(0.0f, 0.0f, 0.6f);
+    if (what < shares.x) return float3(since < 0.25f ? 0.6f : 1.0f, 0.0f, 0.0f);
+    if (what < shares.x + shares.y) return float3(0.0f, 0.7f, 0.0f);
+    if (what < shares.x + shares.y + shares.z) return float3(0.0f, 0.0f, 0.6f);
     return float3(0.0f, 0.0f, 0.0f);
 }
 

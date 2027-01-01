@@ -18,6 +18,7 @@
 #include "engine/model/Animation.hpp"
 #include "engine/model/ModelData.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Lights.hpp"
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
@@ -46,18 +47,6 @@ namespace T = GYO::Engine::Transform;
 namespace WA = GYO::Engine::WorldAsset;
 namespace PC = object_fps_pvp::client;
 namespace PW = object_fps_pvp::world;
-
-// What is to be settled by looking: the numbers of the play.
-struct Numbers final {
-    float wakesAt = 8.0F;        // metres from the middle
-    float round = 5.0F;          // seconds of the eyes' way round the wall
-    float held = 0.5F;           // ... all of them open, before it moves
-    float calm = 0.8F;           // ... from its last pose of waking to its idle one
-    float dollHeight = 6.0F;     // metres
-    float brightness = 1.15F;    // of the screens
-    float split = 0.022F;        // of the eyes' three colours
-    float lamp = 1.0F;
-};
 
 // Where the hall's middle is in the trial's map (make_content.py's MIDDLE).
 inline constexpr M::Vec3 kMiddle{24.0F, 0.0F, 28.0F};
@@ -146,8 +135,6 @@ enum class State { Asleep, Round, Held, Waking, Awake, Falling };
 // One Frame World's: Host only, between its rounds.
 class Hall final {
 public:
-    Numbers numbers;
-
     // Once a frame: seconds, since the last one; again: starts it over (awake: it falls first).
     void Frame(K::World& w, const float seconds, const bool again) {
         const auto* rules = w.Resource<PW::GameRules>();
@@ -183,7 +170,7 @@ public:
     [[nodiscard]] std::string Name() const {
         switch (state_) {
         case State::Asleep: return "0 ASLEEP";
-        case State::Round: return "1 ROUND " + std::to_string(static_cast<int>(since_ / numbers.round * 100.0F)) + "%";
+        case State::Round: return "1 ROUND " + std::to_string(static_cast<int>(since_ / kNumbers.round * 100.0F)) + "%";
         case State::Held: return "2 ALL EYES";
         case State::Waking: return "3 WAKING";
         case State::Awake: return "4 AWAKE";
@@ -271,7 +258,7 @@ private:
                 high = {std::max(high.x, v.position.x), std::max(high.y, v.position.y), std::max(high.z, v.position.z)};
             }
         }
-        const float scale = numbers.dollHeight / (high.y - low.y);
+        const float scale = kNumbers.dollHeight / (high.y - low.y);
         T::Transform at;
         at.translation = kMiddle + M::Vec3{0.0F, -low.y * scale, 0.0F};
         at.rotation = M::MakeQuaternionFromAxisAngle({0, 1, 0}, kPi);  // to the door
@@ -292,7 +279,7 @@ private:
         }
         GYO::Engine::Base::Log(GYO::Engine::Base::LogLevel::Info, "boss_hall",
                                "the doll: " + std::to_string(death.meshes.size()) + " meshes, " + std::to_string(death.nodes.size()) + " nodes (" + std::to_string(fromIdle_.size()) + " of the idle's " +
-                                   std::to_string(idle.nodes.size()) + "), " + std::to_string(Longest(death).duration) + " s, from " + std::to_string(high.y - low.y) + " to " + std::to_string(numbers.dollHeight) +
+                                   std::to_string(idle.nodes.size()) + "), " + std::to_string(Longest(death).duration) + " s, from " + std::to_string(high.y - low.y) + " to " + std::to_string(kNumbers.dollHeight) +
                                    " m tall, " + std::to_string((high.x - low.x) * scale) + " wide, " + std::to_string((high.z - low.z) * scale) + " deep");
     }
 
@@ -309,14 +296,14 @@ private:
         switch (state_) {
         case State::Asleep:
             // After it was started over, the player has to go away first: it would begin at once.
-            armed_ = armed_ || far > numbers.wakesAt + 1.0F;
-            if (Ready() && armed_ && far < numbers.wakesAt) {
+            armed_ = armed_ || far > kNumbers.wakesAt + 1.0F;
+            if (Ready() && armed_ && far < kNumbers.wakesAt) {
                 armed_ = false;
                 To(State::Round);
             }
             break;
-        case State::Round: if (since_ >= numbers.round) To(State::Held); break;
-        case State::Held: if (since_ >= numbers.held) To(State::Waking); break;
+        case State::Round: if (since_ >= kNumbers.round) To(State::Held); break;
+        case State::Held: if (since_ >= kNumbers.held) To(State::Waking); break;
         case State::Waking: if (since_ >= length_) To(State::Awake); break;
         case State::Awake: break;
         case State::Falling: if (since_ >= length_) To(State::Asleep); break;
@@ -333,7 +320,7 @@ private:
             switch (state_) {
             case State::Asleep:
             case State::Awake: glow[i] = 0.34F + flicker; break;
-            case State::Round: glow[i] = std::clamp((since_ / numbers.round * 100.0F - place + 6.25F) / 12.5F, 0.0F, 1.0F); break;
+            case State::Round: glow[i] = std::clamp((since_ / kNumbers.round * 100.0F - place + 6.25F) / 12.5F, 0.0F, 1.0F); break;
             case State::Held: glow[i] = 1.0; break;
             case State::Waking: glow[i] = 1.0F + 2.0F * flicker; break;
             case State::Falling: glow[i] = std::max(0.0F, 0.34F * (1.0F - since_ / length_)); break;
@@ -353,14 +340,17 @@ private:
                 {"glow_b", {g[4], g[5], g[6], g[7]}},
                 {"middle", {kMiddle.x, kMiddle.y, kMiddle.z}},
                 {"seconds", {seconds_}},
-                {"bar", {state_ == State::Round ? since_ / numbers.round * 102.0F : 0.0F}},
+                {"bar", {state_ == State::Round ? since_ / kNumbers.round * 102.0F : 0.0F}},
                 {"phase", {all ? 2.0 : state_ == State::Round ? 1.0 : 0.0}},
                 {"stare", {state_ == State::Asleep || state_ == State::Falling ? 0.0 : 1.0}},
-                {"shake", {state_ == State::Waking ? 1.0 : 0.0}},
-                {"lamp", {numbers.lamp}},
+                {"shake", {state_ == State::Waking ? kNumbers.shake : 0.0F}},
+                {"lamp", {kNumbers.lamp}},
                 {"doll", {doll ? 1.0 : 0.0}},
-                {"split", {numbers.split}},
-                {"brightness", {numbers.brightness * (state_ == State::Falling ? std::max(0.0F, 1.0F - since_ / length_) : 1.0F)}},
+                {"split", {kNumbers.split}},
+                {"shares", {kNumbers.eyes, kNumbers.snow, kNumbers.dull}},
+                {"shortest", {kNumbers.shortest}},
+                {"longer", {kNumbers.longer}},
+                {"brightness", {kNumbers.brightness * (state_ == State::Falling ? std::max(0.0F, 1.0F - since_ / length_) : 1.0F)}},
             };
             R::MaterialTexture texture;
             texture.image = doll ? skin_ : eyes_;
@@ -385,7 +375,7 @@ private:
             std::vector<MD::LocalTransform> own(idle.nodes.size()), still = local;
             MD::SampleClip(idle.nodes, Longest(idle), since_, MD::Wrap::Loop, own);
             for (const auto& [from, to] : fromIdle_) still[to] = own[from];
-            MD::Blend(local, still, std::min(1.0F, since_ / numbers.calm), local);
+            MD::Blend(local, still, std::min(1.0F, since_ / kNumbers.calm), local);
         }
         std::vector<M::Matrix4> nodes(death.nodes.size());
         MD::ComputeModelSpace(death.nodes, local, nodes);

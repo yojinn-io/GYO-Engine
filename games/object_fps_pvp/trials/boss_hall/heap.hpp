@@ -4,6 +4,8 @@
 // without the Engine: the picture (hall.hpp) and the map's walls (heap_main.cpp, make_content.py) are made of the same heap.
 // Metres, y up, left-handed; the hall's middle is the origin, its door at z = -kRadius.
 
+#include "numbers.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -84,7 +86,7 @@ inline void Heap(std::vector<Monitor>& all, const std::uint64_t seed, const floa
     const float a = dice() * 6, b = dice() * 6, c = dice() * 6;
     for (int i = 0; i < n; ++i) {
         const float t = static_cast<float>(i) / static_cast<float>(n) * 2 * kPi;
-        top[at(i)] = (back ? 9.2F : 9.8F) + 1.5F * std::sin(3 * t + a) + 0.9F * std::sin(7 * t + b) + 0.5F * std::sin(17 * t + c);
+        top[at(i)] = kNumbers.top - (back ? 0.6F : 0.0F) + 1.5F * std::sin(3 * t + a) + 0.9F * std::sin(7 * t + b) + 0.5F * std::sin(17 * t + c);
         if (door(i)) filled[at(i)] = 3.4F;
     }
     const auto put = [&](const int from, const int cells, const float w, const float h, const float base, const bool side) {
@@ -121,6 +123,7 @@ inline void Heap(std::vector<Monitor>& all, const std::uint64_t seed, const floa
         while (run < 60 && std::abs(filled[at(right + 1)] - best) < 0.22F) { ++right; ++run; }
         const float q = dice();
         float w = best < 4 && q < 0.16F ? 1.7F + dice() * 0.8F : q < 0.38F ? 1.05F + dice() * 0.5F : q < 0.75F ? 0.6F + dice() * 0.4F : 0.34F + dice() * 0.24F;
+        w *= kNumbers.size;
         const float valley = static_cast<float>(run) * kStep;
         if (valley < w * 1.35F) w = std::max(0.3F, valley);
         const bool side = dice() < 0.08F;
@@ -142,7 +145,7 @@ inline void Heap(std::vector<Monitor>& all, const std::uint64_t seed, const floa
     }
     if (back) return;
     // What rolled down, before the heap.
-    for (int i = 0; i < 70; ++i) {
+    for (int i = 0; i < kNumbers.loose; ++i) {
         const float t = 0.42F + dice() * (2 * kPi - 0.84F) - kPi / 2;
         const float w = 0.4F + dice() * dice() * 1.5F, h = w * 0.8F, r = kRadius - 1.6F - dice() * dice() * 3.4F;
         const float yaw = t + (dice() - 0.5F) * 1.7F;
