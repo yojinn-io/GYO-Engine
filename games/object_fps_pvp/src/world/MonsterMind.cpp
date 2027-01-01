@@ -74,6 +74,7 @@ void HashValue(K::Hasher& h, const MonsterBrain& v) {
         HashFlag(h, one.notice.certain);
         HashValue(h, one.notice.seenTick);
         HashValue(h, one.notice.struckTick);
+        HashValue(h, one.notice.facedTick);
     }
     HashValue(h, v.target);
     HashFlag(h, v.seesTarget);
@@ -193,8 +194,7 @@ K::SystemResult SenseMonsters(Minds minds, Shooters shooters, Areas areas, Activ
     return {};
 }
 
-// (A player SeatPlayers has not seated, without a PlayerMotion, is not in the match.)
-using Seen = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<CharacterKindId>, K::With<PlayerMotion>>;
+using Seen = SeenPlayers;
 
 // Whose eyes look: a monster's.
 struct Looker final {
@@ -205,22 +205,44 @@ struct Looker final {
     const Area* area = nullptr;
 };
 
-// How long it has a living player in view until it is certain of them (nullopt: it has not): in its area, in a zone of its
-// sight and with nothing between their eyes. A crouched player's are lower, so a low wall hides one.
-Base::Result<std::optional<double>, P::Physics3dError> TimeToNotice(const Sightlines& walls, const Looker& looker, const PlayerBody& player,
-                                                                    const sim::BodySize& size) {
-    using Taken = std::optional<double>;
+// How it has a living player in view (nullopt: it has not): in its area, by its sight and what it has noticed of them
+// (sim::ViewAt), and with nothing between their eyes. A crouched player's are lower, so a low wall hides one
+// (one that walks crouched less: its eyes are higher).
+Base::Result<std::optional<sim::InView>, P::Physics3dError> ViewOf(const Sightlines& walls, const Looker& looker, const PlayerBody& player,
+                                                                   const sim::BodySize& size, const sim::Notice& notice, const sim::LookTime& time) {
+    using Taken = std::optional<sim::InView>;
     if (looker.area != nullptr && !looker.area->Holds(player.feet)) return Taken{};
     const bool crouched = player.crouched != 0;
     const Math::Vec3 from = looker.body.feet + Math::Vec3{0.0F, looker.size.eyeHeight, 0.0F};
-    const Math::Vec3 to = player.feet + Math::Vec3{0.0F, sim::EyeHeight(size, crouched), 0.0F};
+    const Math::Vec3 to = EyeOf(size, player);
     const std::optional<float> yaw = YawTo(from, to);
     const float aside = yaw ? std::abs(Math::WrapRadians(*yaw - looker.body.yaw)) : 0.0F;
-    const Taken seconds = sim::SecondsToNotice(looker.brain.sight, Math::Distance(from, to), aside, crouched);
-    if (!seconds) return Taken{};
+    const Taken view = sim::ViewAt(looker.brain.sight, notice, time, Math::Distance(from, to), aside, crouched);
+    if (!view) return Taken{};
     auto clear = ClearBetween(walls, from, to);
     if (!clear) return Base::Err(std::move(clear).error());
-    return *clear ? seconds : Taken{};
+    return *clear ? view : Taken{};
+}
+
+// Those of the living it has in view now and is certain of, by ascending id. certain: whether it is of a player, asked once of
+// each of the living, in that order, with what it has noticed of them (a copy, certain's to go on with) and how it has them
+// in view (ViewOf).
+template <class Certain>
+Base::Result<std::vector<Prey>, P::Physics3dError> SeenNow(const Sightlines& walls, const GameRules& rules, const Seen& players, const Looker& looker,
+                                                           const sim::LookTime& time, const std::vector<MonsterNotice>& notices, const Certain& certain) {
+    const bool takesTime = sim::TakesTime(looker.brain.sight);
+    std::vector<Prey> seen;
+    for (const K::EntityId id : players.Entities()) {
+        if (players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive) continue;
+        const PlayerBody& body = *players.Get<PlayerBody>(id);
+        const character::CharacterDefinition& kind = KindOf(rules, *players.Get<CharacterKindId>(id));
+        // (Of a sight that takes no time nothing is remembered.)
+        sim::Notice notice = takesTime ? NoticeOf(notices, id) : sim::Notice{};
+        const auto view = ViewOf(walls, looker, body, kind.bodySize, notice, time);
+        if (!view) return Base::Err(view.error());
+        if (certain(id, body, notice, view.value()) && view.value()) seen.push_back({id, UprightOf(kind, body)});
+    }
+    return seen;
 }
 
 // All that a monster is told of whom it sees.
@@ -243,33 +265,31 @@ Base::Result<Perceived, P::Physics3dError> Perceive(const Sightlines& walls, con
     std::vector<MonsterNotice> notices;
     float surest = 0.0F;
     bool busy = false;
-    for (const K::EntityId id : players.Entities()) {
-        if (players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive) continue;
-        const PlayerBody& body = *players.Get<PlayerBody>(id);
-        const character::CharacterDefinition& kind = KindOf(rules, *players.Get<CharacterKindId>(id));
-        const auto seconds = TimeToNotice(walls, looker, body, kind.bodySize);
-        if (!seconds) return Base::Err(seconds.error());
-        const bool inView = seconds.value().has_value();
-        if (takesTime) {
-            sim::Notice notice = NoticeOf(mind.notices, id);
-            sim::Look(notice, sight, seconds.value(), time);
-            if (sim::Forgotten(notice, sight, time)) continue;
-            notices.push_back({id, notice});
-            busy = busy || notice.certain || sim::StruckLately(notice, sight, time);
-            if (!notice.certain) {
-                if (inView && notice.share >= sight.waryAt && notice.share > surest) {
-                    surest = notice.share;
-                    perceived.suspect = body.feet;
-                }
-                continue;
-            }
+    auto seen = SeenNow(walls, rules, players, looker, time, mind.notices, [&](const K::EntityId id, const PlayerBody& body, sim::Notice& notice, const auto& view) {
+        if (!takesTime) return true;
+        sim::Look(notice, sight, view, time);
+        if (sim::Forgotten(notice, sight, time)) return false;
+        notices.push_back({id, notice});
+        busy = busy || notice.certain || sim::StruckLately(notice, sight, time);
+        if (!notice.certain && view && notice.share >= sight.waryAt && notice.share > surest) {
+            surest = notice.share;
+            perceived.suspect = body.feet;
         }
-        if (inView) perceived.seen.push_back({id, UprightOf(kind, body)});
-    }
+        return notice.certain;
+    });
+    if (!seen) return Base::Err(std::move(seen).error());
+    perceived.seen = std::move(*seen);
     // (The dead and those who left are in it no more.)
     mind.notices = std::move(notices);
     if (busy) perceived.suspect.reset();
     return perceived;
+}
+
+// The nearest of those it sees, of equals the lowest id (the end: it sees nobody).
+std::vector<Prey>::const_iterator Nearest(const std::vector<Prey>& seen, const MonsterBody& body) {
+    return std::min_element(seen.begin(), seen.end(), [&](const Prey& a, const Prey& b) {
+        return Math::Distance(body.feet, a.body.feet) < Math::Distance(body.feet, b.body.feet);
+    });
 }
 
 // Its target from those it sees: the one it is after for as long as it sees it, else the nearest (of equals the lowest
@@ -280,11 +300,7 @@ void ChooseTarget(const Seen& players, const std::vector<Prey>& seen, const Mons
     mind.seesTarget = !seen.empty();
     if (seen.empty()) return;
     auto found = std::find_if(seen.begin(), seen.end(), [&](const Prey& prey) { return prey.id == mind.target; });
-    if (found == seen.end()) {
-        found = std::min_element(seen.begin(), seen.end(), [&](const Prey& a, const Prey& b) {
-            return Math::Distance(body.feet, a.body.feet) < Math::Distance(body.feet, b.body.feet);
-        });
-    }
+    if (found == seen.end()) found = Nearest(seen, body);
     mind.target = found->id;
     mind.seenTick = now;
     mind.lastKnown = found->body.feet;
@@ -301,11 +317,17 @@ MonsterIntent GlancesFrom(const float yaw, const sim::Glance& glance) {
 
 // What its legs are to do for the action decided.
 MonsterIntent IntentOf(const sim::BrainDecision& decision, const MonsterBrain& mind, const MonsterPatrol& patrol, const float yaw, const MonsterIntent& before) {
+    const auto picked = [&]() -> const RingPick& {
+        GYO_ASSERT(patrol.pick && "what goes to a place it picks, or rests to pick one, has a pick (TendPick)");
+        return *patrol.pick;
+    };
     const auto goesTo = [&](const sim::BrainPlace place) {
         switch (place) {
             case sim::BrainPlace::LastKnown: return mind.lastKnown ? MonsterIntent{.aim = MonsterAim::Go, .place = *mind.lastKnown} : MonsterIntent{};
             case sim::BrainPlace::Home: return MonsterIntent{.aim = MonsterAim::Go, .place = mind.home, .yaw = mind.homeYaw};
             case sim::BrainPlace::Post: return MonsterIntent{.aim = MonsterAim::Go, .place = patrol.post, .orStays = true};
+            // Until it has picked it, it stands.
+            case sim::BrainPlace::Picked: return picked().at ? MonsterIntent{.aim = MonsterAim::Go, .place = *picked().at, .orStays = true} : MonsterIntent{};
         }
         GYO_ASSERT(false && "every place is above");
         return MonsterIntent{};
@@ -323,7 +345,7 @@ MonsterIntent IntentOf(const sim::BrainDecision& decision, const MonsterBrain& m
                                  [&](const sim::Glance& glance) { return decision.begins ? GlancesFrom(yaw, glance) : before; },
                                  // And over and over.
                                  [&](const sim::Rest& rest) {
-                                     return decision.begins || before.glances.empty() ? GlancesFrom(patrol.restYaw, rest.looks) : before;
+                                     return decision.begins || before.glances.empty() ? GlancesFrom(rest.next ? picked().restYaw : patrol.restYaw, rest.looks) : before;
                                  }},
                       decision.action);
 }
@@ -380,11 +402,19 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, K::Query<K::Read<MonsterHabits>
         facts.atHome = HasArrived(route, body.feet, height, mind.home);
         facts.atPost = HasArrived(route, body.feet, height, patrol.Read().post);
         facts.rested = now >= patrol.Read().restUntil && patrol.Read().postState == PostState::Known;
+        if (const std::optional<RingPick>& pick = patrol.Read().pick; pick && pick->at) {
+            facts.atPicked = HasArrived(route, body.feet, height, *pick->at);
+            facts.restedAndPicked = now >= pick->restUntil;
+        }
         facts.behaviours = mind.behaviours;
         facts.progressTick = footing.progressTick;
         const sim::BrainDecision decision = sim::Decide(brain, mind.standing, facts);
         mind.standing = decision.standing;
-        if (const auto* const rest = std::get_if<sim::Rest>(&decision.action)) {
+        if (!brain.places.empty()) {
+            TendPick(patrol, {.monster = id, .brain = brain, .decision = decision, .mind = mind, .there = facts.atPicked, .feet = body.feet, .yaw = body.yaw,
+                              .now = now, .stepNanos = nanos});
+        }
+        if (const auto* const rest = std::get_if<sim::Rest>(&decision.action); rest != nullptr && !rest->next) {
             const MonsterHabits* const says = habits.Get<MonsterHabits>(patrol.Read().point);
             GYO_ASSERT(says != nullptr && "every point has its habits (ReadMonsterPoint)");
             const Resting resting{id, *rest, mind.home, mind.homeYaw, facts.atHome, body.feet, body.yaw, now, nanos};
@@ -542,6 +572,17 @@ K::SystemResult WalkMonsters(Bodies bodies, Legs legs, ItemQuery items, Walls wa
 
 } // namespace
 
+Base::Result<K::EntityId, P::Physics3dError> NearestSeen(const Sightlines& walls, const GameRules& rules, const Areas& areas, const SeenPlayers& players,
+                                                         const MonsterBrain& mind, const sim::BodySize& size, const MonsterBody& body, const sim::LookTime& time) {
+    const sim::Brain& brain = rules.brains[mind.brain];
+    const Looker looker{brain, size, body, AreaAt(areas, mind.home)};
+    const bool takesTime = sim::TakesTime(brain.sight);
+    const auto seen = SeenNow(walls, rules, players, looker, time, mind.notices,
+                              [&](K::EntityId, const PlayerBody&, const sim::Notice& notice, const auto&) { return !takesTime || notice.certain; });
+    if (!seen) return Base::Err(seen.error());
+    return seen->empty() ? K::EntityId{0} : Nearest(*seen, body)->id;
+}
+
 void RegisterMonsterMinds(O::WorldSetup& setup) {
     A::AuthorityEntry authority(setup);
     authority.Component<MonsterBrain>("MonsterBrain", {.rollback = A::RollbackChoice::NoRollback});
@@ -555,7 +596,7 @@ void RegisterMonsterMinds(O::WorldSetup& setup) {
                                          {MovePlayersSystem{}, SpawnMonstersSystem{}, RemoveMonstersSystem{}}, networked);
     RB::RollbackEntry(setup).SkipDuringResimulation(think);
     r.AddSystem<&ThinkMonsters>(std::move(think));
-    K::SystemOptions walk = FixedSystem("WalkMonsters", update, {ThinkMonstersSystem{}, RouteMonstersSystem{}}, networked);
+    K::SystemOptions walk = FixedSystem(std::string(WalkMonstersSystem::kName), update, {ThinkMonstersSystem{}, RouteMonstersSystem{}}, networked);
     RB::RollbackEntry(setup).SkipDuringResimulation(walk);
     r.AddSystem<&WalkMonsters>(std::move(walk));
     // Before what moves the shooter and what is in its hand: it hears the shot from where, and of what, it was.

@@ -23,6 +23,7 @@
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
 #include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/PortalRooms.hpp"
+#include "object_fps_pvp/world/PropGroup.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 
 #include "engine/animation/Resolve.hpp"
@@ -59,6 +60,9 @@ struct PlayerBody final {
     // The portals it went through in this life. A picture between two states of other counts is of one of them, never of a
     // place between the two.
     std::uint32_t crossings = 0;
+    // From 0, standing, to 1, walking, by the way it really went, over the time its pose takes for it (StepBody): a crouched
+    // eye goes up and down with the pose (sim::EyeHeight). 0 for a kind without a model: it has no pose.
+    float walking = 0.0F;
     // Bit by bit (each float compares its bits), the same equality HashValue hashes: a rollback compares with it.
     friend bool operator==(const PlayerBody& a, const PlayerBody& b) noexcept;
 };
@@ -67,7 +71,8 @@ inline bool operator==(const PlayerBody& a, const PlayerBody& b) noexcept {
     const auto same = [](const float x, const float y) { return std::bit_cast<std::uint32_t>(x) == std::bit_cast<std::uint32_t>(y); };
     return same(a.feet.x, b.feet.x) && same(a.feet.y, b.feet.y) && same(a.feet.z, b.feet.z) &&
            same(a.verticalVelocity, b.verticalVelocity) && same(a.yaw, b.yaw) && same(a.pitch, b.pitch) &&
-           a.grounded == b.grounded && a.crouched == b.crouched && same(a.viewBasis, b.viewBasis) && a.crossings == b.crossings;
+           a.grounded == b.grounded && a.crouched == b.crouched && same(a.viewBasis, b.viewBasis) && a.crossings == b.crossings &&
+           same(a.walking, b.walking);
 }
 
 // A player's life and its shots. Ticks are the World's fixed steps. The weapon's magazine and timing are on the weapon
@@ -464,6 +469,12 @@ struct PartHealth final {
 };
 void HashValue(K::Hasher& h, const PartHealth& v);
 
+// A kind of thing that flies (world/Flights.hpp): a bolt, an attack of a kind of character.
+struct FlightKind final {
+    std::uint8_t character = 0;
+    std::uint8_t attack = 0;
+};
+
 // The match's arena, the rule tables it plays with (world/Rules.hpp: the common rules, the end's and the team rule's) and
 // the kinds of character, the same at the Match and every Client (a Client World plays only the Match World of its own
 // leg: WorldLeg).
@@ -491,6 +502,8 @@ struct GameRules final {
     // What they think with (brains/brains.json, in its order). A MonsterSpawn names an index into it. The authority's alone
     // uses it: a Client of other brains plays all the same, so they are in no digest.
     std::vector<sim::Brain> brains;
+    // What flies (world::FlightKindsOf: told by the characters, so in no digest). A Flight names an index into it.
+    std::vector<FlightKind> flights;
     // The players' default weapon (GameContent::defaultWeapon, an index into weapons: what ActiveItem 0 holds,
     // FinalWeaponRules).
     std::uint32_t defaultWeapon = 0;
@@ -504,6 +517,8 @@ struct GameRules final {
     std::uint64_t sceneDigest = 0;
     // The rooms its scene's portals lead into (SceneContent::portalRooms).
     PortalRooms portalRooms;
+    // Its props as the colliders they are (SceneContent::propGroups).
+    std::vector<PropGroup> propGroups;
 };
 
 // The kind of character of a number: an entity's kind is looked up through KindOf alone (CharacterTable::Of).
@@ -536,7 +551,8 @@ struct MatchInfo final {
     std::uint64_t arenaDigest = 0;
     std::uint64_t sceneDigest = 0;
     MatchPhase phase = MatchPhase::Waiting;
-    // Playing: the first step of the match (the steps before it wait, also when a Client simulates them again).
+    // Playing: the first step of the match (the steps before it wait, also when a Client simulates them again); before the
+    // World's own first where it was asked to start late (WorldOptions::timeLeft).
     std::uint64_t startTick = 0;
     // The match's id (not 0 at a Match: --match-id, or one drawn at random when it starts).
     std::uint64_t matchId = 0;

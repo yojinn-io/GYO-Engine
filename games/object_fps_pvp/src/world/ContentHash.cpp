@@ -29,6 +29,7 @@ void HashValue(GYO::Kernel::Hasher& h, const BodySize& v) {
     HashValue(h, v.eyeHeight);
     HashValue(h, v.crouchHeight);
     HashValue(h, v.crouchEyeHeight);
+    HashValue(h, v.crouchWalkEyeHeight);
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const SpawnPoint& v) {
@@ -223,6 +224,15 @@ void HashValue(GYO::Kernel::Hasher& h, const MeleeAttack& v) {
         HashValue(h, static_cast<std::uint8_t>(v.exposes->part));
         HashValue(h, v.exposes->seconds);
     }
+    HashValue(h, static_cast<std::uint8_t>(v.facingDegrees.has_value()));
+    if (v.facingDegrees) HashValue(h, *v.facingDegrees);
+    HashValue(h, static_cast<std::uint8_t>(v.bolt.has_value()));
+    if (v.bolt) {
+        HashValue(h, v.bolt->lockSeconds);
+        HashValue(h, v.bolt->lead);
+        const Flies& flies = v.bolt->flies;
+        for (const float value : {flies.metres, flies.metresPerSecond, flies.radiusMetres, flies.fromHeightMetres}) HashValue(h, value);
+    }
     HashValue(h, v.gives);
 }
 
@@ -376,7 +386,7 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
 
 std::uint64_t CharacterDigest(const character::CharacterTable& characters) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.characters/7"));
+    HashValue(h, std::string("gyo.object_fps_pvp.characters/9"));
     HashValue(h, characters.player);
     HashValue(h, static_cast<std::uint64_t>(characters.kinds.size()));
     for (const character::CharacterDefinition& kind : characters.kinds) HashKind(h, kind);

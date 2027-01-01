@@ -38,7 +38,7 @@ std::string KindText(const std::string& speed) {
 
 // Stands where it was put. It says by its state what it perceived: struck comes before startled.
 std::string WatchText(const std::string& id, const std::string& think, const std::string& hearing, const std::string& zones = "") {
-    return R"({"version": 4, "id": ")" + id + R"(", "think_seconds": )" + think + R"(, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8})" + zones + R"(]}, "hearing": )" + hearing +
+    return R"({"version": 5, "id": ")" + id + R"(", "think_seconds": )" + think + R"(, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8})" + zones + R"(]}, "hearing": )" + hearing +
            R"(, "states": [
         {"name": "still", "do": {"action": "stand"},
          "to": [{"state": "struck", "when": [{"is": "hurt"}]}, {"state": "startled", "when": [{"is": "heard"}]}]},
@@ -46,13 +46,13 @@ std::string WatchText(const std::string& id, const std::string& think, const std
         {"name": "struck", "do": {"action": "stand"}}]})";
 }
 // Another temper of the same parts: it never comes nearer, only turns to whom it sees, and goes home once it is weak.
-const std::string kSentryBrain = R"({"version": 4, "id": "sentry", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
+const std::string kSentryBrain = R"({"version": 5, "id": "sentry", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
     {"name": "guard", "choices": [
         {"name": "turn", "score": 1, "do": {"action": "face_target"}},
         {"name": "flee", "score": {"base": 0, "add": [{"of": "health_share", "from": [0.6, 0], "to": [0.4, 2]}]}, "do": {"action": "go", "to": "home"}}]}]})";
 
 // Goes where it heard something and home again, and is all but blind.
-const std::string kErrandBrain = R"({"version": 4, "id": "errand", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 1, "states": [
+const std::string kErrandBrain = R"({"version": 5, "id": "errand", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 1, "states": [
     {"name": "wait", "do": {"action": "go", "to": "home"}, "to": [{"state": "go", "when": [{"is": "heard"}]}]},
     {"name": "go", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "wait", "when": [{"is": "arrived"}]}]}]})";
 
@@ -147,6 +147,49 @@ TEST_CASE("world: minds: a monster sees a living player near enough before it, w
     MindMatch high(Furnished(Point(701, "watch", kHome, 0.0F)), {{{3.0F, 0.0F, 6.0F}, {7.0F, 3.0F, 6.2F}}});
     CHECK_MESSAGE(!high.Sees(high.Out(), high.shooter, Around(5.0F, 0.0F)), "[mm-see-wall] behind a high one");
     CHECK_MESSAGE(high.Sees(high.Out(), high.shooter, Around(6.0F, 50.0F)), "[mm-see-wall] beside it");
+}
+
+TEST_CASE("world: minds: over a low wall a monster sees one that walks crouched, and is shot by it; once it is still, neither") {
+    auto content = Furnished(Point(701, "watch", kHome, 0.0F));
+    content->characters.kinds[content->characters.player].bodySize.crouchEyeHeight = 1.0F;
+    content->characters.kinds[content->characters.player].bodySize.crouchWalkEyeHeight = 1.25F;
+    // Three metres before it, 1.2 m high: over the crouched eye, under the one that walks.
+    MindMatch match(content, {{{0.0F, 0.0F, 7.0F}, {20.0F, 1.2F, 7.1F}}});
+    const K::EntityId monster = match.Out(), player = match.shooter;
+    // Along the wall or still, turned to the monster at the eye's own height.
+    float side = 1.0F;
+    const auto step = [&](const bool walks, const bool fires = false) {
+        const Math::Vec3 feet = match.Body(player).feet;
+        if (std::abs(feet.x - kHome.x) > 0.15F) side = feet.x > kHome.x ? 1.0F : -1.0F;
+        PW::PlayerInput input = LookFrom({feet.x, 0.0F, feet.z}, {kHome.x, 0.0F, kHome.z});
+        input.right = walks ? side : 0.0F;  // turned back along -Z its right is -X
+        input.Hold(PW::kHoldCrouch, true);
+        input.Press(PW::kPressFire, fires);
+        match.Steer(player, input);
+        match.Run(1);
+    };
+    const auto sees = [&](const bool walks) {
+        match.World().GetMut<PW::MonsterBrain>(monster)->target = 0;
+        match.World().GetMut<PW::MonsterBrain>(monster)->seesTarget = false;
+        for (std::uint64_t i = 0; i < Ticks(0.1); ++i) step(walks);
+        return match.Mind(monster).seesTarget;
+    };
+    const auto shoots = [&](const bool walks) {
+        step(walks, true);
+        const PW::ShotRecord shot = *match.World().Get<PW::ShotRecord>(player);
+        REQUIRE_MESSAGE(shot.tick == TickOf(match.World()), "the premise: it fired in that step");
+        return shot.target == monster;
+    };
+    match.Put(player, kHome + Math::Vec3{0.0F, 0.0F, 3.6F}, true);
+    for (int i = 0; i < 40; ++i) step(false);
+    CHECK_MESSAGE(!sees(false), "[mm-see-crouch-walk] still behind it");
+    CHECK_MESSAGE(!shoots(false), "[pvp-crouch-eye-shot] into the wall");
+    for (int i = 0; i < 40; ++i) step(true);
+    CHECK_MESSAGE(sees(true), "[mm-see-crouch-walk] as it walks");
+    CHECK_MESSAGE(shoots(true), "[pvp-crouch-eye-shot] over the wall");
+    for (int i = 0; i < 40; ++i) step(false);
+    CHECK_MESSAGE(!sees(false), "[mm-see-crouch-walk] still again");
+    CHECK_MESSAGE(!shoots(false), "[pvp-crouch-eye-shot] into the wall again");
 }
 
 TEST_CASE("world: minds: a shut door hides a player, an open one does not") {
@@ -264,7 +307,7 @@ TEST_CASE("world: minds: a shot that strikes it tells more than one it hears; wh
     }
 }
 
-TEST_CASE("world: minds: the stalker suspects whom it sees, hunts him, stops short of it, looks for it where it was, and goes home") {
+TEST_CASE("world: minds: the stalker suspects whom it sees, hunts him, stops short of it, looks about where it is once it has lost him, and goes home") {
     // (How it strikes whom it has come to is MonsterStrikeTests.cpp's.)
     MindMatch match(Furnished(Stalker(701, kHome, 0.0F)), {});
     const K::EntityId monster = match.Out();
@@ -274,7 +317,7 @@ TEST_CASE("world: minds: the stalker suspects whom it sees, hunts him, stops sho
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) < 0.01F, "[mm-stalker] it stays");
     const Math::Vec3 prey = Around(6.0F, 40.0F);
     match.Put(match.shooter, prey);
-    CHECK_MESSAGE(match.Deeds(monster, 4, 8.0) == (Names{"calm", "stare", "chase", "face"}), "[mm-stalker] it hunts");
+    CHECK_MESSAGE(match.Deeds(monster, 5, 8.0) == (Names{"calm", "stare", "spot", "chase", "face"}), "[mm-stalker] it hunts");
     match.Run(static_cast<int>(Ticks(2.0)));
     const float apart = OverGround(match.Stood(monster).feet, prey);
     CHECK_MESSAGE(apart < 0.5F + 0.25F + 0.61F, "[mm-stalker] near: " << apart);
@@ -283,9 +326,14 @@ TEST_CASE("world: minds: the stalker suspects whom it sees, hunts him, stops sho
     CHECK_MESSAGE(std::abs(match.Stood(monster).yaw - std::atan2(way.x, way.z)) < 0.01F, "[mm-stalker] turned to it: " << match.Stood(monster).yaw);
     match.Put(match.shooter, kAway);
     match.Run(static_cast<int>(Ticks(0.1)));
-    CHECK_MESSAGE(match.Deeds(monster, 3, 6.0) == (Names{"chase", "walk", "look"}), "[mm-stalker] it looks for it");
-    CHECK_MESSAGE(OverGround(match.Stood(monster).feet, prey) <= 0.26F, "[mm-stalker] where it last saw it");
-    CHECK_MESSAGE(match.Deeds(monster, 4, 12.0) == (Names{"look", "walk_off", "look_back", "calm"}), "[mm-stalker] it leaves, and looks back once");
+    // (Without a surface it finds nowhere to go: each next place is where it stands. How often it looks is drawn.)
+    const Names deeds = match.Deeds(monster, 100, 30.0);
+    const auto leaves = std::ranges::find(deeds, "walk_off");
+    REQUIRE_MESSAGE(deeds.front() == "gaze", "[mm-stalker] " << deeds.front());
+    CHECK_MESSAGE(std::count(deeds.begin(), leaves, "look") > 1, "[mm-stalker] it looks for it");
+    const auto other = std::find_if(deeds.begin(), leaves, [](const std::string& deed) { return deed != "gaze" && deed != "look" && deed != "go_a"; });
+    CHECK_MESSAGE(other == leaves, "[mm-stalker] and does nothing else before it leaves");
+    CHECK_MESSAGE(Names(leaves, deeds.end()) == (Names{"walk_off", "look_back", "calm"}), "[mm-stalker] it leaves, and looks back once");
     match.Run(static_cast<int>(Ticks(5.0)));
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) <= 0.26F, "[mm-stalker] home");
     CHECK_MESSAGE(std::abs(match.Stood(monster).yaw) < 0.01F, "[mm-stalker] and turned as it was: " << match.Stood(monster).yaw);
@@ -331,7 +379,7 @@ TEST_CASE("world: minds: a brain that names a mood its character has not is refu
         folder.BareArena();
         folder.Kind("walker", KindText("2.5"), kHits);
         folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "walker"]})");
-        folder.Write("brains/stalker.json", R"({"version": 4, "id": "still", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
+        folder.Write("brains/stalker.json", R"({"version": 5, "id": "still", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
             {"name": "calm", "mood": "calm", "do": {"action": "stand"}, "to": [{"state": "up", "when": [{"is": "heard"}]}]},
             {"name": "up", "mood": ")" + mood + R"(", "do": {"action": "stand"}}]})");
         folder.Write("spawns/walker.json", R"({"version": 3, "id": "hooded_spirit", "character": "walker", "brain": "still"})");
@@ -354,7 +402,7 @@ TEST_CASE("world: minds: the stalker stares to where it heard a shot, then goes 
     CHECK_MESSAGE(match.Deeds(monster, 4, 14.0) == (Names{"calm", "stare", "check", "peer"}), "[mm-stuck]");
     const Math::Vec3 held = match.Stood(monster).feet;
     CHECK_MESSAGE((held.z > 7.4F && held.z < 7.51F), "[mm-stuck] at the block: " << held.z);
-    CHECK_MESSAGE(match.Deeds(monster, 4, 12.0) == (Names{"peer", "walk_off", "look_back", "calm"}), "[mm-stuck]");
+    CHECK_MESSAGE(match.Deeds(monster, 4, 14.0) == (Names{"peer", "walk_off", "look_back", "calm"}), "[mm-stuck]");
     match.Run(static_cast<int>(Ticks(5.0)));
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) <= 0.26F, "[mm-stuck] home");
     CHECK_MESSAGE(std::abs(std::abs(match.Stood(monster).yaw) - kHalfTurn) < 0.01F, "[mm-stuck] and turned as it was");
@@ -365,11 +413,11 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
     const K::EntityId monster = match.Out();
     match.Shoot({5.0F, 1.6F, 19.9F});
     match.Put(match.shooter, kAway);
-    float turned = 0.0F, round = 0.0F, farthest = 0.0F, looking = 0.0F, ahead = 0.0F;
+    float turned = 0.0F, round = 0.0F, looking = 0.0F, ahead = 0.0F;
     // Which way it stood still as it looked about, and for how many steps.
     std::vector<std::pair<float, std::uint64_t>> looks;
     bool backwards = false, lookedBack = false;
-    for (int step = 0; step < 28 * 64; ++step) {
+    for (std::uint64_t step = 0; step < Ticks(45.0); ++step) {
         const PW::MonsterBody before = match.Stood(monster);
         match.Run(1);
         const PW::MonsterBody now = match.Stood(monster);
@@ -384,7 +432,6 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
             }
         }
         const float moved = OverGround(before.feet, now.feet);
-        farthest = std::max(farthest, moved);
         if (match.Doing(monster) == "check") looking = std::max(looking, moved);
         // Toward +Z, where the shot was, on the way there; and home toward -Z once it looked back, turned to +Z as it begins.
         lookedBack = lookedBack || match.Doing(monster) == "look_back";
@@ -396,7 +443,6 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
     REQUIRE((lookedBack && match.Doing(monster) == "calm"));
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) <= 0.26F, "[mm-turn] home");
     CHECK_MESSAGE(!backwards, "[mm-turn] it does not walk away from what it turns to");
-    CHECK_MESSAGE(64.0F * farthest == doctest::Approx(2.5F).epsilon(0.02), "[mm-walk-speed] " << 64.0F * farthest);
     CHECK_MESSAGE(64.0F * looking == doctest::Approx(0.5F * 2.5F).epsilon(0.02), "[mn-pace] " << 64.0F * looking);
     CHECK_MESSAGE(round == doctest::Approx((70.0F + 140.0F + 110.0F) * kDegree).epsilon(0.03), "[mm-look-round] " << round);
     REQUIRE_MESSAGE(looks.size() == 3U, "[mn-look-about] " << looks.size());
@@ -405,6 +451,19 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
         // (The step it gets there in counts, and is not one it stands still in.)
         CHECK_MESSAGE(look.second + 1U >= Ticks(0.6), "[mn-look-about] " << degrees << " for " << look.second);
     }
+}
+
+TEST_CASE("world: minds: after whom it sees it goes as fast as its brain says of what its kind walks, and no faster") {
+    MindMatch match(Furnished(Stalker(701, kHome, 0.0F)), {});
+    const K::EntityId monster = match.Out();
+    match.Put(match.shooter, Around(7.0F, 0.0F));
+    float farthest = 0.0F;
+    for (std::uint64_t step = 0; step < Ticks(6.0); ++step) {
+        const Math::Vec3 before = match.Stood(monster).feet;
+        match.Run(1);
+        farthest = std::max(farthest, OverGround(before, match.Stood(monster).feet));
+    }
+    CHECK_MESSAGE(64.0F * farthest == doctest::Approx(1.5F * 2.5F).epsilon(0.02), "[mm-walk-speed] " << 64.0F * farthest);
 }
 
 TEST_CASE("world: minds: a monster is not hurt by a landing, and one that falls out of the arena dies by nobody's hand and comes again") {

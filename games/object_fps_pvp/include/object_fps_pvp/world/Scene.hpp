@@ -10,6 +10,7 @@
 #include "object_fps_pvp/world/Bindings.hpp"
 #include "object_fps_pvp/world/OnOff.hpp"
 #include "object_fps_pvp/world/PortalRooms.hpp"
+#include "object_fps_pvp/world/PropGroup.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -60,6 +61,8 @@ struct SceneContent final {
     std::vector<SceneObject> objects;
     // The rooms its portals lead into (LinkScene; none before).
     PortalRooms portalRooms{};
+    // Its props as the colliders they are (LinkScene; none before).
+    std::vector<PropGroup> propGroups{};
 };
 
 // A scene file as far as it reads: without a problem, all of it.
