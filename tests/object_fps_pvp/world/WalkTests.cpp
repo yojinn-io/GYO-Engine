@@ -430,12 +430,15 @@ TEST_CASE("world: walk: a body is not lifted into a beam over it, and so not thr
     walks(kWide, 1.5F, 7.3F, 7.4F);
 }
 
-// The players, with a step height of a quarter of a metre whatever the shipped one is.
+// The players, who are to walk up a quarter of a metre: their step height is a little more, for what a height is off by.
+// It is written here, whatever the shipped one is.
 namespace {
 constexpr float kQuarter = 0.25F;
+// What a prop's stairs may be off by, and the next height of the maps' blocks over a quarter.
+constexpr float kOffQuarter = 0.255F, kNextHeight = 0.28125F;
 std::shared_ptr<const PW::GameContent> SteppingPlayers() {
     auto content = std::make_shared<PW::GameContent>(*Walkers());
-    PlayerKindOf(*content).movementAbility->stepHeight = kQuarter;
+    PlayerKindOf(*content).movementAbility->stepHeight = 0.26F;
     return content;
 }
 PW::PlayerInput Steering(const float yaw, const float forward, const float right, const bool crouches) {
@@ -443,11 +446,11 @@ PW::PlayerInput Steering(const float yaw, const float forward, const float right
     input.Hold(PW::kHoldCrouch, crouches);
     return input;
 }
-// Stairs of a quarter, as deep as high, from kEdge on.
-std::vector<Math::Aabb> QuarterStairs(const int count) {
+// Stairs a quarter deep, along +Z from edge on, 20 m wide to the right of left.
+std::vector<Math::Aabb> QuarterStairs(const int count, const float rise = kQuarter, const float left = 0.0F, const float edge = kEdge) {
     std::vector<Math::Aabb> stairs;
     for (int i = 0; i < count; ++i) {
-        stairs.push_back({{0.0F, -1.0F, kEdge + kQuarter * static_cast<float>(i)}, {20.0F, kQuarter * static_cast<float>(i + 1), 20.0F}});
+        stairs.push_back({{left, -1.0F, edge + kQuarter * static_cast<float>(i)}, {left + 20.0F, rise * static_cast<float>(i + 1), edge + 12.0F}});
     }
     return stairs;
 }
@@ -455,7 +458,7 @@ std::vector<Math::Aabb> QuarterStairs(const int count) {
 
 TEST_CASE("world: walk: the players walk up a quarter of a metre, standing, crouched and askew; half a metre they jump") {
     std::vector<Math::Aabb> boxes;
-    const std::vector<float> heights{kQuarter, 0.3125F, 0.5F};
+    const std::vector<float> heights{kQuarter, kOffQuarter, kNextHeight, 0.5F};
     for (std::size_t lane = 0; lane < heights.size(); ++lane) boxes.push_back(Across(lane, -1.0F, heights[lane], kEdge, 20.0F));
     // Straight, askew by the view, and askew by the keys.
     struct Way {
@@ -483,8 +486,8 @@ TEST_CASE("world: walk: the players walk up a quarter of a metre, standing, crou
                 const PW::PlayerBody& body = match.Body(players[lane]);
                 CHECK_MESSAGE((body.crouched != 0) == crouches, "the premise");
                 CHECK_MESSAGE((courses[lane].free && courses[lane].hung == 0), "[ps-step-stands]");
-                if (lane == 0) {
-                    CHECK_MESSAGE(body.feet.y == doctest::Approx(kQuarter + kRest).epsilon(0.002), "[ps-step-up] " << body.feet.y);
+                if (lane < 2) {
+                    CHECK_MESSAGE(body.feet.y == doctest::Approx(heights[lane] + kRest).epsilon(0.002), "[ps-step-up] " << body.feet.y);
                     CHECK_MESSAGE(body.feet.z > kEdge, "[ps-step-up] " << body.feet.z);
                 } else {
                     CHECK_MESSAGE(courses[lane].highest < 0.02F, "[ps-step-too-high] " << courses[lane].highest);
@@ -503,7 +506,9 @@ TEST_CASE("world: walk: the players walk up a quarter of a metre, standing, crou
 }
 
 TEST_CASE("world: walk: the players walk up stairs of a quarter to the top, and down again unhurt") {
-    constexpr int kStairs = 12;
+    // Higher than a fall that does no harm (damage_rules.json's safe_height): a body that left the stairs at the top would
+    // be hurt. Going down it is off the ground for some of the way: nothing holds a walking body to a lower step.
+    constexpr int kStairs = 20;
     for (const float yaw : {0.0F, 0.6F}) {
         for (const bool crouches : {false, true}) {
             CAPTURE(yaw);
@@ -511,9 +516,10 @@ TEST_CASE("world: walk: the players walk up stairs of a quarter to the top, and 
             WalkMatch match(QuarterStairs(kStairs), SteppingPlayers());
             const K::EntityId player = match.AddPlayer({5.0F, 0.0F, kFrom});
             const std::uint32_t hp = match.Combat(player).hp;
+            REQUIRE(kQuarter * kStairs > match.World().Resource<PW::GameRules>()->tables.damage.fall.value().safeHeight);
             Course up;
             match.Steer(player, Steering(yaw, 1.0F, 0.0F, crouches));
-            for (int step = 0; step < 64 * (crouches ? 4 : 2); ++step) {
+            for (int step = 0; step < (crouches ? 384 : 176); ++step) {
                 match.Run(1);
                 up.Note(match, player);
             }
@@ -521,7 +527,7 @@ TEST_CASE("world: walk: the players walk up stairs of a quarter to the top, and 
             CHECK_MESSAGE(match.Body(player).feet.y == doctest::Approx(kQuarter * kStairs + kRest).epsilon(0.001), "[ps-stairs-up] " << match.Body(player).feet.y);
             Course down;
             match.Steer(player, Steering(yaw + kHalfTurn, 1.0F, 0.0F, crouches));
-            for (int step = 0; step < 64 * (crouches ? 4 : 2); ++step) {
+            for (int step = 0; step < (crouches ? 384 : 176); ++step) {
                 match.Run(1);
                 down.Note(match, player);
             }
@@ -530,6 +536,37 @@ TEST_CASE("world: walk: the players walk up stairs of a quarter to the top, and 
             CHECK_MESSAGE(match.Combat(player).hp == hp, "[ps-stairs-down] unhurt");
         }
     }
+}
+
+TEST_CASE("world: walk: far from the origin too the players walk up stairs of a quarter, and of a little more") {
+    for (const float away : {500.0F, 1000.0F}) {
+        for (const float rise : {kQuarter, kOffQuarter}) {
+            for (const float yaw : {0.0F, 0.6F}) {
+                CAPTURE(away);
+                CAPTURE(rise);
+                CAPTURE(yaw);
+                auto content = std::make_shared<PW::GameContent>(*SteppingPlayers());
+                content->arenas.front().width = content->arenas.front().depth = 1100.0F;
+                WalkMatch match(QuarterStairs(8, rise, away, away), content);
+                // Not at a place a float has to the last bit.
+                const K::EntityId player = match.AddPlayer({away + 5.1F, 0.0F, away - 0.7F});
+                match.Steer(player, Steering(yaw, 1.0F, 0.0F, false));
+                Course up;
+                for (int step = 0; step < 64; ++step) {
+                    match.Run(1);
+                    up.Note(match, player);
+                }
+                CHECK_MESSAGE((up.free && up.hung == 0), "[ps-stairs-far] " << up.hung);
+                CHECK_MESSAGE(match.Body(player).feet.y == doctest::Approx(8.0F * rise + kRest).epsilon(0.001), "[ps-stairs-far] " << match.Body(player).feet.y);
+            }
+        }
+    }
+}
+
+TEST_CASE("world: walk: the shipped players walk up a quarter of a metre, and not the next height of the maps' blocks") {
+    const float height = ContentAsShipped()->characters.Player().movementAbility.value().stepHeight;
+    CHECK_MESSAGE(height > kQuarter, "[ps-shipped] " << height);
+    CHECK_MESSAGE(height < kNextHeight, "[ps-shipped] " << height);
 }
 
 TEST_CASE("world: walk: the players do not walk up where their head has no room; crouched they do") {
@@ -554,10 +591,11 @@ TEST_CASE("world: walk: the players do not walk up where their head has no room;
 }
 
 TEST_CASE("world: walk: on stairs a Client's player is at every step where the Match's then is") {
+    constexpr int kStairs = 12;
     const auto content = SteppingPlayers();
     Session session(1, 1, 0, content, {}, 60, std::nullopt, content);
     session.Frames(90);
-    const P::BoxSet walls = WalkMatch::Built(QuarterStairs(12));
+    const P::BoxSet walls = WalkMatch::Built(QuarterStairs(kStairs));
     for (K::World* world : {&session.Match(), &session.Client(0)}) world->Insert(PW::kArenaEntity, P::Collider{P::Shape{walls}});
     const K::EntityId player = PlayerOf(session.Match(), 1);
     REQUIRE(player != 0);
@@ -565,23 +603,23 @@ TEST_CASE("world: walk: on stairs a Client's player is at every step where the M
     session.Frames(30, {Steering(0.0F, 0.0F, 0.0F, false)});
     REQUIRE(session.Client(0).Get<PW::PlayerBody>(player)->feet.z == kFrom);
 
-    // Where the Client said it would be at a tick, when it first played it.
-    std::map<std::uint64_t, Math::Vec3> predicted;
+    // What the Client made of it at a tick, when it first played it.
+    std::map<std::uint64_t, PW::PlayerBody> predicted;
     int compared = 0;
     float highest = 0.0F;
     for (int frame = 0; frame < 64 * 5; ++frame) {
         session.Frame({Steering(frame < 64 * 2 ? 0.0F : kHalfTurn, 1.0F, 0.0F, false)});
-        predicted.emplace(TickOf(session.Client(0)), session.Client(0).Get<PW::PlayerBody>(player)->feet);
+        predicted.emplace(TickOf(session.Client(0)), *session.Client(0).Get<PW::PlayerBody>(player));
         const auto said = predicted.find(TickOf(session.Match()));
         if (said == predicted.end()) continue;
         ++compared;
-        const Math::Vec3 is = session.Match().Get<PW::PlayerBody>(player)->feet;
-        highest = std::max(highest, is.y);
-        CHECK_MESSAGE((said->second.x == is.x && said->second.y == is.y && said->second.z == is.z),
-                      "[ps-predicted] at " << said->first << ": " << said->second.y << ", " << said->second.z << " and " << is.y << ", " << is.z);
+        const PW::PlayerBody& is = *session.Match().Get<PW::PlayerBody>(player);
+        const PW::PlayerBody& was = said->second;
+        highest = std::max(highest, is.feet.y);
+        CHECK_MESSAGE(was == is, "[ps-predicted] at " << said->first << ": " << was.feet.y << ", " << was.feet.z << " and " << is.feet.y << ", " << is.feet.z);
     }
     CHECK_MESSAGE(compared > 64 * 4, "the premise: " << compared);
-    CHECK_MESSAGE(highest > 2.9F, "the premise: it went up: " << highest);
+    CHECK_MESSAGE(highest >= kQuarter * kStairs, "the premise: it went up: " << highest);
 }
 
 TEST_CASE("world: walk: a kind that crouches and does not jump stays crouched when it is told to jump") {
