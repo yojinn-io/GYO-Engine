@@ -6518,6 +6518,7 @@ TEST_CASE("a clip plays on the model of its set with its markers and its sounds,
     OnAsset on(root, "example.clip.bow.load", true);
     for (const char* const word : {"0.00 秒", "長さ 2.00 秒", "この動きの音 1 つ", "入る", "このゲームでは使っていません"}) CHECK_MESSAGE(Says(word), std::string(word));
     CHECK_FALSE(Says("撃った時"));
+    CHECK(Says("click  1.00 秒"));
     CHECK(on.Assets().Time().Strips().back().moment.event == "of_the_file");
     CHECK(PicturesShown() == std::vector<char>{'a'});
     on.Press({"view", "###asset.bones_alone"});
@@ -6552,6 +6553,44 @@ TEST_CASE("a clip plays on the model of its set with its markers and its sounds,
     on.user.Window().Show(app::EditorWindow::Part::Maps);
     on.user.Settle();
     CHECK_FALSE(on.Assets().Time().IsPlaying());
+}
+
+TEST_CASE("of a file's two clips the one that is chosen is seen, also once it is read again; another file is seen from its first") {
+    const auto root = MakeTownWithClips("window-two-clips");
+    const fs::path clips = ContentFolder(root) / kHeldFolder / "clips";
+    WriteFile(clips / "Load.fbx", FbxOfTwoClips(FbxClip("Load", "Face", 2), FbxClip("Aim", "Face", 3)));
+    WriteFile(clips / "Fire.fbx", FbxOfTwoClips(FbxClip("Fire", "Face", 2), FbxClip("Rest", "Face", 3)));
+    OnAsset on(root, "example.clip.bow.load");
+    CHECK(Says("長さ 2.00 秒"));
+    on.Press({"properties", "###clip"});
+    on.Press({"##Combo_00", "###clip1"});
+    CHECK(Says("長さ 3.00 秒"));
+    on.ReadAgain();
+    CHECK(Says("長さ 3.00 秒"));
+    on.Go("example.clip.bow.fire");
+    CHECK(Says("長さ 2.00 秒"));
+    // One that cannot be read has nothing at any time.
+    WriteFile(clips / "Fire.fbx", "no clip");
+    on.ReadAgain();
+    CHECK(on.Assets().Place() == "example.clip.bow.fire");
+    CHECK(on.Assets().Time().Strips().empty());
+}
+
+TEST_CASE("of a set's models that a clip fits the one the game has it on is seen") {
+    const auto root = MakeTownWithClips("window-clip-on");
+    const fs::path content = ContentFolder(root);
+    WriteFile(content / kHeldFolder / "models/Other.fbx", Fbx("../pictures/Strap.png"));
+    WriteFile(content / kHeldFolder / "pictures/Strap.png", Png(4, 2, 's'));
+    std::string catalog = ReadFile(content / "asset_catalog.json");
+    WriteFile(content / "asset_catalog.json", catalog.insert(catalog.find(R"({"id": "example.model.axe")"), R"({"id": "example.model.bow.other", "type": "model", "path": "weapons/bow/held/models/Other.fbx"},
+        {"id": "example.picture.bow.strap", "type": "image", "path": "weapons/bow/held/pictures/Strap.png"}, )"));
+    const std::string held = ReadFile(content / kHeldFolder / "bow_held.json");
+    OnAsset on(root, "example.clip.bow.load");
+    for (const auto& [model, picture] : {std::pair{"example.model.bow", 'a'}, std::pair{"example.model.bow.other", 's'}}) {
+        WriteFile(content / kHeldFolder / "bow_held.json", "{\"model\": \"" + std::string(model) + "\", " + held.substr(1));
+        on.ReadAgain();
+        CHECK(PicturesShown() == std::vector<char>{picture});
+    }
 }
 
 TEST_CASE("a sound is put where the time is, moved, made louder, put on the shot and taken out; a step each, and saved with the rest") {
@@ -6693,9 +6732,21 @@ TEST_CASE("when the process is to end, what sounds at a clip and is not saved is
         CHECK(on.user.World().ResourceMut<W::WindowRequest>()->close);
         CHECK(on.At(kHeldFolder + "/sounds.json") == before);
     }
+    {
+        OnAsset on(root, "example.clip.bow.load", true);
+        CHECK(on.Assets().Time().Strips().size() == 3);
+        CHECK(on.Assets().WhereKept() == KeptIn::Draft);
+    }
+    // The file was changed since: that is said beside what is wrong in it.
+    const fs::path events = ContentFolder(root) / kHeldFolder / "events.json";
+    std::string text = ReadFile(events);
+    WriteFile(events, text.replace(text.find("1.5"), 3, "2.5"));
     OnAsset on(root, "example.clip.bow.load", true);
-    CHECK(on.Assets().Time().Strips().size() == 3);
-    CHECK(on.Assets().WhereKept() == KeptIn::Draft);
+    std::vector<std::string> words;
+    for (const Problem& one : on.Assets().Wrong()) {
+        if (one.path == kHeldFolder + "/events.json") words.push_back(std::get<Phrase>(one.message).word);
+    }
+    CHECK(words == std::vector<std::string>{"sounding.beyond", "save.draft_set_aside"});
 }
 
 TEST_CASE("a sound from outside comes in and is put on the clip that is looked at") {
@@ -7034,7 +7085,15 @@ TEST_CASE("a marker that two clips have has one sound, which is said, and taking
 
 TEST_CASE("what is wrong with what sounds at a clip is a problem from the start, and leads to the clip") {
     const auto root = MakeTownWithClips("window-sounding-problem");
-    const fs::path file = ContentFolder(root) / kHeldFolder / "events.json";
+    const fs::path content = ContentFolder(root);
+    // Before it another set with the same, which has nothing wrong.
+    const auto ofAxe = [](const std::string& text) { return std::regex_replace(text, std::regex("bow"), "axe"); };
+    fs::copy(content / kHeldFolder / "clips", content / "weapons/axe/held/clips");
+    for (const std::string name : {"bow_held.json", "events.json", "sounds.json"}) WriteFile(content / "weapons/axe/held" / ofAxe(name), ofAxe(ReadFile(content / kHeldFolder / name)));
+    std::string catalog = ReadFile(content / "asset_catalog.json");
+    const std::size_t first = catalog.find(R"({"id": "example.clip.bow.load")");
+    WriteFile(content / "asset_catalog.json", catalog.insert(first, ofAxe(catalog.substr(first, catalog.find(R"({"id": "example.audio.click")") - first))));
+    const fs::path file = content / kHeldFolder / "events.json";
     std::string text = ReadFile(file);
     WriteFile(file, text.replace(text.find("1.5"), 3, "2.5"));
     OnAsset on(root, "example.model.bow");

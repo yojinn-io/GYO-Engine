@@ -182,6 +182,14 @@ Connections:  {
 )" + links + "}\n";
 }
 
+// A file with the clips of two, which move one node.
+inline std::string FbxOfTwoClips(std::string first, const std::string& second) {
+    const std::string other = std::regex_replace(second, std::regex(R"(\b1([0-5])\b)"), "2$1"); // numbers of their own
+    const std::size_t clip = other.find("\tAnimationStack");
+    first.insert(first.find("}\nConnections:"), other.substr(clip, other.find("}\nConnections:") - clip));
+    return first.replace(first.rfind("}\n"), 2, other.substr(other.find("\tC: \"OO\",21,20")));
+}
+
 // Two such faces, each with its own picture.
 inline std::string FbxOfTwo(const std::string& picture, const std::string& other) {
     const std::string first = Fbx(picture);
