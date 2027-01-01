@@ -106,9 +106,22 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
     CHECK_FALSE(onlyVersion->groups);
     CHECK_FALSE(onlyVersion->spatial);
     CHECK_FALSE(onlyVersion->footsteps);
+    CHECK_FALSE(onlyVersion->ambience);
     CHECK(LeftOut(*onlyVersion) == std::vector<std::string>{"the groups section (no sound with a group is played)",
                                                             "the spatial section (no cue is heard from a position)",
-                                                            "the footstep section (no footstep or landing is played)"});
+                                                            "the footstep section (no footstep or landing is played)",
+                                                            "the ambience section (no place has any)"});
+    // The ambience section without the title screen's: silent there, as its author has it, and nothing is left out.
+    const auto silentMenu = ParseSoundSettings(R"({"version": 7, "ambience": {"volume": 0.5, "fade_seconds": 2}})", error);
+    REQUIRE_MESSAGE(silentMenu, "[pvp-ambience-settings] " << error);
+    REQUIRE(silentMenu->ambience);
+    CHECK_FALSE(silentMenu->ambience->menu);
+    CHECK_MESSAGE(LeftOut(*silentMenu).size() == LeftOut(*onlyVersion).size() - 1, "[pvp-ambience-settings] no title screen's is not left out");
+    CHECK_MESSAGE(LeftOut(settings).empty(), "[pvp-ambience-settings] the file the tests play says all of it");
+    const auto withMenu = ParseSoundSettings(R"({"version": 7, "ambience": {"volume": 0.5, "fade_seconds": 2, "menu": {"clip": "title", "volume": 1.5}}})", error);
+    REQUIRE_MESSAGE(withMenu, "[pvp-ambience-settings] " << error);
+    CHECK((withMenu->ambience->volume == 0.5F && withMenu->ambience->fadeSeconds == 2.0));
+    CHECK(withMenu->ambience->menu == object_fps_pvp::data::Ambience{"title", 1.5F});
     CHECK_FALSE(ParseSoundSettings("{}", error));
     CHECK_FALSE(error.empty());
     for (const auto& [what, text] : std::vector<std::pair<std::string, std::string>>{

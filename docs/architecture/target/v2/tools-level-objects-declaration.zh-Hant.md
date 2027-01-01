@@ -6,7 +6,7 @@
 **已用 Fable／high 審過一遍**，逐條處置在第 16 節。
 
 **依據**：[tools-design.zh-Hant.md](tools-design.zh-Hant.md)（#635）第 3.1、4.1～4.3、4.8、5、7 節與附錄 A、E。下文寫「設計第 N 節」指它。
-**取代**：[scene-editor-declaration.zh-Hant.md](scene-editor-declaration.zh-Hant.md)。那份的四題不用再答；它的操作研究與量測沿用，會標出來。
+**取代**：冷庫 `docs/architecture/target/v2/scene-editor-declaration.zh-Hant.md`。那份的四題不用再答；它的操作研究與量測沿用，會標出來。
 
 **使用者的核心（原話）**：
 

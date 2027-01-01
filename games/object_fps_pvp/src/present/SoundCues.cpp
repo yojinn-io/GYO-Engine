@@ -259,6 +259,7 @@ std::vector<std::string> LeftOut(const SoundSettings& settings) {
     }
     if (!settings.spatial) left.emplace_back("the spatial section (no cue is heard from a position)");
     if (!settings.footsteps) left.emplace_back("the footstep section (no footstep or landing is played)");
+    if (!settings.ambience) left.emplace_back("the ambience section (no place has any)");
     return left;
 }
 
