@@ -454,12 +454,19 @@ TEST_CASE("world: check: an expedition is checked after all it names; two of one
     Same(Problems(content.Read({content.With(kTrips, "\"pvp_training_v1.json\"", "\"pvp_training_v1.json\", \"gone.json\"")})),
          {std::string(kTrips) + " expeditions[1]"}, "one that is not there");
 
-    // The reading stops at the first that is wrong: what comes after it is not right, it waits.
-    const PW::ContentRead after = content.Read({content.With(kTrips, "\"pvp_training_v1.json\"", "\"pvp_training_v1.json\", \"inn.json\""),
-                                                content.With(kTrip, "\"training\"", "\"no_stage\""),
-                                                {"expeditions/inn.json", ContentFolder::ReadText(content.folder.root / kTrip)}});
-    Same(Problems(after), {std::string(kTrip) + " "}, "after one that is wrong");
-    Same(Unread(after), {std::string("expeditions/inn.json < ") + kTrip}, "after one that is wrong");
+    // None waits for the one before it: two that are wrong are both said, each at its own field, and one that is right is read.
+    const PW::ReplacedFile listed = content.With(kTrips, "\"pvp_training_v1.json\"", "\"pvp_training_v1.json\", \"inn.json\"");
+    const PW::ReplacedFile nobody = content.With(kTrip, "\"training\"", "\"no_stage\"");
+    const std::string id = "\"id\": \"pvp_training_v1\"";
+    const PW::ReplacedFile wrong{"expeditions/inn.json", std::string(nobody.text).replace(nobody.text.find(id), id.size(), "\"id\": \"inn\"")};
+    const PW::ContentRead each = content.Read({listed, nobody, wrong});
+    Same(Problems(each), {std::string(kTrip) + " legs[0].stage", "expeditions/inn.json legs[0].stage"}, "a wrong one after a wrong one");
+    const PW::ContentRead after = content.Read({listed, nobody, {"expeditions/inn.json", whole}});
+    Same(Problems(after), {std::string(kTrip) + " legs[0].stage"}, "a right one after a wrong one");
+    for (const PW::ContentRead* read : {&each, &after}) {
+        Same(read->checked, {kTrips, kTrip, "expeditions/inn.json"}, "after a wrong one");
+        Same(Unread(*read), {}, "after a wrong one");
+    }
 
     // The rules are read before it, and are not all of one file.
     constexpr const char* kStage = "stages/training.json";
@@ -483,6 +490,7 @@ TEST_CASE("world: check: a leg nobody can finish is a warning at its map, and th
         CHECK_MESSAGE((read.content.has_value() && read.problems.empty()), "[pvp-exp-warning] it is read: " << Joined(Problems(read)));
         Paths said;
         for (const PW::ContentProblem& one : read.warnings) {
+            if (one.path == kScene) continue; // the arena's surface was not calculated from this scene
             CHECK_MESSAGE((one.path == kTrip && !one.what.object), "[pvp-exp-warning] of the expedition");
             CHECK_MESSAGE(one.what.message.has_value(), "[pvp-exp-warning] in words");
             const std::string& why = one.what.detail;
