@@ -21669,9 +21669,9 @@ TEST_CASE("client: show: a single player's pause holds it and its sound, not the
     setup->Frames(20);
     CHECK_MESSAGE(ShowTime(*setup) == held, "[show-pause] in the settings the pause opens, too");
     TapEscape(*setup);
-    REQUIRE(FramesUntil(*setup, [&] { return PageNow(*setup) == PC::GamePage::Paused; }, 400));
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "pause"); }, 400));
     const std::uint64_t plays = SentOf(*setup).submitted;
-    TapEscape(*setup);
+    ClickAt(*setup, ElementCentre(*setup, "resume"));
     REQUIRE(FramesUntil(*setup, [&] { return ShowTime(*setup) > held; }, 100));
     CHECK_MESSAGE((ShowTime(*setup) < held + 3 * kAFrame && std::abs(ShowOff(*setup)) < 3 * kAFrame), "[show-pause] goes on from there");
     CHECK_MESSAGE(SentOf(*setup).submitted >= plays + 1, "[show-pause] its sound too");
