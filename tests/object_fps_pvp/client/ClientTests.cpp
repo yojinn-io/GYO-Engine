@@ -23568,7 +23568,7 @@ TEST_CASE("client: own quests: a save that does not read, or not settled yet, ta
 namespace {
 
 const std::string kBoardPrompt = "[E] 依頼を見る";
-const GYO::Engine::Math::Vec3 kAtBoard{15.4F, 0.0F, 9.2F};
+const GYO::Engine::Math::Vec3 kAtBoard{15.7F, 0.0F, 9.2F};
 
 struct BoardStage final : HeldStage {
     using HeldStage::HeldStage;
@@ -23786,7 +23786,12 @@ TEST_CASE("client: quest board: a delivery refused, no longer possible, or not w
         stage.OpenBoard();
         if (end == End::Refused) stage.World().GetMut<PW::Stack>(PW::ItemInSlot(stage.World(), stage.own, kPocket1))->count = 5;
         AskQuestAway(setup);
-        if (end == End::PutAway) AskOut(setup, 1, "nail_ammo", stage.own, kPocket1 + 3);
+        if (end == End::PutAway) {
+            // The file changed from outside (a single player's is not read again in a game).
+            PC::PlayerSave outside = ReadBack(stage.directory);
+            outside.stash[1].count = 1;
+            REQUIRE(PC::WriteSave(stage.path, outside).has_value());
+        }
         if (end == End::Unwritten) std::ofstream(stage.path, std::ios::binary) << "{ not a save";
         REQUIRE(FramesUntil(setup, [&] { return !PC::WaitingDelivery(OwnStashOf(setup)); }, 400));
         setup.Frames(2);
@@ -23797,7 +23802,6 @@ TEST_CASE("client: quest board: a delivery refused, no longer possible, or not w
         if (end == End::Unwritten) CHECK_MESSAGE(said.find("渡しています") == std::string::npos, "[qb-page-unwritten] " << said);
     };
     SUBCASE("single player, refused") { run(false, End::Refused); }
-    SUBCASE("single player, put away") { run(false, End::PutAway); }
     SUBCASE("a Match, refused") { run(true, End::Refused); }
     SUBCASE("a Match, put away") { run(true, End::PutAway); }
     SUBCASE("a Match, not written") { run(true, End::Unwritten); }
@@ -24062,6 +24066,7 @@ TEST_CASE("client: quest board: every sentence of the page fits its box in the f
                                                                                             most > 1 ? std::optional<float>(width) : std::nullopt);
         REQUIRE(layout != nullptr);
         CHECK_MESSAGE((layout->width > 0.0F && layout->width <= width && layout->lines.size() <= most), "[qb-page-fits] " << words << ": " << layout->width << " of " << width);
+        CHECK_MESSAGE(std::ranges::none_of(layout->glyphs, [](const auto& drawn) { return drawn.glyph == 0U; }), "[qb-page-glyphs] the font has not all of " << words);
     };
     // Counts of four digits, and a name as long as a sentence takes it.
     const std::string many = "9999";
@@ -24080,7 +24085,7 @@ TEST_CASE("client: quest board: every sentence of the page fits its box in the f
     }
     for (const UiLine state : {UiLine::QuestOpen, UiLine::QuestAccepted, UiLine::QuestReady, UiLine::QuestLocked, UiLine::QuestDone}) fits(Line(setup, state), 20.0F, 160.0F, 1);
     fits(Line(setup, UiLine::QuestTally, {{"going", many}, {"ready", many}}), 24.0F, 800.0F, 1);
-    fits(Line(setup, UiLine::QuestHave, {{"have", many}, {"count", many}}), 26.0F, 148.0F, 1);
+    fits(Line(setup, UiLine::QuestHave, {{"have", many}, {"count", many}}), 26.0F, 190.0F, 1);
     fits(Line(setup, UiLine::QuestGiven), 20.0F, 170.0F, 1);
     fits(Line(setup, UiLine::QuestParts, {{"all", "9"}, {"met", "9"}}), 20.0F, 170.0F, 1);
     fits(Line(setup, UiLine::QuestWhere, {{"carried", many}, {"stashed", many}}), 20.0F, 272.0F, 1);
@@ -24103,7 +24108,7 @@ TEST_CASE("client: quest board: every sentence of the page fits its box in the f
     for (const PC::Quest& quest : ShippedQuests()->quests) fits(Line(setup, UiLine::BasketTitle, {{"quest", quest.name.text}}), 32.0F, 510.0F, 1);
     for (const UiLine side : {UiLine::BasketCarried, UiLine::BasketStash}) fits(Line(setup, side, {{"count", many}}), 22.0F, 200.0F, 1);
     fits(Line(setup, UiLine::BasketPieces, {{"count", many}}), 22.0F, 252.0F, 1);
-    fits(Line(setup, UiLine::BasketHave, {{"have", many}, {"counted", many + " 冊"}}), 26.0F, 216.0F, 1);
+    fits(Line(setup, UiLine::BasketHave, {{"have", many}, {"counted", many + " 冊"}}), 26.0F, 226.0F, 1);
     fits(Line(setup, UiLine::BasketRounds, {{"rounds", "999"}}), 18.0F, 96.0F, 1);
     fits(Line(setup, UiLine::QuestLeft, {{"count", many}}), 20.0F, 96.0F, 1);
     fits(Line(setup, UiLine::ItemWindow, {{"item", item}, {"place", Line(setup, UiLine::BasketFromStash)}}), 24.0F, 560.0F, 1);

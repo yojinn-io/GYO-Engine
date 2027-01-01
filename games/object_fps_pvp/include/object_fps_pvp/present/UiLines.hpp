@@ -34,7 +34,7 @@ namespace object_fps_pvp::present {
 
 // The lines the game knows. Another line: a value here and its row in the table (UiLines.cpp), whose id says it as the
 // value does (EndRefusedWhy: end.refused.why).
-enum class UiLine : std::uint8_t {
+enum class UiLine : std::uint16_t {
     DoorOpen,        // prompt.door.open
     DoorClose,       // prompt.door.close
     SwitchOn,        // prompt.switch.on (turns it on)

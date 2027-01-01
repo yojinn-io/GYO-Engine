@@ -1058,7 +1058,7 @@ TEST_CASE("client: basket page: what can go in, what has and what the quest has 
     };
     PC::BasketPage page = board.Page();
     CHECK_MESSAGE((Words(page, "side") == "carried" && Is(page, "on_carried") && !Is(page, "on_stash")), "[qk-side]");
-    CHECK_MESSAGE(Looks(page, "pockets", 3) == Texts{"can", "can", "dim"}, "[qk-looks]");
+    CHECK_MESSAGE((Looks(page, "pockets", 3) == Texts{"can", "can", "dim"}), "[qk-looks]");
     CHECK_MESSAGE((Looks(page, "gear", 1) == Texts{"dim"} && Looks(page, "pack", 2) == Texts{"can", "can"}), "[qk-looks]");
     tabs("102", "51");  // of 120 nails no more than the quest asks for
     CHECK_MESSAGE((Words(page, "row_0_count") == Told(UiLine::BasketHave, {{"have", "0"}, {"counted", Counted("nail_ammo", 100)}}) && Is(page, "row_1") && !Is(page, "row_2")), "[qk-rows]");
@@ -1313,7 +1313,7 @@ TEST_CASE("client: quest page: the player's slots, the stash's, a window's and t
     PC::InventorySnapshot all;
     all.own = PC::InventoryRegionSnapshot{.holder = 1, .item = {}, .slots = {}};
     const auto content = ContentAsShipped();
-    const auto& slots = content->rules.characters.Player().equipmentSlots;
+    const auto& slots = content->characters.Player().equipmentSlots;
     for (std::uint32_t i = 0; i < slots.size(); ++i) all.own->slots.push_back({.holder = 1, .slot = i + 1, .name = slots[i].name, .item = {}});
     all.worn.push_back({.holder = 2, .item = {}, .slots = {}});
     for (std::uint32_t i = 0; i < 18; ++i) all.worn.front().slots.push_back({.holder = 2, .slot = i + 1, .name = "pack_" + std::to_string(i + 1), .item = {}});
