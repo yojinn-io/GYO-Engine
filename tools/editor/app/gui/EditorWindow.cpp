@@ -38,11 +38,14 @@ namespace color = editor::gui::color;
 
 constexpr float kBarHeight = 54; // of one line
 constexpr float kHintsHeight = 40; // of one line of them
-constexpr float kStateApart = 24; // what the bar has at its right
+constexpr float kStateApart = 14; // what the bar has at its right
+constexpr float kGameNarrowest = 110; // its name in the bar
+constexpr float kGameWidest = 220;
 constexpr float kProblemsHeight = 180;
 constexpr float kListWidth = 310;
 constexpr float kPropertiesWidth = 350;
 constexpr float kSideMargin = 14; // of the buttons that show and hide the sides
+constexpr int kNearEndSeconds = 20; // left of the time limit, for what a round ends with
 
 const Words& AllWords() {
     static const Words words = [] {
@@ -548,12 +551,16 @@ bool EditorWindow::Starting() const {
 
 bool EditorWindow::CanPlay() const { return map_ && !wanted_ && !refused_ && !Starting(); }
 
-void EditorWindow::Play() {
+void EditorWindow::Play(const std::optional<double> timeLeft) {
     if (!CanPlay()) return;
     ForgetPlaying();
     toPlay_ = map_->PlayFrom();
-    if (!toPlay_) playSaid_ = Phrase{"play.no_room", {}};
-    else if (WhereKept() != KeptIn::File) Save();
+    if (!toPlay_) {
+        playSaid_ = Phrase{"play.no_room", {}};
+        return;
+    }
+    toPlay_->timeLeft = timeLeft;
+    if (WhereKept() != KeptIn::File) Save();
 }
 
 void EditorWindow::BeginPlay() {
@@ -781,7 +788,7 @@ void EditorWindow::DrawBar(const gui::Speech& speech, Frame& frame) {
     constexpr float kApart = 18;
     ImGui::BeginChild("bar", {0, kBarHeight + (saidBelow_ ? ImGui::GetTextLineHeightWithSpacing() : 0)}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
     const std::string title = project_->description.title;
-    const float width = std::clamp(ImGui::GetWindowWidth() - besideGame_, 120.0F, 220.0F);
+    const float width = std::clamp(ImGui::GetWindowWidth() - besideGame_, kGameNarrowest, kGameWidest);
     const std::string shown = gui::Shortened(title, width - ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.x);
     ImGui::SetNextItemWidth(width);
     if (ImGui::BeginCombo("##game", shown.c_str(), ImGuiComboFlags_HeightLargest)) {
@@ -871,7 +878,13 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
     const std::string where = isOpen ? speech(now) : std::string();
     // At the right, or after what is said at the left when that reaches so far.
     ImGui::SameLine(0, kStateApart);
-    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - stateWidth_ - ImGui::GetStyle().WindowPadding.x));
+    const float wide = ImGui::CalcTextSize(where.c_str()).x;
+    stateWidth_ += wide - std::exchange(whereWidth_, wide); // what is said now may not be what was
+    const float right = ImGui::GetWindowWidth() - stateWidth_ - ImGui::GetStyle().WindowPadding.x;
+    // Where there is no room, what is said of the file gives way: the buttons stay whole. (A part of a pixel is no lack.)
+    const float lacking = ImGui::GetCursorPosX() - right;
+    const std::string inShort = where.empty() || lacking < 1 ? where : gui::Shortened(where, wide - lacking);
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right));
     ImGui::BeginGroup();
     const bool isSevere = severe(game) || (map_ && severe(map_->Wrong())) || (data_ && severe(data_->Wrong())) || (assets_ && severe(assets_->Wrong()));
     ImGui::PushStyleColor(ImGuiCol_Text, count == 0 ? color::kGreen : isSevere ? color::kError : color::kWarning);
@@ -880,7 +893,8 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
     ImGui::PopStyleColor();
     if (isOpen) {
         ImGui::SameLine(0, kStateApart);
-        gui::Colored(kept == KeptIn::File ? color::kMuted : color::kWarning, where);
+        gui::Colored(kept == KeptIn::File ? color::kMuted : color::kWarning, inShort);
+        if (inShort != where) ImGui::SetItemTooltip("%s", where.c_str());
         const auto button = [&](const char* word, const bool can) {
             ImGui::SameLine();
             ImGui::BeginDisabled(!can);
@@ -900,11 +914,15 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
         const bool plays = gui::IconTextButton("play", speech("play.play") + "###play");
         ImGui::PopStyleColor();
         ImGui::SetItemTooltip("%s", speech("play.what", {{"key", std::string(gui::kCommandKey) + "+P"}}).c_str());
+        ImGui::SameLine();
+        // Without words: a narrow window has no room for them.
+        const bool playsNearEnd = gui::IconButton("near_end", speech("play.near_end", {{"seconds", std::to_string(kNearEndSeconds)}}), "###play_near_end");
         ImGui::EndDisabled();
         if (plays) Play();
+        if (playsNearEnd) Play(kNearEndSeconds);
     }
     ImGui::EndGroup();
-    stateWidth_ = ImGui::GetItemRectSize().x;
+    stateWidth_ = ImGui::GetItemRectSize().x + wide - ImGui::CalcTextSize(inShort.c_str()).x;
 }
 
 void EditorWindow::DrawProblems(const gui::Speech& speech) {
