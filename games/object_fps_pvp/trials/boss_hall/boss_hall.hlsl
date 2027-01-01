@@ -37,6 +37,7 @@ cbuffer Hall : GYO_MATERIAL_PARAMETERS_REGISTER
     float seen;        // how much of all is seen
     float4 lantern;    // by each door ahead: aside from the middle, before the door, half the width, the height
     float3 lanterns;   // how bright; the last ones times this; and their height times this
+    float3 mouth;      // the two in the hall: aside from the way in, before the wall, how bright
 };
 
 #ifdef GYO_STAGE_VERTEX
@@ -174,8 +175,8 @@ float LampOf(int i)
 float LanternOf(int i)
 {
     if (i < 0 || float(i) >= rooms.z) return 0.0f;
-    // A flame: never quite still, never out.
-    return lanterns.x * (float(i) > rooms.z - 1.5f ? lanterns.y : 1.0f) * (0.95f + 0.05f * sin(seconds * 7.0f + float(i) * 2.0f) * sin(seconds * 3.1f));
+    // A flame, never quite still: out only when what comes is well past it.
+    return lanterns.x * (1.0f - smoothstep(0.8f, 1.6f, front - float(i + 1) * rooms.y)) * (float(i) > rooms.z - 1.5f ? lanterns.y : 1.0f) * (0.95f + 0.05f * sin(seconds * 7.0f + float(i) * 2.0f) * sin(seconds * 3.1f));
 }
 // How much of a light in room i comes to a place in room here: all of it, or what the door between lets through.
 float Through(float3 from, float3 towards, int i, int here)
@@ -216,12 +217,20 @@ float3 RoomsAt(float3 at, float3 normal)
     const float red = smoothstep(front + 4.5f, front - 0.3f, along) * step(-50.0f, front) * step(along, rooms.z * rooms.y);
     return float3(1.0f, 0.70f, 0.40f) * (2.6f * sum + (here >= 0 && float(here) < rooms.z ? 0.05f * LampOf(here) : 0.0f)) + float3(1.0f, 0.60f, 0.27f) * (1.5f * low) + kRed * (0.07f * red);
 }
-// What the screens that shut the way in throw.
+// What the screens that shut the way in throw, and the two lanterns before it: these only round about the way in.
 float3 GateAt(float3 at, float3 normal)
 {
+    float low = 0.0f;
+    [loop]
+    for (int side = -1; side <= 1 && mouth.z > 0.0f; side += 2)
+    {
+        const float3 to = middle + float3(float(side) * mouth.x, lantern.w * lanterns.z * 0.6f, mouth.y - radius) - at;
+        const float c = dot(to, to);
+        low += mouth.z * saturate((dot(normal, to) / sqrt(c) + 0.35f) / 1.35f) / (0.35f + 0.8f * c) * smoothstep(81.0f, 16.0f, c);
+    }
     const float3 gate = middle + float3(0.0f, 1.8f, 1.2f - radius) - at;
     const float b = dot(gate, gate);
-    return float3(0.86f, 0.90f, 1.0f) * (0.9f * shut * saturate((dot(normal, gate) / sqrt(b) + 0.3f) / 1.3f) / (1.0f + 0.12f * b));
+    return float3(1.0f, 0.60f, 0.27f) * (1.5f * low) + float3(0.86f, 0.90f, 1.0f) * (0.9f * shut * saturate((dot(normal, gate) / sqrt(b) + 0.3f) / 1.3f) / (1.0f + 0.12f * b));
 }
 
 // The light the screens throw into the hall: eight lights before the wall, each as bright as its eighth of it.
@@ -408,12 +417,13 @@ float4 main(Mesh3DVarying input) : SV_Target0
             {
                 // A lantern: paper in a thin frame, the flame low in it.
                 const int i = int(floor(along / rooms.y));
+                const float flaming = float(i) < rooms.z ? LanternOf(i) : mouth.z * (0.95f + 0.05f * sin(seconds * 7.0f + at.x) * sin(seconds * 3.1f));
                 const float tall = lantern.w * (float(i) > rooms.z - 1.5f ? lanterns.z : 1.0f);
                 const float edge = min(lantern.z - abs(uv.x), min(tall - uv.y, uv.y - 0.06f));
                 const float bar = min(abs(uv.x), abs(frac((uv.y - 0.06f) / (tall - 0.06f) * 3.0f + 0.5f) - 0.5f) * (tall - 0.06f) / 3.0f + 0.001f);
                 const float wood = max(smoothstep(0.014f + metre, 0.014f - metre, edge), 0.75f * smoothstep(0.004f + metre, 0.004f - metre, bar));
                 const float2 flame = float2(uv.x, (uv.y - 0.36f * tall) * 0.5f) / lantern.z;
-                light = lerp(float3(1.0f, 0.60f, 0.25f) * (LanternOf(i) * (0.35f + 1.0f * exp(-1.3f * dot(flame, flame)))), float3(0.012f, 0.006f, 0.004f), wood);
+                light = lerp(float3(1.0f, 0.60f, 0.25f) * (flaming * (0.35f + 1.0f * exp(-1.3f * dot(flame, flame)))), float3(0.012f, 0.006f, 0.004f), wood);
             }
             else
             {

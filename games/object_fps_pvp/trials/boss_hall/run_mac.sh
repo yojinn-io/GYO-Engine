@@ -5,6 +5,7 @@
 #   run_mac.sh pictures   the trial's pictures, as png
 #   run_mac.sh played     from the start screen through both halls, without a window
 #   run_mac.sh walked     through the rooms and round the hall by the keys alone, in both sizes
+#   run_mac.sh tall       how high the doll is, lying and awake
 #   run_mac.sh time       the frames' times; only while nothing else runs
 # WORK: where everything goes that is no source. DEPS: a build directory's _deps. DOLL: the folder of the doll's files.
 set -eu
@@ -66,15 +67,17 @@ play)
   echo "the copy: $COPY" ;;
 pictures)
   rm -rf $WORK/out $WORK/png; mkdir -p $WORK/out
-  run "boss hall: walked" walked & walked=$!
+  run "boss hall: walked*" walked & walked=$!
   run "boss hall: pictures" pictures & pictures=$!
   wait $walked; wait $pictures; grep -ohE "WALK .*" $WORK/walked.log; grep -oE "boss_hall.*" $WORK/pictures.log
   mkdir -p $WORK/png
   for one in $WORK/out/*.ppm; do python3 -B $D/sheet.py $WORK/png/${one:t:r}.png 1 $one & done; wait ;;
 played)
   run "boss hall: played" played; grep -oE "PLAYED .*" $WORK/played.log ;;
+tall)
+  mkdir -p $WORK/out; run "boss hall: tall" tall; grep -oE "TALL .*" $WORK/tall.log ;;
 walked)
-  run "boss hall: walked" walked; grep -oE "WALK .*" $WORK/walked.log ;;
+  run "boss hall: walked*" walked; grep -oE "WALK .*" $WORK/walked.log ;;
 time) run "boss hall: time" time; grep -oE "(TIME|device) .*" $WORK/time.log ;;
-*) echo "build, play, pictures, played, walked or time"; exit 2 ;;
+*) echo "build, play, pictures, played, walked, tall or time"; exit 2 ;;
 esac

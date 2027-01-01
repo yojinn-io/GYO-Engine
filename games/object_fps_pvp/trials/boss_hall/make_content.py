@@ -67,6 +67,8 @@ def one(boxes):
         for i in range(1, ROOMS + 1):
             beside(PANEL, FIRST + i * DEEP - 0.0625, ROOM_HALF, FIRST + i * DEEP + 0.0625)
             beside(2.125, FIRST + i * DEEP - 0.4375, 2.4375, FIRST + i * DEEP - 0.1875, high=0.75)  # a lantern (kLantern)
+    box(MIDDLE[0] - 2.0, 0, WALL + 1.1875, MIDDLE[0] - 1.6875, 1, WALL + 1.5)  # the lanterns in the hall (kMouth)
+    box(MIDDLE[0] + 1.6875, 0, WALL + 1.1875, MIDDLE[0] + 2.0, 1, WALL + 1.5)
     for i in range(1, ROOMS + 1):
         box(MIDDLE[0] - PANEL, HIGH, FIRST + i * DEEP - 0.0625, MIDDLE[0] + PANEL, 8, FIRST + i * DEEP + 0.0625)
     box(MIDDLE[0] - ROOM_HALF, 0, FIRST - 0.5, MIDDLE[0] + ROOM_HALF, 8, FIRST + 0.0625)

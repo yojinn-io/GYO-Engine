@@ -273,18 +273,22 @@ public:
         ++deaths_;
         Again(kNumbers.black + kNumbers.back);
     }
-    // How many doors have shut behind the player; how far along the rooms the eyes have come, far before them: there are none.
+    // How many doors are behind the player; how far along the rooms the eyes have come, far before them: there are none.
     [[nodiscard]] int Passed() const { return passed_; }
     [[nodiscard]] float Front() const { return front_; }
     // What the player cannot go back through.
-    [[nodiscard]] int Solid() const { return shut_ ? kGateSolid : passed_ > 0 ? passed_ - 1 : kNothing; }
+    [[nodiscard]] int Solid() const { return shut_ ? kGateSolid : passed_ > 0 && (!stay_ || passed_ == kRooms) ? passed_ - 1 : kNothing; }
+    // How tall the doll is made, in metres: as it stands before it falls. What is solid of it, and how near wakes it, stay as they are.
+    void Tall(const float metres) { tall_ = metres; }
+    // Whether the doors the player has passed stay open. Before anything has begun, or with the start over (Frame).
+    void Stay(const bool stay) { stay_ = stay; }
     // What is to be heard since this was asked last.
     [[nodiscard]] std::vector<Heard> TakeHeard() { return std::exchange(heard_, {}); }
     [[nodiscard]] State Now() const { return state_; }
     [[nodiscard]] std::size_t Monitors() const { return monitors_; }
     [[nodiscard]] std::size_t Triangles() const { return triangles_; }
     [[nodiscard]] std::size_t Meshes() const { return hall_.size(); }
-    [[nodiscard]] std::string Name() const { return std::to_string(static_cast<int>(size_.radius * 2)) + " m " + (shut_ ? "SHUT " : "OPEN ") + Doing(); }
+    [[nodiscard]] std::string Name() const { return std::to_string(static_cast<int>(size_.radius * 2)) + " m " + (shut_ ? "SHUT " : "OPEN ") + Doing() + (stay_ ? "" : ", DOORS SHUT") + ", DOLL " + std::to_string(static_cast<int>(tall_)) + " m"; }
     [[nodiscard]] std::string Doing() const {
         switch (state_) {
         case State::Asleep: return Scan() > 0.0F ? "0 SCAN" : passed_ < kRooms ? "0 ROOM " + std::to_string(passed_ + 1) + (among_ ? " HURT" : front_ > kNone ? " EYES" : "") : "0 ASLEEP";
@@ -343,6 +347,7 @@ private:
         house.Board({-kDoor, kLintel, heap}, {2 * kDoor, 0, 0}, {0, 0, inner - heap}, {0, -1, 0}, Part::Dark);
         house.Board({-kDoor, kCeiling, heap}, {2 * kDoor, 0, 0}, {0, kLintel - kCeiling, 0}, {0, 0, 1}, Part::Dark);
         house.Board({-kDoor, 0.01F, heap}, {2 * kDoor, 0, 0}, {0, 0, -kShell - heap}, {0, 1, 0}, Part::Floor);
+        for (const float x : {-kMouth[0], kMouth[0]}) Lantern(house, x, kMouth[1] - size_.radius, kLantern[3] * kLastLantern);
         for (int i = 0; i < kRooms; ++i) Room(parts[static_cast<std::size_t>(kSectors + 1 + i)], i);
         for (MeshOfHall& part : parts) {
             if (part.Empty()) continue;
@@ -388,6 +393,15 @@ private:
             into.Of({edge, 0, z - half}, {0, 0, 2 * half}, {0, kDoorHigh, 0}, {side, 0, 0}, Part::Wall, kWood, {0, 0}, {2 * half, kDoorHigh});
         }
     }
+    // A lantern on the floor: a box of paper.
+    static void Lantern(MeshOfHall& into, const float x, const float z, const float high) {
+        constexpr float kHalf = kLantern[2];
+        into.Of({x - kHalf, high, z - kHalf}, {2 * kHalf, 0, 0}, {0, 0, 2 * kHalf}, {0, 1, 0}, Part::Ceiling, kLit, {-kHalf, high - 0.01F}, {kHalf, high});
+        for (const float side : {-1.0F, 1.0F}) {
+            into.Of({x - kHalf, 0, z + side * kHalf}, {2 * kHalf, 0, 0}, {0, high, 0}, {0, 0, side}, Part::Ceiling, kLit, {-kHalf, 0}, {kHalf, high});
+            into.Of({x + side * kHalf, 0, z - kHalf}, {0, 0, 2 * kHalf}, {0, high, 0}, {side, 0, 0}, Part::Ceiling, kLit, {-kHalf, 0}, {kHalf, high});
+        }
+    }
     // A room of the row, and the wall with the door at its far end (the first: at its near end too, a door that never opens).
     void Room(MeshOfHall& into, const int i) const {
         const float near = OnTheRooms(static_cast<float>(i) * kDeep, size_.radius), far = near + kDeep;
@@ -407,16 +421,7 @@ private:
             into.Of({-kPanel, kDoorHigh, z - kThick}, {2 * kPanel, 0, 0}, {0, 0, 2 * kThick}, {0, -1, 0}, Part::Wall, kWood, {0, 0}, {2 * kPanel, 2 * kThick});
             if (k == 0) for (const float x : {-kPanel, 0.0F}) Panel(into, x, z, 0.018F, 4 * door + (x < 0 ? 1 : 2));
         }
-        // The lanterns by the door ahead: boxes of paper on the floor.
-        const auto [aside, before, half, usual] = kLantern;
-        const float high = usual * (i + 1 == kRooms ? kLastLantern : 1.0F), at = far - before;
-        for (const float x : {-aside, aside}) {
-            into.Of({x - half, high, at - half}, {2 * half, 0, 0}, {0, 0, 2 * half}, {0, 1, 0}, Part::Ceiling, kLit, {-half, high - 0.01F}, {half, high});
-            for (const float side : {-1.0F, 1.0F}) {
-                into.Of({x - half, 0, at + side * half}, {2 * half, 0, 0}, {0, high, 0}, {0, 0, side}, Part::Ceiling, kLit, {-half, 0}, {half, high});
-                into.Of({x + side * half, 0, at - half}, {0, 0, 2 * half}, {0, high, 0}, {side, 0, 0}, Part::Ceiling, kLit, {-half, 0}, {half, high});
-            }
-        }
+        for (const float x : {-kLantern[0], kLantern[0]}) Lantern(into, x, far - kLantern[1], kLantern[3] * (i + 1 == kRooms ? kLastLantern : 1.0F));
         // The lamp: a box of paper under the ceiling.
         constexpr float kWide = 0.24F, kLow = kCeiling - 0.34F;
         const float z = near + kDeep / 2;
@@ -449,7 +454,8 @@ private:
                 high = {std::max(high.x, v.position.x), std::max(high.y, v.position.y), std::max(high.z, v.position.z)};
             }
         }
-        const float scale = kNumbers.dollHeight / (high.y - low.y);
+        lowest_ = low.y, tallest_ = high.y - low.y;
+        const float scale = kNumbers.dollHeight / tallest_;
         T::Transform at;
         at.translation = kMiddle + M::Vec3{0.0F, -low.y * scale, 0.0F};
         at.rotation = M::MakeQuaternionFromAxisAngle({0, 1, 0}, kPi);  // to the door
@@ -565,7 +571,7 @@ private:
                 heard_.push_back({Sound::Slide, door(passed_, 1.0F)});
             }
             if (opening_ && along > from + kDeep + kNumbers.past) {
-                heard_.push_back({Sound::Slam, door(passed_, 1.0F)});
+                if (!stay_ || passed_ + 1 == kRooms) heard_.push_back({Sound::Slam, door(passed_, 1.0F)});
                 ++passed_;
                 opening_ = false;
                 behind_ = 0;
@@ -575,15 +581,16 @@ private:
         }
         for (int i = 0; i < kRooms; ++i) {
             float& open = open_[static_cast<std::size_t>(i)];
-            open = i == passed_ && opening_ ? std::min(1.0F, open + step / kNumbers.opens) : std::max(0.0F, open - step / kNumbers.shuts);
+            open = (i == passed_ && opening_) || (stay_ && i < std::min(passed_, kRooms - 1)) ? std::min(1.0F, open + step / kNumbers.opens) : std::max(0.0F, open - step / kNumbers.shuts);
         }
         if (passed_ >= kRooms) return;
-        if (front_ <= kNone && passed_ == kNumbers.eyesFrom && behind_ > kNumbers.eyesAfter) front_ = static_cast<float>(passed_) * kDeep;
+        if (front_ <= kNone && passed_ == kNumbers.eyesFrom && behind_ > kNumbers.eyesAfter) front_ = stay_ ? 0.0F : static_cast<float>(passed_) * kDeep;
         // (Who ran past the next door before they came has them from there.)
-        if (front_ <= kNone && passed_ > kNumbers.eyesFrom) front_ = static_cast<float>(passed_) * kDeep - 1.0F;
+        if (front_ <= kNone && passed_ > kNumbers.eyesFrom) front_ = stay_ ? 0.0F : static_cast<float>(passed_) * kDeep - 1.0F;
         if (front_ <= kNone) return;
         const float next = static_cast<float>(passed_ + 1) * kDeep;
-        front_ = std::max(std::min({front_ + kNumbers.creeps * step, std::max(front_, along + kNumbers.over), opening_ ? 1e9F : std::max(front_, next)}), along - kNumbers.leash);
+        const float faster = stay_ ? std::clamp((along - front_ - kNumbers.leash) * kNumbers.catches, 0.0F, kNumbers.floods) : 0.0F;
+        front_ = std::max(std::min({front_ + (kNumbers.creeps + faster) * step, std::max(front_, along + kNumbers.over), opening_ ? 1e9F : std::max(front_, next)}), stay_ ? 0.0F : along - kNumbers.leash);
         among_ = along < front_ - 0.1F;
     }
 
@@ -641,6 +648,7 @@ private:
                 {"front", {front_}},
                 {"room_lamp", {kNumbers.room}},
                 {"lantern", {kLantern[0], kLantern[1], kLantern[2], kLantern[3]}},
+                {"mouth", {kMouth[0], kMouth[1], passed_ == kRooms ? kNumbers.mouth * std::clamp(behind_ / 0.35F, 0.0F, 1.0F) : 0.0F}},
                 {"lanterns", {kNumbers.lantern, kNumbers.lastLantern, kLastLantern}},
                 {"seen", {1.0F - std::clamp(blind_ / kNumbers.back, 0.0F, 1.0F)}},
                 {"doll", {doll ? 1.0 : 0.0}},
@@ -682,7 +690,14 @@ private:
         }
         std::vector<M::Matrix4> nodes(death.nodes.size());
         MD::ComputeModelSpace(death.nodes, local, nodes);
-        for (const K::EntityId id : doll_) w.GetMut<R::SkinPose>(id)->nodes = nodes;
+        const float scale = tall_ / tallest_;
+        for (const K::EntityId id : doll_) {
+            w.GetMut<R::SkinPose>(id)->nodes = nodes;
+            T::Transform& placed = *w.GetMut<T::Transform>(id);
+            placed.scale = {scale, scale, scale};
+            placed.translation.y = kMiddle.y - lowest_ * scale;
+            w.GetMut<T::GlobalTransform>(id)->matrix = T::ToMatrix(placed);
+        }
     }
 
     A::Handle<R::ShaderData> shader_;
@@ -698,7 +713,9 @@ private:
     float fallen_ = 0;  // how long the gate has been falling
     float lit_ = 0;     // how much of the hall is on
     float scan_ = 0;    // how long ago the scan began
-    int passed_ = 0;       // how many doors have shut behind the player
+    int passed_ = 0;       // how many doors are behind the player
+    float tall_ = kNumbers.dollHeight, lowest_ = 0, tallest_ = 1;  // the doll: as asked; of its file
+    bool stay_ = true;      // the doors passed stay open
     bool opening_ = false;  // the next one is open, or opens
     std::array<float, kRooms> open_{};
     float behind_ = 99;    // how long ago the last one shut

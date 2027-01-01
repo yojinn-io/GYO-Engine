@@ -30,6 +30,8 @@ namespace O = GYO::Engine::Orchestration;
 struct Hung final {
     std::atomic<int> solid = kNothing;
     std::atomic<bool> back = false, among = false, died = false;
+    bool stay = true;            // the doors passed stay open (N), in whichever size
+    std::size_t tall = 0;        // which of kDollHeights (H), in whichever size
     std::string name;            // what happens in the hall, for the overlay; empty: no hall is played
     const Hall* hall = nullptr;  // the one played now
     std::array<int, 2> heard{};  // how often each Sound was asked for since the program began
@@ -92,7 +94,7 @@ inline std::shared_ptr<Hung> Hang(O::WorldDescription& solo, O::WorldDescription
             return {};
         });
         const auto* screens = std::as_const(setup.ProductBuffer()).Find<PC::ScreenDirector>();
-        setup.ExchangeIn([hung, content, save, screens, hall = std::make_shared<Hall>(), again = false, other = false](K::World& w) mutable -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+        setup.ExchangeIn([hung, content, save, screens, hall = std::make_shared<Hall>(), again = false, other = false, doors = false, grow = false](K::World& w) mutable -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             const auto* keys = w.Resource<I::ButtonInput<I::KeyCode>>();
             const auto* time = w.Resource<GYO::Engine::WorldTime::RealTime>();
             const auto pressed = [keys](const I::KeyCode key, bool& was) {
@@ -101,7 +103,12 @@ inline std::shared_ptr<Hung> Hang(O::WorldDescription& solo, O::WorldDescription
                 was = is;
                 return fresh;
             };
-            hall->Frame(w, time != nullptr ? static_cast<float>(static_cast<double>(time->delta) / 1e9) : 0.0F, pressed(I::KeyCode::V, again));
+            const bool change = pressed(I::KeyCode::N, doors);
+            hung->stay = hung->stay != change;
+            hall->Stay(hung->stay);
+            if (pressed(I::KeyCode::H, grow)) hung->tall = (hung->tall + 1) % std::size(kDollHeights);
+            hall->Tall(kDollHeights[hung->tall]);
+            hall->Frame(w, time != nullptr ? static_cast<float>(static_cast<double>(time->delta) / 1e9) : 0.0F, pressed(I::KeyCode::V, again) || change);
             if (hung->died.exchange(false)) hall->Died();
             if (hall->TakeBack()) hung->back = true;
             hung->among = hall->Among();
