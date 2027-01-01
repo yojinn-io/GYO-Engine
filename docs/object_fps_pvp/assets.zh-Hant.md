@@ -504,7 +504,7 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 `hitbox.json` 可以多一段 `model_shapes`：有模型時子彈打的形狀，掛在骨頭上的球或膠囊（不收盒子），每個部位都要有；沒寫骨頭的掛在怪物身上，不跟著動作。沒寫就用 `shapes`。
 
-有 `model` 的角色不能有 `solid_part`，招式不能有 `moves` 或 `exposes`。現在還不能放進 `spawns/`：命中和畫面還沒接上。
+有 `model` 的角色不能有 `solid_part`，招式不能有 `moves` 或 `exposes`。命中已經照模型算，畫面還沒接上。
 
 ## 4. 命名
 
