@@ -8,7 +8,7 @@
 //     "behaviours": { "patrol": true, "investigate": true }, "wander": { "radius_metres": 5, "least_metres": 2, "way_metres": 10 },
 //     "places": [ { "name": "nearby", "about": "last_known", "from_metres": 0, "to_metres": 6, "least_metres": 2, "way_metres": 12 } ],
 //     "sight": { "zones": [ { "degrees": 120, "from_metres": 0, "to_metres": 8, "near_seconds": 0.4, "far_seconds": 2 } ],
-//                "crouch_scale": 3, "wary_at": 0.4, "forget_seconds": 5, "lose_seconds": 1, "aside_seconds": 2 },
+//                "crouch_scale": 3, "wary_at": 0.4, "forget_seconds": 5, "lose_seconds": 1, "turned_away_seconds": 2 },
 //     "states": [ { "name": "calm", "mood": "calm", "do": { "action": "go", "to": "home" },
 //                   "to": [ { "state": "hunt", "when": [ { "is": "sees_target" } ] } ] }, ... ] }
 //
@@ -247,7 +247,7 @@ struct Brain final {
 // not know; one missing; an id not of 1 to kMaxContentIdBytes bytes; a number that is not finite and positive (hearing
 // may be 0, a score is any finite number); a sight without zones, a zone that ends where it begins or before, over 360 degrees or with one of
 // its two times alone; crouch_scale (at least 1), wary_at (over 0, to 1), forget_seconds or lose_seconds missing where a zone
-// takes time, or any of them or aside_seconds (which may be left out) written where none does; a glance of no angle or of one over half a turn; a to_seconds under its seconds; a line whose two ends measure the same; a state with none or several of do,
+// takes time, or any of them or turned_away_seconds (which may be left out) written where none does; a glance of no angle or of one over half a turn; a to_seconds under its seconds; a line whose two ends measure the same; a state with none or several of do,
 // steps and choices, or with an empty one, or with an empty mood; two states of one name; a to that names no state, or one that is neither
 // beside it nor beside a state it is in; a state nothing leads to; a condition where it cannot be asked (heard, hurt,
 // arrived, stuck, in_state and rested only in a to; arrived and stuck only of a state that goes, rested of one that rests); an option with a to or with

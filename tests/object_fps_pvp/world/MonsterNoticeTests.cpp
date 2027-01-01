@@ -69,8 +69,9 @@ Math::Vec3 From(const float metres, const float degrees) { return Around(metres,
 
 struct NoticeMatch : MindMatch {
     K::EntityId monster = 0;
-    explicit NoticeMatch(std::vector<Math::Aabb> boxes = {}, const Math::Vec3& from = kAway, const std::string& spawn = "stalker", const Math::Vec3& at = kMiddle)
-        : MindMatch(Furnished(Noticing(), Point(701, spawn, at, 0.0F, spawn == "stalker" ? kOnGuard : "")), std::move(boxes), from) {
+    explicit NoticeMatch(std::vector<Math::Aabb> boxes = {}, const Math::Vec3& from = kAway, const std::string& spawn = "stalker", const Math::Vec3& at = kMiddle,
+                         const std::string& more = "")
+        : MindMatch(Furnished(Noticing(), Point(701, spawn, at, 0.0F, spawn == "stalker" ? kOnGuard : "") + more), std::move(boxes), from) {
         monster = Out();
         Disarm(monster);
     }
@@ -103,6 +104,7 @@ struct NoticeMatch : MindMatch {
     std::optional<std::uint64_t> UntilHeld(const Done& done, const double seconds) {
         return Until([&] { Place(kMiddle, 0.0F); return done(); }, seconds);
     }
+    void Hold(const double seconds) { UntilHeld([] { return false; }, seconds); }
 };
 using Names = std::vector<std::string>;
 } // namespace
@@ -271,20 +273,24 @@ TEST_CASE("world: noticing: one it hunted and lost it is certain of again sooner
 // (pvp-monster-keeps-noticed.)
 TEST_CASE("world: noticing: one it is certain of and has turned from it has in view a while yet, as far as it sees; of anybody else it learns nothing behind it") {
     SUBCASE("certain") {
-        NoticeMatch match;
+        // It is of an area three metres to either side of it.
+        NoticeMatch match({}, kAway, "stalker", kMiddle, R"(, {"id": 1101, "set": "areas", "data": {"at": [10, 0, 10], "yaw": 0, "size": [6, 4, 20]}})");
         const sim::Sight& sight = match.BrainOf(match.monster).sight;
-        const std::uint64_t keeps = Ticks(sight.asideSeconds), loses = Ticks(sight.loseSeconds), thought = ThoughtOf(match.BrainOf(match.monster));
+        const std::uint64_t keeps = Ticks(sight.turnedAwaySeconds), loses = Ticks(sight.loseSeconds), thought = ThoughtOf(match.BrainOf(match.monster));
         const float sees = std::ranges::max(sight.zones, {}, &sim::SightZone::toMetres).toMetres;
         const Math::Vec3 before = From(4.0F, 0.0F), behind = From(sees - 1.0F, 180.0F);
         match.Put(match.shooter, before);
         REQUIRE(match.UntilHeld([&] { return match.Certain(match.shooter); }, 3.0));
         match.Put(match.shooter, From(sees + 1.0F, 180.0F));
         CHECK_MESSAGE(match.Still(match.monster) == 0U, "[mk-behind] farther than it sees");
+        match.Put(match.shooter, From(5.0F, 120.0F));
+        CHECK_MESSAGE(match.Still(match.monster) == 0U, "[mk-area] out of its area");
+        REQUIRE(match.Certain(match.shooter));
         // Before it for as long as it keeps him: the time goes from when it last faced him, not from when it was certain.
         match.Put(match.shooter, before);
-        match.UntilHeld([] { return false; }, sight.asideSeconds);
+        match.Hold(sight.turnedAwaySeconds);
         match.Put(match.shooter, behind);
-        const auto unseen = match.UntilHeld([&] { return !match.Mind(match.monster).seesTarget; }, sight.asideSeconds + 1.0);
+        const auto unseen = match.UntilHeld([&] { return !match.Mind(match.monster).seesTarget; }, sight.turnedAwaySeconds + 1.0);
         REQUIRE_MESSAGE(unseen, "[mk-aside] it has him in view for good");
         CHECK_MESSAGE((*unseen + thought >= keeps && *unseen <= keeps + thought), "[mk-aside] " << *unseen);
         CHECK_MESSAGE(match.Astray(behind) < 0.01F, "[mk-aside] it knew where he was");
@@ -332,7 +338,7 @@ TEST_CASE("world: noticing: one it is certain of and has turned from it has in v
 TEST_CASE("world: noticing: of two it is certain of, the one it has turned from it has in view for a while, and is after him so long if it was before") {
     NoticeMatch match;
     const sim::Brain& brain = match.BrainOf(match.monster);
-    const std::uint64_t keeps = Ticks(brain.sight.asideSeconds), thought = ThoughtOf(brain);
+    const std::uint64_t keeps = Ticks(brain.sight.turnedAwaySeconds), thought = ThoughtOf(brain);
     const Math::Vec3 behind = From(std::ranges::max(brain.sight.zones, {}, &sim::SightZone::toMetres).toMetres - 1.0F, 180.0F);
     const K::EntityId first = match.shooter, second = match.AddPlayer(From(5.0F, 20.0F));
     match.Put(first, From(3.0F, 0.0F));
@@ -340,7 +346,7 @@ TEST_CASE("world: noticing: of two it is certain of, the one it has turned from 
     REQUIRE(match.Mind(match.monster).target == first);
     SUBCASE("the other") {
         match.Put(second, behind);
-        match.UntilHeld([] { return false; }, brain.sight.asideSeconds - 2.0 * brain.thinkSeconds);
+        match.Hold(brain.sight.turnedAwaySeconds - 2.0 * brain.thinkSeconds);
         REQUIRE(match.Noticed(second));
         CHECK_MESSAGE(match.Noticed(second)->seenTick + thought >= TickOf(match.World()), "[mk-two-seen]");
         CHECK_MESSAGE(match.Mind(match.monster).target == first, "[mk-two-seen] it is after the first still");
@@ -348,7 +354,7 @@ TEST_CASE("world: noticing: of two it is certain of, the one it has turned from 
     SUBCASE("the one it is after, and the other nearer") {
         match.Put(first, behind);
         match.Put(second, From(2.0F, 0.0F));
-        const auto turns = match.UntilHeld([&] { return match.Mind(match.monster).target == second; }, brain.sight.asideSeconds + 1.0);
+        const auto turns = match.UntilHeld([&] { return match.Mind(match.monster).target == second; }, brain.sight.turnedAwaySeconds + 1.0);
         REQUIRE_MESSAGE(turns, "[mk-two-after] it stays after the first for good");
         CHECK_MESSAGE((*turns + thought >= keeps && *turns <= keeps + thought), "[mk-two-after] " << *turns);
     }

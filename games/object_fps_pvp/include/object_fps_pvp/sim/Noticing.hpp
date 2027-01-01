@@ -36,7 +36,7 @@ struct Sight final {
     // How long one it was certain of is out of view until it no longer is.
     double loseSeconds = 0.0;
     // How long it keeps one it is certain of in view after it has turned away from them (0: not at all).
-    double asideSeconds = 0.0;
+    double turnedAwaySeconds = 0.0;
     friend bool operator==(const Sight&, const Sight&) = default;
 };
 
@@ -71,17 +71,17 @@ struct LookTime final {
 // Whether they struck it within its forgetSeconds.
 [[nodiscard]] bool StruckLately(const Notice& notice, const Sight& sight, const LookTime& time) noexcept;
 
-// Whether it has one in view wherever it faces: for asideSeconds from when it last faced them, a wall between them
-// meanwhile or not. Else it would lose whom it is after by turning to the way that leads round to them.
-[[nodiscard]] bool KeepsAside(const Notice& notice, const Sight& sight, const LookTime& time) noexcept;
-
 // How it has somebody in view.
 struct InView final {
-    // SecondsToNotice's.
-    double seconds = 0.0;
-    // Whether they are in a zone as it faces, not by KeepsAside alone.
-    bool faced = true;
+    // SecondsToNotice's. nullopt: it has turned away from them and remembers them, which it does only of one it is certain of.
+    std::optional<double> seconds;
 };
+
+// How it has one so far off and so far aside in view, were nothing between their eyes (nullopt: it has not): in a zone as it
+// faces; or, for turnedAwaySeconds from when it last had them so, a wall between them meanwhile or not, in one as though it
+// faced them. Else it would lose whom it is after by turning to the way that leads round to them.
+[[nodiscard]] std::optional<InView> ViewAt(const Sight& sight, const Notice& notice, const LookTime& time, float metres, float asideRadians,
+                                           bool crouched) noexcept;
 
 // It looks once. view: nullopt for one it does not have in view, a wall between them too. Who struck it lately it is
 // certain of as soon as it has them in view.

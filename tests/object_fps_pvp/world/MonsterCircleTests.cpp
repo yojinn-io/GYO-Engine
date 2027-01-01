@@ -252,7 +252,7 @@ TEST_CASE("world: circling: it chases round the training arena's block, door and
     }
 }
 
-// (pvp-monster-keeps-noticed. Without its aside_seconds it would turn to its way, see him no more, turn back to him, and so on
+// (pvp-monster-keeps-noticed. Without its turned_away_seconds it would turn to its way, see him no more, turn back to him, and so on
 // where it is.)
 TEST_CASE("world: circling: round a low wall it sees him over it comes to him, though its way leads aside of him") {
     const Math::Vec3 stands{11.0F, 0.0F, 8.0F}, prey{10.5F, 0.0F, 12.3F};
@@ -262,12 +262,16 @@ TEST_CASE("world: circling: round a low wall it sees him over it comes to him, t
     REQUIRE(match.Until([&] { return match.World().Get<PW::MonsterRoute>(match.monster)->corners.size() > 2U; }, kSpare));
     const std::vector<Math::Vec3> corners = match.World().Get<PW::MonsterRoute>(match.monster)->corners;
     const float aside = std::abs(Math::WrapRadians(sim::YawTo(corners[0], corners[1]).value() - sim::YawTo(corners[0], prey).value()));
-    REQUIRE_MESSAGE(aside > 60.0F * kDegree, "the premise: it has to turn so far that he is not before it: " << aside / kDegree);
+    const sim::BodySize &itself = match.Kind().bodySize, &him = match.World().Resource<PW::GameRules>()->characters.Player().bodySize;
+    const float metres = Math::Distance(corners[0] + Math::Vec3{0.0F, itself.eyeHeight, 0.0F}, prey + Math::Vec3{0.0F, him.eyeHeight, 0.0F});
+    REQUIRE_MESSAGE(!sim::SecondsToNotice(match.Brain().sight, metres, aside, false), "the premise: turned to its way it has him in no zone: " << aside / kDegree);
     float way = 0.0F;
     for (std::size_t i = 1; i < corners.size(); ++i) way += OverGround(corners[i - 1], corners[i]);
     // As near as its brain has it come.
-    const float touching = match.Kind().bodySize.radius + match.World().Resource<PW::GameRules>()->characters.Player().bodySize.radius;
-    const float there = touching + static_cast<float>(match.Named("face").when.front().value) + 0.05F;
+    const std::vector<sim::BrainCondition>& faces = match.Named("face").when;
+    const auto within = std::ranges::find(faces, sim::BrainConditionKind::TargetWithin, &sim::BrainCondition::is);
+    REQUIRE(within != faces.end());
+    const float there = itself.radius + him.radius + static_cast<float>(within->value) + 0.05F;
     CHECK_MESSAGE(match.Until([&] { return OverGround(match.Feet(), prey) < there; }, match.Walks("chase", way) + kSpare),
                   "[mk-low-wall] it is " << OverGround(match.Feet(), prey) << " m from him and does '" << match.Does() << "'");
 }

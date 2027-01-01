@@ -13,6 +13,11 @@ namespace {
 // So near is certain: ten tenths added up may be a little under one.
 constexpr float kCertainShare = 0.9999F;
 
+// Whether it knows yet where one is that it has turned away from.
+bool Remembers(const Notice& notice, const Sight& sight, const LookTime& time) noexcept {
+    return sight.turnedAwaySeconds > 0.0 && notice.facedTick != 0 && time.tick < notice.facedTick + TicksFor(sight.turnedAwaySeconds, time.stepNanos);
+}
+
 } // namespace
 
 bool TakesTime(const Sight& sight) noexcept {
@@ -36,19 +41,25 @@ bool StruckLately(const Notice& notice, const Sight& sight, const LookTime& time
     return notice.struckTick != 0 && time.tick < notice.struckTick + TicksFor(sight.forgetSeconds, time.stepNanos);
 }
 
-bool KeepsAside(const Notice& notice, const Sight& sight, const LookTime& time) noexcept {
-    return sight.asideSeconds > 0.0 && notice.facedTick != 0 && time.tick < notice.facedTick + TicksFor(sight.asideSeconds, time.stepNanos);
+std::optional<InView> ViewAt(const Sight& sight, const Notice& notice, const LookTime& time, const float metres, const float asideRadians,
+                             const bool crouched) noexcept {
+    if (const std::optional<double> seconds = SecondsToNotice(sight, metres, asideRadians, crouched)) return InView{seconds};
+    // (How far they are it asks all the same.)
+    if (Remembers(notice, sight, time) && SecondsToNotice(sight, metres, 0.0F, crouched)) return InView{};
+    return std::nullopt;
 }
 
 void Look(Notice& notice, const Sight& sight, const std::optional<InView>& view, const LookTime& time) noexcept {
     if (view) {
         notice.seenTick = time.tick;
+        // (Certain of them already; and the time it remembers them for goes on.)
+        if (!view->seconds) return;
         if (!notice.certain) {
-            const bool atOnce = view->seconds <= 0.0 || StruckLately(notice, sight, time);
-            notice.share = atOnce ? 1.0F : std::min(notice.share + static_cast<float>(time.passedSeconds / view->seconds), 1.0F);
+            const bool atOnce = *view->seconds <= 0.0 || StruckLately(notice, sight, time);
+            notice.share = atOnce ? 1.0F : std::min(notice.share + static_cast<float>(time.passedSeconds / *view->seconds), 1.0F);
             notice.certain = notice.share >= kCertainShare;
         }
-        if (notice.certain && view->faced) notice.facedTick = time.tick;
+        if (notice.certain) notice.facedTick = time.tick;
         return;
     }
     if (!notice.certain) {

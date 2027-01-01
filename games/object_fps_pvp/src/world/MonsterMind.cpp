@@ -206,11 +206,10 @@ struct Looker final {
     const Area* area = nullptr;
 };
 
-// How long it has a living player in view until it is certain of them (nullopt: it has not): in its area, in a zone of its
-// sight and with nothing between their eyes. A crouched player's are lower, so a low wall hides one. keepsAside
-// (sim::KeepsAside): one in no zone as it faces it has in view as though it faced them.
-Base::Result<std::optional<sim::InView>, P::Physics3dError> TimeToNotice(const Sightlines& walls, const Looker& looker, const PlayerBody& player,
-                                                                         const sim::BodySize& size, const bool keepsAside) {
+// How it has a living player in view (nullopt: it has not): in its area, by its sight and what it has noticed of them
+// (sim::ViewAt), and with nothing between their eyes. A crouched player's are lower, so a low wall hides one.
+Base::Result<std::optional<sim::InView>, P::Physics3dError> ViewOf(const Sightlines& walls, const Looker& looker, const PlayerBody& player,
+                                                                   const sim::BodySize& size, const sim::Notice& notice, const sim::LookTime& time) {
     using Taken = std::optional<sim::InView>;
     if (looker.area != nullptr && !looker.area->Holds(player.feet)) return Taken{};
     const bool crouched = player.crouched != 0;
@@ -218,14 +217,11 @@ Base::Result<std::optional<sim::InView>, P::Physics3dError> TimeToNotice(const S
     const Math::Vec3 to = player.feet + Math::Vec3{0.0F, sim::EyeHeight(size, crouched), 0.0F};
     const std::optional<float> yaw = YawTo(from, to);
     const float aside = yaw ? std::abs(Math::WrapRadians(*yaw - looker.body.yaw)) : 0.0F;
-    const float metres = Math::Distance(from, to);
-    std::optional<double> seconds = sim::SecondsToNotice(looker.brain.sight, metres, aside, crouched);
-    const bool faced = seconds.has_value();
-    if (!faced && keepsAside) seconds = sim::SecondsToNotice(looker.brain.sight, metres, 0.0F, crouched);
-    if (!seconds) return Taken{};
+    const Taken view = sim::ViewAt(looker.brain.sight, notice, time, Math::Distance(from, to), aside, crouched);
+    if (!view) return Taken{};
     auto clear = ClearBetween(walls, from, to);
     if (!clear) return Base::Err(std::move(clear).error());
-    return *clear ? Taken{{*seconds, faced}} : Taken{};
+    return *clear ? view : Taken{};
 }
 
 // All that a monster is told of whom it sees.
@@ -254,7 +250,7 @@ Base::Result<Perceived, P::Physics3dError> Perceive(const Sightlines& walls, con
         const character::CharacterDefinition& kind = KindOf(rules, *players.Get<CharacterKindId>(id));
         // (Of a sight that takes no time nothing is remembered.)
         sim::Notice notice = takesTime ? NoticeOf(mind.notices, id) : sim::Notice{};
-        const auto view = TimeToNotice(walls, looker, body, kind.bodySize, sim::KeepsAside(notice, sight, time));
+        const auto view = ViewOf(walls, looker, body, kind.bodySize, notice, time);
         if (!view) return Base::Err(view.error());
         const bool inView = view.value().has_value();
         if (takesTime) {

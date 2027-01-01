@@ -24,10 +24,19 @@ struct Eyeing {
     Notice notice;
     LookTime time{.tick = 640, .stepNanos = kNanos, .passedSeconds = 0.1};
     // Thinks so many times; seconds as SecondsToNotice's.
-    void Looks(const int times, const std::optional<double> seconds, const bool faced = true) {
+    void Looks(const int times, const std::optional<double> seconds) {
         for (int i = 0; i < times; ++i) {
             time.tick += 7;
-            Look(notice, sight, seconds ? std::optional(InView{*seconds, faced}) : std::nullopt, time);
+            Look(notice, sight, seconds ? std::optional(InView{seconds}) : std::nullopt, time);
+        }
+    }
+    // How it has him in view right behind it, as far off as it sees.
+    [[nodiscard]] std::optional<InView> Behind() const { return ViewAt(sight, notice, time, 8.0F, std::numbers::pi_v<float>, false); }
+    [[nodiscard]] bool Remembers() const { return Behind() && !Behind()->seconds; }
+    void LooksAway(const int times) {
+        for (int i = 0; i < times; ++i) {
+            time.tick += 7;
+            Look(notice, sight, Behind(), time);
         }
     }
 };
@@ -105,29 +114,29 @@ TEST_CASE("PvP noticing: in view it grows surer until it is certain, out of view
 
 TEST_CASE("PvP noticing: one it has turned from it keeps in view for so long from when it last faced him, hidden meanwhile or not; lost, no longer") {
     Eyeing one;
-    one.sight.asideSeconds = 0.5;
+    one.sight.turnedAwaySeconds = 0.5;
     one.Looks(9, 1.0);
-    CHECK_MESSAGE(!KeepsAside(one.notice, one.sight, one.time), "[mk-certain] not before it is certain of him");
+    CHECK_MESSAGE(!one.Remembers(), "[mk-certain] not before it is certain of him");
     // Certain at the next, it faces him for longer than it keeps him.
     one.Looks(11, 1.0);
     // Of 32 steps, 28 and 35.
     Eyeing hidden = one;
-    one.Looks(4, 1.0, false);
-    CHECK_MESSAGE(KeepsAside(one.notice, one.sight, one.time), "[mk-keeps] 28 steps after it last faced him");
-    one.Looks(1, 1.0, false);
-    CHECK_MESSAGE(!KeepsAside(one.notice, one.sight, one.time), "[mk-over]");
+    one.LooksAway(4);
+    CHECK_MESSAGE(one.Remembers(), "[mk-keeps] 28 steps after it last faced him");
+    one.LooksAway(1);
+    CHECK_MESSAGE(!one.Remembers(), "[mk-over]");
     CHECK_MESSAGE(one.notice.certain, "[mk-over] and it has lose_seconds yet");
     hidden.Looks(5, std::nullopt);
-    CHECK_MESSAGE((hidden.notice.certain && !KeepsAside(hidden.notice, hidden.sight, hidden.time)), "[mk-hidden]");
+    CHECK_MESSAGE((hidden.notice.certain && !hidden.Remembers()), "[mk-hidden]");
     Eyeing lost = hidden;
-    lost.sight.asideSeconds = 5.0;
-    CHECK_MESSAGE(KeepsAside(lost.notice, lost.sight, lost.time), "[mk-lost]");
+    lost.sight.turnedAwaySeconds = 5.0;
+    CHECK_MESSAGE(lost.Remembers(), "[mk-lost]");
     lost.Looks(5, std::nullopt);
-    CHECK_MESSAGE((!lost.notice.certain && !KeepsAside(lost.notice, lost.sight, lost.time)), "[mk-lost] before the time is over");
+    CHECK_MESSAGE((!lost.notice.certain && !lost.Remembers()), "[mk-lost] before the time is over");
     // Of a brain that does not say it.
     Eyeing unsaid;
     unsaid.Looks(10, 1.0);
-    CHECK_MESSAGE((unsaid.notice.certain && !KeepsAside(unsaid.notice, unsaid.sight, unsaid.time)), "[mk-unsaid]");
+    CHECK_MESSAGE((unsaid.notice.certain && !unsaid.Remembers()), "[mk-unsaid]");
 }
 
 TEST_CASE("PvP noticing: who struck it lately it is certain of once it has them in view, not before, and not later") {
