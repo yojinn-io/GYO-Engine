@@ -180,6 +180,27 @@ TEST_CASE("PvP attacks: one with landings reads as it is written; without a shap
     const MeleeAttack box = Read(Landing("box"));
     CHECK_MESSAGE((box.shape == AttackShape::Box && box.widthMetres == 3.0F && box.aim == AttackAim::Target && box.landings == 1), "[pb-read] one, at its target");
     CHECK_MESSAGE(Read({{"exposes", R"({"part": "core", "seconds": 0.6})"}}).exposes.has_value(), "[pb-read] an arc may too");
+    for (const char* shape : {"circle", "box"}) {
+        CAPTURE(shape);
+        CHECK_MESSAGE(!Read(Landing(shape)).facingDegrees.has_value(), "[mb-facing-read] unsaid");
+        CHECK_MESSAGE(Read(Landing(shape, {{"facing_degrees", "360"}})).facingDegrees == 360.0F, "[mb-facing-read]");
+    }
+}
+
+TEST_CASE("PvP attacks: one with landings may be aimed at any side, or if it says so only to its front") {
+    // So far to either side of the way it is turned, also where that is across the half turn.
+    for (const char* shape : {"circle", "box"}) {
+        CAPTURE(shape);
+        const MeleeAttack anywhere = Read(Landing(shape)), front = Read(Landing(shape, {{"facing_degrees", "60"}}));
+        for (const float yaw : {0.0F, 170.0F, -100.0F}) {
+            CAPTURE(yaw);
+            const auto aimed = [&](const MeleeAttack& attack, const float aside) { return Aimed(attack, kStriker, yaw * kDegree, At(1.0F, yaw + aside)); };
+            for (const float aside : {0.0F, 29.0F, -29.0F}) CHECK_MESSAGE((aimed(anywhere, aside) && aimed(front, aside)), "[mb-facing] " << aside);
+            for (const float aside : {31.0F, -31.0F, 180.0F}) CHECK_MESSAGE((aimed(anywhere, aside) && !aimed(front, aside)), "[mb-facing] " << aside);
+        }
+        CHECK_MESSAGE(Aimed(front, kStriker, 1.0F, {kStriker.feet, 1.8F, 0.25F}), "[mb-facing] one right under or over it is at any side");
+        CHECK_MESSAGE(!Aimed(front, kStriker, 0.0F, At(6.0F, 0.0F)), "[mb-facing] and it reaches no farther");
+    }
 }
 
 TEST_CASE("PvP attacks: what one with landings may not say is refused, naming it") {
@@ -201,6 +222,11 @@ TEST_CASE("PvP attacks: what one with landings may not say is refused, naming it
              {"circle", "radius_metres"}, {"circle", "height_metres"}, {"box", "width_metres"}, {"box", "height_metres"}}) {
         refused(Landing(shape, {{member, ""}}), "missing member " + member);
         refused(Landing(shape, {{member, "0"}}), member);
+    }
+    refused({{"facing_degrees", "60"}}, "an attack takes no 'facing_degrees'");
+    for (const char* shape : {"circle", "box"}) {
+        for (const char* degrees : {"0", "-60"}) refused(Landing(shape, {{"facing_degrees", degrees}}), "facing_degrees is not a finite positive number");
+        refused(Landing(shape, {{"facing_degrees", "361"}}), "facing_degrees is above 360");
     }
     refused(Landing("circle", {{"aim", R"("all")"}}), "aim 'all' is not target or turns");
     refused(Landing("circle", {{"aim", R"("turns")"}, {"landings", "0"}}), "landings is not 1 to 4");

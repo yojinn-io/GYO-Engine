@@ -1,5 +1,6 @@
 #include "editor/assets/gui/Preview.hpp"
 
+#include "editor/assets/gui/Timeline.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 
 #include "engine/audio/AudioFormat.hpp"
@@ -62,20 +63,43 @@ Math::Vec3 BesideOf(const Math::Aabb& box, const PlayerSize& player) {
     return {box.maximum.x + 0.4F + static_cast<float>(player.radius), 0, 0};
 }
 
-std::string Seconds(const double seconds) {
-    std::array<char, 32> text{};
-    std::snprintf(text.data(), text.size(), "%.2f", seconds);
-    return text.data();
+// None for one behind the eye.
+std::optional<ImVec2> PixelOf(const Gui::CameraPicture::Eye& eye, const ImVec2 corner, const float scale, const Math::Vec3 point) {
+    const auto camera = C::Compute(C::Camera{}, C::Projection{Gui::Projection()}, &eye.size);
+    const auto pixel = C::WorldToViewport(camera, T::GlobalTransform{T::ToMatrix(eye.at)}, point);
+    return pixel ? std::optional(ImVec2(corner.x + pixel->x / scale, corner.y + pixel->y / scale)) : std::nullopt;
 }
 
 } // namespace
+
+std::vector<Preview::Body> Preview::BodiesOf(const Subject& subject) {
+    std::vector<Body> bodies;
+    if (subject.model) bodies.push_back({&*subject.model, &subject.images, nullptr});
+    for (const Moved& one : subject.moved) bodies.push_back({&one.model, &one.images, &one.clip});
+    return bodies;
+}
+
+Preview::Side Preview::SideOf(Subject subject) {
+    Side side{.subject = std::move(subject)};
+    if (side.subject.model) side.bounds = side.subject.model->bounds;
+    if (!side.subject.clips) return side;
+    const Model::ModelData& clips = *side.subject.clips;
+    const auto first = [](const Model::ModelData& model, const Model::AnimationClip& clip) { return BoundsOf(model, PoseOf(model, &clip, 0, Model::Wrap::Clamp)); };
+    if (side.subject.moved.empty()) side.bounds = first(clips, clips.clips[side.subject.clip]);
+    bool isFirst = true;
+    for (const Moved& one : side.subject.moved) {
+        const Math::Aabb box = first(*one.model.model, one.clip);
+        side.bounds = std::exchange(isFirst, false) ? box : Math::Merge(side.bounds, box);
+    }
+    return side;
+}
 
 void Preview::Show(Subject now, const bool isSame) {
     const auto before = Now().sound.View();
     const auto after = now.sound.View();
     // It goes on being heard.
     if (isSame && !compares_ && now.sound && before.channels == after.channels && std::ranges::equal(before.samples, after.samples)) return;
-    sides_[0] = {.subject = std::move(now)};
+    sides_[0] = SideOf(std::move(now));
     sides_[1] = {};
     looksAtAll_ |= !isSame || compares_;
     compares_ = false;
@@ -86,27 +110,30 @@ void Preview::Show(Subject now, const bool isSame) {
 void Preview::Compare(std::optional<Subject> after) {
     looksAtAll_ |= compares_ != after.has_value(); // each has another room
     compares_ = after.has_value();
-    sides_[1] = {.subject = after ? std::move(*after) : Subject{}};
+    sides_[1] = SideOf(after ? std::move(*after) : Subject{});
     isNew_ = true;
     stops_ = true;
 }
 
 std::vector<Standing> Preview::OnStage() const {
     std::vector<Standing> all;
-    if (!Now().model) return all;
-    for (std::size_t which = 0; which < (compares_ ? 2U : 1U); ++which) {
-        const Subject& subject = sides_[which].subject;
-        if (!subject.model) continue;
-        const Model::ModelData& model = *subject.model->model;
-        for (std::uint32_t mesh = 0; mesh < model.meshes.size(); ++mesh) {
-            const std::uint32_t material = model.meshes[mesh].material;
-            Standing one{.model = subject.model->model, .mesh = mesh, .isLit = true, .isBefore = which == 0, .isAfter = which == 1};
-            if (material < subject.images.size()) one.image = subject.images[material];
-            one.color = ColorOf(model, material, one.image != nullptr);
-            all.push_back(std::move(one));
+    if (!Stands(Now())) return all;
+    for (std::size_t which = 0; which < (compares_ ? 2U : 1U) && !HasBonesAlone(); ++which) {
+        std::size_t pose = 0;
+        for (const Body& body : BodiesOf(sides_[which].subject)) {
+            const Model::ModelData& model = *body.model->model;
+            for (std::uint32_t mesh = 0; mesh < model.meshes.size(); ++mesh) {
+                const std::uint32_t material = model.meshes[mesh].material;
+                Standing one{.model = body.model->model, .mesh = mesh, .isLit = true, .isBefore = which == 0, .isAfter = which == 1};
+                if (body.clip != nullptr) one.pose = pose;
+                if (material < body.images->size()) one.image = (*body.images)[material];
+                one.color = ColorOf(model, material, one.image != nullptr);
+                all.push_back(std::move(one));
+            }
+            ++pose;
         }
     }
-    const Math::Aabb& box = Now().model->bounds;
+    const Math::Aabb& box = sides_[0].bounds;
     if (showsLines_) {
         for (int line = -kLines; line <= kLines; ++line) {
             const auto at = static_cast<float>(line);
@@ -114,8 +141,8 @@ std::vector<Standing> Preview::OnStage() const {
             all.push_back(Block({0, 0, at}, {2 * kLines, kLineWide, kLineWide}, kLineColor));
         }
     }
-    if (compares_) return all;
-    if (showsPlayer_ && player_) {
+    if (compares_ || !Now().model) return all;
+    if (HasPlayer()) {
         const auto height = static_cast<float>(player_->height);
         const auto wide = static_cast<float>(player_->radius) * 2;
         const float head = height / 7;
@@ -128,9 +155,21 @@ std::vector<Standing> Preview::OnStage() const {
     return all;
 }
 
+void Preview::MoveBodies(Stage& stage) {
+    Side& side = sides_[0];
+    side.poses.clear();
+    for (const Body& body : BodiesOf(side.subject)) side.poses.push_back(PoseOf(*body.model->model, body.clip, seconds_, Model::Wrap::Clamp));
+    if (side.poses.empty() && side.subject.clips) {
+        const Model::ModelData& clips = *side.subject.clips;
+        side.poses.push_back(PoseOf(clips, &clips.clips[side.subject.clip], seconds_, Model::Wrap::Clamp));
+    }
+    stage.Move(side.poses);
+}
+
 // ---- the window
 
 void Preview::Draw(const Gui::Speech& speech, Tools& tools, const ImVec2 space) {
+    MoveBodies(tools.stage);
     if (std::exchange(isNew_, false)) tools.stage.Show(OnStage());
     if (std::exchange(stops_, false)) tools.preview.Stop(Time::Now());
     const ImVec2 corner = ImGui::GetCursorScreenPos();
@@ -140,10 +179,10 @@ void Preview::Draw(const Gui::Speech& speech, Tools& tools, const ImVec2 space) 
     const ImVec2 size = !compares_ ? space
                         : isSound  ? ImVec2(space.x, (space.y - kBetween) / 2)
                                    : ImVec2((space.x - kBetween) / 2, space.y);
-    if (looksAtAll_ && Now().model && size.x > 0 && size.y > 0) {
+    if (looksAtAll_ && Stands(Now()) && size.x > 0 && size.y > 0) {
         looksAtAll_ = false;
-        Math::Aabb box = Now().model->bounds;
-        if (showsPlayer_ && player_ && !compares_) { // both are seen
+        Math::Aabb box = sides_[0].bounds;
+        if (HasPlayer()) { // both are seen
             box.maximum.x = BesideOf(box, *player_).x + static_cast<float>(player_->radius);
             box.minimum.y = std::min(box.minimum.y, 0.0F);
             box.maximum.y = std::max(box.maximum.y, static_cast<float>(player_->height));
@@ -164,7 +203,7 @@ void Preview::Draw(const Gui::Speech& speech, Tools& tools, const ImVec2 space) 
             Gui::ColoredWrapped(color::kError, speech("asset.unread"));
             ImGui::SetCursorScreenPos({low.x + kMargin, ImGui::GetCursorScreenPos().y});
             Gui::ColoredWrapped(color::kMuted, side.subject.unread);
-        } else if (side.subject.model) {
+        } else if (Stands(side.subject)) {
             DrawModel(speech, side, which == 0 ? tools.stage.before : tools.stage.after, size);
         } else if (side.subject.picture) {
             DrawPicture(side, tools, size);
@@ -189,13 +228,21 @@ void Preview::DrawChoices(const Gui::Speech& speech) {
         if (!isFirst) Gui::BesideIfRoom(text);
         return Gui::ChoiceButton(text + "###" + word, isOn, color::kOrange);
     };
-    if (Now().model) {
-        if (player_ && toggle("asset.player", showsPlayer_, true)) {
+    if (Stands(Now())) {
+        const bool hasBones = Now().clips || Now().model->bones > 0;
+        if (hasBones && (Now().model || !Now().moved.empty())) {
+            for (const auto& [bones, word] : {std::pair{Bones::None, "asset.model_alone"}, std::pair{Bones::Over, "asset.bones_over"}, std::pair{Bones::Alone, "asset.bones_alone"}}) {
+                if (!toggle(word, bones_ == bones, bones == Bones::None)) continue;
+                bones_ = bones;
+                isNew_ = true;
+            }
+        }
+        if (Now().model && player_ && toggle("asset.player", showsPlayer_, !hasBones)) {
             showsPlayer_ = !showsPlayer_;
             isNew_ = true;
             looksAtAll_ = true;
         }
-        if (toggle("asset.lines", showsLines_, !player_)) {
+        if (toggle("asset.lines", showsLines_, !hasBones && !player_)) {
             showsLines_ = !showsLines_;
             isNew_ = true;
         }
@@ -215,7 +262,7 @@ void Preview::DrawModel(const Gui::Speech& speech, Side& side, Gui::CameraPictur
     if (size.x < 1 || size.y < 1) return;
     ImGui::SetNextItemAllowOverlap();
     ImGui::InvisibleButton("view", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
-    const Math::Vec3 middle = MiddleOf(side.subject.model->bounds);
+    const Math::Vec3 middle = MiddleOf(side.bounds);
     static_cast<void>(side.hand.Move(eye_, size.y, [&] { return middle; }));
     if (const float wheel = ImGui::GetIO().MouseWheel; ImGui::IsItemHovered() && wheel != 0) {
         const float away = std::max(Math::Length(eye_.eye - middle), 1e-3F);
@@ -229,18 +276,43 @@ void Preview::DrawModel(const Gui::Speech& speech, Side& side, Gui::CameraPictur
     if (!picture.Target()) return;
     ImGui::GetWindowDrawList()->AddImage(ImTextureRef(static_cast<ImTextureID>(GYO::Plugins::Imgui::ImguiTargetTexture(*picture.Target()))), corner,
                                          {corner.x + size.x, corner.y + size.y});
-    if (!compares_) DrawMeasures(speech, side, *picture.eye, corner, scale);
+    if (compares_) return;
+    if (bones_ != Bones::None || HasBonesAlone()) DrawBones(side, *picture.eye, corner, scale);
+    if (side.subject.model) DrawMeasures(speech, side, *picture.eye, corner, scale);
+}
+
+void Preview::DrawBones(const Side& side, const Gui::CameraPicture::Eye& eye, const ImVec2 corner, const float scale) const {
+    ImDrawList& list = *ImGui::GetWindowDrawList();
+    const auto draw = [&](const Model::ModelData& model, const Pose& pose, const auto& isBone) {
+        const auto pixelOf = [&](const std::uint32_t node) { return PixelOf(eye, corner, scale, Math::TransformPoint(pose[node], {})); };
+        for (std::uint32_t node = 0; node < model.nodes.size(); ++node) {
+            const std::uint32_t parent = model.nodes[node].parent;
+            const auto to = isBone(node) ? pixelOf(node) : std::nullopt;
+            if (!to) continue;
+            const auto from = parent != Model::kNoParent && isBone(parent) ? pixelOf(parent) : std::nullopt;
+            if (from) list.AddLine(*from, *to, color::kBlue, 2);
+            list.AddCircleFilled(*to, 2.5F, color::kChosen);
+        }
+    };
+    const std::vector<Body> bodies = BodiesOf(side.subject);
+    if (bodies.empty()) return draw(*side.subject.clips, side.poses.front(), [](std::uint32_t) { return true; });
+    for (std::size_t at = 0; at < bodies.size(); ++at) {
+        const Model::ModelData& model = *bodies[at].model->model;
+        std::vector<bool> isBone(model.nodes.size());
+        for (const Model::Skin& skin : model.skins) {
+            for (const std::uint32_t joint : skin.joints) isBone[joint] = true;
+        }
+        draw(model, side.poses[at], [&](const std::uint32_t node) { return isBone[node]; });
+    }
 }
 
 void Preview::DrawMeasures(const Gui::Speech& speech, const Side& side, const Gui::CameraPicture::Eye& eye, const ImVec2 corner, const float scale) const {
-    const auto camera = C::Compute(C::Camera{}, C::Projection{Gui::Projection()}, &eye.size);
-    const T::GlobalTransform from{T::ToMatrix(eye.at)};
+    const ImVec2 end{corner.x + static_cast<float>(eye.size.physicalSize.x) / scale, corner.y + static_cast<float>(eye.size.physicalSize.y) / scale};
     const auto plate = [&](const Math::Vec3 point, const std::string& text, const ImU32 back) {
-        const auto pixel = C::WorldToViewport(camera, from, point);
-        if (!pixel || pixel->x < 0 || pixel->y < 0 || pixel->x > static_cast<float>(eye.size.physicalSize.x) || pixel->y > static_cast<float>(eye.size.physicalSize.y)) return;
-        Gui::Plate({corner.x + pixel->x / scale, corner.y + pixel->y / scale}, text).Draw(back);
+        const auto pixel = PixelOf(eye, corner, scale, point);
+        if (pixel && pixel->x >= corner.x && pixel->y >= corner.y && pixel->x <= end.x && pixel->y <= end.y) Gui::Plate(*pixel, text).Draw(back);
     };
-    const Math::Aabb& box = side.subject.model->bounds;
+    const Math::Aabb& box = side.bounds;
     plate({box.minimum.x - 0.15F, (box.minimum.y + box.maximum.y) / 2, 0}, Gui::Metres(box.maximum.y - box.minimum.y), color::kLabel);
     if (!showsPlayer_ || !player_) return;
     const Math::Vec3 foot = BesideOf(box, *player_);
@@ -323,14 +395,14 @@ void Preview::DrawSound(const Gui::Speech& speech, Side& side, Tools& tools, con
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     if (!tools.preview.CanPlay()) return Gui::Colored(color::kMuted, speech("asset.no_device"));
-    const auto seconds = [](const std::uint32_t frame) { return Seconds(static_cast<double>(frame) / Audio::kSampleRate); };
+    const auto seconds = [](const std::uint32_t frame) { return SecondsText(static_cast<double>(frame) / Audio::kSampleRate); };
     ImGui::TextUnformatted(speech("asset.of_seconds", {{"now", seconds(at)}, {"all", seconds(frames)}}).c_str());
 }
 
 std::vector<Gui::Hint> Preview::Hints(const Gui::Speech& speech) const {
     std::vector<Gui::Hint> hints;
     const auto add = [&](const char* key, const char* does) { hints.push_back({speech(key), speech(does)}); };
-    if (Now().model) {
+    if (Stands(Now())) {
         add("hint.asset_right", "hint.asset_look");
         add("hint.asset_middle", "hint.asset_around");
         add("hint.asset_wheel", "hint.asset_nearer");

@@ -187,6 +187,8 @@
     {"id": "object_fps_pvp.brains", "type": "text", "path": "brains/brains.json"},
     {"id": "object_fps_pvp.brain.stalker", "type": "text", "path": "brains/stalker.json"},
     {"id": "object_fps_pvp.brain.inn_keeper", "type": "text", "path": "brains/inn_keeper.json"},
+    {"id": "object_fps_pvp.brain.leaper", "type": "text", "path": "brains/leaper.json"},
+    {"id": "object_fps_pvp.brain.crusher", "type": "text", "path": "brains/crusher.json"},
     {"id": "object_fps_pvp.spawns", "type": "text", "path": "spawns/spawns.json"},
     {"id": "object_fps_pvp.spawn.hooded_spirit", "type": "text", "path": "spawns/hooded_spirit.json"},
     {"id": "object_fps_pvp.spawn.inn_keeper", "type": "text", "path": "spawns/inn_keeper.json"},

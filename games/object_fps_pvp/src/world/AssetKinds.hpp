@@ -23,6 +23,7 @@ struct AssetEvent final {
     data::Words label;
     std::optional<data::Words> help;
     bool once = false;
+    std::string at{}; // of one that is of no clip: the row of the clip set it is shown with
 };
 
 struct AssetKind final {
