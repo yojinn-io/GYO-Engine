@@ -151,6 +151,7 @@ TEST_CASE("world: minds: a monster sees a living player near enough before it, w
 
 TEST_CASE("world: minds: over a low wall a monster sees one that walks crouched, and is shot by it; once it is still, neither") {
     auto content = Furnished(Point(701, "watch", kHome, 0.0F));
+    content->characters.kinds[content->characters.player].bodySize.crouchEyeHeight = 1.0F;
     content->characters.kinds[content->characters.player].bodySize.crouchWalkEyeHeight = 1.25F;
     // Three metres before it, 1.2 m high: over the crouched eye, under the one that walks.
     MindMatch match(content, {{{0.0F, 0.0F, 7.0F}, {20.0F, 1.2F, 7.1F}}});

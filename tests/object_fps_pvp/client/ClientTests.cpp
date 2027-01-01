@@ -20997,7 +20997,7 @@ TEST_CASE("client: time up: a single player sees the sky's end for its seconds, 
     CHECK_MESSAGE(SaveAt(path).record == (PC::PlayerRecord{2, 4}), "[pvp-time-up-saved] once");
 }
 
-// The camera and the shots go from the one eye (world::EyeOf): a crouched walk's too, all the way up and down.
+// The shots go from there too (world::EyeOf); MonsterMindTests.cpp has them.
 TEST_CASE("client: the camera is at the own player's eye in every frame as it crouches, walks crouched and stops") {
     Setup setup(4);
     setup.Loaded();

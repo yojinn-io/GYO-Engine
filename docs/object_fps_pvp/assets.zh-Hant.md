@@ -24,7 +24,7 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json（version 19：身體、移動能力、預設武器 default_weapon、裝備欄、health；3.2、3.3 節）、
+│   ├── player/                             character.json（version 19：身體、移動能力、預設武器 default_weapon、裝備欄、health；3.1a、3.2、3.3 節）、
 │   │                                       presentation.json（version 3：步態的兩支片段等）、hitbox.json（version 3）、
 │   │                                       animation_profile.json、bone_masks.json（第三人稱的動畫，3.5 節）
 │   │   ├── models/                         Player_V20.fbx
@@ -182,9 +182,9 @@ arena 檔用選填的 `nav` 指名自己的面：
 | `height`、`radius` | 站著時碰撞用的高度與半徑（公尺） | 1.8、0.25 |
 | `eye_height` | 站著時眼睛的高度：鏡頭、子彈的起點、怪物找你時看的地方 | 1.6 |
 | `crouch_height`、`crouch_eye_height` | 蹲著的同兩樣；要寫就一起寫，都不寫＝不會變矮 | 1.2、1.0 |
-| `crouch_walk_eye_height` | 蹲著走時眼睛的高度，選填；不寫＝和蹲著不動相同。只能在 `crouch_eye_height` 和 `eye_height` 之間，可以高過 `crouch_height` | 1.05 |
+| `crouch_walk_eye_height` | 蹲著走時眼睛的高度，選填；不寫＝和蹲著不動相同。寫了就要有上面兩欄。只能在 `crouch_eye_height` 和 `eye_height` 之間，可以高過 `crouch_height` | 1.05 |
 
-眼睛跟著動作一起升降，快慢是 `presentation.json` 的 `transition_seconds`。蹲著走時碰撞的高度仍是 `crouch_height`，所以鑽得過的地方不變。
+眼睛跟著動作一起升降，快慢是 `presentation.json` 的 `transition_seconds`。沒有模型的角色沒有動作可以跟，蹲著走時眼睛留在 `crouch_eye_height`。蹲著走時碰撞的高度仍是 `crouch_height`，所以鑽得過的地方不變。
 
 ### 3.2 角色的移動能力（`character.json` 的 `movement`）
 

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <map>
 #include <memory>
 #include <numbers>
@@ -27,13 +28,17 @@ namespace {
 
 constexpr float kStill = 1.0F;
 constexpr float kWalking = 1.25F;
+constexpr float kStanding = 1.6F;
 // Longer than the eye takes from one height to the other.
 constexpr int kSettled = 40;
 
-// A content whose crouched players walk with their eye there.
+// A content whose players have their eye at these heights, whatever the shipped ones have, and there as they walk crouched.
 std::shared_ptr<PW::GameContent> WalkingEye(std::shared_ptr<PW::GameContent> content, const float height = kWalking) {
     auto& characters = content->characters;
-    characters.kinds[characters.player].bodySize.crouchWalkEyeHeight = height;
+    sim::BodySize& body = characters.kinds[characters.player].bodySize;
+    body.eyeHeight = kStanding;
+    body.crouchEyeHeight = kStill;
+    body.crouchWalkEyeHeight = height;
     content->characterDigest = PW::CharacterDigest(characters);
     return content;
 }
@@ -98,7 +103,7 @@ TEST_CASE("world: crouch eye: it goes up as a crouched player walks and down aga
     CHECK_MESSAGE(down.back() == kStill, "[pvp-crouch-eye-down] " << down.back());
     CHECK_MESSAGE(match.Body(id).walking == 0.0F, "[pvp-crouch-eye-arrives]");
     // Standing, walking or not, it is where it was.
-    CHECK_MESSAGE(match.Eyes(id, Go(1.0F, false), kSettled).back() == doctest::Approx(1.6F), "[pvp-crouch-eye-standing]");
+    CHECK_MESSAGE(match.Eyes(id, Go(1.0F, false), kSettled).back() == doctest::Approx(kStanding), "[pvp-crouch-eye-standing]");
 }
 
 TEST_CASE("world: crouch eye: a player that pushes against a wall stands, and its eye stays down") {
@@ -195,6 +200,15 @@ TEST_CASE("world: crouch eye: the Client predicts what the Match plays, bit for 
     }
     CHECK(compared > 90U);
     CHECK_MESSAGE(between > 60U, "the premise: most of them on the way");
+    // Two worlds that differ in it alone have not the same hash.
+    const auto hashed = [](const PW::PlayerBody& body) {
+        K::Hasher h;
+        HashValue(h, body);
+        return std::vector<std::byte>(h.Data().begin(), h.Data().end());
+    };
+    PW::PlayerBody other = played.rbegin()->second;
+    other.walking += 0.25F;
+    CHECK_MESSAGE((hashed(other) != hashed(played.rbegin()->second)), "[pvp-crouch-eye-hash]");
     // Both still, and the Match's put elsewhere: the Client, which could not know, has it as it comes.
     session.Frames(60, {Go(0.0F, true, yaw)});
     REQUIRE(session.Client(0).Get<PW::PlayerBody>(id)->walking == 0.0F);
