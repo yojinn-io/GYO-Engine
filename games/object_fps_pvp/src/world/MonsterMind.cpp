@@ -74,6 +74,7 @@ void HashValue(K::Hasher& h, const MonsterBrain& v) {
         HashFlag(h, one.notice.certain);
         HashValue(h, one.notice.seenTick);
         HashValue(h, one.notice.struckTick);
+        HashValue(h, one.notice.facedTick);
     }
     HashValue(h, v.target);
     HashFlag(h, v.seesTarget);
@@ -206,23 +207,25 @@ struct Looker final {
 };
 
 // How long it has a living player in view until it is certain of them (nullopt: it has not): in its area, in a zone of its
-// sight and with nothing between their eyes. A crouched player's are lower, so a low wall hides one. The angle is for coming
-// to notice somebody: one it is certain of it has in view wherever it faces, as though he were straight before it, or it
-// would lose him by turning to the way that leads round to him.
-Base::Result<std::optional<double>, P::Physics3dError> TimeToNotice(const Sightlines& walls, const Looker& looker, const PlayerBody& player,
-                                                                    const sim::BodySize& size, const bool certain) {
-    using Taken = std::optional<double>;
+// sight and with nothing between their eyes. A crouched player's are lower, so a low wall hides one. keepsAside
+// (sim::KeepsAside): one in no zone as it faces it has in view as though it faced them.
+Base::Result<std::optional<sim::InView>, P::Physics3dError> TimeToNotice(const Sightlines& walls, const Looker& looker, const PlayerBody& player,
+                                                                         const sim::BodySize& size, const bool keepsAside) {
+    using Taken = std::optional<sim::InView>;
     if (looker.area != nullptr && !looker.area->Holds(player.feet)) return Taken{};
     const bool crouched = player.crouched != 0;
     const Math::Vec3 from = looker.body.feet + Math::Vec3{0.0F, looker.size.eyeHeight, 0.0F};
     const Math::Vec3 to = player.feet + Math::Vec3{0.0F, sim::EyeHeight(size, crouched), 0.0F};
     const std::optional<float> yaw = YawTo(from, to);
-    const float aside = yaw && !certain ? std::abs(Math::WrapRadians(*yaw - looker.body.yaw)) : 0.0F;
-    const Taken seconds = sim::SecondsToNotice(looker.brain.sight, Math::Distance(from, to), aside, crouched);
+    const float aside = yaw ? std::abs(Math::WrapRadians(*yaw - looker.body.yaw)) : 0.0F;
+    const float metres = Math::Distance(from, to);
+    std::optional<double> seconds = sim::SecondsToNotice(looker.brain.sight, metres, aside, crouched);
+    const bool faced = seconds.has_value();
+    if (!faced && keepsAside) seconds = sim::SecondsToNotice(looker.brain.sight, metres, 0.0F, crouched);
     if (!seconds) return Taken{};
     auto clear = ClearBetween(walls, from, to);
     if (!clear) return Base::Err(std::move(clear).error());
-    return *clear ? seconds : Taken{};
+    return *clear ? Taken{{*seconds, faced}} : Taken{};
 }
 
 // All that a monster is told of whom it sees.
@@ -249,13 +252,13 @@ Base::Result<Perceived, P::Physics3dError> Perceive(const Sightlines& walls, con
         if (players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive) continue;
         const PlayerBody& body = *players.Get<PlayerBody>(id);
         const character::CharacterDefinition& kind = KindOf(rules, *players.Get<CharacterKindId>(id));
-        // (Of a sight that takes no time nothing is remembered: nobody in it is certain before he is looked for.)
-        sim::Notice notice = NoticeOf(mind.notices, id);
-        const auto seconds = TimeToNotice(walls, looker, body, kind.bodySize, notice.certain);
-        if (!seconds) return Base::Err(seconds.error());
-        const bool inView = seconds.value().has_value();
+        // (Of a sight that takes no time nothing is remembered.)
+        sim::Notice notice = takesTime ? NoticeOf(mind.notices, id) : sim::Notice{};
+        const auto view = TimeToNotice(walls, looker, body, kind.bodySize, sim::KeepsAside(notice, sight, time));
+        if (!view) return Base::Err(view.error());
+        const bool inView = view.value().has_value();
         if (takesTime) {
-            sim::Look(notice, sight, seconds.value(), time);
+            sim::Look(notice, sight, view.value(), time);
             if (sim::Forgotten(notice, sight, time)) continue;
             notices.push_back({id, notice});
             busy = busy || notice.certain || sim::StruckLately(notice, sight, time);

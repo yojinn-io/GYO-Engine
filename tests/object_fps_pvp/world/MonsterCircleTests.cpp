@@ -100,12 +100,13 @@ struct TrainingMatch : Stalks<ThinkingMatch> {
 // On a floor with nothing on it but the test's own boxes, from its middle.
 constexpr Math::Vec3 kMiddle{10.0F, 0.0F, 10.0F};
 struct FloorMatch : Stalks<MindMatch> {
-    explicit FloorMatch(const std::string& more = kOnGuard, const Math::Vec3& at = kMiddle, const std::vector<Math::Aabb>& boxes = {})
+    // square: of the ground it is drawn in. In 100 of 1.9 m a look for a place, which looks at 256 at most, comes to the far
+    // side; the way round a box wants finer ones.
+    explicit FloorMatch(const std::string& more = kOnGuard, const Math::Vec3& at = kMiddle, const std::vector<Math::Aabb>& boxes = {}, const float square = 1.9F)
         : Stalks(Furnished(*ContentAsShipped(), Point(701, kShipped, at, 0.0F, more)), boxes) {
         Disarm(monster);
-        // In 100 squares: a look for a place, which looks at 256 at most, comes to the far side. Round boxes in finer ones.
         World().ResourceMut<PW::WalkableGround>()->surfaces.clear();
-        World().ResourceMut<PW::WalkableGround>()->surfaces.push_back(DrawnOver(boxes, boxes.empty() ? 1.9F : 0.5F, BodyOf(Kind())));
+        World().ResourceMut<PW::WalkableGround>()->surfaces.push_back(DrawnOver(boxes, square, BodyOf(Kind())));
         World().ResourceMut<PW::GameRules>()->arena.nav = sim::ArenaNav{};
     }
     // Struck from there it looks about, and next goes where the test says.
@@ -245,21 +246,23 @@ TEST_CASE("world: circling: it chases round the training arena's block, door and
     }
 }
 
-// (pvp-monster-keeps-noticed. Were it to see him only before it, it would turn to its way, see him no more, turn back to him, and
-// so on where it is.)
+// (pvp-monster-keeps-noticed. Without its aside_seconds it would turn to its way, see him no more, turn back to him, and so on
+// where it is.)
 TEST_CASE("world: circling: round a low wall it sees him over it comes to him, though its way leads aside of him") {
     const Math::Vec3 stands{11.0F, 0.0F, 8.0F}, prey{10.5F, 0.0F, 12.3F};
-    FloorMatch match(kOnGuard, stands, {{{5.0F, 0.0F, 9.0F}, {15.0F, 0.8F, 9.5F}}});
+    FloorMatch match(kOnGuard, stands, {{{5.0F, 0.0F, 9.0F}, {15.0F, 0.8F, 9.5F}}}, 0.5F);
     match.Hunts(prey);
     // From where it stands, by the wall's end, to him.
     REQUIRE(match.Until([&] { return match.World().Get<PW::MonsterRoute>(match.monster)->corners.size() > 2U; }, kSpare));
     const std::vector<Math::Vec3> corners = match.World().Get<PW::MonsterRoute>(match.monster)->corners;
     const float aside = std::abs(Math::WrapRadians(sim::YawTo(corners[0], corners[1]).value() - sim::YawTo(corners[0], prey).value()));
     REQUIRE_MESSAGE(aside > 60.0F * kDegree, "the premise: it has to turn so far that he is not before it: " << aside / kDegree);
-    // As near as its brain has it come, by a way of 12 m.
+    float way = 0.0F;
+    for (std::size_t i = 1; i < corners.size(); ++i) way += OverGround(corners[i - 1], corners[i]);
+    // As near as its brain has it come.
     const float touching = match.Kind().bodySize.radius + match.World().Resource<PW::GameRules>()->characters.Player().bodySize.radius;
     const float there = touching + static_cast<float>(match.Named("face").when.front().value) + 0.05F;
-    CHECK_MESSAGE(match.Until([&] { return OverGround(match.Feet(), prey) < there; }, match.Walks("chase", 12.0F) + kSpare),
+    CHECK_MESSAGE(match.Until([&] { return OverGround(match.Feet(), prey) < there; }, match.Walks("chase", way) + kSpare),
                   "[mk-low-wall] it is " << OverGround(match.Feet(), prey) << " m from him and does '" << match.Does() << "'");
 }
 

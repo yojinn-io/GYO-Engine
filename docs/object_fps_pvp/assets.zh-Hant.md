@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2027-01-01（第 3.10 節：認出你之後只看距離與遮擋：`v8-product-pvp-monster-keeps-noticed`）；2027-01-01（第 3.9 節：浮靈沒有腳步聲；第 3.11 節加浮靈跟丟以後怎麼走：`v8-product-pvp-monster-melee-brains`）；2027-01-01（第 3.6 節加 `facing_degrees`，加兩個大腦 `leaper`、`crusher`：`v8-product-pvp-monster-melee-brains`）；2027-01-01（大腦 version 5，第 3.11 節加「在附近挑地方」`places`、`next` 與條件 `target_beyond`：`v8-product-pvp-monster-melee-brains`）；2026-12-31（第 2 節的規則樹 `rules/player_actions_none.json` 換成 `player_actions_safehouse.json`：`v8-product-pvp-save-safehouse-taken`）；2026-12-31（第 2 節加 `maps-src/` 與 `_editor/`：`v8-arch-gyo2-tools-handoff`）；2026-12-31（`character.json` version 18 不再有 `animation_binding`、`hitbox.json` version 3 骨頭上的位置是公尺：`v8-arch-gyo2-asset-real-size`）；2026-12-31（大腦 version 4，加第 3.11 節怪物巡邏與可以關掉的行為：`v8-product-pvp-monster-patrol`）；2026-12-31（大腦 version 3，加第 3.10 節怪物怎麼察覺：`v8-product-pvp-monster-notice`）；2026-12-31（`character.json` version 17、大腦 version 2，加第 3.9 節怪物的樣子 `moods` 與牠的聲音：`v8-product-pvp-monster-voice`）；2026-12-30（`character.json` version 16、`ui/block_bodies.json` version 2，加 `inn_keeper` 與第 3.8 節：`v8-product-pvp-boss-inn`）；2026-12-30（`character.json` version 15，第 3.6 節加招式給的效果 `gives`：`v8-product-pvp-effects-monster`）；2026-12-30（`character.json` version 14，第 3.7 節加屍體的名字 `corpse_name`：`v8-product-pvp-monster-loot`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2 節的規則樹加 `rules/lag_compensation_rules.json`：`v8-product-pvp-lag-compensation`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2027-01-01（第 3.10 節加 `aside_seconds`：認出你之後，轉開身體也還看得到你幾秒：`v8-product-pvp-monster-keeps-noticed`）；2027-01-01（第 3.9 節：浮靈沒有腳步聲；第 3.11 節加浮靈跟丟以後怎麼走：`v8-product-pvp-monster-melee-brains`）；2027-01-01（第 3.6 節加 `facing_degrees`，加兩個大腦 `leaper`、`crusher`：`v8-product-pvp-monster-melee-brains`）；2027-01-01（大腦 version 5，第 3.11 節加「在附近挑地方」`places`、`next` 與條件 `target_beyond`：`v8-product-pvp-monster-melee-brains`）；2026-12-31（第 2 節的規則樹 `rules/player_actions_none.json` 換成 `player_actions_safehouse.json`：`v8-product-pvp-save-safehouse-taken`）；2026-12-31（第 2 節加 `maps-src/` 與 `_editor/`：`v8-arch-gyo2-tools-handoff`）；2026-12-31（`character.json` version 18 不再有 `animation_binding`、`hitbox.json` version 3 骨頭上的位置是公尺：`v8-arch-gyo2-asset-real-size`）；2026-12-31（大腦 version 4，加第 3.11 節怪物巡邏與可以關掉的行為：`v8-product-pvp-monster-patrol`）；2026-12-31（大腦 version 3，加第 3.10 節怪物怎麼察覺：`v8-product-pvp-monster-notice`）；2026-12-31（`character.json` version 17、大腦 version 2，加第 3.9 節怪物的樣子 `moods` 與牠的聲音：`v8-product-pvp-monster-voice`）；2026-12-30（`character.json` version 16、`ui/block_bodies.json` version 2，加 `inn_keeper` 與第 3.8 節：`v8-product-pvp-boss-inn`）；2026-12-30（`character.json` version 15，第 3.6 節加招式給的效果 `gives`：`v8-product-pvp-effects-monster`）；2026-12-30（`character.json` version 14，第 3.7 節加屍體的名字 `corpse_name`：`v8-product-pvp-monster-loot`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2 節的規則樹加 `rules/lag_compensation_rules.json`：`v8-product-pvp-lag-compensation`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -348,7 +348,7 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
     { "degrees": 120, "from_metres": 0, "to_metres": 8, "near_seconds": 0.4, "far_seconds": 2.0 },
     { "degrees": 360, "from_metres": 0, "to_metres": 1.5, "near_seconds": 0.3, "far_seconds": 0.3 }
   ],
-  "crouch_scale": 3, "wary_at": 0.4, "forget_seconds": 5, "lose_seconds": 1
+  "crouch_scale": 3, "wary_at": 0.4, "forget_seconds": 5, "lose_seconds": 1, "aside_seconds": 2
 }
 ```
 
@@ -361,12 +361,16 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 | `wary_at` | 察覺到多少開始起疑（條件 `suspects`） | 同上 |
 | `forget_seconds` | 從 1 減到 0 要幾秒；被誰打到，也記這麼久，這段時間看到他就立刻確定 | 同上 |
 | `lose_seconds` | 確定之後，看不到幾秒就不再確定，回到 `wary_at` | 同上 |
+| `aside_seconds` | 確定之後，人離開視野角度，還看得到他幾秒（大於 0）。出貨的三隻都是 2 | 一離開角度就看不到。每一區都沒寫秒數時不能寫（例如 `inn_keeper`） |
 
-- **認出你之後，只看距離與遮擋**：確定是你以後，直到跟丟為止，牠面向哪裡都看得到你，條件是你在牠的區域裡、在視野的距離內、中間沒有東西擋住。所以牠轉身繞路時（矮牆、欄杆、高低差）不會忘記你。
-  - 角度只用來決定會不會注意到你。還沒認出你，或已經跟丟，照舊要在牠的視野角度裡。
+編輯器裡，`sight` 是整段一起編輯的，沒有這些欄位各自的說明。
+
+- **認出你之後，轉開身體也不會馬上忘記你**（`aside_seconds`）：確定是你以後，你離開牠的視野角度，牠還看得到你這麼多秒。區域、距離、中間有沒有東西擋住，照舊每次都查。所以牠轉身繞路時（矮牆、欄杆、高低差）不會一直在原地來回轉；路太長時，中途會停下來看你，再接著走。
+  - 秒數從牠最後一次面向你、看得到你的時候算起。你被擋住的時間也算在裡面：躲在牆後超過這麼多秒，再從牠背後露出來，牠看不到你。
+  - 秒數到了，你還在牠的視野角度外，就算看不到你；再過 `lose_seconds` 秒跟丟。跟丟以後要重新認。
+  - 角度只用來決定會不會注意到你。還沒認出的人，在背後照舊看不到。
   - 距離照 `zones` 的各段算，等於你在牠的正前方：出貨的三隻是 8 公尺。各段的距離如果沒有接起來，中間的空隙照樣看不到。
-  - 好幾個人時也一樣：牠認出過的隊友就算在牠背後，只要在距離內、沒被擋住，牠也知道他在哪。
-  - 每一區都不花時間的（沒寫 `near_seconds`，例如 `inn_keeper`）不適用，照舊只看得到視野角度裡的人。
+  - 好幾個人時也一樣：這段時間裡，牠背後那個認出過的隊友仍然算看得到。牠正在追的人到了背後，這段時間裡不會換去追更近的人。
 
 狀態裡多出來的寫法：
 

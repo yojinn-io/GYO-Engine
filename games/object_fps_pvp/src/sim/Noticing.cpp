@@ -36,13 +36,19 @@ bool StruckLately(const Notice& notice, const Sight& sight, const LookTime& time
     return notice.struckTick != 0 && time.tick < notice.struckTick + TicksFor(sight.forgetSeconds, time.stepNanos);
 }
 
-void Look(Notice& notice, const Sight& sight, const std::optional<double> seconds, const LookTime& time) noexcept {
-    if (seconds) {
+bool KeepsAside(const Notice& notice, const Sight& sight, const LookTime& time) noexcept {
+    return sight.asideSeconds > 0.0 && notice.facedTick != 0 && time.tick < notice.facedTick + TicksFor(sight.asideSeconds, time.stepNanos);
+}
+
+void Look(Notice& notice, const Sight& sight, const std::optional<InView>& view, const LookTime& time) noexcept {
+    if (view) {
         notice.seenTick = time.tick;
-        if (notice.certain) return;
-        const bool atOnce = *seconds <= 0.0 || StruckLately(notice, sight, time);
-        notice.share = atOnce ? 1.0F : std::min(notice.share + static_cast<float>(time.passedSeconds / *seconds), 1.0F);
-        notice.certain = notice.share >= kCertainShare;
+        if (!notice.certain) {
+            const bool atOnce = view->seconds <= 0.0 || StruckLately(notice, sight, time);
+            notice.share = atOnce ? 1.0F : std::min(notice.share + static_cast<float>(time.passedSeconds / view->seconds), 1.0F);
+            notice.certain = notice.share >= kCertainShare;
+        }
+        if (notice.certain && view->faced) notice.facedTick = time.tick;
         return;
     }
     if (!notice.certain) {
@@ -52,6 +58,7 @@ void Look(Notice& notice, const Sight& sight, const std::optional<double> second
     if (time.tick < notice.seenTick + TicksFor(sight.loseSeconds, time.stepNanos)) return;
     notice.certain = false;
     notice.share = sight.waryAt;
+    notice.facedTick = 0;
 }
 
 bool Forgotten(const Notice& notice, const Sight& sight, const LookTime& time) noexcept {

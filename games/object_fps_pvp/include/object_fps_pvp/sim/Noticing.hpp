@@ -35,6 +35,8 @@ struct Sight final {
     double forgetSeconds = 0.0;
     // How long one it was certain of is out of view until it no longer is.
     double loseSeconds = 0.0;
+    // How long it keeps one it is certain of in view after it has turned away from them (0: not at all).
+    double asideSeconds = 0.0;
     friend bool operator==(const Sight&, const Sight&) = default;
 };
 
@@ -53,6 +55,8 @@ struct Notice final {
     // When it last had them in view, and when they last struck it (0: never).
     std::uint64_t seenTick = 0;
     std::uint64_t struckTick = 0;
+    // When it last had them in view and faced them, of one it is certain of (0: it is not).
+    std::uint64_t facedTick = 0;
     friend bool operator==(const Notice&, const Notice&) = default;
 };
 
@@ -67,9 +71,21 @@ struct LookTime final {
 // Whether they struck it within its forgetSeconds.
 [[nodiscard]] bool StruckLately(const Notice& notice, const Sight& sight, const LookTime& time) noexcept;
 
-// It looks once. seconds: SecondsToNotice's, nullopt for one it does not have in view, a wall between them too. Who struck
-// it lately it is certain of as soon as it has them in view.
-void Look(Notice& notice, const Sight& sight, std::optional<double> seconds, const LookTime& time) noexcept;
+// Whether it has one in view wherever it faces: for asideSeconds from when it last faced them, a wall between them
+// meanwhile or not. Else it would lose whom it is after by turning to the way that leads round to them.
+[[nodiscard]] bool KeepsAside(const Notice& notice, const Sight& sight, const LookTime& time) noexcept;
+
+// How it has somebody in view.
+struct InView final {
+    // SecondsToNotice's.
+    double seconds = 0.0;
+    // Whether they are in a zone as it faces, not by KeepsAside alone.
+    bool faced = true;
+};
+
+// It looks once. view: nullopt for one it does not have in view, a wall between them too. Who struck it lately it is
+// certain of as soon as it has them in view.
+void Look(Notice& notice, const Sight& sight, const std::optional<InView>& view, const LookTime& time) noexcept;
 
 // Whether nothing is left of it.
 [[nodiscard]] bool Forgotten(const Notice& notice, const Sight& sight, const LookTime& time) noexcept;
