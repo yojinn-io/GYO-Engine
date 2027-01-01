@@ -11,6 +11,7 @@
 #include "engine/os/Files.hpp"
 
 #ifdef GYO_EDITOR_GUI
+#include "Plan.hpp"
 #include "gui/EditorWindow.hpp"
 #endif
 
@@ -112,7 +113,7 @@ int Run(const std::span<const std::string> arguments) {
     if (arguments.size() >= 2 && editor::level::Operations().Find(arguments[1]) != nullptr) {
         const auto user = UserFolder();
         if (!user) return 3;
-        return editor::level::RunCommand(arguments.subspan(1), *user, &editor::data::PlanSave, std::cout, std::cerr);
+        return editor::level::RunCommand(arguments.subspan(1), *user, &editor::app::PlanChecked, std::cout, std::cerr);
     }
     if (arguments.size() >= 2 && editor::level::MapOperations().Find(arguments[1]) != nullptr) {
         const auto user = UserFolder();
@@ -122,7 +123,7 @@ int Run(const std::span<const std::string> arguments) {
     if (arguments.size() >= 2 && editor::data::Operations().Find(arguments[1]) != nullptr) {
         const auto user = UserFolder();
         if (!user) return 3;
-        return editor::data::RunCommand(arguments.subspan(1), *user, &editor::data::PlanSave, std::cout, std::cerr);
+        return editor::data::RunCommand(arguments.subspan(1), *user, &editor::app::PlanChecked, std::cout, std::cerr);
     }
     if (arguments.size() >= 2 && editor::assets::Operations().Find(arguments[1]) != nullptr) {
         const auto user = UserFolder();

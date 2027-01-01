@@ -2,6 +2,7 @@
 
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/world/ContentCheck.hpp"
+#include "object_fps_pvp/world/Props.hpp"
 #include "object_fps_pvp/world/WalkableGround.hpp"
 #include "world/NavCheck.hpp"
 #include "world/RouteCheck.hpp"
@@ -237,6 +238,12 @@ NavAnswer NavGathering::Gather(const std::size_t index) const {
         return answer;
     }
     for (const std::size_t body : picked) answer.bodies.push_back(bodies[body].name);
+    // What is calculated knows no props yet. Settings without them would say that monsters walk where they stand.
+    if (const auto prop = std::ranges::find(content_.scenes[index].objects, kPropsKind, &SceneObject::kind); prop != content_.scenes[index].objects.end()) {
+        const std::string id = std::to_string(prop->id);
+        answer.refused = Words{"小道具（" + id + " など）を避ける計算は、まだできません", "It cannot be calculated round props yet (" + id + " is one)"};
+        return answer;
+    }
     const auto written = reading_.Text(*path, why);
     answer.settings = SettingsText(answer.bodies, written ? VoxelOf(*written) : Voxel{}, NavSolidsOf(arena, content_.scenes[index]));
     return answer;

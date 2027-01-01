@@ -65,7 +65,7 @@ void WriteFilled(Json::Writer& writer, const Json::Value& value, const Places& t
 Result<std::string> Laid(const std::string& text, const std::string& path) {
     const auto document = Json::Parse(text);
     if (!document) return Base::Err(detail::Invalid("not JSON", Base::CauseDetail(document.error(), path)));
-    return detail::FileText(document->Root());
+    return detail::Printed(document->Root());
 }
 
 // Four about the middle, 2 m from the next, looking at it.
