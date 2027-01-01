@@ -3,13 +3,14 @@
 #   run_mac.sh build      the program and the content it plays; downloads nothing: the sources of another worktree's build
 #   run_mac.sh play <n>   the copy a player walks in, in build/target/trial-boss-hall-<n>; opens no window
 #   run_mac.sh pictures   the trial's pictures, as png
+#   run_mac.sh played     from the start screen through both halls, without a window
 #   run_mac.sh time       the frames' times; only while nothing else runs
 # WORK: where everything goes that is no source. DEPS: a build directory's _deps. DOLL: the folder of the doll's files.
 set -eu
 D=${0:A:h}; W=${D:h:h:h:h}; : ${WORK:?} ${DEPS:?} ${DOLL:?}; cd $W
 source ~/.zshrc > /dev/null 2>&1 || true
 B=$W/build/target/_build/trial-mac; T=tests/object_fps_pvp/CMakeLists.txt
-export CMAKE_BUILD_PARALLEL_LEVEL=6 CCACHE_BASEDIR=$W CCACHE_NOHASHDIR=true
+export CMAKE_BUILD_PARALLEL_LEVEL=${JOBS:-6} CCACHE_BASEDIR=$W CCACHE_NOHASHDIR=true
 STAGE=$WORK/stage
 run() {  # the case, the log's name
   SDL_AUDIO_DRIVER=dummy SHOT_OUT=$WORK/out SHOT_CONTENT=$STAGE/bin/assets/object_fps_pvp \
@@ -47,10 +48,10 @@ C
   cmake --preset test -B $B -DCMAKE_CXX_FLAGS=-Wshadow -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
     -DCMAKE_{C,CXX,OBJC,OBJCXX}_COMPILER_LAUNCHER=$CC $sources > $WORK/configure.log 2>&1 || { tail -30 $WORK/configure.log; exit 3; }
   echo "configured $(date +%T)"
-  nice -n 10 cmake --build $B --parallel 6 --target gyo_boss_hall_trial gyo_boss_hall_play > $WORK/build.log 2>&1 || { grep -E "error" -A6 $WORK/build.log | head -60; exit 4; }
+  nice -n 10 cmake --build $B --parallel ${JOBS:-6} --target gyo_boss_hall_trial gyo_boss_hall_play > $WORK/build.log 2>&1 || { grep -E "error" -A6 $WORK/build.log | head -60; exit 4; }
   echo "built $(date +%T)"
   tools=($(grep -o "\"$B/[^\"]*\"" $B/content/object_fps_pvp/processors.json | tr -d '"' | sed "s#$B/##" | grep -v '^host-tools/' | grep -v '\.[a-z]*$' | sort -u))
-  (( ${#tools} == 0 )) || nice -n 10 cmake --build $B --parallel 6 --target $tools >> $WORK/build.log 2>&1 || { tail -5 $WORK/build.log; exit 4; }
+  (( ${#tools} == 0 )) || nice -n 10 cmake --build $B --parallel ${JOBS:-6} --target $tools >> $WORK/build.log 2>&1 || { tail -5 $WORK/build.log; exit 4; }
   python3 -B build/assemble_runtime.py --product object_fps_pvp --assets $WORK/assets/object_fps_pvp --processors $B/content/object_fps_pvp/processors.json \
     --cache $WORK/cache --stage $STAGE --report $WORK/report.json > $WORK/stage.log 2>&1 || { tail -5 $WORK/stage.log; exit 5; }
   echo "staged $(date +%T)" ;;
@@ -68,6 +69,8 @@ pictures)
   run "boss hall: pictures" pictures; grep -oE "boss_hall.*" $WORK/pictures.log 
   mkdir -p $WORK/png
   for one in $WORK/out/*.ppm; do python3 -B $D/sheet.py $WORK/png/${one:t:r}.png 1 $one & done; wait ;;
+played)
+  run "boss hall: played" played; grep -oE "PLAYED .*" $WORK/played.log ;;
 time) run "boss hall: time" time; grep -oE "(TIME|device) .*" $WORK/time.log ;;
-*) echo "build, play, pictures or time"; exit 2 ;;
+*) echo "build, play, pictures, played or time"; exit 2 ;;
 esac

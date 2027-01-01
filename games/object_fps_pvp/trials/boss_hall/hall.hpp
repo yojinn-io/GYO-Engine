@@ -166,7 +166,7 @@ enum class State { Asleep, Round, Held, Waking, Awake };
 // One Frame World's: Host only, between its rounds.
 class Hall final {
 public:
-    // Once a frame: seconds, since the last one; again: starts it over (SendBack, for the player).
+    // Once a frame: seconds, since the last one; again: starts it over (TakeBack, for the player).
     void Frame(K::World& w, const float seconds, const bool again) {
         const Size* size = SizeOf(w);
         if (size == nullptr) return;
@@ -202,6 +202,8 @@ public:
 
     [[nodiscard]] bool Ready() const { return !doll_.empty(); }
     [[nodiscard]] bool Shut() const { return shut_; }
+    // The player is to be put back where they began: told once.
+    [[nodiscard]] bool TakeBack() { return std::exchange(sendBack_, false); }
     [[nodiscard]] State Now() const { return state_; }
     [[nodiscard]] std::size_t Monitors() const { return monitors_; }
     [[nodiscard]] std::size_t Triangles() const { return triangles_; }
@@ -356,6 +358,11 @@ private:
         if (again) {
             shut_ = false;
             fallen_ = lit_ = scan_ = 0;
+            wait_ = 0.5F;
+            sendBack_ = true;
+        } else if (wait_ > 0.0F) {
+            // The player is not back before some frames later: until then where the eye is says nothing.
+            wait_ -= step;
         } else {
             if (scan_ > 0.0F || in) scan_ += step;
             if (scan_ >= kNumbers.scan && in) shut_ = true;
@@ -488,7 +495,8 @@ private:
     float fallen_ = 0;  // how long the gate has been falling
     float lit_ = 0;     // how much of the hall is on
     float scan_ = 0;    // how long ago the scan began
-    bool shut_ = false;
+    float wait_ = 0;    // for how long the player is on the way back
+    bool shut_ = false, sendBack_ = false;
 };
 
 } // namespace BossHall

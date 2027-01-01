@@ -15,7 +15,7 @@ def one(old, new):
 
 
 one("#include <doctest/doctest.h>", f"""#include <doctest/doctest.h>
-#include "{HERE.with_name("hall.hpp")}"
+#include "{HERE.with_name("hook.hpp")}"
 #include "GPUDevice.hpp"
 #include "client/FrameEntities.hpp"
 #include "client/SceneLight.hpp"
@@ -80,5 +80,11 @@ one("            REQUIRE(static_cast<bool>(match->RunFrame()));\n            if 
             if (afterMatchFrame) afterMatchFrame();
 """)
 one("        auto loaded = PC::LoadPresentation(PVP_CONTENT_ROOT, error);", "        auto loaded = PC::LoadPresentation(setupContentRoot.value_or(PVP_CONTENT_ROOT), error);")
+one("        description.worlds.push_back(std::move(solo));\n", "        if (setupWorlds) setupWorlds(solo, game, this->content, directoryUsed);\n        description.worlds.push_back(std::move(solo));\n")
+one("        start.dataDirectory = dataDirectory.empty() ? ownDirectory.Utf8() : std::move(dataDirectory);\n", "        start.dataDirectory = dataDirectory.empty() ? ownDirectory.Utf8() : std::move(dataDirectory);\n        const std::string directoryUsed = start.dataDirectory;\n")
+one("std::function<PC::ClientContent::Loaded()> setupLoad;\n", """std::function<PC::ClientContent::Loaded()> setupLoad;
+// The trial's: its hall hung in the Client's Worlds.
+std::function<void(O::WorldDescription& solo, O::WorldDescription& frame, std::shared_ptr<PC::ClientContent>, const std::string& directory)> setupWorlds;
+""")
 s += HERE.with_name("cases.cpp").read_text()
 open(sys.argv[2], "w").write(s)

@@ -29,6 +29,7 @@ void Look(K::World& w, M::Vec3 eye, M::Vec3 towards) {
 struct Trial final {
     std::unique_ptr<Setup> setup;
     BossHall::Hall hall;
+    int sendBack = 0;  // the frames until the player is put back: in the program another World does it, later
 
     // seen: pictures are taken, from wherever the eye is put.
     explicit Trial(const BossHall::Size& size, const bool seen = true) {
@@ -59,10 +60,12 @@ struct Trial final {
 
     void Step(const float seconds, const bool again = false) {
         hall.Frame(setup->Client(), seconds, again);
+        const bool back = sendBack > 0 && --sendBack == 0;
+        if (hall.TakeBack()) sendBack = 3;
         // The game of two ends: the Match decides, this Client foretells.
         for (K::World* w : {&GameWorld(*setup->match), &setup->Sim()}) {
             BossHall::HoldShut(*w, hall.Shut());
-            if (again) BossHall::SendBack(*w, PW::OwnPlayer(setup->Sim()));
+            if (back) BossHall::SendBack(*w, PW::OwnPlayer(setup->Sim()));
         }
         for (const K::EntityId camera : {PC::kViewCamera, PC::kHudCamera}) setup->Client().GetMut<CAM::Camera>(camera)->active = false;
         setup->Frame();
@@ -192,6 +195,103 @@ TEST_CASE("boss hall: walked") {
     walk("in at last", I::KeyCode::D, [&](const M::Vec3 p) { return p.z > 4.5F - size.radius; });
     t.Step(0.01F);
     CHECK(t.hall.Shut());
+}
+
+// The program's whole way, without its window: the start screen, which loads the content itself, into the hall; the other
+// size and back (B), each through the Worlds' end and begin; the play; from the start (V), and the red eyes once more.
+TEST_CASE("boss hall: played") {
+    const std::string root = From("SHOT_CONTENT");
+    setupContentRoot = root;
+    setupLoad = [root] {
+        PC::ClientContent::Loaded loaded;
+        std::string error;
+        auto game = PW::LoadGameContent(root, error);
+        auto presentation = PC::LoadPresentation(root, error);
+        auto merchants = game ? PW::LoadMerchants(root, *game, error) : std::nullopt;
+        if (!game || !presentation || !merchants) {
+            loaded.error = error;
+            return loaded;
+        }
+        loaded.game = std::make_shared<const PW::GameContent>(std::move(*game));
+        loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
+        loaded.merchants = std::make_shared<const PW::MerchantContent>(std::move(*merchants));
+        return loaded;
+    };
+    std::shared_ptr<BossHall::Hung> hung;
+    setupWorlds = [&hung](O::WorldDescription& solo, O::WorldDescription& frame, std::shared_ptr<PC::ClientContent> content, const std::string& directory) {
+        hung = BossHall::Hang(solo, frame, std::move(content), PC::SavePath(directory));
+    };
+    struct Leave final {
+        ~Leave() { setupWorlds = nullptr, setupLoad = nullptr, setupContentRoot.reset(); }
+    } const leave;
+    TempDirectory directory;
+    const BossHall::Size* size = &BossHall::kSizes[0];
+    auto request = RequestAt(directory, {BossHall::kMiddle.x + BossHall::kStartX, 0.0F, BossHall::kMiddle.z - size->radius - BossHall::kStartZ}, size->arena);
+    request.yaw = -BossHall::kPi / 2;  // as start.sh asks
+    std::string error;
+    auto content = PW::LoadGameContent(root, error);
+    REQUIRE_MESSAGE(content.has_value(), error);
+    auto setup = PlaySetup(directory, request, std::make_shared<const PW::GameContent>(std::move(*content)));
+    CHECK(setup->Screen().screen == PC::Screen::Splash);
+    const auto feet = [&] { return setup->Solo().Get<PW::PlayerBody>(PW::OwnPlayer(setup->Solo()))->feet - BossHall::kMiddle; };
+    const auto tell = [&](const std::string& what) { MESSAGE("PLAYED " << what << ": " << setup->Screen().arena << ", at " << feet().x << " " << feet().z << ", " << hung->name); };
+    // In the game of that arena, answered, the hall there.
+    const auto in = [&](const BossHall::Size& which, const std::string& what) {
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] {
+            return setup->Screen().screen == PC::Screen::SoloGame && setup->Screen().arena == which.arena && PC::StatusOf(setup->Client()).started &&
+                   PC::StatusOf(setup->Client()).captured && hung->hall != nullptr && hung->hall->Ready();
+        }, 4000), what);
+        setup->Frames(5);
+        tell(what);
+        CHECK(std::abs(feet().x - BossHall::kStartX) < 0.5F);
+        CHECK(std::abs(feet().z + which.radius + BossHall::kStartZ) < 0.5F);
+        CHECK_FALSE(setup->Client().Resource<W::WindowRequest>()->close);
+    };
+    const auto tap = [&](const I::KeyCode key) {
+        setup->Next().keys.push_back(Key(key));
+        setup->Frame();
+        setup->Frame();
+        setup->Next().keys.push_back(Key(key, I::ButtonState::Released));
+        setup->Frame();
+    };
+    const auto walk = [&](const I::KeyCode key, const auto& there, const std::string& what) {
+        setup->Next().keys.push_back(Key(key));
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return there(feet()); }, 1500), what);
+        setup->Next().keys.push_back(Key(key, I::ButtonState::Released));
+        setup->Frame();
+        tell(what);
+    };
+    const auto until = [&](const std::string& words, const int frames) {
+        const bool seen = FramesUntil(*setup, [&] { return hung->name.find(words) != std::string::npos; }, frames);
+        tell("until " + words);
+        CHECK_MESSAGE(seen, words);
+    };
+    in(BossHall::kSizes[0], "from the start screen");
+    tap(I::KeyCode::B);
+    in(BossHall::kSizes[1], "the other size");
+    tap(I::KeyCode::B);
+    in(BossHall::kSizes[0], "and back");
+    for (int turn = 0; turn < 2; ++turn) {
+        walk(I::KeyCode::W, [](const M::Vec3 p) { return p.x < 0.5F; }, "to the corner");
+        walk(I::KeyCode::D, [&](const M::Vec3 p) { return p.z > 4.0F - size->radius; }, "in");
+        until("SCAN", 60);
+        until("SHUT", 300);
+        setup->Frames(200);
+        if (turn == 1) break;
+        tap(I::KeyCode::V);
+        setup->Frames(60);
+        tell("from the start");
+        CHECK(hung->name.find("OPEN 0 ASLEEP") != std::string::npos);
+        CHECK(std::abs(feet().x - BossHall::kStartX) < 0.5F);
+    }
+    walk(I::KeyCode::W, [](const M::Vec3 p) { return p.x < -3.3F; }, "aside");
+    setup->Frames(150);
+    walk(I::KeyCode::D, [&](const M::Vec3 p) { return p.z > 1.0F - size->wakesAt; }, "near");
+    until("AWAKE", 900);
+    // Away from a hall that is shut and awake: the other one is as at first.
+    tap(I::KeyCode::B);
+    in(BossHall::kSizes[1], "the other size at last");
+    CHECK(hung->name.find("OPEN 0 ASLEEP") != std::string::npos);
 }
 
 // What the picture costs, from a place that sees the most of it.

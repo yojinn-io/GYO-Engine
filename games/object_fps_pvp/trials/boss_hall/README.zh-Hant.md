@@ -6,5 +6,6 @@
 - `hall.hpp`：把牆合成十幾塊、放進中央的人偶、照距離演下去。可調的數字都在 `numbers.hpp`，大廳的兩個尺寸（`kSizes`）也在那裡，各是一張地圖。
 - `boss_hall.hlsl`：每台螢幕現在顯示什麼，由它自己的號碼和時間算出來，不另外存。眼睛用天空那張圖。
 - `make_content.py`：複製遊戲的內容，每個尺寸多加一張小地圖，再加人偶。
+- `hook.hpp`：把大廳掛進遊戲的兩個世界，只在單機遊戲的畫面掛；遊戲和測試用同一份。
 - `make_play.py`：複製遊戲的主程式，掛上大廳；`make.py`＋`cases.cpp`：不開視窗拍圖與計時。
-- `run_mac.sh build｜play <版號>｜pictures｜time`：暫時在 `tests/object_fps_pvp/CMakeLists.txt` 加 target，結束就還原。
+- `run_mac.sh build｜play <版號>｜played｜pictures｜time`：暫時在 `tests/object_fps_pvp/CMakeLists.txt` 加 target，結束就還原。
