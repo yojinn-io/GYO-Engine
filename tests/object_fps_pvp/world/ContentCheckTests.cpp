@@ -121,6 +121,11 @@ const std::string kSettings = "maps-src/pvp_arena.nav.json", kBodies = "maps-src
 
 // (Nothing can be calculated round one yet.)
 const std::string kProp = ObjectOf(1201, PW::kPropsKind, R"({"model": "object_fps_pvp.model.prop.crate", "at": [5, 0, 5], "yaw": 0})");
+void PropModel(const ContentFolder& folder) {
+    const std::string file = "props/models/crate.fbx";
+    std::filesystem::create_directories((folder.root / file).parent_path());
+    std::filesystem::copy_file(std::filesystem::path(PVP_CONTENT_ROOT) / file, folder.root / file);
+}
 
 // The bodies a surface can be calculated for, as they ship.
 void Bodies(const ContentFolder& folder) {
@@ -1036,6 +1041,7 @@ TEST_CASE("world: check: a stretch of a route that cannot be walked is a warning
 TEST_CASE("world: check: a map without a surface is said once, of no object, when a monster that walks comes out on it") {
     const Checked content;
     Minded(content.folder);
+    PropModel(content.folder);
     Bodies(content.folder);
     WithoutSurface(content.folder);
     const auto warnings = [&](const std::string& objects) { return Warned(content.Read({{kScene, SceneOf(objects)}})); };
@@ -1057,6 +1063,7 @@ TEST_CASE("world: check: a map without a surface is said once, of no object, whe
 TEST_CASE("world: check: a map whose things that stop a body are not those its surface was calculated with is said to have changed") {
     const Checked content;
     Minded(content.folder);
+    PropModel(content.folder);
     const auto door = [](const std::string& hinge, const std::string& width, const std::string& more) {
         return ObjectOf(1, "doors", R"({"hinge": )" + hinge + R"(, "yaw": 0, "width": )" + width + R"(, "height": 2.1, "thickness": 0.1, "swing": 1.5, )" + more + "}");
     };
