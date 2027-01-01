@@ -1,6 +1,6 @@
 # 翻找認屍體：事前宣告（`v8-arch-gyo2-inventory-i4-corpse-search`）
 
-任務卡 2026-12-12（使用者「4張卡開了」，HANDOFF `v8-arch-gyo2-1212-open-four-followup-cards`；提案卡 task_362cb6a0）。範圍是批次表〈後續小事〉「I4-death 交出去的三件」的 (1)（`rebuild-batch-plan.zh-Hant.md` 第 168 行）。翻找的規則照 [I4-search 宣告](inventory-i4-search-declaration.zh-Hant.md)（以下稱「I4-search」）；屍體的形狀照 [I4-death 宣告](inventory-i4-death-declaration.zh-Hant.md)（以下稱「I4-death」）；提示的 line 照 [焦點卡宣告](focus-card-declaration.zh-Hant.md) 第 3.8 節。
+任務卡 2026-12-12（使用者「4張卡開了」，HANDOFF `v8-arch-gyo2-1212-open-four-followup-cards`；提案卡 task_362cb6a0）。範圍是批次表〈後續小事〉「I4-death 交出去的三件」的 (1)（`rebuild-batch-plan.zh-Hant.md` 第 168 行）。翻找的規則照 [I4-search 宣告](inventory-i4-search-declaration.zh-Hant.md)（以下稱「I4-search」）；屍體的形狀照 [I4-death 宣告](inventory-i4-death-declaration.zh-Hant.md)（以下稱「I4-death」）；提示的 line 照 焦點卡宣告（冷庫 `docs/architecture/target/v2/focus-card-declaration.zh-Hant.md`） 第 3.8 節。
 
 本份寫範圍、做法、驗法、和其他卡的重疊。核准前不實作；實作要等 #483、#503（player bundle）依序合併、主會話通知之後才開始（使用者定的順序 #483 → #503 → 本卡，HANDOFF `v8-arch-gyo2-1212-503-q2-a`）。作者 Opus 5.5／high。
 

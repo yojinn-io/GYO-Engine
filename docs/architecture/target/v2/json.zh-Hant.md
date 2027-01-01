@@ -1,6 +1,6 @@
 # JSON Module（`engine/modules/json`）
 
-Owner：架構。來源：事前宣告 [json-module-declaration.zh-Hant.md](json-module-declaration.zh-Hant.md)（修訂 1，2026-11-20 動工前核准；第 7 節）。最終文字在 `v8-arch-gyo2-json-module` 的合併前核准定稿。
+Owner：架構。來源：事前宣告冷庫 `docs/architecture/target/v2/json-module-declaration.zh-Hant.md`（修訂 1，2026-11-20 動工前核准；第 7 節）。最終文字在 `v8-arch-gyo2-json-module` 的合併前核准定稿。
 
 Engine 讀寫 JSON 的唯一入口：GYO 自己的介面（`Document`、`Value`、`ObjectView`、`ArrayView`、`Writer`、`JsonError`）後面，是 yyjson（解析、數字寫出）與 fast_float（十進位轉 double）兩個外部組件。只依賴 Base，不進 World（Module 登記檔 `library_only=yes`）。
 
