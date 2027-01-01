@@ -161,7 +161,7 @@ bool IsOfListedKind(const Json::ObjectView& list, const std::string& id, const s
     if (!wanted) return true;
     const auto fits = [](const std::string& way, const std::string& place, const std::string& written) {
         const std::string before = way.substr(0, way.find(place));
-        REQUIRE_MESSAGE(before.size() + place.size() == way.size(), "a kind this test cannot tell: " << way);
+        REQUIRE_MESSAGE((before.size() + place.size() == way.size() && before.find('{') == std::string::npos), "a kind this test cannot tell: " << way);
         return written.starts_with(before) && written.size() > before.size() && written.find('/', before.size()) == std::string::npos;
     };
     const auto kinds = The(Object(The(Object(Description().Root()), "assets")), "kinds").AsArray();

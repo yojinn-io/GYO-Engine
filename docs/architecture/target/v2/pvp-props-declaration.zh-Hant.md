@@ -500,7 +500,12 @@ pictures "props/textures/{file}"、"object_fps_pvp.texture.prop.{name}"、canAdd
 7. **說明檔裡「可以新增的素材種類」**（`tests/object_fps_pvp/world/DescriptionTests.cpp`，#769 加的測試，動工後才進 master）：`{"sound", "music"}` 改成多一個 `"prop"`，測試名稱也跟著改。PR 2。**等使用者同意；同意前不合併。**
    - 守的性質：只有遊戲收得下新檔的種類，說明檔才說可以新增；武器的檔不行。
    - 放寬：擺設的模型也算可以新增（第 3 節的種類本來就寫可以）。其他種類多了或少了，一樣會紅。
+   - 由誰繼續守：新登記的模型放得進場景，由 `world: props: a model the author adds and registers…`（`[pvp-prop-added]`）守；出貨的模型讀得進，由 `[pvp-prop-list]` 守。
    - 編輯器的「新增」按鈕目前只給聲音，不受影響。
+8. **既有測試共用的東西**（PR 2，由判定變更的檢證補列，都沒有放寬）：
+   - `SceneFieldSupport.hpp` 的 `Named()` 多給一個「什麼模型都有盒子」的假模型庫，所以「說明檔說能寫的，遊戲都收」那個測試驗不到「遊戲拒絕不是擺設的模型」；那一點由 `[pvp-prop-refused]` 守。
+   - 測試用的內容有自己的 `crate`、`table`；出貨的模型壞掉時，由 `[pvp-prop-list]` 發現。
+   - `client: legs: both Clients follow…` 的第一張圖多一個高處的木箱；同組其他測試仍用出貨的安全屋。
 
 不用改、已核對的：`SceneBindingTests.cpp:494`、`:906`（只看用得了的種類與有開關的種類，擺設兩樣都不是）；`BoxAround` 的「不是盒子」（擺設在第 4 項先跳過）。
 

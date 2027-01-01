@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -333,4 +334,17 @@ TEST_CASE("world: props: a model that is no prop's, or not there, is refused at 
         CHECK_MESSAGE(read.problems.front().member == "model", "[pvp-prop-refused] " << read.problems.front().member);
         CHECK_MESSAGE(read.problems.front().message.has_value(), "[pvp-prop-refused] in the editor's words");
     }
+}
+
+TEST_CASE("world: props: a model the author adds and registers can be placed, with nothing else told of it") {
+    const ContentFolder content;
+    std::filesystem::create_directories(content.root / "props/models");
+    std::filesystem::copy_file(std::filesystem::path(PVP_CONTENT_ROOT) / "props/models/crate.fbx", content.root / "props/models/shelf.fbx");
+    std::string catalog = ContentFolder::ReadText(content.root / "asset_catalog.json");
+    const std::string assets = "\"assets\": [";
+    REQUIRE(catalog.find(assets) != std::string::npos);
+    catalog.insert(catalog.find(assets) + assets.size(), R"({"id": "object_fps_pvp.model.prop.shelf", "type": "model", "path": "props/models/shelf.fbx"}, )");
+    content.Write("asset_catalog.json", catalog);
+    const PW::SceneContent scene = Linked(PropObject(2001, "object_fps_pvp.model.prop.shelf", {5.0F, 0.0F, 8.0F}), PW::PropModelsUnder(content.root.string()));
+    CHECK_MESSAGE(scene.propGroups.size() == 1, "[pvp-prop-added]");
 }
