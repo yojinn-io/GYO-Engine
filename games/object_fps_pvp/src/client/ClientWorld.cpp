@@ -2961,8 +2961,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
-    BuildOwnStash(setup, exchange->Stash(), SavePath(dataDirectory), change.screen == Screen::SoloGame);
     const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options), StageOf(change, options)).tables;
+    // On a stage that takes nothing a single player's game ends with nothing written, so what is changed there (a quest
+    // accepted; no item goes in or out) is the file's at once, as in a multiplayer game.
+    BuildOwnStash(setup, exchange->Stash(), SavePath(dataDirectory), change.screen == Screen::SoloGame && tables.entry.Takes(), options.content->quests);
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
     const std::uint64_t user = LocalUserOf(change, options);
