@@ -32,7 +32,7 @@ struct Hung final {
     std::atomic<bool> back = false, among = false, died = false;
     std::string name;            // what happens in the hall, for the overlay; empty: no hall is played
     const Hall* hall = nullptr;  // the one played now
-    std::array<int, 3> heard{};  // how often each Sound was asked for since the program began
+    std::array<int, 2> heard{};  // how often each Sound was asked for since the program began
 };
 
 // What the hall sounds this frame. The game's own way to sound a thing at a place is a monster's (MonsterSounds), which its
@@ -107,10 +107,10 @@ inline std::shared_ptr<Hung> Hang(O::WorldDescription& solo, O::WorldDescription
             hung->among = hall->Among();
             hung->solid = hall->Solid();
             for (const Heard& one : hall->TakeHeard()) {
-                constexpr std::array<std::pair<const char*, float>, 3> kSounds{{{"slide", 0.7F}, {"slam", 1.3F}, {"knock", 1.2F}}};
+                constexpr std::array<std::pair<const char*, float>, 2> kSounds{{{"slide", 0.7F}, {"slam", 1.3F}}};
                 const auto& [clip, volume] = kSounds[static_cast<std::size_t>(one.sound)];
                 ++hung->heard[static_cast<std::size_t>(one.sound)];
-                w.ResourceMut<HallSounds>()->now.push_back({{.clip = std::string("object_fps_pvp.trial.boss_hall.") + clip, .volume = volume * one.loud, .maximumDistance = 60.0F, .group = 0}, one.at});
+                w.ResourceMut<HallSounds>()->now.push_back({{.clip = std::string("object_fps_pvp.trial.boss_hall.") + clip, .volume = volume, .maximumDistance = 60.0F, .group = 0}, one.at});
             }
             hung->name = hall->Name();
             hung->hall = hall.get();

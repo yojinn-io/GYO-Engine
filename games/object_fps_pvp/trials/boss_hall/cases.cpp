@@ -125,11 +125,16 @@ TEST_CASE("boss hall: pictures") {
     room("02-opens", 0.5F * kDeep + 0.1F, true, 0.22F);
     room("03-open", 0.5F * kDeep + 0.1F, true, 0.5F);
     room("04-shut-behind", kDeep + 1.9F, false, 0.4F);
+    // From the middle of a room, the way on and the way back: told apart at a look.
+    room("14-quiet-ahead", kDeep + 2.6F, true, 0.0F);
+    room("15-quiet-behind", kDeep + 2.6F, false, 0.0F);
     room("05-the-second", 1.5F * kDeep + 0.2F, true, 0.5F, 0.8F);
     room("", 2 * kDeep + 1.0F, false, 0.2F);
     REQUIRE(t.hall.Passed() == 2);
     room("06-eyes-begin", 2 * kDeep + 2.9F, false, 1.7F);
     CHECK(t.hall.Front() > 2 * kDeep);
+    room("16-eyes-ahead", 2 * kDeep + 2.6F, true, 0.0F);
+    room("17-eyes-behind", 2 * kDeep + 2.6F, false, 0.0F);
     room("07-eyes-come", 2 * kDeep + 3.6F, false, 0.6F);
     room("08-eyes-near", 2 * kDeep + 4.6F, false, 0.7F, -0.9F);
     room("09-ahead", 2 * kDeep + 4.6F, true, 0.0F, -0.9F);
@@ -224,7 +229,7 @@ TEST_CASE("boss hall: walked") {
     const auto along = [&](const float to) { return [&size, to](const M::Vec3 at) { return BossHall::AlongTheRooms(at.z, size.radius) > to; }; };
     const auto inside = [&](const float to) { return [&size, to](const M::Vec3 at) { return at.z > to - size.radius; }; };
     const auto atStart = [&] { return std::abs(p.Along() - BossHall::kStart) < 1.0F; };
-    std::array<int, 3> heard{};
+    std::array<int, 2> heard{};
     const auto listen = [&] { for (const BossHall::Heard& one : hall.TakeHeard()) ++heard[static_cast<std::size_t>(one.sound)]; };
     p.Walk("to the second room", I::KeyCode::W, along(kDeep + 1.5F));
     CHECK(hall.Passed() == 1);
@@ -238,7 +243,6 @@ TEST_CASE("boss hall: walked") {
     listen();
     CHECK(heard[0] == 1);
     CHECK(heard[1] == 1);
-    CHECK(heard[2] > 2);
     p.Walk("to the third room", I::KeyCode::W, along(2 * kDeep + 1.5F));
     CHECK(hall.Passed() == 2);
     p.Wait(BossHall::kNumbers.eyesAfter + 0.3F);
@@ -281,12 +285,8 @@ TEST_CASE("boss hall: walked") {
         CHECK(hall.Passed() == BossHall::kRooms);
         CHECK_FALSE(hall.Shut());  // the red eyes first, and before them nothing
         CHECK(hall.Front() < 0.0F);
-        listen();
-        const int knocked = heard[2];
         p.Wait(0.3F);
         CHECK(hall.Doing() == "0 ASLEEP");
-        listen();
-        CHECK(heard[2] == knocked);
         if (turn == 1) {
             // Out while they go round: it is not shut before the player is in once more.
             p.Walk("out", I::KeyCode::S, [&](const M::Vec3 at) { return at.z < -1.0F - size.radius; });
@@ -400,17 +400,20 @@ TEST_CASE("boss hall: played") {
     in(BossHall::kSizes[0], "and back");
     const auto atStart = [&] { return std::abs(BossHall::AlongTheRooms(feet().z, size->radius) - BossHall::kStart) < 0.5F; };
     // Who stands in the third room loses health, and in the end is put back to where they began, all of it as at first.
-    walk(I::KeyCode::W, [&](const M::Vec3 at) { return BossHall::AlongTheRooms(at.z, size->radius) > 2 * BossHall::kDeep + 1.5F; }, "to the third room");
-    // Standing there nothing else sounds: each knock is a sound the game's own player of them sends.
-    setup->Frames(20);
+    // (A door that shuts is sent to the game's own player of sounds within the next frames.)
     const auto sent = [&] { return std::as_const(setup->client->Buffer()).Find<GYO::Engine::Audio::Mixer>()->Stats().submitted; };
-    const auto sentBefore = sent();
-    const int knockedBefore = hung->heard[2];
+    int shut = hung->heard[1], since = -1, played = 0;
+    auto before = sent();
+    const auto toTheThird = [&](const M::Vec3 at) {
+        if (hung->heard[1] != shut) shut = hung->heard[1], since = 0;
+        if (since < 0) before = sent();
+        if (since >= 0 && ++since == 3) played += sent() > before ? 1 : 0, since = -1;
+        return BossHall::AlongTheRooms(at.z, size->radius) > 2 * BossHall::kDeep + 1.5F;
+    };
+    walk(I::KeyCode::W, toTheThird, "to the third room");
+    MESSAGE("PLAYED doors that shut and were sent to the mixer: " << played);
+    CHECK(played == 2);
     until("EYES", 200);
-    setup->Frames(2);
-    MESSAGE("PLAYED sent to the mixer: " << sent() - sentBefore << ", knocks " << hung->heard[2] - knockedBefore);
-    CHECK(sent() - sentBefore >= static_cast<std::uint64_t>(hung->heard[2] - knockedBefore));
-    CHECK(hung->heard[2] > knockedBefore);
     const auto hp = [&] { return setup->Solo().Get<PW::PlayerCombat>(PW::OwnPlayer(setup->Solo()))->hp; };
     const auto struck = [&] { return setup->Solo().Get<PW::HitLog>(PW::OwnPlayer(setup->Solo()))->hits.size(); };
     const auto full = hp();
@@ -443,10 +446,9 @@ TEST_CASE("boss hall: played") {
         CHECK(hung->name.find("OPEN 0 ROOM 1") != std::string::npos);
         CHECK(atStart());
     }
-    MESSAGE("PLAYED heard: " << hung->heard[0] << " slide, " << hung->heard[1] << " slam, " << hung->heard[2] << " knock");
+    MESSAGE("PLAYED heard: " << hung->heard[0] << " slide, " << hung->heard[1] << " slam");
     CHECK(hung->heard[0] >= 2 * BossHall::kRooms);
     CHECK(hung->heard[1] >= 2 * BossHall::kRooms);
-    CHECK(hung->heard[2] > 10);
     walk(I::KeyCode::A, [](const M::Vec3 at) { return at.x < -3.3F; }, "aside");
     setup->Frames(150);
     walk(I::KeyCode::W, [&](const M::Vec3 at) { return at.z > 1.0F - size->wakesAt; }, "near");

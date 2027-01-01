@@ -21,14 +21,11 @@ struct Numbers final {
     float held = 0.5F;         // all of them open, before it moves
     float calm = 0.8F;         // from its last pose of waking to its idle one
 
-    // The rooms before it: the doors ahead slide open one by one, those behind shut, and are knocked at. Metres are along the rooms.
+    // The rooms before it: the doors ahead slide open one by one, those behind shut. Metres are along the rooms.
     float opensAt = 0.5F;      // of a room's depth: who is that far in has its next door open
     float opens = 0.45F;       // how long a door takes to
     float shuts = 0.16F;       // ... and to shut, once the player is this far past it:
     float past = 0.9F;
-    float knocks = 0.7F;       // from then to the first knocks
-    float between = 1.5F;      // from some to the next: two to four at a time
-    float rattle = 0.02F;      // how far a knock moves the door
 
     // The red eyes that come after the player over the floor and the walls. Who is among them loses health, until out of them.
     int eyesFrom = 2;          // how many doors have shut behind the player before they come
@@ -41,7 +38,11 @@ struct Numbers final {
     float hush = 1.8F;         // nothing seen or heard, from when the last door has shut to the red eyes of the hall
     float black = 1.1F;        // who has none left sees nothing, then it comes back
     float back = 0.6F;
-    float room = 1.0F;         // how bright the rooms' own lamps are; the last one's half of the first's
+    float room = 0.6F;         // how bright the rooms' own lamps are; the last one's half of the first's
+    // A lantern on each side of the door ahead, never of the one behind, so that who looked back knows the way on again. What comes
+    // puts the rooms' lamps out, not these.
+    float lantern = 1.0F;      // how bright they are
+    float lastLantern = 1.6F;  // ... times this at the last door, which opens on the dark
 
     // The screens while nothing happens: each shows one thing for shortest to shortest + longer seconds.
     float eyes = 0.30F;        // the share of them that is an eye, snow, a dull glow; the rest is dark
@@ -71,6 +72,9 @@ inline constexpr float kHalfWide = 2.1F;                                // of th
 inline constexpr float kHeapDeep = 2.25F;                               // from the last door to the hall's wall
 inline constexpr float kWay = kRooms * kDeep;
 inline constexpr float kStart = 1.5F;                                   // where a player begins, facing the hall
+// The lanterns' middle aside from the rooms' and before the door, half their width, their height (the last ones are higher).
+inline constexpr float kLantern[]{2.28F, 0.30F, 0.13F, 0.72F};
+inline constexpr float kLastLantern = 1.35F;
 // How far along the rooms a place is, by its z with the hall's middle 0; past kWay: under the heap or in the hall.
 inline constexpr float AlongTheRooms(const float z, const float hall) { return z + hall + kHeapDeep + kWay; }
 inline constexpr float OnTheRooms(const float along, const float hall) { return along - kWay - kHeapDeep - hall; }

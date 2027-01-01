@@ -66,6 +66,7 @@ def one(boxes):
         beside(HALF, LAST, ROOM_HALF + 0.5, WALL + 2)
         for i in range(1, ROOMS + 1):
             beside(PANEL, FIRST + i * DEEP - 0.0625, ROOM_HALF, FIRST + i * DEEP + 0.0625)
+            beside(2.125, FIRST + i * DEEP - 0.4375, 2.4375, FIRST + i * DEEP - 0.1875, high=0.75)  # a lantern (kLantern)
     for i in range(1, ROOMS + 1):
         box(MIDDLE[0] - PANEL, HIGH, FIRST + i * DEEP - 0.0625, MIDDLE[0] + PANEL, 8, FIRST + i * DEEP + 0.0625)
     box(MIDDLE[0] - ROOM_HALF, 0, FIRST - 0.5, MIDDLE[0] + ROOM_HALF, 8, FIRST + 0.0625)
@@ -117,7 +118,7 @@ for each in boxes:
     one(each)
 
 def sounds():
-    # The trial's three, made here: a door of paper and thin wood slides, slams, and is knocked at. Nothing recorded.
+    # The trial's two, made here: a door of paper and thin wood slides, and slams. Nothing recorded.
     rng = random.Random(20270101)
     def write(name, samples):
         peak = max(abs(v) for v in samples)
@@ -140,12 +141,11 @@ def sounds():
     rub = low(each(0.5, lambda t: rng.uniform(-1, 1) * math.sin(math.pi * t / 0.5) ** 0.7 * (0.75 + 0.25 * math.sin(2 * math.pi * 31 * t))), 0.16)
     write("trial_slide.wav", [r + 0.5 * hit(i / 48000 - 0.43, wood, 1.0, 0.5) for i, r in enumerate(rub)])
     write("trial_slam.wav", each(0.55, lambda t: hit(t, ((74, 1.2, 13), *wood), 1.0, 0.9) + 0.35 * hit(t - 0.07, wood, 1.0, 0.4)))
-    write("trial_knock.wav", each(0.4, lambda t: hit(t, wood, 1.0, 0.45) + 0.12 * hit(t - 0.022, wood, 1.0, 0.3)))
     change("asset_catalog.json", lambda d: d["assets"].extend(
-        {"id": f"object_fps_pvp.trial.boss_hall.{name}", "type": "sound", "path": f"audio/trial_{name}.wav"} for name in ("slide", "slam", "knock")))
-    # The cues no one sounds in this arena: no door of the game's, nothing to pick up, no weapon that runs dry (hook.hpp).
+        {"id": f"object_fps_pvp.trial.boss_hall.{name}", "type": "sound", "path": f"audio/trial_{name}.wav"} for name in ("slide", "slam")))
+    # The cues no one sounds in this arena: no door of the game's (hook.hpp).
     def cues(d):
-        for cue, name, volume in (("door_open", "slide", 0.7), ("door_close", "slam", 1.3), ("item_pickup", "knock", 1.2)):
+        for cue, name, volume in (("door_open", "slide", 0.7), ("door_close", "slam", 1.3)):
             d["cues"][cue] = {"clip": f"object_fps_pvp.trial.boss_hall.{name}", "volume": volume, "maximum_distance": 60.0, "group": "effects"}
     change("audio/sfx.json", cues)
 sounds()

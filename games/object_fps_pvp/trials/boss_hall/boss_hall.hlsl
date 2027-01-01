@@ -35,6 +35,8 @@ cbuffer Hall : GYO_MATERIAL_PARAMETERS_REGISTER
     float front;       // how far along the rooms the red eyes have come; far before them: there are none
     float room_lamp;   // how bright their lamps are
     float seen;        // how much of all is seen
+    float4 lantern;    // by each door ahead: aside from the middle, before the door, half the width, the height
+    float3 lanterns;   // how bright; the last ones times this; and their height times this
 };
 
 #ifdef GYO_STAGE_VERTEX
@@ -169,7 +171,22 @@ float LampOf(int i)
     const float unsteady = smoothstep(-5.0f, -1.5f, off) * step(HashAt(int3(i, int(floor(seconds * 14.0f)), 9)), 0.35f);
     return room_lamp * lerp(1.0f, 0.5f, float(i) / (rooms.z - 1.0f)) * (1.0f - 0.65f * unsteady) * (1.0f - smoothstep(-1.2f, -0.6f, off));
 }
-// The rooms' light: each one's lamp in it, and through a door that is open into the next.
+float LanternOf(int i)
+{
+    if (i < 0 || float(i) >= rooms.z) return 0.0f;
+    // A flame: never quite still, never out.
+    return lanterns.x * (float(i) > rooms.z - 1.5f ? lanterns.y : 1.0f) * (0.95f + 0.05f * sin(seconds * 7.0f + float(i) * 2.0f) * sin(seconds * 3.1f));
+}
+// How much of a light in room i comes to a place in room here: all of it, or what the door between lets through.
+float Through(float3 from, float3 towards, int i, int here)
+{
+    if (i == here) return 1.0f;
+    const float open = door.x * DoorOpen(min(i, here));
+    const float plane = float(max(i, here)) * rooms.y;
+    const float2 cross = lerp(from.xy, from.xy + towards.xy, (plane - from.z) / towards.z);
+    return smoothstep(0.06f, -0.06f, abs(cross.x) - open) * smoothstep(0.06f, -0.06f, cross.y - door.y) * step(0.01f, open);
+}
+// The rooms' light: each one's lamp and lanterns in it, and through a door that is open into the next.
 float3 RoomsAt(float3 at, float3 normal)
 {
     const float along = AlongTheRooms(at);
@@ -177,25 +194,27 @@ float3 RoomsAt(float3 at, float3 normal)
     const float3 from = float3(at.x - middle.x, at.y, along) + normal * 0.03f;
     const int here = int(floor(from.z / rooms.y));
     float sum = 0.0f;
+    float low = 0.0f;
     [loop]
     for (int i = here - 1; i <= here + 1; ++i)
     {
+        // Past the last door it is dark: no lantern shines there.
+        const float flame = float(here) < rooms.z ? LanternOf(i) : 0.0f;
+        [loop]
+        for (int side = -1; side <= 1 && flame > 0.0f; side += 2)
+        {
+            const float3 to = float3(float(side) * lantern.x, lantern.w * 0.6f, float(i + 1) * rooms.y - lantern.y) - from;
+            const float b = dot(to, to);
+            low += flame * Through(from, to, i, here) * saturate((dot(normal, to) / sqrt(b) + 0.35f) / 1.35f) / (0.35f + 1.5f * b);
+        }
         const float lit = LampOf(i);
         if (lit <= 0.0f) continue;
         const float3 towards = float3(0.0f, door.z - 0.42f, (float(i) + 0.5f) * rooms.y) - from;
         const float far2 = dot(towards, towards);
-        float through = 1.0f;
-        if (i != here)
-        {
-            const float plane = float(max(i, here)) * rooms.y;
-            const float2 cross = lerp(from.xy, from.xy + towards.xy, (plane - from.z) / towards.z);
-            const float open = door.x * DoorOpen(min(i, here));
-            through = smoothstep(0.06f, -0.06f, abs(cross.x) - open) * smoothstep(0.06f, -0.06f, cross.y - door.y) * step(0.01f, open);
-        }
-        sum += lit * through * saturate((dot(normal, towards) / sqrt(far2) + 0.25f) / 1.25f) / (0.6f + 0.55f * far2);
+        sum += lit * Through(from, towards, i, here) * saturate((dot(normal, towards) / sqrt(far2) + 0.25f) / 1.25f) / (0.6f + 0.55f * far2);
     }
     const float red = smoothstep(front + 4.5f, front - 0.3f, along) * step(-50.0f, front) * step(along, rooms.z * rooms.y);
-    return float3(1.0f, 0.70f, 0.40f) * (2.6f * sum + (here >= 0 && float(here) < rooms.z ? 0.05f * LampOf(here) : 0.0f)) + kRed * (0.07f * red);
+    return float3(1.0f, 0.70f, 0.40f) * (2.6f * sum + (here >= 0 && float(here) < rooms.z ? 0.05f * LampOf(here) : 0.0f)) + float3(1.0f, 0.60f, 0.27f) * (1.5f * low) + kRed * (0.07f * red);
 }
 // What the screens that shut the way in throw.
 float3 GateAt(float3 at, float3 normal)
@@ -384,6 +403,17 @@ float4 main(Mesh3DVarying input) : SV_Target0
                 const float2 q = abs(uv);
                 const float frame = smoothstep(0.90f, 0.93f, max(q.x, q.y));
                 light = lerp(float3(1.0f, 0.66f, 0.34f) * (1.1f * LampOf(int(floor(along / rooms.y))) * (1.0f - 0.35f * dot(uv, uv))) + float3(0.004f, 0.003f, 0.002f), float3(0.004f, 0.0025f, 0.002f), frame);
+            }
+            else if (seed == 2)
+            {
+                // A lantern: paper in a thin frame, the flame low in it.
+                const int i = int(floor(along / rooms.y));
+                const float tall = lantern.w * (float(i) > rooms.z - 1.5f ? lanterns.z : 1.0f);
+                const float edge = min(lantern.z - abs(uv.x), min(tall - uv.y, uv.y - 0.06f));
+                const float bar = min(abs(uv.x), abs(frac((uv.y - 0.06f) / (tall - 0.06f) * 3.0f + 0.5f) - 0.5f) * (tall - 0.06f) / 3.0f + 0.001f);
+                const float wood = max(smoothstep(0.014f + metre, 0.014f - metre, edge), 0.75f * smoothstep(0.004f + metre, 0.004f - metre, bar));
+                const float2 flame = float2(uv.x, (uv.y - 0.36f * tall) * 0.5f) / lantern.z;
+                light = lerp(float3(1.0f, 0.60f, 0.25f) * (LanternOf(i) * (0.35f + 1.0f * exp(-1.3f * dot(flame, flame)))), float3(0.012f, 0.006f, 0.004f), wood);
             }
             else
             {

@@ -131,14 +131,13 @@ private:
 
 enum class Part : int { Screen = 0, Front = 1, Case = 2, Floor = 3, Dark = 4, Wall = 5, Ceiling = 6, Door = 7 };
 // Of a room's parts, which (boss_hall.hlsl): a Wall is plaster or lacquered wood, a Ceiling boards or its paper lamp.
-inline constexpr float kPlaster = 0, kWood = 1, kBoards = 0, kPaper = 1;
+inline constexpr float kPlaster = 0, kWood = 1, kBoards = 0, kPaper = 1, kLit = 2;
 
 // What is heard of it, and where.
-enum class Sound { Slide, Slam, Knock };
+enum class Sound { Slide, Slam };
 struct Heard final {
     Sound sound{};
     M::Vec3 at{};
-    float loud = 1;
 };
 
 class MeshOfHall final {
@@ -408,6 +407,16 @@ private:
             into.Of({-kPanel, kDoorHigh, z - kThick}, {2 * kPanel, 0, 0}, {0, 0, 2 * kThick}, {0, -1, 0}, Part::Wall, kWood, {0, 0}, {2 * kPanel, 2 * kThick});
             if (k == 0) for (const float x : {-kPanel, 0.0F}) Panel(into, x, z, 0.018F, 4 * door + (x < 0 ? 1 : 2));
         }
+        // The lanterns by the door ahead: boxes of paper on the floor.
+        const auto [aside, before, half, usual] = kLantern;
+        const float high = usual * (i + 1 == kRooms ? kLastLantern : 1.0F), at = far - before;
+        for (const float x : {-aside, aside}) {
+            into.Of({x - half, high, at - half}, {2 * half, 0, 0}, {0, 0, 2 * half}, {0, 1, 0}, Part::Ceiling, kLit, {-half, high - 0.01F}, {half, high});
+            for (const float side : {-1.0F, 1.0F}) {
+                into.Of({x - half, 0, at + side * half}, {2 * half, 0, 0}, {0, high, 0}, {0, 0, side}, Part::Ceiling, kLit, {-half, 0}, {half, high});
+                into.Of({x + side * half, 0, at - half}, {0, 0, 2 * half}, {0, high, 0}, {side, 0, 0}, Part::Ceiling, kLit, {-half, 0}, {half, high});
+            }
+        }
         // The lamp: a box of paper under the ceiling.
         constexpr float kWide = 0.24F, kLow = kCeiling - 0.34F;
         const float z = near + kDeep / 2;
@@ -477,13 +486,12 @@ private:
     void Again(const float dark) {
         shut_ = false;
         fallen_ = lit_ = scan_ = 0;
-        passed_ = knocked_ = 0;
+        passed_ = 0;
         opening_ = false;
         open_ = {};
         front_ = kNone;
         among_ = false;
-        behind_ = shaken_ = 99;
-        nextKnock_ = 0;
+        behind_ = 99;
         blind_ = dark;
         // The player is not back before some frames later: until then where the eye is says nothing.
         wait_ = std::max(0.5F, dark - kNumbers.back);
@@ -528,12 +536,6 @@ private:
             const float side = i % 2 == 0 ? -1.0F : 1.0F, open = open_[i / 2];
             T::Transform at;
             at.translation.x = side * kPanel * open * open * (3.0F - 2.0F * open);
-            // What is knocked at gives a little, each panel by itself.
-            if (static_cast<int>(i / 2) == passed_ - 1) {
-                const float gives = kNumbers.rattle * loud_ * std::exp(-shaken_ * 13.0F);
-                at.translation.z = gives * std::sin(shaken_ * 95.0F + side);
-                at.translation.x += 0.3F * gives * std::sin(shaken_ * 71.0F);
-            }
             put(panels_[i], at);
         }
         // Nothing of the weapon in the hand either.
@@ -552,11 +554,10 @@ private:
         }
     }
 
-    // The doors, the knocking and what comes after the player, of the rooms.
+    // The doors and what comes after the player, of the rooms.
     void Rooms(const float along, const float step) {
         const auto door = [this](const int i, const float high) { return kMiddle + M::Vec3{0.0F, high, OnTheRooms(static_cast<float>(i + 1) * kDeep, size_.radius)}; };
         behind_ += step;
-        shaken_ += step;
         if (passed_ < kRooms) {
             const float from = static_cast<float>(passed_) * kDeep;
             if (!opening_ && along > from + kNumbers.opensAt * kDeep) {
@@ -568,8 +569,6 @@ private:
                 ++passed_;
                 opening_ = false;
                 behind_ = 0;
-                knocked_ = 0;
-                nextKnock_ = kNumbers.knocks;
                 if (passed_ == kRooms) front_ = kNone;
                 among_ = false;
             }
@@ -577,18 +576,6 @@ private:
         for (int i = 0; i < kRooms; ++i) {
             float& open = open_[static_cast<std::size_t>(i)];
             open = i == passed_ && opening_ ? std::min(1.0F, open + step / kNumbers.opens) : std::max(0.0F, open - step / kNumbers.shuts);
-        }
-        // At the door that shut last: two to four at a time, harder at every door; not from the hall.
-        if (passed_ > 0 && passed_ < kRooms && behind_ > nextKnock_) {
-            const int times = 2 + (passed_ + knocked_ / 4) % 3;
-            loud_ = 0.55F + 0.45F * static_cast<float>(passed_) / static_cast<float>(kRooms);
-            heard_.push_back({Sound::Knock, door(passed_ - 1, 1.2F), loud_});
-            shaken_ = 0;
-            ++knocked_;
-            ++inRow_;
-            const bool more = inRow_ < times;
-            if (!more) inRow_ = 0;
-            nextKnock_ = behind_ + (more ? 0.24F : kNumbers.between * (1.1F - 0.5F * static_cast<float>(passed_) / static_cast<float>(kRooms)));
         }
         if (passed_ >= kRooms) return;
         if (front_ <= kNone && passed_ == kNumbers.eyesFrom && behind_ > kNumbers.eyesAfter) front_ = static_cast<float>(passed_) * kDeep;
@@ -653,6 +640,8 @@ private:
                 {"door", {kPanel, kDoorHigh, kCeiling}},
                 {"front", {front_}},
                 {"room_lamp", {kNumbers.room}},
+                {"lantern", {kLantern[0], kLantern[1], kLantern[2], kLantern[3]}},
+                {"lanterns", {kNumbers.lantern, kNumbers.lastLantern, kLastLantern}},
                 {"seen", {1.0F - std::clamp(blind_ / kNumbers.back, 0.0F, 1.0F)}},
                 {"doll", {doll ? 1.0 : 0.0}},
                 {"split", {kNumbers.split}},
@@ -713,9 +702,6 @@ private:
     bool opening_ = false;  // the next one is open, or opens
     std::array<float, kRooms> open_{};
     float behind_ = 99;    // how long ago the last one shut
-    float nextKnock_ = 0;  // ... and when after that it is knocked at next
-    float shaken_ = 99, loud_ = 1;  // how long ago it was, and how hard
-    int knocked_ = 0, inRow_ = 0;
     float front_ = kNone;  // how far along the rooms the red eyes have come
     std::vector<Heard> heard_;
     float blind_ = 0;   // for how long less than all is seen
