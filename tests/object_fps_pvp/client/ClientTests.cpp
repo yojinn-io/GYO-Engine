@@ -23632,11 +23632,12 @@ bool ComesToBe(Setup& setup, const double level) {
 
 TEST_CASE("client: sound areas: going in and out changes the ambience: the same sound goes on, another takes its place") {
     const Ambient ambient(std::nullopt, 0.3);
+    // (not as loud as the hum: one going as the other comes would be that loud all the way)
     const auto setup = PlacingSetup(std::nullopt, With(Sounding({{0, Place{kWind, 1.0F}}}), 0,
-                                                       {SoundAreaOf(1301, Around(kInside), Place{kWind, 0.25F}), SoundAreaOf(1302, Around(kElsewhere), Place{kHum, 1.0F})}));
+                                                       {SoundAreaOf(1301, Around(kInside), Place{kWind, 0.5F}), SoundAreaOf(1302, Around(kElsewhere), Place{kHum, 1.0F})}));
     setup->Shown();
     PutOwn(*setup, kInside);
-    CHECK_MESSAGE(ComesToBe(*setup, kWindLevel * 0.25), "[pvp-sound-area-same] " << Listen(*setup, 0.01).back());
+    CHECK_MESSAGE(ComesToBe(*setup, kWindLevel * 0.5), "[pvp-sound-area-same] " << Listen(*setup, 0.01).back());
     CHECK_MESSAGE(AmbiencePlaying(*setup) == Plays{1}, "[pvp-sound-area-same] the map's went on");
     PutOwn(*setup, kElsewhere);
     REQUIRE_MESSAGE(ComesToPlay(*setup, 2), "[pvp-sound-area-other]");
