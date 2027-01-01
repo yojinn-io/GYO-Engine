@@ -566,7 +566,7 @@ TEST_CASE("[assets] a clip moves the nodes of its names; on a model that has non
     const auto on = assets::ClipOn(*clips, clips->clips[0], *model.model);
     REQUIRE(on);
     const auto rightAt = [&](const double seconds) {
-        return assets::BoundsOf(*model.model, assets::PoseOf(*model.model, &*on, seconds, GYO::Engine::Model::Wrap::Clamp)).minimum.x;
+        return -assets::BoundsOf(*model.model, assets::PoseOf(*model.model, &*on, seconds, GYO::Engine::Model::Wrap::Clamp)).maximum.x; // the file's right is -X
     };
     CHECK(rightAt(0) == doctest::Approx(0));
     CHECK(rightAt(1.5) == doctest::Approx(1.5));
@@ -576,21 +576,21 @@ TEST_CASE("[assets] a clip moves the nodes of its names; on a model that has non
     parts.meshes[0].node = static_cast<std::uint32_t>(parts.nodes.size() - 1);
     const auto onParts = assets::ClipOn(*clips, clips->clips[0], parts);
     REQUIRE(onParts);
-    CHECK(assets::BoundsOf(parts, assets::PoseOf(parts, &*onParts, 1.5, GYO::Engine::Model::Wrap::Clamp)).minimum.x == doctest::Approx(1.5));
+    CHECK(assets::BoundsOf(parts, assets::PoseOf(parts, &*onParts, 1.5, GYO::Engine::Model::Wrap::Clamp)).maximum.x == doctest::Approx(-1.5));
     // One that stands elsewhere goes on from there; with others it is where the clip's file has it, also when it is not moved.
     auto apart = *model.model;
     apart.nodes[apart.meshes[0].node].rest.translation.x += 5;
     auto still = clips->clips[0];
     still.tracks.clear();
-    const auto leftOf = [&](const GYO::Engine::Model::AnimationClip& clip, const bool isTogether) {
+    const auto placeOf = [&](const GYO::Engine::Model::AnimationClip& clip, const bool isTogether) {
         const auto laid = assets::ClipOn(*clips, clip, apart, isTogether);
         REQUIRE(laid);
-        return assets::BoundsOf(apart, assets::PoseOf(apart, &*laid, 1.5, GYO::Engine::Model::Wrap::Clamp)).minimum.x;
+        return assets::BoundsOf(apart, assets::PoseOf(apart, &*laid, 1.5, GYO::Engine::Model::Wrap::Clamp)).maximum.x;
     };
-    CHECK(leftOf(clips->clips[0], false) == doctest::Approx(6.5));
-    CHECK(leftOf(clips->clips[0], true) == doctest::Approx(1.5));
-    CHECK(leftOf(still, false) == doctest::Approx(5));
-    CHECK(leftOf(still, true) == doctest::Approx(0));
+    CHECK(placeOf(clips->clips[0], false) == doctest::Approx(3.5));
+    CHECK(placeOf(clips->clips[0], true) == doctest::Approx(-1.5));
+    CHECK(placeOf(still, false) == doctest::Approx(5));
+    CHECK(placeOf(still, true) == doctest::Approx(0));
     const auto other = Need(assets::ReadClips(FbxClip("Load", "Another", 2)));
     CHECK_FALSE(assets::ClipOn(*other, other->clips[0], *model.model));
     CHECK(CodeOf(assets::ReadClips(Fbx("a.png"))) == ErrorCode::InvalidFormat);

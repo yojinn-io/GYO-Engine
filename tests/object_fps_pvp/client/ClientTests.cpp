@@ -3335,7 +3335,7 @@ TEST_CASE("client: every clip of a weapon has the sounds of its events; the fist
     edit("asset_catalog.json", "\"assets\": [", R"("assets": [
         {"id": "object_fps_pvp.anim_events.fists.viewmodel", "type": "text", "path": "weapons/fists/viewmodel/viewmodel.anim_events.json"},
         {"id": "object_fps_pvp.event_sounds.fists.viewmodel", "type": "text", "path": "weapons/fists/viewmodel/viewmodel.event_sounds.json"},)");
-    edit(fists + "fists_viewmodel.json", "\"version\": 1,", R"("version": 1, "animation_events_asset_id": "object_fps_pvp.anim_events.fists.viewmodel", "event_sounds_asset_id": "object_fps_pvp.event_sounds.fists.viewmodel",)");
+    edit(fists + "fists_viewmodel.json", "\"version\": 2,", R"("version": 2, "animation_events_asset_id": "object_fps_pvp.anim_events.fists.viewmodel", "event_sounds_asset_id": "object_fps_pvp.event_sounds.fists.viewmodel",)");
     folder.Write(fists + "viewmodel.anim_events.json", R"({"schema": "gyo.anim_events", "version": 2, "clips": [
         {"model_asset_id": "object_fps_pvp.model.animation.fists.viewmodel.punch_right", "clip": "Punch_Attack_Right", "events": [{"seconds": 0.1, "event": "step"}]}]})");
     folder.Write(fists + "viewmodel.event_sounds.json", R"({"schema": "gyo.event_sounds", "version": 2, "animation_events_asset_id": "object_fps_pvp.anim_events.fists.viewmodel", "events": {
