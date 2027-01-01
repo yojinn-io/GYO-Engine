@@ -50,7 +50,7 @@ TEST_CASE("PvP placed sounds: the loudest play, and one that plays gives way to 
     using Chosen = std::vector<std::size_t>;
     const std::vector<PlacedCandidate> none{{0.2F, false}, {0.9F, false}, {0.0F, false}, {0.5F, false}};
     CHECK(LoudestPlaced(none, 2) == Chosen{1, 3});
-    CHECK_MESSAGE(LoudestPlaced(none, 8) == Chosen{1, 3, 0}, "[pvp-placed-loudest] a silent one is not begun");
+    CHECK_MESSAGE((LoudestPlaced(none, 8) == Chosen{1, 3, 0}), "[pvp-placed-loudest] a silent one is not begun");
     CHECK(LoudestPlaced(none, 0).empty());
     CHECK_MESSAGE(LoudestPlaced(std::vector<PlacedCandidate>{{0.5F, true}, {0.6F, false}}, 1) == Chosen{0}, "[pvp-placed-stays]");
     CHECK_MESSAGE(LoudestPlaced(std::vector<PlacedCandidate>{{0.5F, true}, {0.7F, false}}, 1) == Chosen{1}, "[pvp-placed-stays] clearly louder");

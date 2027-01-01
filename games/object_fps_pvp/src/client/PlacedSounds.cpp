@@ -4,6 +4,7 @@
 
 #include "object_fps_pvp/present/PlacedSounds.hpp"
 
+#include "engine/audio/AudioFormat.hpp"
 #include "engine/base/Result.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/scalar/Scalar.hpp"
