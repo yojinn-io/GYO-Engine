@@ -30,6 +30,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -112,6 +113,29 @@ struct CharacterRig final {
 
 // Every node's model-space matrix in the pose the file gives the model.
 [[nodiscard]] std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model);
+
+// Every vertex of each mesh of the model in that pose, where render draws it (model.zh-Hant.md 2.1).
+[[nodiscard]] std::vector<std::vector<Math::Vec3>> RestPositions(const Model::ModelData& model);
+
+// The models of the content's catalog (asset_catalog.json under root) as a character's are read: without their pictures.
+class CatalogModels final {
+public:
+    struct Entry final {
+        std::string path;
+        bool meshes = true;
+    };
+
+    // Throws std::runtime_error: the catalog does not read.
+    explicit CatalogModels(std::string root);
+    // Where an asset is, from root; nullptr: the catalog has none of this id.
+    [[nodiscard]] const std::string* PathOf(const std::string& id) const;
+    // Throws std::runtime_error: there is none, it does not read, or the game does not take it (ScaleRefusal).
+    [[nodiscard]] Model::ModelData Read(const std::string& id) const;
+
+private:
+    std::string root_;
+    std::map<std::string, Entry> entries_;
+};
 
 // Why the game does not take a model: a node of it is scaled, or a clip scales one. nullopt: every scale is 1. A model is as
 // large in the game as it is made; a scaled node would carry its scale to what hangs from it.

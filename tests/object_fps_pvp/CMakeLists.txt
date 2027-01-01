@@ -75,9 +75,9 @@ add_test(NAME object_fps_pvp.logic COMMAND gyo_object_fps_pvp_logic_tests)
 set_tests_properties(object_fps_pvp.logic PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The content the game's World and Client tests play (PVP_CONTENT_ROOT): the shipped content with the files of data/content
-# in place of the shipped ones -- the weapons, the items, the loot tables, the expeditions, the sounds and the controls,
-# whose values are their authors' to change, not a test's to know, and the monster of the shipped scene, without the
-# brain that would hunt every test's player. The lists stay the shipped ones, but for the expeditions': a new weapon or
+# in place of the shipped ones -- the weapons, the items, the loot tables, the expeditions, the sounds, the controls and
+# the props, whose values are their authors' to change, not a test's to know, and the monster of the shipped scene, without
+# the brain that would hunt every test's player. The lists stay the shipped ones, but for the expeditions': a new weapon or
 # item is there, as shipped, a new expedition is not. What is checked of the shipped data itself reads it where it is
 # (PVP_SHIPPED_ROOT). The list of the files is written to a file of its own: the content is laid out again
 # when one goes, too. The editor's drafts are no content: _editor is left out by the pattern, not from the list after it,
@@ -105,7 +105,7 @@ add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTest
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
     world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/PlayerActionTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/OutsideRequestTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/EffectTests.cpp world/UseItemTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHistoryTests.cpp world/LagCompensationTests.cpp world/BodyHitTests.cpp world/WalkTests.cpp
-    world/CharacterKindTests.cpp world/MonsterTests.cpp world/MonsterLootTests.cpp world/MonsterGivesTests.cpp world/MonsterMindTests.cpp world/MonsterNoticeTests.cpp world/MonsterRouteTests.cpp world/MonsterPatrolTests.cpp world/MonsterStrikeTests.cpp world/MonsterLandingTests.cpp world/MonsterAreaTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/SceneBindingTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp
+    world/CharacterKindTests.cpp world/MonsterBoltTests.cpp world/MonsterCircleTests.cpp world/MonsterTests.cpp world/MonsterLootTests.cpp world/MonsterGivesTests.cpp world/MonsterMeleeTests.cpp world/MonsterMindTests.cpp world/MonsterNoticeTests.cpp world/MonsterRouteTests.cpp world/MonsterPatrolTests.cpp world/MonsterPlacesTests.cpp world/MonsterStrikeTests.cpp world/MonsterLandingTests.cpp world/MonsterAreaTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/PropTests.cpp world/SceneFieldTests.cpp world/SceneBindingTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} GYO::Json GYO::Navigation doctest::doctest)
@@ -133,9 +133,9 @@ else()
 endif()
 # In five entries, cut as the Client's below: of three, the first took over its 300 s on a slow run of the Windows runner
 # (#784, 2027-01-01). By the cases' time on a macOS machine and the time each of the three took on that runner, each is
-# 101 to 112 s there (864 cases; 868 now), so under 170 s in such a run. Each starts with a file's first case, but the second:
+# 101 to 112 s there (864 cases; 934 now), so under 170 s in such a run. Each starts with a file's first case, but the second:
 # world/ContentCheckTests.cpp alone is a third of the whole. A case marked skip is not counted by --first and --last.
-gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:59" "60:162" "163:412" "413:501" "502:")
+gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:60" "61:164" "165:417" "418:549" "550:")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
 gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)
@@ -230,15 +230,15 @@ endif()
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
 # ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
 # machine and the time each earlier range took on that runner (2026-12-31, by the times of a Mac and that runner's of
-# #749: at most 123 s; 2027-01-01, by that runner's of #766, 178: is two and the last is three: those five at most 106 s,
+# #749: at most 123 s; 2027-01-01, by that runner's of #766, what is now 184: is two and the last is three: those five at most 106 s,
 # the last 42 s). One run of that runner can take about 1.5 times another: a range is to stay under
 # 200 s in such a run too, so under 133 s by the estimate. The order is by file and line; look at it before cutting
 # (doctest -ltc -r=xml): a build that names some files by a relative path has another. The last range is the
 # shortest, for the cases to come; cut them again when one entry takes about twice another (doctest --duration=true
 # gives each case's time).
-gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:12" "13:20" "21:38" "39:92" "93:128" "129:177" "178:195" "196:197" "198:214" "215:243"
-    "244:273" "274:283" "284:291" "292:314" "315:332" "333:350" "351:371" "372:388" "389:394"
-    "395:396" "397:403" "404:420" "421:447" "448:466" "467:495" "496:513" "514:522" "523:")
+gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:12" "13:20" "21:38" "39:98" "99:134" "135:183" "184:201" "202:203" "204:220" "221:249"
+    "250:280" "281:290" "291:298" "299:321" "322:339" "340:357" "358:378" "379:395" "396:401"
+    "402:403" "404:410" "411:427" "428:456" "457:475" "476:506" "507:524" "525:533" "534:")
 
 # The Client program: the window and the GPU device open, the content loads, 30 frames are drawn and shown, and it
 # closes its window and exits with 0 -- the lobby (main), and the Client with --connect (no Match: it shows that it
@@ -281,6 +281,17 @@ if(EXISTS "${object_fps_pvp_editor_contract}")
     set_tests_properties(object_fps_pvp.main_play_request_wrong PROPERTIES LABELS "cpu" TIMEOUT 60)
 else()
     message(STATUS "object_fps_pvp: no tests/editor/contract, the tests of the editor's examples are not built")
+endif()
+
+# When the editor lets a clip's sounds be heard, against the game's own. Without the tools in the tree the game's other
+# tests stand (AGENTS.md 1.8).
+set(object_fps_pvp_tool_playback "${GYO_REPOSITORY_ROOT}/tools/model_viewer/playback")
+if(EXISTS "${object_fps_pvp_tool_playback}/CMakeLists.txt")
+    add_subdirectory("${object_fps_pvp_tool_playback}" model_viewer_playback)
+    target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE gyo_model_viewer_playback)
+    target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE PVP_HAS_TOOL_PLAYBACK=1)
+else()
+    message(STATUS "object_fps_pvp: no tools/model_viewer/playback, the test of when the editor plays a clip's sounds is not built")
 endif()
 
 # The Match program: it reads the content the tests play, for the expedition it is asked for, listens on a UDP port and

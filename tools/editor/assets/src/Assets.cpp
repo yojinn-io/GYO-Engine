@@ -1,5 +1,6 @@
 #include "editor/assets/Assets.hpp"
 
+#include "editor/assets/Soundings.hpp"
 #include "editor/foundation/Files.hpp"
 #include "editor/foundation/JsonRead.hpp"
 
@@ -197,6 +198,16 @@ Problems Assets::Check() const {
     return problems;
 }
 
+Problems Assets::CheckSoundings(const std::vector<Candidate>& candidates) const {
+    Problems problems;
+    std::set<std::string> checked;
+    for (const Asset& asset : all_) {
+        const auto files = SoundingOf(*project_, asset);
+        if (files && checked.insert(files->from).second) std::ranges::move(CheckSounding(*project_, content_, *files, candidates, lengths_), std::back_inserter(problems));
+    }
+    return problems;
+}
+
 Problems Assets::CheckAll(const std::string& base) const {
     Problems problems = Check();
     const auto isAsBefore = [&](const std::string& path) {
@@ -205,6 +216,7 @@ Problems Assets::CheckAll(const std::string& base) const {
         const auto before = ReadText(base + "/" + path, kMostSourceBytes);
         return now && before && *now == *before;
     };
+    std::ranges::move(CheckSoundings({}), std::back_inserter(problems));
     std::erase_if(problems, [&](const Problem& one) { return isAsBefore(one.path); });
     // What no kind is about, as a file of a model that no game reads: it can have more in it than anybody looks at.
     std::set<std::string, std::less<>> known{std::string(Catalogs::kContentManifestName)};
