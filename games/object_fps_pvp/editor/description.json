@@ -55,6 +55,14 @@
         "sound"
       ]
     },
+    "stages": {
+      "label": {
+        "ja": "ステージのルール",
+        "en": "Stage rules"
+      },
+      "index": "stages/stages.json",
+      "member": "stages"
+    },
     "timelines": {
       "label": {
         "ja": "カットシーン",
@@ -669,6 +677,31 @@
       ]
     },
     {
+      "name": "expeditions",
+      "label": {
+        "ja": "遠征",
+        "en": "Expeditions"
+      },
+      "files": {
+        "index": "expeditions/expeditions.json",
+        "member": "expeditions",
+        "new": "expeditions/{id}.json"
+      },
+      "id": "id",
+      "title": "name",
+      "register": {
+        "type": "text",
+        "id": "object_fps_pvp.expedition.{id}"
+      },
+      "fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "help": {"ja": "遊ぶ人がマップを選ぶときに見る名前", "en": "What players see when they choose a map"}},
+        {"name": "legs", "type": "list", "label": {"ja": "ステージ", "en": "Stages"}, "help": {"ja": "上から順に遊びます。次へ進むには、マップに撤離地点か出発口が要ります。途中のステージが撤離地点だけだと、みんなで遊んでチームのルールが「生存」のときは次へ進めません", "en": "Played from the top. To go on, a map needs an extraction point or a departure point. From a stage in the middle with only an extraction point, players together on the survival rules do not go on"}, "min": 1, "of": {"type": "group", "label": {"ja": "ステージ", "en": "Stage"}, "fields": [{"name": "arena", "type": "reference", "label": {"ja": "マップ", "en": "Map"}, "help": {"ja": "このステージで遊ぶマップ", "en": "The map this stage is played on"}, "list": "maps"}, {"name": "stage", "type": "reference", "label": {"ja": "ルール", "en": "Rules"}, "help": {"ja": "safehouse：傷つかず、撃てない。raid：死ぬか時間切れで失敗。失敗すると、みんなで遊ぶときは持ち物を全部、一人のときはその回に拾った物を失う。field：死んでも復活し、持ち物は残る。training：持ち物を使わず、残さない", "en": "safehouse: no harm, no shooting. raid: a death or the time running out fails it. A failure loses all that is carried when playing with others, what was picked up this time when alone. field: the dead come back with everything. training: nothing is brought in or kept"}, "list": "stages", "initial": "field"}]}},
+        {"name": "after_last", "type": "choice", "label": {"ja": "最後のステージのあと", "en": "After the last stage"}, "help": {"ja": "最後のステージから無事に出たあと。「抜ける」：一人ならマップを選ぶ画面へ、みんなで遊ぶときはロビーへ戻ります", "en": "Once the last stage is left alive. Leave: back to choosing a map when alone, to the lobby with others"}, "choices": [{"value": "first", "label": {"ja": "最初のステージへ戻る", "en": "Back to the first stage"}}, {"value": "leave", "label": {"ja": "抜ける", "en": "Leave"}}], "initial": "first"},
+        {"name": "after_failure", "type": "one_of", "label": {"ja": "失敗のあと", "en": "After a failure"}, "help": {"ja": "死ぬか時間切れで終わったとき、または一人のときに途中でやめたとき。「抜ける」：一人ならマップを選ぶ画面へ、みんなで遊ぶときはロビーへ戻ります", "en": "When a stage ends by death or by time, or a single player gives up on the way. Leave: back to choosing a map when alone, to the lobby with others"}, "fields": [], "cases": [{"by": "leave", "label": {"ja": "抜ける", "en": "Leave"}, "fields": [{"name": "leave", "type": "mark", "label": {"ja": "抜ける", "en": "Leave"}, "help": {"ja": "一人ならマップを選ぶ画面へ、みんなで遊ぶときはロビーへ戻ります", "en": "Back to choosing a map when alone, to the lobby with others"}}]}, {"by": "leg", "label": {"ja": "ステージへ戻る", "en": "Back to a stage"}, "fields": [{"name": "leg", "type": "integer", "label": {"ja": "何番目のステージ", "en": "Which stage"}, "help": {"ja": "上から数えた番号。ステージを消しても、この番号は変わりません", "en": "Its number in the list. It stays as it is when a stage is removed"}, "min": 1, "max": 4294967295, "initial": 1}]}]}
+      ]
+    },
+    {
       "name": "sound_settings",
       "label": {
         "ja": "効果音と環境音",
@@ -818,7 +851,7 @@
         "path": "expeditions/{id}.json",
         "register": {"type": "text", "id": "object_fps_pvp.expedition.{id}"},
         "index": {"file": "expeditions/expeditions.json", "member": "expeditions"},
-        "content": {"version": 4, "id": "{id}", "name": "{name}", "legs": [{"arena": "{id}", "stage": "field"}], "after_last": "leave", "after_failure": "leave"}
+        "content": {"version": 5, "id": "{id}", "name": "{name}", "legs": [{"arena": "{id}", "stage": "field"}], "after_last": "leave", "after_failure": {"leave": true}}
       }
     ],
     "terrain": {
