@@ -27,8 +27,8 @@ namespace PW = object_fps_pvp::world;
 struct MonsterFigure final {
     std::uint32_t kind = 0;
     // What it is posed by.
-    PW::SeenMonster seen;
-    GYO::Engine::Transform::Transform at;
+    PW::SeenMonster seen{};
+    GYO::Engine::Transform::Transform at{};
     present::BlockLook look = present::BlockLook::Whole;
 };
 // This frame's, by the entity each is of (ShowMonsters writes them).
