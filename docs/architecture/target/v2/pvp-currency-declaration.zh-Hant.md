@@ -243,6 +243,7 @@
 | `[sv-refused-outside-entered]`（`SaveTests.cpp`） | 只有被拒的那一件進倉庫 | 無 | 5 和 60 變成 60 和 5 | 同一條 |
 | `[sv-settle-keeps-carried]`（`SaveTests.cpp`） | 身上還有東西時不會不見 | 不再自成一格：30 和 5 變成 35 | 改比整個倉庫，不只最後一格 | 同一條 |
 | `[qc-reward]`（`QuestTests.cpp`） | 報酬連彈數與個數都進倉庫 | 無。那些案例的倉庫裡沒有報酬那種子彈，期望值不用改 | 另加一條有的：`[pvp-stash-every-way]` | 同一條 |
+| `[qb-given]` 的一千次隨機納品（`QuestTests.cpp`） | 納品只拿走放進籃子的，倉庫其他的不變 | 報酬不再自成最後兩格 | 改比整個倉庫，連報酬一起 | 同一條；報酬怎麼疊由 `[pvp-stash-every-way]` 守 |
 | `[pvp-stash-pockets]`、`[st-page-carried-move]`（`ClientTests.cpp`） | 從頁面放進倉庫 | 30 和 40 變成 60 和 10 | 無 | 同一條 |
 | `[pvp-safe-split]`（同上） | 分堆後放進倉庫的是整堆 | 不再自成一格：30 和 20 變成 50 | 改比整個倉庫 | 同一條 |
 

@@ -703,7 +703,11 @@ TEST_CASE("client: quests: over a thousand deliveries what leaves is what was pu
         // What was put in, and as many of it, is what is gone, each from its place: carried, and in the stash.
         Totals given;
         std::vector<Flat> carriedLeft = FlatOf(before.body.items);
-        std::vector<Flat> stashLeft = FlatOf(before.stash);
+        // With the reward in it: it fills the stacks there are and goes behind them, so each of the others keeps its place.
+        PC::PlayerSave rewarded = before;
+        PC::AddToStash(rewarded, tables, {"patchwood_ak", {}, 30, 0});
+        PC::AddToStash(rewarded, tables, {"rifle_ammo", {}, 0, 60});
+        std::vector<Flat> stashLeft = FlatOf(rewarded.stash);
         for (const PC::QuestPiece& piece : basket) {
             Flat& from = piece.from == kCarried ? carriedLeft.at(piece.at - 1) : stashLeft.at(piece.at);
             REQUIRE_MESSAGE(from.item == piece.item, "[qb-given] the one put in");
@@ -713,8 +717,7 @@ TEST_CASE("client: quests: over a thousand deliveries what leaves is what was pu
         }
         for (std::vector<Flat>* list : {&carriedLeft, &stashLeft}) std::erase_if(*list, [](const Flat& each) { return each.pieces == 0; });
         REQUIRE_MESSAGE(FlatOf(save.body.items) == carriedLeft, "[qb-given] the rest of what is carried");
-        const std::vector<PC::StashedItem> rest(save.stash.begin(), save.stash.end() - 2);
-        REQUIRE_MESSAGE(FlatOf(rest) == stashLeft, "[qb-given] the rest of the stash");
+        REQUIRE_MESSAGE(FlatOf(save.stash) == stashLeft, "[qb-given] the rest of the stash, and the reward");
         REQUIRE_MESSAGE((given["nail_ammo"].first == nails && given["nailer_v2"].first == guns && given.size() == 2), "[qb-given] as many as asked for");
         Totals after = TotalsOf(save);
         for (const auto& [item, gone] : given) {
