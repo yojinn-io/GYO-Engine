@@ -34,6 +34,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     PUBLIC_LIBRARIES GYO::Math
     PRIVATE_LIBRARIES GYO::Json
     SOURCES
+    src/data/AmbienceFields.cpp
     src/data/AnimEvents.cpp
     src/data/FieldTable.cpp
     src/data/JsonFields.cpp
@@ -157,6 +158,8 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Monsters.cpp
     src/world/Areas.cpp
     src/world/MoveItems.cpp
+    src/world/NavCheck.cpp
+    src/world/NavSettings.cpp
     src/world/OnOff.cpp
     src/world/Search.cpp
     src/world/ItemRequests.cpp
@@ -192,6 +195,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PRIVATE_LIBRARIES GYO::Json GYO::Picking GYO::PortalView GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline GYO::WorldLogging
     SOURCES
     src/client/ActionFace.cpp
+    src/client/Ambience.cpp
     src/client/BoxModel.cpp
     src/client/ClientWorld.cpp
     src/client/Gateway.cpp

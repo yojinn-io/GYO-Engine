@@ -168,7 +168,7 @@ expect_missing(synthesize_errors "${WORK}/city")
 file(CONFIGURE OUTPUT "${WORK}/nav-boxes.json" CONTENT "{\"boxes\": [{\"min\": [2, 0, 2], \"max\": [4, 2, 4]}]}\n" @ONLY NEWLINE_STYLE LF)
 check(0 nav_import import-boxes "${WORK}/nav-boxes.json" /boxes "${WORK}/nav.voxel_grid.json")
 check(0 nav_map build-map "${WORK}/nav.voxel_grid.json" "${WORK}/nav-map")
-set(nav_settings "{\"version\": 1, \"bodies\": [\"human\"], \"voxel\": {\"size\": 0.125, \"height\": 0.0625}, \"solids\": [{\"min\": [0, -1, 0], \"max\": [8, 0, 8]}]}\n")
+set(nav_settings "{\"version\": 2, \"bodies\": [\"human\"], \"voxel\": {\"size\": 0.125, \"height\": 0.0625}, \"solids\": [{\"poses\": [{\"at\": [0, 0, 0], \"yaw\": 0}], \"boxes\": [{\"min\": [0, -1, 0], \"max\": [8, 0, 8]}]}]}\n")
 file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE_STYLE LF)
 file(CONFIGURE OUTPUT "${WORK}/bodies.json" CONTENT "{\"version\": 1, \"bodies\": [{\"name\": \"human\", \"radius\": 0.25, \"height\": 1.8, \"max_step\": 0.5}]}\n" @ONLY NEWLINE_STYLE LF)
 set(nav_inputs "${WORK}/nav-map" "${WORK}/nav.json" "${WORK}/bodies.json")
@@ -185,7 +185,7 @@ file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE
 check(0 verify_nav_again verify-nav ${nav_inputs} "${WORK}/nav")
 
 # A tile cut the second way is said by both. The floor is one Recast's usual way fills a cell of.
-set(second_way "{\"version\": 1, \"bodies\": [\"human\"], \"voxel\": {\"size\": 0.125, \"height\": 0.0625}, \"solids\": [{\"min\": [-6, -1, 0], \"max\": [-3.5, 0, 2.5]}, {\"min\": [-5, 0, 1], \"max\": [-4.5, 0.5, 1.5]}, {\"min\": [-4.375, 2.0625, 1.625], \"max\": [-3.875, 2.5, 2.125]}]}\n")
+set(second_way "{\"version\": 2, \"bodies\": [\"human\"], \"voxel\": {\"size\": 0.125, \"height\": 0.0625}, \"solids\": [{\"poses\": [{\"at\": [0, 0, 0], \"yaw\": 0}], \"boxes\": [{\"min\": [-6, -1, 0], \"max\": [-3.5, 0, 2.5]}]}, {\"poses\": [{\"at\": [0, 0, 0], \"yaw\": 0}], \"boxes\": [{\"min\": [-5, 0, 1], \"max\": [-4.5, 0.5, 1.5]}]}, {\"poses\": [{\"at\": [0, 0, 0], \"yaw\": 0}], \"boxes\": [{\"min\": [-4.375, 2.0625, 1.625], \"max\": [-3.875, 2.5, 2.125]}]}]}\n")
 file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${second_way}" @ONLY NEWLINE_STYLE LF)
 check(0 bake_nav_second_way bake-nav ${nav_inputs} "${WORK}/nav-second")
 expect_output(bake_nav_second_way "note: tile .0, 0. was cut the second way .monotone., so paths over it may be longer: the usual one")

@@ -81,6 +81,29 @@ TEST_CASE("a game opens from its content files: maps, lists, the player's size")
     CHECK(project.player->radius == 0.35);
 }
 
+TEST_CASE("a list of some kinds of assets has those registered as one of them, a list of a type all of it") {
+    const auto root = MakeProject("project-kinds");
+    const auto after = [](const fs::path& file, const std::string& what, const std::string& added) {
+        std::string text = ReadFile(file);
+        REQUIRE(text.find(what) != std::string::npos);
+        WriteFile(file, text.insert(text.find(what) + what.size(), added));
+    };
+    const auto description = root / "games/object_fps_pvp/editor/description.json";
+    const std::string lists = R"("doors": {"label": {"ja": "扉", "en": "Doors"}, "catalog_type": "sound", "asset_kind": ["door", "gate"]},
+                                 "sounds": {"label": {"ja": "音", "en": "Sounds"}, "catalog_type": "sound"}, )";
+    const std::string kind = R"(, "label": {"ja": "音", "en": "Sound"}, "holds": "sound", "path": "audio/{file}", "id": )";
+    after(description, "{", R"("assets": {"kinds": [{"name": "door")" + kind + R"("sample.door.{name}"}, {"name": "gate")" + kind +
+                                R"("sample.gate.{name}"}, {"name": "wind")" + kind + R"("sample.wind.{name}"}]}, )");
+    after(description, "\"lists\": {", lists);
+    after(ContentFolder(root) / "asset_catalog.json", "\"assets\": [",
+          R"({"id": "sample.door.open", "type": "sound", "path": "audio/open.wav"}, {"id": "sample.wind.low", "type": "sound", "path": "audio/low.wav"},
+             {"id": "sample.gate.open", "type": "sound", "path": "audio/gate.wav"}, {"id": "sample.door.far", "type": "sound", "path": "far.wav"},
+             {"id": "sample.door.text", "type": "text", "path": "audio/text.txt"}, )");
+    const Project project = Need(OpenProject(ProjectFolder(root)));
+    CHECK(project.lists.at("doors") == std::vector<std::string>{"sample.door.open", "sample.gate.open"});
+    CHECK(project.lists.at("sounds") == std::vector<std::string>{"sample.door.open", "sample.wind.low", "sample.gate.open", "sample.door.far"});
+}
+
 TEST_CASE("from a folder inside a game the game is found, the nearest one above") {
     const auto root = MakeProject("project-above");
     const std::string game = ProjectFolder(root);
@@ -332,6 +355,25 @@ TEST_CASE("an answer whose problem names its file wrongly is not taken for one w
     CHECK_FALSE(reads("\"scenes/town.json\", \"message\": 5"));
     CHECK_FALSE(ParseCheckAnswer(R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"],
         "problems": [{"object": 802, "detail": "width is not positive"}]})").has_value());
+}
+
+TEST_CASE("what the game only warns of is no problem of the file, and is said in its words or the editor's") {
+    const CheckAnswer answer = Need(ParseCheckAnswer(ReadFile(kContract / "check_answer_warnings.json")));
+    CHECK(answer.problems.empty());
+    REQUIRE(answer.warnings.size() == 1);
+    CHECK(answer.warnings[0].severity == Severity::Warning);
+    CHECK(answer.warnings[0].object == 703);
+    CHECK(answer.warnings[0].member == "route.points[1].at");
+    CHECK(answer.warnings[0].Message(Words::Foundation(), Language::English) == "It cannot walk from point 1 to 2");
+    CHECK(Need(ParseCheckAnswer(ReadFile(kContract / "check_answer_clean.json"))).warnings.empty());
+
+    const auto warned = [](const std::string& warnings) {
+        return ParseCheckAnswer(R"({"schema": "gyo.check_answer", "version": 1, "checked": [], "problems": [], "warnings": )" + warnings + "}");
+    };
+    const CheckAnswer silent = Need(warned(R"([{"path": "scenes/town.json", "object": 5, "detail": "x"}])"));
+    CHECK(silent.warnings.at(0).Message(Words::Foundation(), Language::English) == "The game reads this, but it may not do what you meant");
+    CHECK_FALSE(warned("5").has_value());
+    CHECK_FALSE(warned(R"([{"path": "../town.json", "detail": "x"}])").has_value());
 }
 
 TEST_CASE("what the game did not read to its end, or had no reason to read, is in its answer") {

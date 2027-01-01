@@ -1,0 +1,8 @@
+{
+  "version": 4,
+  "id": "portal_trial",
+  "name": "箱の中の部屋（試験場）",
+  "legs": [ { "arena": "portal_trial", "stage": "field" } ],
+  "after_last": "leave",
+  "after_failure": "leave"
+}

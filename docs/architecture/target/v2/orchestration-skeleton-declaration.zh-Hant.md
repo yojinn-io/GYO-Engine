@@ -11,9 +11,9 @@
 根據：
 - [批次表](rebuild-batch-plan.zh-Hant.md)第二段第 2 條（文件分支 `claude/gyo2-time-design` f65f1e41）。
 - [統合宣告](kernel-app-boundary-declaration.zh-Hant.md)修訂 38（已核准）：關聯表 L5、L6、L15、L16、L17、L19、L20、L21；第 3 節；第 7.2 節 J-19、J-24、J-58 列；第 8 節本批那一列；第 9.1 節 DI-KS 15、22；第 9.2 節 O-1～O-5；第 15.2 節。
-- [讀檔宣告](restore-entry-declaration.zh-Hant.md)修訂 11（已核准）：第 4 節、5.1、5.5、5.7、5.8、第 8 節、第 13 節、第 15 節確認清單。
+- 讀檔宣告（冷庫 `docs/architecture/target/v2/restore-entry-declaration.zh-Hant.md`）修訂 11（已核准）：第 4 節、5.1、5.5、5.7、5.8、第 8 節、第 13 節、第 15 節確認清單。
 - [第 1 批的宣告](kernel-subtract-structure-declaration.zh-Hant.md)（已合併，PR #242）：3.2 規則 1～10、3.3、第 11 節留給本批的兩件。
-- [權威份](authority-module-declaration.zh-Hant.md) 4.4～4.7；[回滾份](rollback-module-declaration.zh-Hant.md)第 148 行的同一時機。
+- 權威份（冷庫 `docs/architecture/target/v2/authority-module-declaration.zh-Hant.md`） 4.4～4.7；回滾份（冷庫 `docs/architecture/target/v2/rollback-module-declaration.zh-Hant.md`）第 148 行的同一時機。
 - HANDOFF 決定表（文件分支 f65f1e41）：`v8-arch-gyo2-orchestration-layer-name`、`-game-init-list`、`-two-layers-like-bevy`、`-init-values-like-bevy`、`-restore-entry-new-world-default`、`-restore-entry-ids-author-choice`、`-save-unaware-means-format-only`、`-module-plugin-registers`、`-module-plugin-owner-definition`、`-module-deps-in-registers`、`-products-pick-modules`、`-dynamic-insert-per-world`、`-thread-binding-by-runner`、`-kernel-subtract-structure-*`、`-immediate-spawn-returns-error`、`-failure-is-not-absence`、`-batch2-after-batch1-merged`；**2026-11-18 新加、指名本批照做的**：`-scenario-tests`、`-guards-after-mechanism-stable`、`-scenario-failure-by-contract`、`-scenario-cross-engine-check`。
 - 文件分支的 AGENTS §3「ガードを立てる時期」（0f400dd3；還沒進 `gyo2`，本批照它做）。
 - [error-handling.md](../../error-handling.md) 規則 1 第 3 步（22f3f392）；[共用規則頁](../../../cross-component-rules.md) CCR-3、CCR-4、CCR-5。
