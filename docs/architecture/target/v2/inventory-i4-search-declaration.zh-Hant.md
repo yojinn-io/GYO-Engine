@@ -31,7 +31,7 @@
 1. **搜的對象＝不是玩家的 holder**：地上有 `container` 的物品（S8′）；I4-death 的屍體（S13）在它合併後加一行認進來。開始＝E 的 `Interacted` 指到它（焦點與距離照 `InteractionFocus`／`FindInteraction`，研究 Q1 A）。
 2. **狀態在搜的人身上**：`Searching{holder, next}`（正在搜誰、下一件幾時翻出）與 `Revealed`（已翻給自己的件，記在哪個 holder 下翻出的）。Match 與 Local 決定；Match 只把這兩個私下送給這個玩家自己的連線（給 I4-ui 讀「正在搜的 holder、翻出的進度」）。
 3. **共通規則的新種類 `search`**：`rules/search_rules.json` `{ "version": 1, "seconds": 0.5, "order": "slots" }`——每件幾秒、照什麼順序（現在只有一種：holder 的格序，容器照前序往下）。進 `rulesDigest`。
-4. **打斷**：死了、holder 不在了或不再是搜的對象（被撿起）、離開 holder 超過交互距離、開始搜別的（Q2 定 A：只有這些會停）。打斷只停 `Searching`，物品不動、`Revealed` 留著。
+4. **打斷**：死了、holder 不在了或不再是搜的對象（被撿起）、離開 holder 超過交互距離、開始搜別的（Q2 定 A：只有這些會停）。打斷只停 `Searching`，物品不動、`Revealed` 留著。（已被取代：冷庫 `docs/architecture/target/v2/pvp-corpse-open-declaration.zh-Hant.md` 第 1.5 節，沒翻完就打斷的，下一次從第一件重新翻）
 5. **只能拿翻出的**：I4-move 的「碰得到」擴成「在自己的樹裡，或在正在搜的 holder 下而且已翻給自己」；放進正在搜的 holder 也可以（放進去的件算翻給放的人）。新拒絕原因 `NotRevealed`。
 6. **可見性**：容器或屍體裡的件，最外層 holder 是玩家時只給那個玩家（I4-move 已做）；最外層 holder 不是玩家（地上的容器、屍體）時只給 `Revealed` 有它的玩家。用 N1 的 `Hide`。
 7. **N2 的上限**：`match/match.json` 加 `replication.spawn_bytes_per_tick`，出貨 2048（每 Peer 每 tick 新開始送的位元組，約 1 Mbps）。只有 Match 讀、不進 `rulesDigest`。
@@ -137,7 +137,7 @@ struct Revealed final { std::vector<std::pair<K::EntityId, K::EntityId>> items; 
     - Local：World 自己的 tick（`ClientView::tick`）。
     - Match：`ClientView::remoteTick − rttTicks / 2`，也就是 Client 這時最新能收到的 Match 狀態（`Replication.hpp:1359-1364` 的註解、`ClientWorld.hpp:340-343`）。這樣進度條滿的時候，翻出的件也差不多送到了。不用 Sim World 的 `tick`：預測的時間線比 Match 快。
   - `Searching` 不見了，就是搜停了（被打斷，或 holder 被撿起）。
-- **`Revealed` 留著**：打斷、走開再回來不必重翻（第 10.2 節第 3 條）。整理：每 tick `SearchItems` 拿掉「件現在不在那個 root 下」或「root 不再是搜的對象」的項——所以背包被撿起、件被拿走，記錄就消失；同一個背包再被丟到地上，大家要重翻。
+- **`Revealed` 留著**：打斷、走開再回來不必重翻（第 10.2 節第 3 條）。（已被取代：冷庫 `docs/architecture/target/v2/pvp-corpse-open-declaration.zh-Hant.md` 第 1.5 節，只有全部翻完的不必重翻；自己丟的背包見 `pvp-own-drop-known-declaration.zh-Hant.md` 第 1 節）整理：每 tick `SearchItems` 拿掉「件現在不在那個 root 下」或「root 不再是搜的對象」的項——所以背包被撿起、件被拿走，記錄就消失；同一個背包再被丟到地上，大家要重翻。
 - **一件記在哪個 root 下**：`(root, item)` 而不是只記 item：件被拿進別人的背包時，root 變了，舊記錄不再讓它可見（第 4.6 節）。
 
 ### 4.3 翻出（`search` 規則）

@@ -129,11 +129,16 @@ auto PutFixture(const FixtureFields& read, Own... own) {
     };
 }
 
+template <typename... Own>
+SceneData FixtureData(const std::uint64_t digest, const FixtureFields& read, Own... own) {
+    return {.digest = digest, .put = PutFixture(read, std::move(own)...), .solid = FixtureSolid(ShapeOf(read))};
+}
+
 // The object of a fixture whose components are what was read.
 template <typename... Own>
 SceneData FixtureObject(const std::string& tag, const FixtureFields& read, Own... own) {
     const std::uint64_t digest = FixtureDigest(tag, read, own...);
-    return SceneData{digest, PutFixture(read, std::move(own)...)};
+    return FixtureData(digest, read, std::move(own)...);
 }
 
 // merchant: its id, 1 to kMaxMerchantIdBytes bytes. Whether the content has it is its Client's to say.
@@ -281,10 +286,9 @@ const FieldTable<SwitchFields>& SwitchTable() {
 
 std::optional<SceneData> ReadSwitch(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
     return ReadObject(SwitchTable(), data, tables, "a switch", problem, [](const SwitchFields& read) {
-        SceneData scene;
-        scene.digest = FixtureDigest("gyo.object_fps_pvp.switch/1", read.fixture, read.startsOn.value_or(false));
+        const std::uint64_t digest = FixtureDigest("gyo.object_fps_pvp.switch/1", read.fixture, read.startsOn.value_or(false));
+        SceneData scene = FixtureData(digest, read.fixture, SwitchLight{read.colorOn});
         scene.startsOn = read.startsOn;
-        scene.put = PutFixture(read.fixture, SwitchLight{read.colorOn});
         return scene;
     });
 }

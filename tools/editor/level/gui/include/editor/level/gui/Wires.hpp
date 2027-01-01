@@ -3,6 +3,7 @@
 #include "editor/foundation/gui/Look.hpp"
 #include "editor/level/Level.hpp"
 #include "editor/level/Links.hpp"
+#include "editor/level/gui/Lines.hpp"
 
 #include <imgui.h>
 
@@ -28,6 +29,7 @@ public:
     struct Grip final {
         Part part;
         Link link{}; // but for the dot
+        float apart = 0; // of a line: from the mouse, in pixels
     };
     // The free end of a link that is pulled.
     struct Pull final {
@@ -74,15 +76,6 @@ public:
     void Draw(const editor::gui::Speech& speech, const Level& level, const Ends& ends, std::optional<ImVec2> dot, ImVec2 mouse);
 
 private:
-    // A bow from one point to another.
-    struct Bow final {
-        ImVec2 from;
-        ImVec2 over;
-        ImVec2 to;
-
-        [[nodiscard]] ImVec2 At(float t) const;
-        [[nodiscard]] float DistanceTo(ImVec2 point) const;
-    };
     struct Drawn final {
         Link link;
         Bow bow;

@@ -11,6 +11,9 @@
 
 #include <algorithm>
 #include <ostream>
+#include <set>
+#include <sstream>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -198,6 +201,7 @@ int Checked(const Session& session, std::ostream& out, std::ostream& err) {
     if (!*session.answer) return Failed(err, Base::Describe(session.answer->error()), 5);
     const CheckAnswer& answer = **session.answer;
     Print(out, answer.problems, AllWords());
+    Print(out, answer.warnings, AllWords());
     bool isRead = answer.unread.empty();
     for (const CheckAnswer::Unread& one : answer.unread) out << "the game did not get to " << one.path << '\n';
     for (const Candidate& one : session.documents.Changed()) {
@@ -214,6 +218,7 @@ int Checked(const Session& session, std::ostream& out, std::ostream& err) {
 int Saved(const Session& session, const std::optional<std::string>& asked, std::ostream& out) {
     Print(out, session.documents.Check(), AllWords());
     int status = 0;
+    std::set<std::string> said; // one answer may be about several files
     for (const auto& [path, ended] : *session.saved) {
         out << path << ": " << (ended ? AllWords().Text(ended->why, Language::English) : Base::Describe(ended.error())) << '\n';
         if (!ended) {
@@ -222,6 +227,11 @@ int Saved(const Session& session, const std::optional<std::string>& asked, std::
         }
         Print(out, ended->problems, AllWords());
         const bool isUnanswered = ended->answer && !*ended->answer;
+        if (ended->answer && !isUnanswered) {
+            std::ostringstream warnings;
+            Print(warnings, (*ended->answer)->warnings, AllWords());
+            if (said.insert(warnings.str()).second) out << warnings.str();
+        }
         if (isUnanswered) out << path << ": " << Base::Describe(ended->answer->error()) << '\n';
         const bool isItsOwn = !asked || path == *asked;
         if (status == 0 && isItsOwn && (ended->state != SaveState::Saved || isUnanswered)) status = 5;
