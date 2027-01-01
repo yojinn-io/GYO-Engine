@@ -76,6 +76,7 @@ const data::FieldTable<ArenaContent, data::NoTables>& ArenaTable() {
     static const auto table = data::FieldTable<ArenaContent, data::NoTables>()
                                   .Id("id", &ArenaContent::id, {"ID", "Id"}, kMaxContentIdBytes)
                                   .Group("ambience", &ArenaContent::ambience, {"環境音", "Ambience"}, data::AmbienceTable<data::NoTables>())
+                                  .Help({"このマップにいる間、ずっと流れます。空なら環境音なし", "Plays all the while on this map. Empty: no ambience"})
                                   .Others(&data::AnyOther);
     return table;
 }

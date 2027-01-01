@@ -5,7 +5,7 @@
 
 - 程式的行號照本工作樹的 `705da1451`（程式和 `origin/master` `6d94fb20d` 相同），路徑省略 `games/object_fps_pvp/`。
 - 標「結算頁分支」的照 `claude/pvp-result-page` `8346499ba`；標「怪物分支」的照 `claude/pvp-monster-body-client` `9e96e5c65`。兩條都還沒合併，合併後要重新核對。
-- 「互動研究」指 [interaction-design-research.zh-Hant.md](interaction-design-research.zh-Hant.md)；它的第 4 批（事件綁定）還沒寫程式，這份引用的是設計。
+- 「互動研究」指冷庫 `docs/architecture/target/v2/research/interaction-design-research.zh-Hant.md`；它的第 4 批（事件綁定）還沒寫程式，這份引用的是設計。
 
 ## 0. 摘要
 
@@ -47,7 +47,7 @@
 | 安全屋有任務白板；對戰地圖「可以執行任務」 | 使用者 2026-12-02，`v8-arch-gyo2-game-flow-spec-1202` |
 | 解謎和怪物、AI、掉落一起，放在正式地圖那一期 | 使用者 2026-12-02，`v8-arch-gyo2-core-first-training-safehouse` |
 | 按 E 觸發目標綁定的事件；全新的畫面在狀態機加一個值；第 4 批先做一個開關控制一扇門 | 使用者 2026-12-25，`v8-product-pvp-interaction-binding` |
-| 存檔放在 Client；Match 不留玩家資料；原型階段不考慮防作弊，已知的縫要寫明 | 安全屋研究 P9、P14（[safehouse-prep-phase-research.zh-Hant.md](safehouse-prep-phase-research.zh-Hant.md) 第 1 節） |
+| 存檔放在 Client；Match 不留玩家資料；原型階段不考慮防作弊，已知的縫要寫明 | 安全屋研究 P9、P14（冷庫 `docs/architecture/target/v2/research/safehouse-prep-phase-research.zh-Hant.md` 第 1 節） |
 | 商人與倉庫的交易不經 Match（D5 A） | 同上，第 5.2 節 |
 | 撤離當下寫存檔；在戰場死亡什麼都帶不出，單人失敗時存檔維持進場那一份 | 使用者 2026-12-22，`v8-arch-gyo2-1222-extraction-approved` |
 | 掉線者的位子保留、不讓出；新玩家不能中途加入 | 使用者 2026-11-25，`v8-arch-gyo2-disconnect-rules` |
@@ -259,7 +259,7 @@
 
 | 想放的 | 做法 |
 |---|---|
-| **要鑰匙的鎖** | 開關加選填的 `needs: {item, consume}`；按的人身上沒有就不動，提示寫「施錠されている（鍵が必要）」。這句提示在[情境資訊研究](ingame-info-display-research.zh-Hant.md)第 0.1 節已經有例子 |
+| **要鑰匙的鎖** | 開關加選填的 `needs: {item, consume}`；按的人身上沒有就不動，提示寫「施錠されている（鍵が必要）」。這句提示在情境資訊研究（冷庫 `docs/architecture/target/v2/research/ingame-info-display-research.zh-Hant.md`）第 0.1 節已經有例子 |
 | **打倒 Boss 門就開** | 怪物生成點送出 `died`，綁到門的 `open`。接在怪物大腦之後 |
 | **謎題算任務的進度** | 一種新物件，接受動作 `reach`，記到那個玩家的 `RoundTally`。第一版只收「有人按」的事件；條件送出的事件沒有「是誰」，不能直接接 |
 | **密碼鎖** | 要新畫面，還要把輸入的數字送給 Match 判。見 Q5 |
@@ -288,7 +288,7 @@
 | 送事件、固定步、同步元件、重連時附上、射線、狀態機、存檔版本的比對 | Engine，**都已經有** | — |
 | 綁定（事件 → 目標 → 動作） | 遊戲層 | 互動研究第 6 節已判；移到 Engine 的條件也寫在那裡 |
 | 開關、條件、鎖 | 遊戲層的程式（種類）＋ scene 資料（擺在哪、接誰） | 它們靠 scene 的 id 與綁定，綁定在哪，它們就在哪 |
-| 任務的條件種類、進度的推進、交付 | 遊戲層的程式 | 任務、納品、獎勵是產品的概念（AGENTS §1 第 6 條）。既有研究也寫了：多數引擎沒有通用的任務系統（[interaction-dialogue-research.zh-Hant.md](../interaction-dialogue-research.zh-Hant.md) 的現況表〈任務旗標〉） |
+| 任務的條件種類、進度的推進、交付 | 遊戲層的程式 | 任務、納品、獎勵是產品的概念（AGENTS §1 第 6 條）。既有研究也寫了：多數引擎沒有通用的任務系統（冷庫 `docs/architecture/target/v2/interaction-dialogue-research.zh-Hant.md` 的現況表〈任務旗標〉） |
 | 每個任務、獎勵、文字 | 資料檔 `quests/` | 作者改資料就能加任務 |
 | 擊殺算誰的（Q3） | 隊伍規則的資料 `team_rules/` | 生存與合作不同，已經有這一層 |
 

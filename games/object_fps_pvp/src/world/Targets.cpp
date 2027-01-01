@@ -44,9 +44,16 @@ void HashValue(K::Hasher& h, const TargetShape& v) {
 
 P::Cuboid TargetBox(const TargetShape& shape) { return P::Cuboid{shape.size * 0.5F}; }
 
+namespace {
+
+// The box's middle, from the place it stands on.
+Math::Vec3 Middle(const TargetShape& shape) { return {0.0F, 0.5F * shape.size.y, 0.0F}; }
+
+} // namespace
+
 T::Transform TargetPose(const TargetShape& shape) {
     T::Transform pose;
-    pose.translation = shape.at + Math::Vec3{0.0F, 0.5F * shape.size.y, 0.0F};
+    pose.translation = shape.at + Middle(shape);
     // A turn about +Y by the yaw takes +Z to the facing (sim::ViewDirection), as a door's.
     pose.rotation = Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, shape.yaw);
     return pose;
@@ -148,13 +155,14 @@ SceneData TargetObject(const TargetFields& read) {
     K::Hasher h;
     HashValue(h, std::string("gyo.object_fps_pvp.target/1"));
     HashValue(h, shape);
-    return SceneData{Digest64(h), [shape](K::World& world, const K::EntityId entity) {
+    // (Broken, it still stops bodies: ResetTargets.)
+    return SceneData{.digest = Digest64(h), .put = [shape](K::World& world, const K::EntityId entity) {
                          world.Insert(entity, TargetState{shape.health, 0});
                          world.Insert(entity, shape);
                          world.Insert(entity, Shootable{});
                          world.Insert(entity, P::Collider{P::Shape{TargetBox(shape)}});
                          world.Insert(entity, TargetPose(shape));
-                     }};
+                     }, .solid = SolidBox({{shape.at, shape.yaw}}, Middle(shape), TargetBox(shape))};
 }
 
 std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {

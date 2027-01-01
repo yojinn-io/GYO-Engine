@@ -66,8 +66,9 @@ copied game needs a new directory and one register row, no source change.
 
 ## Naming
 
-What a name in the Engine or a reusable layer may refer to: [`target/naming.zh-Hant.md`](target/naming.zh-Hant.md)
-(Design Invariant 4, "a name is the tag of a concept", is one of its rules).
+What a name in the Engine or a reusable layer may refer to: [rebuild-naming](target/v2/rebuild-naming.zh-Hant.md)
+(rule N5, "a name is the tag of a concept", is one of its rules). The page it came from is retired:
+`python3 tools/cold_lookup.py docs/architecture/target/naming.zh-Hant.md` prints it.
 
 ## Current state and process
 
