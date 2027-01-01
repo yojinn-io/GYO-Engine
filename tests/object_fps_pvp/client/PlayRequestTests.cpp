@@ -53,6 +53,36 @@ TEST_CASE("client: play request: what is not one is refused, a member it does no
     CHECK_FALSE(error.empty());
 }
 
+TEST_CASE("client: play request: the time left is seconds more than none, and may be left out") {
+    const auto read = [](const std::string& left) {
+        std::string error;
+        return PC::ParsePlayRequest(R"({"schema": "gyo.play_request", "version": 1, "map": "a", "at": [1, 2, 3], "yaw": 0, "answer": "/b")" + left + "}", error);
+    };
+    REQUIRE(read("").has_value());
+    CHECK_FALSE(read("")->timeLeft.has_value());
+    REQUIRE(read(R"(, "time_left": 0.5)").has_value());
+    CHECK(read(R"(, "time_left": 0.5)")->timeLeft == 0.5);
+    for (const char* bad : {"0", "-1", "\"20\"", "null"}) {
+        CAPTURE(bad);
+        CHECK_FALSE_MESSAGE(read(R"(, "time_left": )" + std::string(bad)).has_value(), "[pvp-play-time-left]");
+    }
+}
+
+TEST_CASE("client: play stage: the leg's own; with time left, one that has a time limit") {
+    auto content = *ShippedContent();
+    const std::size_t raid = *content.FindStage("raid");
+    const std::size_t field = Field();
+    CHECK(PC::StageToPlay(content, field, std::nullopt) == field);
+    CHECK_MESSAGE(PC::StageToPlay(content, field, 20.0) == raid, "[pvp-play-stage] the first that has one");
+    CHECK(PC::StageToPlay(content, raid, 20.0) == raid);
+    // Its own goes before the first.
+    content.rules.stages.push_back(content.rules.stages[raid]);
+    CHECK_MESSAGE(PC::StageToPlay(content, content.rules.stages.size() - 1, 20.0) == content.rules.stages.size() - 1, "[pvp-play-stage] its own");
+    for (PW::StageContent& stage : content.rules.stages) stage.layer.tables.timeLimit.seconds.reset();
+    CHECK_MESSAGE(PC::StageToPlay(content, raid, 20.0) == std::nullopt, "[pvp-play-stage] none has one");
+    CHECK(PC::StageToPlay(content, raid, std::nullopt) == raid);
+}
+
 TEST_CASE("client: play leg: the first expedition that begins with the map, else the first that has it") {
     std::vector<object_fps_pvp::sim::ArenaContent> arenas(4);
     arenas[0].id = "home";
@@ -165,6 +195,10 @@ TEST_CASE("client: play request: the editor's examples read, or do not, as they 
     CHECK(request->at.z == 204.0F);
     CHECK(request->yaw == 1.57F);
     CHECK(request->answer == "/work/play_answer.json");
+    CHECK_FALSE(request->timeLeft.has_value());
+    const auto nearEnd = PC::ParsePlayRequest(Example("play_request_time_left.json"), error);
+    REQUIRE_MESSAGE(nearEnd.has_value(), error);
+    CHECK(nearEnd->timeLeft == 20.0);
 }
 
 TEST_CASE("client: play request: from its file; one that is not there says so") {
