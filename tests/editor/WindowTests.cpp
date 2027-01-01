@@ -691,6 +691,14 @@ TEST_CASE("a click takes the nearest thing under it, the next at the same point 
     user.MoveTo(0, -200);
     user.Click();
     CHECK(user.Map().Chosen().empty());
+    // A click that adds is not the first of two that go behind.
+    user.MoveTo(0, 0);
+    user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
+    user.Click();
+    user.Key(KeyCode::ShiftLeft, ButtonState::Released);
+    CHECK(user.Map().Chosen() == Ids{801});
+    user.Click();
+    CHECK(user.Map().Chosen() == Ids{801});
     user.Map().Choose({12345}); // there is none
     CHECK(user.Map().Chosen().empty());
 }
@@ -5571,8 +5579,10 @@ TEST_CASE("a draft of data that is put aside is said among the problems, whereve
     WriteFile(ContentFolder(root) / "loot/more.json", ReadFile(ContentFolder(root) / "loot/kit.json"));
     WriteFile(ContentFolder(root) / "loot/loot.json", R"({"version": 1, "tables": ["kit.json", "crate.json", "more.json"]})");
     WriteFile(ContentFolder(root) / "asset_catalog.json", ReadFile(ContentFolder(root) / "asset_catalog.json") + "\n");
+    user.Window().Show(editor::app::EditorWindow::Part::Data);
     user.Until([&] { return DataOf(user).Has("loot/more.json"); });
     CHECK(DataOf(user).Place() == "loot/kit.json");
+    CHECK(user.Window().ShowsData());
 }
 
 namespace {
