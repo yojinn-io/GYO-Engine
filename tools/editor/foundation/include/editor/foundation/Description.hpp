@@ -235,6 +235,8 @@ struct AssetEvent final {
     LocalText label;
     LocalText help;
     bool once = false; // no clip has it twice
+    // Of a moment that is of no clip: it is shown with the clips a file of the game names under this member; empty: with all.
+    std::string at;
 };
 
 // The moments of a set's clips: gyo.anim_events.
