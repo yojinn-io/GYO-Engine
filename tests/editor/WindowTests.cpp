@@ -7120,7 +7120,9 @@ TEST_CASE("beside a map stands what its data says, saved or not, and one goes fr
     CHECK(Says("環境音 流す音"));
     CHECK(Says("sample.step"));
     CHECK(Says("1.5\xC2\xA0m"));
-    user.Activate({"properties", "###go ambience.volume"});
+    // By the mouse: the button is in the panel.
+    user.MoveOver({"properties", "###go ambience.volume"});
+    user.Click();
     user.Settle();
     CHECK(user.Window().ShowsData());
     CHECK(DataOf(user).Place() == "maps/town.json");
