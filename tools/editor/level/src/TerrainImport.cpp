@@ -94,7 +94,7 @@ Result<std::string> WriteChoice(const std::vector<Grids::GoxContent::Layer>& lay
     if (auto finished = writer.Finish(); !finished) return Base::Err(detail::Invalid("the layers cannot be written", Base::CauseDetail(finished.error())));
     const auto document = Json::Parse(text);
     if (!document) return Base::Err(detail::Invalid("the layers cannot be written", Base::CauseDetail(document.error())));
-    return detail::FileText(document->Root());
+    return detail::Printed(document->Root());
 }
 
 // Of the cells that are filled, in cells of the grid.
@@ -287,7 +287,7 @@ private:
         if (failed) return Base::Err(std::move(*failed));
         const auto written = Json::Parse(text);
         if (!written) return Base::Err(detail::Invalid("not JSON", Base::CauseDetail(written.error(), path)));
-        return std::optional(detail::FileText(written->Root()));
+        return std::optional(detail::Printed(written->Root()));
     }
 
     // The baked map in the place of the one before. What is there without being of it goes, whatever left it: the parts of

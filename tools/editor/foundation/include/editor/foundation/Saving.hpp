@@ -97,6 +97,8 @@ struct SaveRequest final {
     Kept document;
     // Open, and as the game's file has it: nothing to save, and a draft of it that is there is another's.
     bool isInFile = false;
+    // The file is to go; its text is none. There is no draft of that: a file that nothing names is no harm to the game.
+    bool goes = false;
 };
 
 // What goes into the game's files, and what stays a draft.

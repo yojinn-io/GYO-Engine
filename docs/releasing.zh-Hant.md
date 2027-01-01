@@ -453,12 +453,13 @@ python3 tools/pack_editor.py --tools snapshot/gyo-toolchain-windows-x64.tar.gz \
 5. `asset_catalog.json` 只把新增、刪掉、換了路徑的那幾筆套到 repo 的那一份，加工過的那些筆不動。`LICENSES/sources.json`（素材的作者與授權）也只套有增減或改過的那幾筆。
 6. Commit，**再把 master 併進來**。兩邊改到同一處時 git 會說，逐處問或解。併完核對每個人新增的地圖與遠征都還在 `maps/arenas.json` 與 `expeditions/expeditions.json` 裡：兩個人各開一張時，兩份清單的最後一行一定衝突，漏掉一條遠征，那張圖就進不去，而且沒有測試會說。
 7. **重烘怪物走的面**。編輯器不烘，由收件的人做；併完 master 才烘。有下面任何一項就要：
-   - 地圖上會擋人的東西有新增、刪除、移動、轉向或改大小。只有怪物、拾取物、區域不擋人；門、寶箱、撤離點等其他的都擋。
+   - 地圖上會擋人的東西有新增、刪除、移動、轉向或改大小。只有怪物、拾取物、區域不擋人；門、寶箱、撤離點等其他的都擋。**擺設（`props`）例外，看下面。**
    - 地形換過。
    - 開了新地圖，或在沒有面的地圖放了會走的怪物。
 
    已經有面的地圖，照 [assets.zh-Hant.md](object_fps_pvp/assets.zh-Hant.md) 第 3.0 節的四步：`inspect nav-settings … --write` 產生 `<地圖>.nav.json`、`bake-nav`、重新登記，`bodies` 變了時再對上地圖檔的 `nav.surfaces`。還沒有面的也一樣，烘好登記後，在地圖檔加上 `nav`。
    不確定有沒有漏時，跑遊戲的檢查（`inspect check`；要先寫一個「問」的檔，寫法在 [game-contract.zh-Hant.md](../tools/editor/docs/game-contract.zh-Hant.md) 第 3 節）：`warnings` 說「マップが変わりました…」的是改過沒重烘，說「まだ計算していません…」的是有會走的怪物但還沒有面。`world: navigation` 的測試也會擋下出貨的地圖。
+   **擺設先留著**：烘焙還不認得擺設，怪物不會繞開。交回的 `scenes/kiriyu_extraction_250m.json` 與 `scenes/pvp_arena.json` 裡有 `props` 時，這兩個檔的擺設先不收（留在交回的那一份），同一份的其他改動照收；之後新開的、有會走的怪物的地圖也一樣；烘焙認得擺設之後再補上並重烘。沒有怪物的地圖，擺設照收。
 8. **`.gox` 每次推之前，先列圖層清單給使用者看，他同意才推。** repo 是公開的，沒勾的圖層也在檔裡，推了就留在歷史裡拿不掉。`maps-src/<地圖>/terrain.gox` 有新增或改過的每一張地圖都跑一次，把印出來的整份給他：
 
    ```sh

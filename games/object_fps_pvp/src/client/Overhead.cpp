@@ -3,11 +3,16 @@
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
+#include "engine/base/Assert.hpp"
+#include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/geometry/Ray.hpp"
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/physics_3d/Queries.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <vector>
 
 namespace object_fps_pvp::client {
 
@@ -15,6 +20,40 @@ namespace C = GYO::Engine::Camera;
 namespace Math = GYO::Engine::Math;
 namespace P = GYO::Engine::Physics3d;
 namespace T = GYO::Engine::Transform;
+
+namespace {
+
+// The boxes of a group that a point is in.
+std::vector<std::uint32_t> BoxesRound(const world::PropGroup& group, const Math::Vec3 point) {
+    // As good as the point: a query takes no shape without a size.
+    constexpr P::Ball kPoint{1.0e-6F};
+    const auto contacts = P::FindBoxContacts(P::Shape{kPoint}, P::Pose{point, {}}, group.boxes, group.pose, 0.0F);
+    GYO_ASSERT(contacts.has_value() && "a ball against boxes is supported");
+    std::vector<std::uint32_t> boxes;
+    for (const P::BoxContact& contact : *contacts) boxes.push_back(contact.box);
+    return boxes;
+}
+
+// As a box of its own is asked in Occluded: of the group's, only those that an end is in do not stand between.
+bool Hides(const world::PropGroup& group, const Math::Ray& ray, const float length, const float before) {
+    const auto hit = P::CastRay(P::Shape{group.boxes}, group.pose, ray, length);
+    if (!hit || hit->t >= before) return false;
+    std::vector<std::uint32_t> around = BoxesRound(group, ray.origin);
+    const std::vector<std::uint32_t> atEnd = BoxesRound(group, ray.origin + ray.direction * length);
+    around.insert(around.end(), atEnd.begin(), atEnd.end());
+    if (around.empty()) return true;
+    const std::span<const Math::Aabb> boxes = group.boxes.Boxes();
+    for (std::uint32_t box = 0; box < boxes.size(); ++box) {
+        if (std::ranges::find(around, box) != around.end()) continue;
+        const Math::Vec3 half = (boxes[box].maximum - boxes[box].minimum) * 0.5F;
+        const P::Pose pose{group.pose.translation + Math::Rotate(group.pose.rotation, boxes[box].minimum + half), group.pose.rotation};
+        const auto met = P::CastRay(P::Shape{P::Cuboid{half}}, pose, ray, length);
+        if (met && met->t < before) return true;
+    }
+    return false;
+}
+
+} // namespace
 
 bool Occluded(const Occluders& occluders, const Math::Vec3 from, const Math::Vec3 to, const GYO::Kernel::EntityId except) {
     if (occluders.walls != nullptr && world::Blocked(*occluders.walls, from, to)) return true;
@@ -24,6 +63,9 @@ bool Occluded(const Occluders& occluders, const Math::Vec3 from, const Math::Vec
     constexpr float kApart = 1.0e-3F;
     if (!(length > kApart)) return false;
     const Math::Ray ray{from, (to - from) * (1.0F / length)};
+    for (const world::PropGroup& props : occluders.props) {
+        if (Hides(props, ray, length, length - kApart)) return true;
+    }
     for (const OccluderBox& box : occluders.boxes) {
         if (except != 0 && box.owner == except) continue;
         const auto inside = [&box](const Math::Vec3 point) {
@@ -60,6 +102,7 @@ GYO::Kernel::EntityId AimedAt(const Math::Ray& ray, const float range, const Occ
         }
     };
     if (occluders.walls != nullptr) meet(P::CastRay(P::Shape{*occluders.walls}, P::Pose{}, ray, nearest), 0);
+    for (const world::PropGroup& props : occluders.props) meet(P::CastRay(P::Shape{props.boxes}, props.pose, ray, nearest), 0);
     for (const OccluderBox& box : occluders.boxes) meet(P::CastRay(P::Shape{box.box}, box.pose, ray, nearest), box.owner);
     for (const AimShape& body : bodies) meet(world::CastAt(body.shape, ray, nearest), body.owner);
     return aimed;

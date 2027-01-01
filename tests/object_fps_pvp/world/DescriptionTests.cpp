@@ -14,8 +14,10 @@
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ContentCheck.hpp"
+#include "object_fps_pvp/world/Expeditions.hpp"
 #include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
+#include "object_fps_pvp/world/Props.hpp"
 #include "object_fps_pvp/world/Quests.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
@@ -500,7 +502,9 @@ std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::s
     if (type == "reference") {
         // What is in none of them is the kind's to say: a merchant or a cutscene the content does not have is taken.
         std::vector<Tried> tried{{"1", false}};
-        for (const std::string& id : Named(field)) tried.push_back({"\"" + id + "\"", true});
+        const std::vector<std::string> ids = Named(field);
+        for (const std::string& id : ids) tried.push_back({"\"" + id + "\"", true});
+        if (field.Find("initial")) CHECK_MESSAGE(std::ranges::find(ids, Text(field, "initial")) != ids.end(), "[pvp-description-initial] " << Text(field, "name"));
         return tried;
     }
     if (type == "position") return ThreeOf({{-1e4, true}, {1e4, true}});
@@ -586,6 +590,17 @@ OwnTables ListedTables() {
 
 } // namespace
 
+TEST_CASE("world: description: the models a prop can be are the prop models, of all the content's") {
+    const std::vector<std::string> ids = ReadList("prop_models");
+    REQUIRE_FALSE(ids.empty());
+    const PW::PropModels models = PW::PropModelsUnder(Content().string());
+    for (const std::string& id : ids) {
+        CAPTURE(id);
+        CHECK_MESSAGE(id.starts_with("object_fps_pvp.model.prop."), "[pvp-prop-list]");
+        CHECK_MESSAGE(!models(id, "model")->boxes.empty(), "[pvp-prop-list] each can be read");
+    }
+}
+
 TEST_CASE("world: description: what it says a field may be is what the game takes") {
     const OwnTables tables = ListedTables();
     REQUIRE_MESSAGE(std::ranges::any_of(tables.brains, [](const object_fps_pvp::sim::Brain& brain) { return brain.behaviours.any(); }), "no brain has a behaviour: a point's are not tried");
@@ -663,6 +678,8 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         {"monster_spawns", {3, {{"character", "\"monster\""}}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseMonsterSpawn(text, characters, brains, tables.loot, error).has_value();
          }}},
+        {"expeditions", {5, {}, {}, [](const std::string& text, std::string& error) { return PW::ParseExpedition(text, error).has_value(); },
+                         " legs (counted from 1)"}},
         {"sound_settings", {7, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseSoundSettings(text, error).has_value(); }}},
         // The ring of a hold comes before the hold ends.
         {"controls", {2, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseControlsSettings(text, error).has_value(); },
@@ -796,13 +813,13 @@ TEST_CASE("world: description: the sounds heard once and the ambience are apart,
     if (settings->ambience) isThere("the title screen", settings->ambience->menu);
 }
 
-TEST_CASE("world: description: sounds and music can be added, a weapon's files not, and every kind of clips moves a model") {
+TEST_CASE("world: description: sounds, music and props can be added, a weapon's files not, and every kind of clips moves a model") {
     std::set<std::string> added, moving;
     for (const Json::ObjectView& kind : Objects(The(Object(The(Object(Description().Root()), "assets")), "kinds"))) {
         if (const auto isNew = kind.Find("new"); !isNew || isNew->AsBool().value()) added.insert(Text(kind, "name"));
         if (const auto moves = kind.Find("moves"); moves && Written(*moves) != "[]") moving.insert(Text(kind, "name"));
     }
-    CHECK(added == std::set<std::string>{"sound", "music", "ambience"});
+    CHECK(added == std::set<std::string>{"sound", "music", "ambience", "prop"});
     CHECK(moving == std::set<std::string>{"body_clip", "player_clip", "viewmodel_clip"});
 }
 
