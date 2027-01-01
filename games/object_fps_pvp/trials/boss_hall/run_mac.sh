@@ -65,8 +65,11 @@ play)
   echo "the copy: $COPY" ;;
 pictures)
   rm -rf $WORK/out $WORK/png; mkdir -p $WORK/out
-  run "boss hall: walked" walked; grep -oE "WALK .*" $WORK/walked.log
-  run "boss hall: pictures" pictures; grep -oE "boss_hall.*" $WORK/pictures.log 
+  # The two walks at once: each takes about a minute, and most of it is waiting.
+  run "boss hall: walked" walked & walked=$!
+  run "boss hall: run" ran & ran=$!
+  wait $walked && wait $ran; grep -ohE "WALK .*" $WORK/walked.log $WORK/ran.log
+  run "boss hall: pictures" pictures; run "boss hall: run pictures" run_pictures; grep -oE "boss_hall.*" $WORK/pictures.log 
   mkdir -p $WORK/png
   for one in $WORK/out/*.ppm; do python3 -B $D/sheet.py $WORK/png/${one:t:r}.png 1 $one & done; wait ;;
 played)

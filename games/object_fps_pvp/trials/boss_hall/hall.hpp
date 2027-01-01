@@ -11,6 +11,7 @@
 #include "client/FrameEntities.hpp"
 
 #include "engine/base/Log.hpp"
+#include "engine/camera/Camera.hpp"
 #include "engine/image/ImageData.hpp"
 #include "engine/input/Input.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -104,7 +105,7 @@ public:
     void Add(const Monitor& m) {
         const float w = m.width / 2, h = m.height / 2;
         const auto at = [&](const float x, const float y, const float z) { return Along(Along(Along(m.at, m.right, x * w), m.up, y * h), m.normal, z); };
-        const float place = m.always ? -1.0F : OnTheBar(m.at);
+        const float place = m.place != 0.0F ? m.place : OnTheBar(m.at);
         const auto own = [&](const Part part) {
             return std::array<float, 4>{static_cast<float>(m.seed), place, static_cast<float>(static_cast<int>(part) + 8 * m.dead), m.height / m.width};
         };
@@ -166,8 +167,9 @@ enum class State { Asleep, Round, Held, Waking, Awake };
 // One Frame World's: Host only, between its rounds.
 class Hall final {
 public:
-    // Once a frame: seconds, since the last one; again: starts it over (TakeBack, for the player).
-    void Frame(K::World& w, const float seconds, const bool again) {
+    // Once a frame: seconds, since the last one; again: starts it over (TakeBack, for the player). collapses: which of the
+    // two plays it is, the way in coming down behind the player, or shut after the red eyes; another than before starts over.
+    void Frame(K::World& w, const float seconds, const bool again, const bool collapses = true) {
         const Size* size = SizeOf(w);
         if (size == nullptr) return;
         size_ = *size;
@@ -195,7 +197,11 @@ public:
         told(shader_), told(eyes_), told(skin_), told(death_), told(idle_);
         const float step = std::min(seconds, 0.1F);
         seconds_ += step;
-        Go(w, step, again);
+        if (again || collapses != collapses_) {
+            collapses_ = collapses;
+            Again(kNumbers.back);
+        }
+        Go(w, step);
         Draw(w);
         if (!doll_.empty() && death != nullptr && idle != nullptr) Pose(w, *death, *idle);
     }
@@ -204,14 +210,18 @@ public:
     [[nodiscard]] bool Shut() const { return shut_; }
     // The player is to be put back where they began: told once.
     [[nodiscard]] bool TakeBack() { return std::exchange(sendBack_, false); }
+    [[nodiscard]] int Hits() const { return hits_; }
+    [[nodiscard]] float Alarm() const { return alarm_; }
+    // How far along the way in all has come down.
+    [[nodiscard]] float Front() const { return alarm_ > kNumbers.warns ? kNumbers.trigger - kNumbers.behind + (alarm_ - kNumbers.warns) * kNumbers.speed : -100.0F; }
     [[nodiscard]] State Now() const { return state_; }
     [[nodiscard]] std::size_t Monitors() const { return monitors_; }
     [[nodiscard]] std::size_t Triangles() const { return triangles_; }
     [[nodiscard]] std::size_t Meshes() const { return hall_.size(); }
-    [[nodiscard]] std::string Name() const { return std::to_string(static_cast<int>(size_.radius * 2)) + " m " + (shut_ ? "SHUT " : "OPEN ") + Doing(); }
+    [[nodiscard]] std::string Name() const { return std::to_string(static_cast<int>(size_.radius * 2)) + " m " + (collapses_ ? "COLLAPSE " : "RED EYES FIRST ") + (shut_ ? "SHUT " : "OPEN ") + Doing(); }
     [[nodiscard]] std::string Doing() const {
         switch (state_) {
-        case State::Asleep: return Scan() > 0.0F ? "0 SCAN" : "0 ASLEEP";
+        case State::Asleep: return Scan() > 0.0F ? "0 SCAN" : alarm_ > 0.0F && !shut_ ? "0 RUN" : "0 ASLEEP";
         case State::Round: return "1 ROUND " + std::to_string(static_cast<int>(since_ / kNumbers.round * 100.0F)) + "%";
         case State::Held: return "2 ALL EYES";
         case State::Waking: return "3 WAKING";
@@ -235,10 +245,16 @@ private:
 
     void Build(K::World& w) {
         // A monitor with the others of its part of the ring, so that what is behind the viewer is left out whole.
-        std::array<MeshOfHall, kSectors + 1> parts;
+        constexpr int kWayParts = 4;  // along the way in
+        std::array<MeshOfHall, kSectors + 1 + kWayParts> parts;
         const std::vector<Monitor> all = AllMonitors(size_.radius);
         monitors_ = all.size();
         for (const Monitor& m : all) {
+            if (m.place < kGuide) {
+                const int part = std::clamp(static_cast<int>((OfTheWay(0.0F) - m.place) / kWay * kWayParts), 0, kWayParts - 1);
+                parts[static_cast<std::size_t>(kSectors + 1 + part)].Add(m);
+                continue;
+            }
             const float turn = std::atan2(m.at[2], m.at[0]) / (2 * kPi) + 1.0F;
             parts[static_cast<std::size_t>(turn * kSectors) % kSectors].Add(m);
         }
@@ -258,18 +274,25 @@ private:
             if (i < 2 || i == kSides - 1) from[1] = kLintel;  // over the door
             house.Board(from, along, {0, kTop - from[1], 0}, normal, Part::Dark);
         }
-        // The way in.
-        const float far = -size_.radius - kOuter, corner = -size_.radius - kCorner, inner = -size_.radius + 0.6F;
-        const V3 up{0, kLintel, 0};
-        house.Board({-kDoor, 0, far}, {0, 0, inner - far}, up, {1, 0, 0}, Part::Dark);
-        house.Board({kDoor, 0, corner}, {0, 0, inner - corner}, up, {-1, 0, 0}, Part::Dark);
-        house.Board({-kDoor, 0, far}, {kFarEnd + kDoor, 0, 0}, up, {0, 0, 1}, Part::Dark);
-        house.Board({kDoor, 0, corner}, {kFarEnd - kDoor, 0, 0}, up, {0, 0, -1}, Part::Dark);
-        house.Board({kFarEnd, 0, far}, {0, 0, corner - far}, up, {-1, 0, 0}, Part::Dark);
-        house.Board({-kDoor, kLintel, corner}, {2 * kDoor, 0, 0}, {0, 0, inner - corner}, {0, -1, 0}, Part::Dark);
-        house.Board({-kDoor, kLintel, far}, {kFarEnd + kDoor, 0, 0}, {0, 0, corner - far}, {0, -1, 0}, Part::Dark);
-        house.Board({-kDoor, 0.01F, corner}, {2 * kDoor, 0, 0}, {0, 0, -kShell - corner}, {0, 1, 0}, Part::Floor);
-        house.Board({-kDoor, 0.01F, far}, {kFarEnd + kDoor, 0, 0}, {0, 0, corner - far}, {0, 1, 0}, Part::Floor);
+        // The way in: behind the monitors along its walls, and up to where more of them hang. Its last metres are under the heap.
+        constexpr float kOut = kHalfWide + kLining, kEnd = kFarEnd + kLining;
+        const float far = -size_.radius - kOuter - kLining, corner = -size_.radius - kCorner + kLining, heap = -size_.radius - kWayEnds, inner = -size_.radius + 0.6F;
+        const V3 up{0, kLintel, 0}, shaft{0, kShaft, 0};
+        house.Board({-kOut, 0, far}, {0, 0, heap - far}, shaft, {1, 0, 0}, Part::Dark);
+        house.Board({kOut, 0, corner}, {0, 0, heap - corner}, shaft, {-1, 0, 0}, Part::Dark);
+        house.Board({-kOut, 0, far}, {kEnd + kOut, 0, 0}, shaft, {0, 0, 1}, Part::Dark);
+        house.Board({kOut, 0, corner}, {kEnd - kOut, 0, 0}, shaft, {0, 0, -1}, Part::Dark);
+        house.Board({kEnd, 0, far}, {0, 0, corner - far}, shaft, {-1, 0, 0}, Part::Dark);
+        house.Board({-kOut, kShaft, far}, {kEnd + kOut, 0, 0}, {0, 0, corner - far}, {0, -1, 0}, Part::Dark);
+        house.Board({-kOut, kShaft, corner}, {2 * kOut, 0, 0}, {0, 0, heap - corner}, {0, -1, 0}, Part::Dark);
+        house.Board({-kOut, kLintel, heap}, {2 * kOut, 0, 0}, {0, kShaft - kLintel, 0}, {0, 0, -1}, Part::Dark);
+        house.Board({-kOut, 0, heap}, {kOut - kDoor, 0, 0}, up, {0, 0, -1}, Part::Dark);
+        house.Board({kDoor, 0, heap}, {kOut - kDoor, 0, 0}, up, {0, 0, -1}, Part::Dark);
+        house.Board({-kDoor, 0, heap}, {0, 0, inner - heap}, up, {1, 0, 0}, Part::Dark);
+        house.Board({kDoor, 0, heap}, {0, 0, inner - heap}, up, {-1, 0, 0}, Part::Dark);
+        house.Board({-kDoor, kLintel, heap}, {2 * kDoor, 0, 0}, {0, 0, inner - heap}, {0, -1, 0}, Part::Dark);
+        house.Board({-kOut, 0.01F, far}, {kEnd + kOut, 0, 0}, {0, 0, corner - far}, {0, 1, 0}, Part::Floor);
+        house.Board({-kOut, 0.01F, corner}, {2 * kOut, 0, 0}, {0, 0, -kShell - corner}, {0, 1, 0}, Part::Floor);
         for (MeshOfHall& part : parts) {
             if (part.Empty()) continue;
             triangles_ += part.Triangles();
@@ -281,15 +304,20 @@ private:
             hall_.push_back(id);
         }
         // Each by itself: they fall one after the other.
-        for (const Monitor& m : GateMonitors(size_.radius)) {
+        const auto alone = [&](const std::vector<Monitor>& monitors, std::vector<K::EntityId>& into, const K::EntityId first) {
             MeshOfHall one;
-            one.Add(m);
+            for (const Monitor& m : monitors) one.Add(m);
             const M::Aabb box = one.Box();
             R::Mesh3d mesh;
             mesh.model = one.Take();
-            const K::EntityId id = kFirst + 50 + gate_.size();
+            const K::EntityId id = first + into.size();
             Spawn(w, id, std::move(mesh), box);
-            gate_.push_back(id);
+            into.push_back(id);
+        };
+        for (const Monitor& m : GateMonitors(size_.radius)) alone({m}, gate_, kFirst + 50);
+        for (const Pile& pile : Piles(size_.radius)) {
+            alone(pile.monitors, piles_, kFirst + 1000);
+            pileAt_.emplace_back(pile.along, pile.late);
         }
         GYO::Engine::Base::Log(GYO::Engine::Base::LogLevel::Info, "boss_hall", std::to_string(monitors_) + " monitors, " + std::to_string(triangles_) + " triangles in " + std::to_string(hall_.size()) + " meshes");
     }
@@ -349,40 +377,87 @@ private:
         since_ = 0;
     }
 
-    void Go(K::World& w, const float step, const bool again) {
+    // All of it as it was; dark: how long nothing is seen and then comes back.
+    void Again(const float dark) {
+        shut_ = false;
+        fallen_ = lit_ = scan_ = alarm_ = quiet_ = 0;
+        blind_ = dark;
+        // The player is not back before some frames later: until then where the eye is says nothing.
+        wait_ = std::max(0.5F, dark - kNumbers.back);
+        sendBack_ = true;
+        To(State::Asleep);
+    }
+
+    void Go(K::World& w, const float step) {
         since_ += step;
+        blind_ = std::max(0.0F, blind_ - step);
+        wait_ = std::max(0.0F, wait_ - step);
         const auto* camera = w.Get<T::Transform>(PC::kCamera);
-        const float far = camera != nullptr ? std::hypot(camera->translation.x - kMiddle.x, camera->translation.z - kMiddle.z) : 1e9F;
-        // Whoever came in is scanned, once; then the way in is shut behind them, when they are not in it.
+        const M::Vec3 eye = camera != nullptr ? camera->translation - kMiddle : M::Vec3{kStartX, 0.0F, -size_.radius - kStartZ};
+        const float far = std::hypot(eye.x, eye.z), along = AlongTheWay(eye.x, eye.z, size_.radius);
         const bool in = far < size_.radius - kNumbers.inside;
-        if (again) {
-            shut_ = false;
-            fallen_ = lit_ = scan_ = 0;
-            wait_ = 0.5F;
-            sendBack_ = true;
-        } else if (wait_ > 0.0F) {
-            // The player is not back before some frames later: until then where the eye is says nothing.
-            wait_ -= step;
+        // In the first frames of a game the camera is not with the player yet, and can be anywhere.
+        here_ = here_ || (std::abs(eye.x - kStartX) < 2.0F && std::abs(eye.z + size_.radius + kStartZ) < 2.0F);
+        if (!here_ || wait_ > 0.0F) {
+            // Nobody is there yet.
+        } else if (collapses_) {
+            if (alarm_ > 0.0F || along > kNumbers.trigger) alarm_ += step;
+            constexpr float kPast = kWay + 1.2F;  // where the last of it lies
+            if (!shut_ && along < std::min(Front(), kPast)) {
+                ++hits_;
+                Again(kNumbers.black + kNumbers.back);
+            } else if (Front() > kPast) {
+                shut_ = true;
+            }
+            if (shut_) quiet_ += step;
+            if (quiet_ > kNumbers.hush) scan_ += step;
         } else {
+            // Whoever came in is scanned, once; then the way in is shut behind them, when they are not in it.
             if (scan_ > 0.0F || in) scan_ += step;
             if (scan_ >= kNumbers.scan && in) shut_ = true;
         }
-        fallen_ = std::clamp(fallen_ + (shut_ ? step : -step), 0.0F, kNumbers.dark);
-        const bool light = shut_ && fallen_ >= kNumbers.dark;
-        lit_ = std::clamp(lit_ + (light ? step : -step) / kNumbers.lights, 0.0F, 1.0F);
+        // What shuts it is down when the rest of it has come to the hall.
+        const bool falls = collapses_ ? Front() > kWay - 0.6F * kNumbers.speed : shut_;
+        fallen_ = falls ? std::min(fallen_ + step, kNumbers.dark) : 0.0F;
+        const bool light = shut_ && (collapses_ ? scan_ >= kNumbers.scan + kNumbers.pause : fallen_ >= kNumbers.dark);
+        lit_ = light ? std::min(1.0F, lit_ + step / kNumbers.lights) : 0.0F;
+        // How it shakes: a little while the screens warn, more the nearer it comes down.
+        const float near = alarm_ <= 0.0F || wait_ > 0.0F ? 0.0F : alarm_ < kNumbers.warns ? 0.25F : std::clamp(1.1F - (along - std::min(Front(), kWay)) / 14.0F, 0.0F, 1.0F);
+        const float still = shut_ ? std::max(0.0F, 1.0F - quiet_ / 0.6F) : 1.0F;
+        const float size = kNumbers.quake * near * still;
+        // Never down: the map has a floor of its own.
+        const M::Vec3 quake{size * std::sin(seconds_ * 61.0F), size * std::abs(std::sin(seconds_ * 37.0F)), size * std::sin(seconds_ * 53.0F + 2.0F)};
+        const auto put = [&w](const K::EntityId id, const T::Transform& at) {
+            *w.GetMut<T::Transform>(id) = at;
+            *w.GetMut<T::GlobalTransform>(id) = T::GlobalTransform{T::ToMatrix(at)};
+        };
+        T::Transform moved;
+        moved.translation = quake;
+        for (const K::EntityId id : hall_) put(id, moved);
         for (std::size_t i = 0; i < gate_.size(); ++i) {
             constexpr float kFrom = 4.2F;  // inside the heap, over the way in and beside it
             const float since = std::max(0.0F, fallen_ - static_cast<float>(i / 4) * 0.24F - static_cast<float>(i * 7 % 4) * 0.05F);
             const float off = std::max(0.0F, kFrom - 0.5F * kNumbers.falls * since * since);
-            T::Transform at;
-            if (i % 4 == 0) at.translation.x = -off;
-            else if (i % 4 == 3) at.translation.x = off;
-            else at.translation.y = off;
+            T::Transform at = moved;
+            if (i % 4 == 0) at.translation.x -= off;
+            else if (i % 4 == 3) at.translation.x += off;
+            else at.translation.y += off;
             if (since <= 0.0F) at.scale = {0.001F, 0.001F, 0.001F};  // it is on, and the heap has gaps
-            *w.GetMut<T::Transform>(gate_[i]) = at;
-            *w.GetMut<T::GlobalTransform>(gate_[i]) = T::GlobalTransform{T::ToMatrix(at)};
+            put(gate_[i], at);
         }
-        if (again) To(State::Asleep);
+        for (std::size_t i = 0; i < piles_.size(); ++i) {
+            const float drop = std::sqrt(2.0F * kUnderRoof / kNumbers.falls);
+            const float lands = kNumbers.warns + std::max(0.0F, pileAt_[i].first - kNumbers.trigger + kNumbers.behind) / kNumbers.speed + pileAt_[i].second;
+            const float since = std::max(0.0F, alarm_ - lands + drop);
+            T::Transform at = moved;
+            at.translation.y += std::max(0.0F, kUnderRoof - 0.5F * kNumbers.falls * since * since);
+            put(piles_[i], at);
+        }
+        // Nothing of the weapon in the hand either.
+        if (auto* hand = w.GetMut<GYO::Engine::Camera::Camera>(PC::kViewCamera); hand != nullptr && dark_ != (blind_ > kNumbers.back)) {
+            dark_ = !dark_;
+            hand->active = !dark_;
+        }
         switch (state_) {
         case State::Asleep:
             if (Ready() && shut_ && lit_ >= 1.0F && far < size_.wakesAt) To(State::Round);
@@ -440,7 +515,13 @@ private:
                 {"scan_wide", {kNumbers.scanWide}},
                 {"tint", Scan() > 0.0F ? std::vector<double>{1.0, 0.05, 0.03} : std::vector<double>{0.86, 0.90, 1.0}},
                 {"lit", {Walls()}},
-                {"shut", {fallen_ / kNumbers.dark}},
+                {"shut", {collapses_ ? 0.0F : fallen_ / kNumbers.dark}},
+                {"way", {kHalfWide, kCorner, kStartX, kWay}},
+                {"alarm", {alarm_ > 0.0F ? 1.0 : 0.0}},
+                {"front", {Front()}},
+                {"reach", {std::max(kNumbers.trigger - 1.0F, Front() + kNumbers.ahead)}},
+                {"collapses", {collapses_ ? 1.0 : 0.0}},
+                {"seen", {1.0F - std::clamp(blind_ / kNumbers.back, 0.0F, 1.0F)}},
                 {"doll", {doll ? 1.0 : 0.0}},
                 {"split", {kNumbers.split}},
                 {"shares", {kNumbers.eyes, kNumbers.snow, kNumbers.dull}},
@@ -461,6 +542,7 @@ private:
         const auto hall = made(false), doll = made(true);
         for (const K::EntityId id : hall_) w.GetMut<R::MeshMaterial3d>(id)->material = hall;
         for (const K::EntityId id : gate_) w.GetMut<R::MeshMaterial3d>(id)->material = hall;
+        for (const K::EntityId id : piles_) w.GetMut<R::MeshMaterial3d>(id)->material = hall;
         for (const K::EntityId id : doll_) w.GetMut<R::MeshMaterial3d>(id)->material = doll;
     }
 
@@ -487,7 +569,8 @@ private:
     A::Handle<MD::ModelData> death_, idle_;
     Size size_ = kSizes[0];
     std::set<std::string> told_;
-    std::vector<K::EntityId> hall_, doll_, gate_;
+    std::vector<K::EntityId> hall_, doll_, gate_, piles_;
+    std::vector<std::pair<float, float>> pileAt_;
     std::vector<std::pair<std::size_t, std::size_t>> fromIdle_;
     std::size_t monitors_ = 0, triangles_ = 0;
     State state_ = State::Asleep;
@@ -495,8 +578,14 @@ private:
     float fallen_ = 0;  // how long the gate has been falling
     float lit_ = 0;     // how much of the hall is on
     float scan_ = 0;    // how long ago the scan began
+    float alarm_ = 0;   // how long ago the way in began to come down; 0: it has not
+    float quiet_ = 0;   // how long ago it was shut so
+    float blind_ = 0;   // for how long less than all is seen
     float wait_ = 0;    // for how long the player is on the way back
-    bool shut_ = false, sendBack_ = false;
+    int hits_ = 0;
+    bool here_ = false;  // the player has been seen where they begin
+    bool shut_ = false, collapses_ = true, sendBack_ = false;
+    bool dark_ = false;  // the weapon in the hand is not drawn
 };
 
 } // namespace BossHall

@@ -26,6 +26,7 @@ struct Hung final {
     std::atomic<bool> shut = false, back = false;
     std::string name;            // what happens in the hall, for the overlay; empty: no hall is played
     const Hall* hall = nullptr;  // the one played now
+    bool collapses = true;       // which of the two plays; kept from one hall to the next
 };
 
 // Only the screen a single player plays in: in every other one the World they walk in is empty, without even the types.
@@ -53,7 +54,7 @@ inline std::shared_ptr<Hung> Hang(O::WorldDescription& solo, O::WorldDescription
         hung->hall = nullptr;
         if (!Plays(setup)) return;
         const auto* screens = std::as_const(setup.ProductBuffer()).Find<PC::ScreenDirector>();
-        setup.ExchangeIn([hung, content, save, screens, hall = std::make_shared<Hall>(), again = false, other = false](K::World& w) mutable -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+        setup.ExchangeIn([hung, content, save, screens, hall = std::make_shared<Hall>(), again = false, other = false, another = false](K::World& w) mutable -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             const auto* keys = w.Resource<I::ButtonInput<I::KeyCode>>();
             const auto* time = w.Resource<GYO::Engine::WorldTime::RealTime>();
             const auto pressed = [keys](const I::KeyCode key, bool& was) {
@@ -62,7 +63,8 @@ inline std::shared_ptr<Hung> Hang(O::WorldDescription& solo, O::WorldDescription
                 was = is;
                 return fresh;
             };
-            hall->Frame(w, time != nullptr ? static_cast<float>(static_cast<double>(time->delta) / 1e9) : 0.0F, pressed(I::KeyCode::V, again));
+            if (pressed(I::KeyCode::N, another)) hung->collapses = !hung->collapses;
+            hall->Frame(w, time != nullptr ? static_cast<float>(static_cast<double>(time->delta) / 1e9) : 0.0F, pressed(I::KeyCode::V, again), hung->collapses);
             if (hall->TakeBack()) hung->back = true;
             hung->shut = hall->Shut();
             hung->name = hall->Name();

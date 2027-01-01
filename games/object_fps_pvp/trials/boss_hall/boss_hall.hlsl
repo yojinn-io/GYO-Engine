@@ -27,7 +27,13 @@ cbuffer Hall : GYO_MATERIAL_PARAMETERS_REGISTER
     float scan;        // the front of the red eyes that go round the dark wall, 0 to 100 and more; 0 none
     float scan_wide;
     float3 tint;       // of what the screens throw
-    float shut;        // how far what shuts the way in has come
+    float shut;        // how far what shuts the way in has come, where it is on
+    float4 way;        // the way in (numbers.hpp): half its width, its corner, how far a player begins from it, its length
+    float alarm;       // 1: it comes down; front: how far along it has; reach: how far its screens are red
+    float front;
+    float reach;
+    float collapses;   // 1: what shuts it is the last that comes down; 0: it falls by itself, and is on
+    float seen;        // how much of all is seen
 };
 
 #ifdef GYO_STAGE_VERTEX
@@ -69,11 +75,36 @@ float4 EyePicture(float2 corner, float2 at, float level)
     return meshTexture.SampleLevel(meshSampler, corner + kEyeCell * clamp(at, keep, 1.0f - keep), level);
 }
 
+// heap.hpp's AlongTheWay.
+float AlongTheWay(float3 at)
+{
+    const float2 from = at.xz - middle.xz;
+    const float outwards = -radius - from.y;
+    if (outwards < way.y) return way.w - outwards;
+    if (from.x > way.x) return way.z - from.x;
+    return way.z - way.x + atan2(way.x - from.x, max(outwards - way.y, 0.0001f)) / (kPi / 2.0f) * 2.0f * way.x;
+}
+// The red of the screens of the way in before they come down: slow, two a second. 0: it is not one of those now.
+static const float3 kAlarm = float3(1.0f, 0.045f, 0.025f);
+float AlarmOf(float along) { return alarm > 0.5f && along > front && along < reach ? 0.22f + 0.78f * (0.5f + 0.5f * sin(seconds * 4.0f * kPi)) : 0.0f; }
+
 // What a screen shows now: x an eye, y snow, z a dull glow (each how bright).
 float3 ShownBy(int seed, float place, float asleep)
 {
     if (asleep > 1.5f) return float3(0.0f, 0.0f, 0.0f);
+    const bool gate = place < -38.5f;
+    if (place < -5.0f && !(gate && collapses < 0.5f))
+    {
+        const float along = -10.0f - place;
+        if (along < front) return float3(0.0f, !gate && HashAt(int3(seed, int(floor(seconds * 9.0f)), 4)) < 0.03f ? 0.5f : 0.0f, 0.0f);
+        if (AlarmOf(along) > 0.0f || gate) return float3(0.0f, 0.0f, 0.0f);
+        // Few of them are on before.
+        const float turn = floor(seconds / (shortest + Own(seed, 2) * longer) + Own(seed, 3) * 9.0f);
+        const float what = HashAt(int3(seed, int(turn), 2));
+        return float3(0.0f, what < 0.07f ? 0.55f : 0.0f, what > 0.9f ? 0.7f : 0.0f);
+    }
     const bool always = place < -0.5f;  // in the way in: on while the hall is dark
+    if (always && !gate && front > way.z - 1.0f) return float3(0.0f, 0.0f, 0.0f);
     if (!always && scan > 0.0f)
     {
         const float past = (scan - place + (Own(seed, 4) - 0.5f) * 1.5f) / scan_wide;
@@ -156,7 +187,12 @@ float3 WayInAt(float3 at, float3 normal)
     const float facingA = saturate((dot(normal, corner) / sqrt(a) + 0.3f) / 1.3f);
     const float facingB = saturate((dot(normal, gate) / sqrt(b) + 0.3f) / 1.3f);
     // The corner's does not come round the corner into the hall.
-    return float3(0.86f, 0.90f, 1.0f) * (0.9f * facingA / (1.0f + 0.10f * a) * smoothstep(3.0f, -2.0f, at.z - middle.z + radius) + 0.9f * shut * facingB / (1.0f + 0.12f * b));
+    const float along = AlongTheWay(at);
+    const float within = smoothstep(0.4f, -0.4f, at.z - middle.z + radius);
+    const float red = alarm > 0.5f ? AlarmOf(front + 0.01f) * smoothstep(reach + 5.0f, reach - 1.0f, along) * smoothstep(front - 2.5f, front, along) : 0.0f;
+    const float up = 0.75f + 0.25f * normal.y;
+    return within * up * (float3(0.86f, 0.90f, 1.0f) * 0.055f + kAlarm * 0.75f * red)
+         + float3(0.86f, 0.90f, 1.0f) * (0.9f * (front > way.z - 1.0f ? 0.0f : 1.0f) * facingA / (1.0f + 0.10f * a) * smoothstep(3.0f, -2.0f, at.z - middle.z + radius) + 0.9f * shut * facingB / (1.0f + 0.12f * b));
 }
 
 // The light the screens throw into the hall: eight lights before the wall, each as bright as its eighth of it.
@@ -250,9 +286,10 @@ float4 main(Mesh3DVarying input) : SV_Target0
             const int make = int(Own(seed, 9) * 3.99f);
             const float3 plastic = (make == 0 ? float3(0.24f, 0.21f, 0.15f) : make == 1 ? float3(0.13f, 0.13f, 0.14f) : make == 2 ? float3(0.055f, 0.045f, 0.036f) : float3(0.30f, 0.26f, 0.19f)) * tone;
             const float3 around = (GlowAt(at, normal, 0.35f) * 0.45f + 0.016f * lit) * high;
+            const float alarmed = asleep < 1.5f && place < -5.0f && collapses > 0.5f ? AlarmOf(-10.0f - place) * (Own(seed, 12) < 0.8f ? 1.0f : 0.0f) : 0.0f;
             const bool red = scan > 0.0f && place > -0.5f;
-            const float3 shine = red ? tint : float3(1.0f, 1.0f, 1.0f);
-            const float own = shown.x * 0.35f + shown.y * 0.30f + shown.z * 0.08f;
+            const float3 shine = alarmed > 0.0f ? kAlarm : red ? tint : float3(1.0f, 1.0f, 1.0f);
+            const float own = shown.x * 0.35f + shown.y * 0.30f + shown.z * 0.08f + alarmed * 0.5f;
             if (part == kCase)
             {
                 light = plastic * (around * 0.55f + LampAt(at, normal));
@@ -298,6 +335,8 @@ float4 main(Mesh3DVarying input) : SV_Target0
                     picture = float3(0.80f, 0.86f, 1.0f) * seen * 0.55f * shown.y;
                 }
                 picture += float3(0.018f, 0.026f, 0.034f) * shown.z;
+                // A tube all in red, brighter in its middle.
+                picture += kAlarm * (alarmed * (0.9f - 0.45f * saturate(dot(uv, uv) * 0.6f)));
                 // What the dark glass mirrors: the room's light and the lamp.
                 const float3 bulged = normalize(normal + (right * uv.x + up * uv.y * aspect) * 0.22f);
                 const float3 back = reflect(away, bulged);
@@ -307,6 +346,7 @@ float4 main(Mesh3DVarying input) : SV_Target0
             }
         }
     }
+    light *= seen;
 #if GYO_TARGET_LINEAR
     return float4(light, 1.0f);
 #else

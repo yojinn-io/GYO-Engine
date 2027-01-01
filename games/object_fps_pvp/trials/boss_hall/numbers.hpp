@@ -21,6 +21,18 @@ struct Numbers final {
     float held = 0.5F;         // all of them open, before it moves
     float calm = 0.8F;         // from its last pose of waking to its idle one
 
+    // The other play: the way in comes down behind the player, and who is under it begins again. Metres are along the way.
+    float trigger = 9.5F;      // how far the player has come when it begins: a third of the way
+    float warns = 1.5F;        // the screens behind them flash red first
+    float behind = 5.0F;       // all that is farther behind them than this comes down at once, then row by row
+    float speed = 3.75F;       // ... this fast: a player runs 4.5 and walks crouched 1.9
+    float ahead = 4.0F;        // the rows that flash before they come down
+    float hush = 1.5F;         // all dark, from when the way in is shut to the red eyes
+    float pause = 0.8F;        // ... and from them to the lamp
+    float black = 1.1F;        // the one who was hit sees nothing, then it comes back
+    float back = 0.6F;
+    float quake = 0.03F;       // how far it shakes, in metres, when it is near
+
     // The screens while nothing happens: each shows one thing for shortest to shortest + longer seconds.
     float eyes = 0.30F;        // the share of them that is an eye, snow, a dull glow; the rest is dark
     float snow = 0.17F;
@@ -41,8 +53,9 @@ struct Numbers final {
 inline constexpr Numbers kNumbers{};
 
 // The way in, from the hall's wall outwards: straight, then a right angle to +X. Nothing of the hall is seen from its far end.
-inline constexpr float kHalfWide = 2.1F, kCorner = 4.3F, kOuter = 8.5F, kFarEnd = 12.0F;
+inline constexpr float kHalfWide = 2.1F, kCorner = 4.3F, kOuter = 8.5F, kFarEnd = 24.0F;
 inline constexpr float kStartX = kFarEnd - 2.0F, kStartZ = (kCorner + kOuter) / 2;  // where a player begins, facing -X
+inline constexpr float kWay = kStartX + kHalfWide + kCorner;  // from there to the hall's wall, along the middle
 
 // The sizes to choose from: each is an arena of its own.
 struct Size final {

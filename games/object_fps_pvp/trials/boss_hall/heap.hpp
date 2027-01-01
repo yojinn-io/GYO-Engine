@@ -24,9 +24,14 @@ struct Monitor final {
     float width = 0, height = 0, depth = 0;  // along right and up
     std::uint32_t seed = 0;
     int dead = 0;
-    bool always = false;  // it is on while the hall is dark
+    float place = 0;  // 0: where it is on the bar round the hall (OnTheBar); kGuide, or OfTheWay
     bool loose = false;  // on the floor: something to walk round
 };
+
+// Monitors that take no part in the bar. The guide's are on while the hall is dark; the way in's know how far along it they are.
+inline constexpr float kGuide = -1.0F;
+inline constexpr float OfTheWay(const float along) { return -10.0F - along; }
+inline constexpr float kLastOfTheWay = OfTheWay(29.0F);
 
 inline V3 Cross(const V3& a, const V3& b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
 inline V3 Unit(const V3& a) {
@@ -167,7 +172,7 @@ inline std::vector<Monitor> GateMonitors(const float hall) {
         const float w = 1.08F + dice() * 0.3F, x = (static_cast<float>(i % 4) - 1.5F) * 1.05F + (dice() - 0.5F) * 0.1F;
         Monitor m = Placed({x, (static_cast<float>(i / 4) + 0.5F) * 0.88F, 0.1F - hall + dice() * 0.5F}, Unit({(dice() - 0.5F) * 0.5F, 0, 1}), 0, (dice() - 0.5F) * 0.3F, w, 0.9F + dice() * 0.14F, 0.6F, false);
         m.seed = dice.Seed();
-        m.always = true;
+        m.place = kLastOfTheWay;
         all.push_back(m);
     }
     return all;
@@ -180,9 +185,101 @@ inline void Guide(std::vector<Monitor>& all, const float hall) {
     for (const auto& p : kPlaces) {
         Monitor m = Placed({-1.35F, p[1], -hall - p[2]}, Unit({1, 0, (dice() - 0.3F) * 0.5F}), 0, (dice() - 0.5F) * 0.12F, p[0], p[0] * 0.84F, p[3] * 0.7F, false);
         m.seed = dice.Seed();
-        m.always = m.loose = true;
+        m.place = kGuide;
+        m.loose = true;
         all.push_back(m);
     }
+}
+
+// How far along the way in a place is, from where a player begins; past kWay: in the hall. boss_hall.hlsl has the same.
+inline float AlongTheWay(const float x, const float z, const float hall) {
+    const float out = -hall - z;
+    if (out < kCorner) return kWay - out;
+    if (x > kHalfWide) return kStartX - x;
+    return kStartX - kHalfWide + std::atan2(kHalfWide - x, out - kCorner) / (kPi / 2) * 2 * kHalfWide;
+}
+// ... and the place there, across from the inner wall; heading: the way a player goes there.
+inline V3 OnTheWay(const float along, const float across, const float hall, V3& heading) {
+    const float into = along - (kStartX - kHalfWide);
+    if (into <= 0) {
+        heading = {-1, 0, 0};
+        return {kStartX - along, 0, -hall - kCorner - across};
+    }
+    if (into >= 2 * kHalfWide) {
+        heading = {0, 0, 1};
+        return {kHalfWide - across, 0, -hall - kCorner + into - 2 * kHalfWide};
+    }
+    const float turn = into / (2 * kHalfWide) * kPi / 2;
+    heading = {-std::cos(turn), 0, std::sin(turn)};
+    return {kHalfWide - across * std::sin(turn), 0, -hall - kCorner - across * std::cos(turn)};
+}
+
+inline constexpr float kUnderRoof = 3.6F;  // where what hangs over the way in begins
+inline constexpr float kShaft = 7.4F;
+inline constexpr float kLining = 0.9F;     // how deep the monitors along its walls may be
+inline constexpr float kWayEnds = 2.25F;   // before the hall's wall: from here on it is under the heap
+
+// The way in's walls: monitors piled as the hall's are, their fronts where its walls are.
+inline void Lining(std::vector<Monitor>& all, const float hall) {
+    Dice dice(1213);
+    const auto wall = [&](const V3& from, const V3& along, const V3& normal, const float length) {
+        constexpr float kStep = 0.1F;
+        const int n = static_cast<int>(length / kStep);
+        std::vector<float> filled(static_cast<std::size_t>(n));
+        for (;;) {
+            const auto lowest = std::min_element(filled.begin(), filled.end());
+            if (*lowest > kUnderRoof - 0.3F) break;
+            const int first = static_cast<int>(lowest - filled.begin());
+            int valley = 1;
+            while (first + valley < n && std::abs(filled[static_cast<std::size_t>(first + valley)] - *lowest) < 0.15F) ++valley;
+            const int cells = std::min(valley, static_cast<int>((0.45F + dice() * dice() * 1.1F) / kStep));
+            const float w = std::max(0.3F, static_cast<float>(cells) * kStep), h = std::max(0.26F, w * (0.72F + dice() * 0.16F)), base = *lowest;
+            const V3 at = Along(Along(from, along, (static_cast<float>(first) + static_cast<float>(cells) / 2) * kStep), normal, -dice() * dice() * 0.3F);
+            Monitor m = Placed({at[0], base + h / 2, at[2]}, Unit(Along(normal, along, (dice() - 0.5F) * 0.3F)), (dice() - 0.5F) * 0.12F, (dice() - 0.5F) * 0.14F, w * 0.97F, h * 0.97F, std::clamp(w * 0.7F, 0.3F, 0.55F), false);
+            m.seed = dice.Seed();
+            m.place = OfTheWay(AlongTheWay(at[0], at[2], hall));
+            all.push_back(m);
+            for (int k = 0; k < cells; ++k) filled[static_cast<std::size_t>(first + k)] = base + h;
+        }
+    };
+    const float outer = -hall - kOuter, inner = -hall - kCorner;
+    wall({-kHalfWide, 0, outer}, {1, 0, 0}, {0, 0, 1}, kHalfWide + kFarEnd);
+    wall({kHalfWide, 0, inner}, {1, 0, 0}, {0, 0, -1}, kFarEnd - kHalfWide);
+    wall({-kHalfWide, 0, outer}, {0, 0, 1}, {1, 0, 0}, kOuter - kWayEnds);
+    wall({kHalfWide, 0, inner}, {0, 0, 1}, {-1, 0, 0}, kCorner - kWayEnds);
+    wall({kFarEnd, 0, outer}, {0, 0, 1}, {-1, 0, 0}, kOuter - kCorner);
+}
+
+// What hangs over the way in and comes down: piles of four monitors, here where they lie at last.
+struct Pile final {
+    float along = 0, late = 0;  // where it is; how much later than its row it lands, in seconds
+    std::vector<Monitor> monitors;
+};
+inline std::vector<Pile> Piles(const float hall) {
+    std::vector<Pile> all;
+    Dice dice(3301);
+    constexpr float kApart = 1.05F, kFirst = kStartX - kFarEnd + 0.7F;
+    for (int row = 0; kFirst + static_cast<float>(row) * kApart < kWay - kWayEnds; ++row) {
+        for (int i = 0; i < 4; ++i) {
+            Pile pile;
+            pile.along = kFirst + static_cast<float>(row) * kApart;
+            pile.late = dice() * 0.14F;
+            for (int k = 0; k < 4; ++k) {
+                V3 heading{};
+                V3 at = OnTheWay(pile.along + (dice() - 0.5F) * 0.3F, 0.53F + static_cast<float>(i) * 1.05F + (dice() - 0.5F) * 0.14F, hall, heading);
+                at[1] = (static_cast<float>(k) + 0.5F) * 0.88F;
+                const V3 aside{-heading[2], 0, heading[0]};
+                // The lowest looks down on who is under it.
+                Monitor m = Placed(at, Unit(Along(heading, aside, (dice() - 0.5F) * 0.6F)), k == 0 ? -0.95F : (dice() - 0.5F) * 0.3F, (dice() - 0.5F) * 0.34F, 1.02F + dice() * 0.26F, 0.84F + dice() * 0.14F, 0.6F, false);
+                m.seed = dice.Seed();
+                m.place = OfTheWay(pile.along);
+                m.loose = true;
+                pile.monitors.push_back(m);
+            }
+            all.push_back(std::move(pile));
+        }
+    }
+    return all;
 }
 
 inline std::vector<Monitor> AllMonitors(const float hall) {
@@ -190,6 +287,7 @@ inline std::vector<Monitor> AllMonitors(const float hall) {
     Heap(all, 77, hall, true);
     Heap(all, 20270101, hall, false);
     Guide(all, hall);
+    Lining(all, hall);
     return all;
 }
 

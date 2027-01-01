@@ -25,5 +25,5 @@ one("    description.worlds.push_back(PC::ClientSoloWorld(options));\n", "    de
 one("frameWorld.build = [inner = std::move(frameWorld.build)]", "frameWorld.build = [inner = std::move(frameWorld.build), hung]")
 one("        setup.ExchangeIn([gpu, meshes](K::World& w)", "        setup.ExchangeIn([gpu, meshes, hung](K::World& w)")
 one("PO::PerformanceOverlayLines lines{OverlayLines(*gpu, w.Resource<W::WindowState>())};", """PO::PerformanceOverlayLines lines{OverlayLines(*gpu, w.Resource<W::WindowState>())};
-                if (!hung->name.empty()) lines.lines.insert(lines.lines.begin(), {"HALL (V, B)", hung->name});""")
+                if (!hung->name.empty()) lines.lines.insert(lines.lines.begin(), {"HALL (V, B, N)", hung->name});""")
 open(sys.argv[2], "w").write(s)
