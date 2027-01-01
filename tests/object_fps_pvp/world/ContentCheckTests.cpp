@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <iterator>
 #include <optional>
+#include <regex>
 #include <span>
 #include <string>
 #include <vector>
@@ -313,7 +314,13 @@ TEST_CASE("world: check: a map is checked as the data is, once the players' size
     const Checked content;
     constexpr const char* kMap = "maps/pvp_arena.json";
     const auto map = [&](const std::string& from, const std::string& to) { return content.With(kMap, from, to); };
-    const auto sounding = [&](const std::string& ambience) { return map("\"version\": 5,", R"("version": 5, "ambience": )" + ambience + ","); };
+    // The shipped map's own ambience, if its author gave it one, is taken out first: a member cannot be there twice.
+    const auto sounding = [&](const std::string& ambience) {
+        PW::ReplacedFile file = map("\"version\": 5", "\"version\": 5");
+        file.text = std::regex_replace(file.text, std::regex(R"re(,\s*"ambience":\s*\{[^}]*\})re"), "");
+        file.text.insert(file.text.find("\"version\": 5") + std::string_view("\"version\": 5").size(), R"(, "ambience": )" + ambience);
+        return file;
+    };
 
     const PW::ContentRead good = content.Read({sounding(R"({"clip": "wind", "volume": 0.5})")});
     Same(Problems(good), {}, "a map that sounds");
