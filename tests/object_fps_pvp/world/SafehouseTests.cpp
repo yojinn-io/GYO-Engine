@@ -377,7 +377,7 @@ TEST_CASE("world: safehouse: a stage where players take no damage: a landing and
     const Shot field = ShootOnce(ShippedContent(), Stage("field"));
     CHECK(field.hp == full - 25'000);
     CHECK(field.hits == 1);
-    // In the shipped safehouse no gun fires (WearTests): the shot is on one where they do, nothing of the save's worn.
+    // In the shipped safehouse no gun fires (PlayerActionTests): the shot is on one where they do, nothing of the save taken.
     auto armed = std::make_shared<PW::GameContent>(*ShippedContent());
     PW::RuleTables& own = armed->rules.stages[Stage("safehouse")].layer.tables;
     own.entry.carried = sim::CarriedEntry::None;
