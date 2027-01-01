@@ -72,7 +72,7 @@ struct StashRow final {
 [[nodiscard]] std::vector<StashRow> RowsOf(const OwnStash& own);
 
 // The delivery asked and not over (none: none is). The pieces of the stash it is given are named by where they are, so until
-// then nothing is taken out of the stash; what comes goes to its end.
+// then nothing is taken out of the stash; what comes joins its stacks, the rest at its end: none moves, none gets smaller.
 [[nodiscard]] std::optional<AskedDelivery> WaitingDelivery(const OwnStash& own);
 
 // The item at place taken out of the stash and asked into the World: into the slot of the holder (slot 0: into the
