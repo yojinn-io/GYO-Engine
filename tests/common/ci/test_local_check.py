@@ -615,8 +615,8 @@ class HostTests(unittest.TestCase):
         self.assertIn("checks-card", removed)
 
     def test_the_room_left_counts_the_shared_compiler_cache_at_its_cap(self):
-        # 50 GiB free of 100: 50 - 16 (a tree) = 34 would keep 30 %, but 50 - 16 - 20 (the cache's cap) = 14 does not.
-        checker, removed = self.disk_host([50, 70])
+        # 65 GiB free of 100: 65 - 16 (a tree) = 49 would keep 30 %, but 65 - 16 - 20 (the cache's cap) = 29 does not.
+        checker, removed = self.disk_host([65, 70])
         self.assertIsNone(checker.make_room("checks-card", "card", "image", {"checks-old": "1", "checks-new": "2"}))
         self.assertEqual(removed, ["checks-old"])
 
