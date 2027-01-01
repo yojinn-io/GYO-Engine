@@ -83,6 +83,10 @@ struct MeleeAttack final {
     float radiusMetres = 0.0F;
     float widthMetres = 0.0F;
     float heightMetres = 0.0F;
+    // A circle's or a box's: the whole angle to its front whom it may be aimed at must be in, over the ground, so that one
+    // slow to turn has to turn to them first (none: they may be at any side, however it stands). Where it lands and whom it
+    // strikes there do not go by it.
+    std::optional<float> facingDegrees{};
     // Whom its landings go to, and how many it has at most (an arc has none).
     AttackAim aim = AttackAim::Target;
     std::uint8_t landings = 0;
@@ -99,7 +103,7 @@ inline constexpr std::size_t kMaxAttacks = std::numeric_limits<std::uint8_t>::ma
 // Reads the attacks of a character file (its "attacks" member: a list of one or more) of a character of these parts, in
 // the file's order. nullopt with error: a member of one missing or unknown (each shape takes its own), an empty name or
 // one twice, a damage that is not a whole number of milli-points, another number that is not finite and positive (a
-// move's offset is any finite place, its above_metres may be 0), an arc above 360, not 1 to kMaxLandings landings, several
+// move's offset is any finite place, its above_metres may be 0), an arc or a facing_degrees above 360, not 1 to kMaxLandings landings, several
 // at one target, a part the character has not or that moves twice, a landing the attack has not, a drop longer than the
 // windup, a return or an exposure longer than the recovery, a gives that is empty or has one effect twice, more than
 // kMaxAttacks. That the effects it gives are there is said where the tables are read (world::LoadGameContent).
@@ -130,8 +134,8 @@ struct UprightBody final {
 [[nodiscard]] bool GoesOutFromBody(AttackShape shape) noexcept;
 
 // Whether an attack of a striker facing yaw may be aimed at a body. An arc: it is within the arc and at a height the
-// striker's own body is at too, however far. One with landings: its middle is where a landing may be (reachMetres), and,
-// of a box, it is at a height the box is at.
+// striker's own body is at too, however far. One with landings: its middle is where a landing may be (reachMetres), it is
+// to the striker's front if the attack asks for that (facingDegrees), and, of a box, it is at a height the box is at.
 [[nodiscard]] bool Aimed(const MeleeAttack& attack, const UprightBody& striker, float yaw, const UprightBody& struck) noexcept;
 // Whether an arc strikes a body: it is aimed at it, and near enough.
 [[nodiscard]] bool Reaches(const MeleeAttack& attack, const UprightBody& striker, float yaw, const UprightBody& struck) noexcept;

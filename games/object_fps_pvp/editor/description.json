@@ -55,6 +55,14 @@
         "sound"
       ]
     },
+    "stages": {
+      "label": {
+        "ja": "ステージのルール",
+        "en": "Stage rules"
+      },
+      "index": "stages/stages.json",
+      "member": "stages"
+    },
     "timelines": {
       "label": {
         "ja": "カットシーン",
@@ -331,7 +339,7 @@
         {"name": "spawn", "type": "reference", "label": {"ja": "モンスターの種類", "en": "Monster"}, "list": "monster_spawns"},
         {"name": "patrol", "type": "boolean", "label": {"ja": "見回る", "en": "Patrol"}, "help": {"ja": "オンなら、経路があればそのとおりに歩き、なければ近くを歩き回ります。オフなら、出現した場所に立って見張ります", "en": "On, it walks its route, or about nearby when it has none. Off, it stands guard where it comes out"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.patrol", "initial": true},
         {"name": "investigate", "type": "boolean", "label": {"ja": "音を聞きつける", "en": "Investigate sounds"}, "help": {"ja": "オンなら、銃声を聞くと警戒して見に行きます。オフなら、銃声には気づきません。撃たれれば反応します", "en": "On, it goes to look into a shot it hears. Off, it hears none; it still reacts when it is hit"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.investigate", "initial": true},
-        {"name": "search", "type": "boolean", "label": {"ja": "見失ったら探す", "en": "Search after losing you"}, "help": {"ja": "オンなら、見失うと最後に見た場所まで探しに行きます。オフなら、すぐにあきらめて戻ります", "en": "On, it searches where it last saw you. Off, it gives up at once and goes back"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.search", "initial": true},
+        {"name": "search", "type": "boolean", "label": {"ja": "見失ったら探す", "en": "Search after losing you"}, "help": {"ja": "オンなら、見失ったときと、見えない相手に攻撃されたときに、相手がいた場所のあたりを探します。オフなら、見失うとすぐにあきらめて戻ります", "en": "On, it searches about where you were when it loses you, or when one it cannot see strikes it. Off, it gives up at once when it loses you, and goes back"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.search", "initial": true},
         {"name": "route", "type": "group", "label": {"ja": "経路", "en": "Route"}, "optional": true, "when": "spawn.brain.behaviours.patrol", "fields": [{"name": "points", "type": "list", "label": {"ja": "地点", "en": "Points"}, "min": 1, "max": 16, "of": {"type": "group", "label": {"ja": "地点", "en": "Point"}, "fields": [{"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"}]}}, {"name": "at_end", "type": "choice", "label": {"ja": "最後まで来たら", "en": "At the end"}, "choices": [{"value": "back", "label": {"ja": "来た道を戻る", "en": "Goes back the way it came"}}, {"value": "loop", "label": {"ja": "ぐるっと回る", "en": "Goes round again"}}], "initial": "back"}, {"name": "rest_seconds", "type": "number", "label": {"ja": "止まる時間（最短）", "en": "Rests at least"}, "unit": "s", "optional": true, "min": 0.5, "max": 60.0, "initial": 2.0}, {"name": "rest_to_seconds", "type": "number", "label": {"ja": "止まる時間（最長）", "en": "Rests at most"}, "unit": "s", "when": "rest_seconds", "min": 0.5, "max": 60.0, "initial": 5.0}]},
         {"name": "respawn", "type": "group", "label": {"ja": "再出現", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "再出現までの時間", "en": "Delay"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
       ],
@@ -669,6 +677,31 @@
       ]
     },
     {
+      "name": "expeditions",
+      "label": {
+        "ja": "遠征",
+        "en": "Expeditions"
+      },
+      "files": {
+        "index": "expeditions/expeditions.json",
+        "member": "expeditions",
+        "new": "expeditions/{id}.json"
+      },
+      "id": "id",
+      "title": "name",
+      "register": {
+        "type": "text",
+        "id": "object_fps_pvp.expedition.{id}"
+      },
+      "fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "help": {"ja": "遊ぶ人がマップを選ぶときに見る名前", "en": "What players see when they choose a map"}},
+        {"name": "legs", "type": "list", "label": {"ja": "ステージ", "en": "Stages"}, "help": {"ja": "上から順に遊びます。次へ進むには、マップに撤離地点か出発口が要ります。途中のステージが撤離地点だけだと、みんなで遊んでチームのルールが「生存」のときは次へ進めません", "en": "Played from the top. To go on, a map needs an extraction point or a departure point. From a stage in the middle with only an extraction point, players together on the survival rules do not go on"}, "min": 1, "of": {"type": "group", "label": {"ja": "ステージ", "en": "Stage"}, "fields": [{"name": "arena", "type": "reference", "label": {"ja": "マップ", "en": "Map"}, "help": {"ja": "このステージで遊ぶマップ", "en": "The map this stage is played on"}, "list": "maps"}, {"name": "stage", "type": "reference", "label": {"ja": "ルール", "en": "Rules"}, "help": {"ja": "safehouse：傷つかず、撃てない。raid：死ぬか時間切れで失敗。失敗すると、みんなで遊ぶときは持ち物を全部、一人のときはその回に拾った物を失う。field：死んでも復活し、持ち物は残る。training：持ち物を使わず、残さない", "en": "safehouse: no harm, no shooting. raid: a death or the time running out fails it. A failure loses all that is carried when playing with others, what was picked up this time when alone. field: the dead come back with everything. training: nothing is brought in or kept"}, "list": "stages", "initial": "field"}]}},
+        {"name": "after_last", "type": "choice", "label": {"ja": "最後のステージのあと", "en": "After the last stage"}, "help": {"ja": "最後のステージから無事に出たあと。「抜ける」：一人ならマップを選ぶ画面へ、みんなで遊ぶときはロビーへ戻ります", "en": "Once the last stage is left alive. Leave: back to choosing a map when alone, to the lobby with others"}, "choices": [{"value": "first", "label": {"ja": "最初のステージへ戻る", "en": "Back to the first stage"}}, {"value": "leave", "label": {"ja": "抜ける", "en": "Leave"}}], "initial": "first"},
+        {"name": "after_failure", "type": "one_of", "label": {"ja": "失敗のあと", "en": "After a failure"}, "help": {"ja": "死ぬか時間切れで終わったとき、または一人のときに途中でやめたとき。「抜ける」：一人ならマップを選ぶ画面へ、みんなで遊ぶときはロビーへ戻ります", "en": "When a stage ends by death or by time, or a single player gives up on the way. Leave: back to choosing a map when alone, to the lobby with others"}, "fields": [], "cases": [{"by": "leave", "label": {"ja": "抜ける", "en": "Leave"}, "fields": [{"name": "leave", "type": "mark", "label": {"ja": "抜ける", "en": "Leave"}, "help": {"ja": "一人ならマップを選ぶ画面へ、みんなで遊ぶときはロビーへ戻ります", "en": "Back to choosing a map when alone, to the lobby with others"}}]}, {"by": "leg", "label": {"ja": "ステージへ戻る", "en": "Back to a stage"}, "fields": [{"name": "leg", "type": "integer", "label": {"ja": "何番目のステージ", "en": "Which stage"}, "help": {"ja": "上から数えた番号。ステージを消しても、この番号は変わりません", "en": "Its number in the list. It stays as it is when a stage is removed"}, "min": 1, "max": 4294967295, "initial": 1}]}]}
+      ]
+    },
+    {
       "name": "sound_settings",
       "label": {
         "ja": "効果音と環境音",
@@ -818,7 +851,7 @@
         "path": "expeditions/{id}.json",
         "register": {"type": "text", "id": "object_fps_pvp.expedition.{id}"},
         "index": {"file": "expeditions/expeditions.json", "member": "expeditions"},
-        "content": {"version": 4, "id": "{id}", "name": "{name}", "legs": [{"arena": "{id}", "stage": "field"}], "after_last": "leave", "after_failure": "leave"}
+        "content": {"version": 5, "id": "{id}", "name": "{name}", "legs": [{"arena": "{id}", "stage": "field"}], "after_last": "leave", "after_failure": {"leave": true}}
       }
     ],
     "terrain": {
