@@ -6607,6 +6607,7 @@ TEST_CASE("the bar has room in a window of 1280 for all workspaces, the data's a
         user.Settle();
         REQUIRE(user.Map().Document().WhereKept() == KeptIn::Draft);
         CHECK(Says(language == Language::English ? "No problems" : "問題なし")); // wider than a count of them
+        CHECK(Says(language == Language::English ? "Draft (" : "下書き")); // shortened where there is no room for more
         CHECK(PartOf({"bar"}).ScrollMax.x == 0);
     }
 }

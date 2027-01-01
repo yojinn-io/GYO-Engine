@@ -769,7 +769,7 @@ void EditorWindow::DrawBar(const gui::Speech& speech, Frame& frame) {
     constexpr float kApart = 18;
     ImGui::BeginChild("bar", {0, kBarHeight + (saidBelow_ ? ImGui::GetTextLineHeightWithSpacing() : 0)}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
     const std::string title = project_->description.title;
-    const float width = std::clamp(ImGui::GetWindowWidth() - besideGame_, 120.0F, 220.0F);
+    const float width = std::clamp(ImGui::GetWindowWidth() - besideGame_, 110.0F, 220.0F);
     const std::string shown = gui::Shortened(title, width - ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.x);
     ImGui::SetNextItemWidth(width);
     if (ImGui::BeginCombo("##game", shown.c_str(), ImGuiComboFlags_HeightLargest)) {
@@ -859,7 +859,12 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
     const std::string where = isOpen ? speech(now) : std::string();
     // At the right, or after what is said at the left when that reaches so far.
     ImGui::SameLine(0, kStateApart);
-    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - stateWidth_ - ImGui::GetStyle().WindowPadding.x));
+    const float right = ImGui::GetWindowWidth() - stateWidth_ - ImGui::GetStyle().WindowPadding.x;
+    // Where there is no room, what is said of the file gives way: the buttons stay whole. (A part of a pixel is no lack.)
+    const float lacking = ImGui::GetCursorPosX() - right;
+    const float wide = ImGui::CalcTextSize(where.c_str()).x;
+    const std::string inShort = where.empty() || lacking < 1 ? where : gui::Shortened(where, wide - lacking);
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right));
     ImGui::BeginGroup();
     const bool isSevere = severe(game) || (map_ && severe(map_->Wrong())) || (data_ && severe(data_->Wrong())) || (assets_ && severe(assets_->Wrong()));
     ImGui::PushStyleColor(ImGuiCol_Text, count == 0 ? color::kGreen : isSevere ? color::kError : color::kWarning);
@@ -868,7 +873,8 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
     ImGui::PopStyleColor();
     if (isOpen) {
         ImGui::SameLine(0, kStateApart);
-        gui::Colored(kept == KeptIn::File ? color::kMuted : color::kWarning, where);
+        gui::Colored(kept == KeptIn::File ? color::kMuted : color::kWarning, inShort);
+        if (inShort != where) ImGui::SetItemTooltip("%s", where.c_str());
         const auto button = [&](const char* word, const bool can) {
             ImGui::SameLine();
             ImGui::BeginDisabled(!can);
@@ -896,7 +902,7 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
         if (playsNearEnd) Play(kNearEndSeconds);
     }
     ImGui::EndGroup();
-    stateWidth_ = ImGui::GetItemRectSize().x;
+    stateWidth_ = ImGui::GetItemRectSize().x + wide - ImGui::CalcTextSize(inShort.c_str()).x;
 }
 
 void EditorWindow::DrawProblems(const gui::Speech& speech) {
