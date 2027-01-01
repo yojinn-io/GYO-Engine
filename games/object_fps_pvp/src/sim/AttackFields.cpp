@@ -13,6 +13,10 @@ data::NumberSpec Seconds(const double initial) {
     return {.range = {.above = 0.0}, .initial = initial, .unit = "s", .refusal = "is not a finite positive number"};
 }
 data::NumberSpec Metres(const double initial) { return {.range = {.above = 0.0}, .initial = initial, .unit = "m"}; }
+// A whole angle over the ground, half of it to either side.
+data::NumberSpec Degrees(const double initial) {
+    return {.range = {.max = 360.0, .above = 0.0}, .initial = initial, .unit = "°", .refusal = "is not above 0 and at most 360"};
+}
 // The name of one of the character's parts.
 data::TextSpec APart() { return {.notEmpty = true, .maxBytes = kMaxPartNameBytes, .initial = "body"}; }
 
@@ -27,6 +31,7 @@ Table<LandingFields> LandingTable() {
                           .Number("return_seconds", &MoveFields::returnSeconds, {"戻る時間", "Goes back in"}, Seconds(0.3));
     return Table<LandingFields>()
         .Number("height_metres", &LandingFields::heightMetres, {"高さ", "Height"}, Metres(2.0))
+        .Number("facing_degrees", &LandingFields::facingDegrees, {"狙える角度（正面から）", "Aims only to its front, within"}, Degrees(60.0))
         .Choice("aim", &LandingFields::aim, {"狙い方", "Aim"},
                 {{"target", AttackAim::Target, {"追っている相手", "Whom it is after"}}, {"turns", AttackAim::Turns, {"見える相手を順番に", "Those it sees, in turn"}}})
         .Integer("landings", &LandingFields::landings, {"当たる回数", "Landings"}, 1, {.min = 1.0, .max = static_cast<double>(kMaxLandings)})
@@ -51,6 +56,19 @@ Table<Fields> WithLandings(Table<Fields> table) {
                   return std::nullopt;
               });
     return table;
+}
+
+Table<BoltThrow> BoltTable() {
+    const auto flies = Table<Flies>()
+                           .Number("metres", &Flies::metres, {"飛ぶ距離", "Flies at most"}, Metres(12.0))
+                           .Number("metres_per_second", &Flies::metresPerSecond, {"飛ぶ速さ", "Speed"}, {.range = {.above = 0.0}, .initial = 10.0, .unit = "m/s"})
+                           .Number("radius_metres", &Flies::radiusMetres, {"球の半径", "Radius of the ball"}, Metres(0.2))
+                           .Number("from_height_metres", &Flies::fromHeightMetres, {"出る高さ（足元から）", "Sets out above its feet"}, Metres(1.1));
+    return Table<BoltThrow>()
+        .Group("flies", &BoltThrow::flies, {"球の飛び方", "How the ball flies"}, flies)
+        .Number("lock_seconds", &BoltThrow::lockSeconds, {"投げる何秒前に狙いを決めるか", "Its way is chosen before it throws"}, Seconds(0.3))
+        .Number("lead", &BoltThrow::lead, {"相手の動きの先読み（0～1）", "Leads whom it aims at (0 to 1)"},
+                {.range = {.min = 0.0, .max = 1.0}, .initial = 1.0, .refusal = "is not from 0 to 1"});
 }
 
 HitPart PartOf(const BodyParts& parts, const std::string& name, const std::string& at) {
@@ -85,6 +103,7 @@ void TakeShape(const ArcFields& read, const BodyParts&, const std::string&, Mele
 }
 void TakeLandings(const LandingFields& read, const BodyParts& parts, const std::string& at, MeleeAttack& attack) {
     attack.heightMetres = read.heightMetres;
+    attack.facingDegrees = read.facingDegrees;
     attack.aim = read.aim.value_or(AttackAim::Target);
     attack.landings = static_cast<std::uint8_t>(read.landings.value_or(1));
     if (!read.moves) return;
@@ -101,6 +120,15 @@ void TakeShape(const BoxFields& read, const BodyParts& parts, const std::string&
     attack.shape = AttackShape::Box;
     attack.widthMetres = read.widthMetres;
     TakeLandings(read.landing, parts, at, attack);
+}
+void TakeShape(const BoltThrow& read, const BodyParts&, const std::string& at, MeleeAttack& attack) {
+    // Its way would be chosen before the attack begins.
+    if (read.lockSeconds >= attack.windupSeconds) {
+        throw data::FieldRefused(at + ".lock_seconds", at + ".lock_seconds is not shorter than windup_seconds",
+                                 data::Words{"予備動作より短くしてください", "It is not shorter than the wind-up"});
+    }
+    attack.shape = AttackShape::Bolt;
+    attack.bolt = read;
 }
 
 } // namespace
@@ -125,12 +153,12 @@ data::FieldTable<AttackFields, data::NoTables> AttackTable() {
         .Group("strikes", &AttackFields::strikes, {"当たる音", "Sound as it strikes"}, CueTable())
         .Group("covers", &AttackFields::covers, {"弱点が閉じる音", "Sound as the part is covered again"}, CueTable())
         .Case("arc_degrees", &AttackFields::shape, {"扇形", "Arc"},
-              Table<ArcFields>().Number("arc_degrees", &ArcFields::degrees, {"当たる角度", "Angle"},
-                                        {.range = {.max = 360.0, .above = 0.0}, .initial = 60.0, .unit = "°", .refusal = "is not above 0 and at most 360"}))
+              Table<ArcFields>().Number("arc_degrees", &ArcFields::degrees, {"当たる角度", "Angle"}, Degrees(60.0)))
         .Case("radius_metres", &AttackFields::shape, {"円", "Circle"},
               WithLandings(Table<CircleFields>().Number("radius_metres", &CircleFields::radiusMetres, {"半径", "Radius"}, Metres(1.5))))
         .Case("width_metres", &AttackFields::shape, {"まっすぐ", "Straight"},
               WithLandings(Table<BoxFields>().Number("width_metres", &BoxFields::widthMetres, {"幅", "Width"}, Metres(1.5))))
+        .Case("flies", &AttackFields::shape, {"球を投げる", "Bolt"}, BoltTable())
         .Rule("exposes", {"弱点を出す時間は、攻撃後の硬直より長くできません", "The part is out for longer than the recovery"},
               [](const AttackFields& read, const data::NoTables&) {
                   return read.exposes && read.exposes->seconds > read.recoverySeconds
@@ -155,6 +183,11 @@ std::vector<MeleeAttack> MeleeAttacksOf(const std::vector<AttackFields>& read, c
                            .recoverySeconds = each.recoverySeconds,
                            .cooldownSeconds = each.cooldownSeconds};
         std::visit([&](const auto& shape) { TakeShape(shape, parts, at, attack); }, each.shape);
+        // (No rule of the table's: those are of what every shape has, read before its own.)
+        if (each.exposes && attack.bolt) {
+            throw data::FieldRefused(at + ".exposes", at + ".exposes goes with arc_degrees, radius_metres and width_metres, not with flies",
+                                     data::Words{"球を投げる攻撃では、弱点を出せません", "One that throws a ball exposes no part"});
+        }
         if (each.exposes) attack.exposes = Exposure{PartOf(parts, each.exposes->part, at + ".exposes.part"), each.exposes->seconds};
         attack.gives = GivenOf(each.gives);
         attacks.push_back(std::move(attack));

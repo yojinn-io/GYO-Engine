@@ -135,7 +135,7 @@ const Table<CharacterFile>& FileTable() {
                            .Number("stride_metres", &FootstepFields::strideMetres, {"一歩の長さ", "Stride"}, Above0(1.1, "m")))
                 .Group("falls", &SoundFields::falls, {"倒れたときの声", "As it is dead"}, CueTable());
         return Table<CharacterFile>()
-            .Version(19)
+            .Version(20)
             .Id("id", &CharacterFile::id, {"ID", "Id"}, kMaxItemIdBytes)
             .Line("name", &CharacterFile::name, {"名前", "Name"}, line("character.{id}.name"))
             .Raw("hitbox", &CharacterFile::hitbox, {"当たり判定", "Hit shapes"}, path)

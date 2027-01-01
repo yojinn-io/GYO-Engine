@@ -3,15 +3,18 @@
 // Scene files written by a test, and the tables their objects name something of: the test's own, so the shipped content
 // may change without what the test keeps.
 
+#include "object_fps_pvp/world/Props.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace object_fps_pvp::test {
 
-// A gun with a magazine of 12, nails that stack to 60, tables that give at most one item, and two spawns.
+// A gun with a magazine of 12, nails that stack to 60, tables that give at most one item, two spawns, and a box for whichever
+// prop is named.
 struct OwnTables final {
     std::vector<object_fps_pvp::sim::WeaponDefinition> weapons;
     std::vector<object_fps_pvp::sim::ItemDefinition> items;
@@ -35,7 +38,9 @@ struct OwnTables final {
         loot[1].id = "supply";
         loot[1].maxItems = 1;
     }
-    [[nodiscard]] object_fps_pvp::world::SceneTables Named() const { return {.items = {weapons, items}, .loot = loot, .monsterSpawns = monsterSpawns, .characters = characters, .brains = brains}; }
+    [[nodiscard]] object_fps_pvp::world::SceneTables Named() const { return {.items = {weapons, items}, .loot = loot, .monsterSpawns = monsterSpawns, .characters = characters, .brains = brains, .propModel = [](const std::string&, const std::string&) {
+        return std::make_shared<const object_fps_pvp::world::PropModel>(object_fps_pvp::world::PropModel{{{{-0.5F, 0.0F, -0.5F}, {0.5F, 1.0F, 0.5F}}}});
+    }}; }
 };
 
 inline std::string SceneOf(const std::string& objects) { return R"({"version": 1, "id": "kept", "objects": [)" + objects + "]}"; }

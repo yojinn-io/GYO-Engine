@@ -128,7 +128,7 @@ std::vector<ContentProblem> NavWarnings(ContentReading& reading, const GameConte
         if (arena.nav) {
             // Whether or not a monster walks there: a chest that moved is in the way of the next one that does.
             if (!UpToDate(reading, gathering, content, a, now)) warn(Changed());
-        } else if (!now.settings.empty()) {
+        } else if (!now.bodies.empty()) {
             warn(NeverBaked());
         }
         for (const NavAnswer::LeftOut& monster : now.leftOut) warn(FitsNone(monster));

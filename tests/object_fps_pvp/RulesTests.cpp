@@ -246,7 +246,7 @@ TEST_CASE("PvP movement ability: what a character's movement says and what it re
     }
 }
 
-TEST_CASE("PvP movement ability: a step height and a turn are another character's, not the players'") {
+TEST_CASE("PvP movement ability: anyone may have a step height; a turn is another character's, not the players'") {
     std::string error;
     const auto read = [&](const std::string& members, const bool player) {
         return ParseMovementAbility(R"("movement": {"mode": "walk", "movement_speed": 2.5)" + members + "}", player, error);
@@ -258,14 +258,16 @@ TEST_CASE("PvP movement ability: a step height and a turn are another character'
     CHECK_FALSE_MESSAGE(read("", false).has_value(), "[mm-movement-turn] it must say how fast it turns");
     CHECK_MESSAGE(error == "missing member turn_degrees_per_second in movement", "[mm-movement-turn] " << error);
     CHECK_MESSAGE(read(R"(, "turn_degrees_per_second": 240)", false).has_value(), "[mm-movement-step] it need not step: " << error);
-    for (const std::string name : {"step_height", "turn_degrees_per_second"}) {
-        for (const std::string value : {"1", "0"}) {
-            CHECK_FALSE_MESSAGE(read(", \"" + name + "\": " + value, true).has_value(), "[mm-movement-players] " << name);
-            // (A 0 no character may have is told as that.)
-            const std::string why = value == "0" ? " is not a finite positive number" : " of the players' character";
-            CHECK_MESSAGE(error == "movement." + name + why, "[mm-movement-players] " << error);
-        }
+    for (const std::string value : {"1", "0"}) {
+        CHECK_FALSE_MESSAGE(read(", \"turn_degrees_per_second\": " + value, true).has_value(), "[mm-movement-players] " << value);
+        // (A 0 no character may have is told as that.)
+        const std::string why = value == "0" ? " is not a finite positive number" : " of the players' character";
+        CHECK_MESSAGE(error == "movement.turn_degrees_per_second" + why, "[mm-movement-players] " << error);
     }
+    const auto player = read(R"(, "step_height": 0.25)", true);
+    REQUIRE_MESSAGE(player.has_value(), error);
+    CHECK_MESSAGE(player->stepHeight == 0.25F, "[mm-movement-players]");
+    CHECK_FALSE_MESSAGE(read(R"(, "step_height": 0)", true).has_value(), "[mm-movement-players] no step is not said");
     MovementRules world;
     CHECK_MESSAGE(MovementOf(*monster, world).stepHeight == 0.5F, "[mm-movement-step] the body moves with it");
 }

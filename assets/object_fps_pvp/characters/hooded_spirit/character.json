@@ -1,5 +1,5 @@
 {
-  "version": 19,
+  "version": 20,
   "id": "hooded_spirit",
   "hitbox": "hooded_spirit/hitbox.json",
   "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
@@ -12,16 +12,13 @@
     { "name": "calm",
       "again": { "clip": "object_fps_pvp.audio.monster_breath", "volume": 0.9, "maximum_distance": 14.0, "group": "effects", "seconds": 2.8, "to_seconds": 3.2 } },
     { "name": "wary",
-      "enter": { "clip": "object_fps_pvp.audio.monster_growl", "volume": 1.2, "maximum_distance": 20.0, "group": "effects" } },
+      "enter": { "clip": "object_fps_pvp.audio.monster_growl", "volume": 1.2, "maximum_distance": 20.0, "group": "effects", "quiet_seconds": 10 } },
     { "name": "hunt",
       "enter": { "clip": "object_fps_pvp.audio.monster_scream", "volume": 2.0, "maximum_distance": 45.0, "group": "effects", "quiet_seconds": 10 },
       "again": { "clip": "object_fps_pvp.audio.monster_pant", "volume": 1.2, "maximum_distance": 22.0, "group": "effects", "seconds": 0.7, "to_seconds": 0.9 } },
     { "name": "search",
       "again": { "clip": "object_fps_pvp.audio.monster_sniff", "volume": 1.0, "maximum_distance": 16.0, "group": "effects", "seconds": 1.2, "to_seconds": 2.8 } }
   ],
-  "sounds": {
-    "footsteps": { "clip": "object_fps_pvp.audio.monster_step", "volume": 1.0, "maximum_distance": 18.0, "group": "effects", "stride_metres": 1.1 }
-  },
   "health": {
     "maximum_hp": 150,
     "parts": [

@@ -433,9 +433,27 @@ TEST_CASE("world: kinds: the characters' digest follows every kind's values of p
     CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.front().aboveMetres += 0.1F; }) != lands, "[pb-digest] above");
     CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.front().dropSeconds += 0.1; }) != lands, "[pb-digest] drop");
     CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.front().returnSeconds += 0.1; }) != lands, "[pb-digest] return");
+    const std::uint64_t faces = landing([](sim::MeleeAttack& a) { a.facingDegrees = 60.0F; });
+    CHECK_MESSAGE(faces != lands, "[mb-facing-digest] whether it has to face whom it strikes at");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.facingDegrees = 90.0F; }) != faces, "[mb-facing-digest] how nearly");
     CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.exposes.reset(); }) != lands, "[pb-digest] exposes");
     CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.exposes->part = sim::HitPart{2}; }) != lands, "[pb-digest] exposes which");
     CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.exposes->seconds += 0.1; }) != lands, "[pb-digest] exposes how long");
+    const auto throwing = [&](const auto& change) {
+        return armed([&](sim::MeleeAttack& a) {
+            a.shape = sim::AttackShape::Bolt;
+            a.bolt = sim::BoltThrow{0.3, 0.5F, {12.0F, 10.0F, 0.2F, 1.15F}};
+            change(*a.bolt);
+        });
+    };
+    const std::uint64_t throws = throwing([](sim::BoltThrow&) {});
+    CHECK_MESSAGE(throws != slams, "[pbolt-digest]");
+    CHECK_MESSAGE(throwing([](sim::BoltThrow& b) { b.lockSeconds += 0.1; }) != throws, "[pbolt-digest] when its way is chosen");
+    CHECK_MESSAGE(throwing([](sim::BoltThrow& b) { b.lead += 0.1F; }) != throws, "[pbolt-digest] lead");
+    CHECK_MESSAGE(throwing([](sim::BoltThrow& b) { b.flies.metres += 0.1F; }) != throws, "[pbolt-digest] how far");
+    CHECK_MESSAGE(throwing([](sim::BoltThrow& b) { b.flies.metresPerSecond += 0.1F; }) != throws, "[pbolt-digest] how fast");
+    CHECK_MESSAGE(throwing([](sim::BoltThrow& b) { b.flies.radiusMetres += 0.1F; }) != throws, "[pbolt-digest] how big");
+    CHECK_MESSAGE(throwing([](sim::BoltThrow& b) { b.flies.fromHeightMetres += 0.1F; }) != throws, "[pbolt-digest] from how high");
     CHECK_MESSAGE(cube([](auto& k) { *k.remainsSeconds += 1.0; }) != base, "[mb-digest-kind] how long it lies dead");
     CHECK_MESSAGE(cube([](auto& k) { k.remainsSeconds.reset(); }) != base, "[mb-digest-kind] whether it goes");
     CHECK_MESSAGE(cube([](auto& k) { k.corpseSlots = 6; }) != base, "[ml-digest-kind] its corpse's slots");

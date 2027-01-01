@@ -31,6 +31,7 @@ struct MoveFields final {
 // What a circle and a box both say.
 struct LandingFields final {
     float heightMetres = 0.0F;
+    std::optional<float> facingDegrees;
     std::optional<AttackAim> aim;
     std::optional<std::uint32_t> landings;
     std::optional<std::vector<MoveFields>> moves;
@@ -61,13 +62,14 @@ struct AttackFields final {
     GivesList gives;
     // As it begins, as it strikes, and as the part it exposes is covered again.
     std::optional<CueFields> begins, strikes, covers;
-    std::variant<ArcFields, CircleFields, BoxFields> shape;
+    // A bolt is written as it is kept.
+    std::variant<ArcFields, CircleFields, BoxFields, BoltThrow> shape;
 };
 
 [[nodiscard]] data::FieldTable<AttackFields, data::NoTables> AttackTable();
 
-// The attacks of a character of these parts. Throws data::FieldRefused of a part that is none of them, and of a move
-// longer than the time of the attack it is in.
+// The attacks of a character of these parts. Throws data::FieldRefused of a part that is none of them, of a move longer
+// than the time of the attack it is in, and of a bolt whose way is not chosen after it begins or that exposes a part.
 [[nodiscard]] std::vector<MeleeAttack> MeleeAttacksOf(const std::vector<AttackFields>& read, const BodyParts& parts);
 
 } // namespace object_fps_pvp::sim
