@@ -116,10 +116,10 @@ struct FloorMatch : Stalks<MindMatch> {
         World().ResourceMut<PW::GameRules>()->arena.nav = sim::ArenaNav{};
     }
     // Struck from there it looks about, and next goes where the test says.
-    void LooksThenGoes(const Math::Vec3& from, const Math::Vec3& next) {
+    void LooksThenGoes(const Math::Vec3& from, const Math::Vec3& place) {
         Strike(from);
         REQUIRE(Until([&] { return Does() == "look" && Next(); }, kSpare));
-        World().GetMut<PW::MonsterPatrol>(monster)->pick->at = next;
+        World().GetMut<PW::MonsterPatrol>(monster)->pick->at = place;
     }
 };
 } // namespace
