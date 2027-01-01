@@ -24,6 +24,7 @@ inline constexpr ImU32 kGreen = IM_COL32(47, 125, 87, 255);
 inline constexpr ImU32 kGreenSoft = IM_COL32(225, 236, 230, 255);
 inline constexpr ImU32 kBlue = IM_COL32(41, 98, 184, 255);
 inline constexpr ImU32 kBlueSoft = IM_COL32(231, 238, 249, 255);
+inline constexpr ImU32 kOrange = IM_COL32(178, 84, 6, 255);
 inline constexpr ImU32 kChosen = IM_COL32(255, 138, 31, 255);
 inline constexpr ImU32 kError = IM_COL32(198, 40, 40, 255);
 inline constexpr ImU32 kWarning = IM_COL32(166, 98, 14, 255);
@@ -57,7 +58,8 @@ struct Speech final {
 [[nodiscard]] ImU32 ColorOf(Severity severity) noexcept;
 void Colored(ImU32 color, std::string_view text);
 void ColoredWrapped(ImU32 color, std::string_view text);
-void Title(std::string_view text);
+// Shortened to the width.
+void Title(std::string_view text, float width = FLT_MAX);
 // The files a save did not put into the game's, each with why.
 void DrawLeftOut(const Speech& speech, const PendingSave::Outcomes& outcomes);
 [[nodiscard]] float ButtonWidth(const std::string& text);
@@ -65,6 +67,8 @@ void DrawLeftOut(const Speech& speech, const PendingSave::Outcomes& outcomes);
 [[nodiscard]] std::string Shortened(const std::string& text, float width);
 // A button of that text is next: beside the last item where there is room for all of it, or else below.
 void BesideIfRoom(const std::string& text);
+// One of several to choose from: the chosen one is in that colour, the others are muted.
+[[nodiscard]] bool ChoiceButton(const std::string& label, bool isChosen, ImU32 color);
 // A line to click whose text goes on below when it is too long, as a path is.
 [[nodiscard]] bool WrappedChoice(const std::string& text);
 

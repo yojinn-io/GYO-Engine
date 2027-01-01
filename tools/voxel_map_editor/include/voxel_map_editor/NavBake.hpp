@@ -31,12 +31,14 @@ struct NavVoxel final {
     double height = 0.0;
 };
 
-// A map's settings (<map>.nav.json): what the map itself does not say.
+// A map's settings (<map>.nav.json, version 2): what the map itself does not say. The game writes them, for only it knows
+// how much room its objects take.
 struct NavSettings final {
     // Names in the body table, one or more, each once. Each has a surface and a folder of its own.
     std::vector<std::string> bodies;
     NavVoxel voxel;
-    // Solid boxes besides the map's, in the world: the ground a game draws itself, objects that never move.
+    // Solid boxes besides the map's, in the world: the ground a game draws itself, objects that stay where they are. In the
+    // file each is written before it is turned; here it is turned, and out to whole voxels.
     std::vector<GYO::Engine::Math::Aabbd> solids;
 };
 

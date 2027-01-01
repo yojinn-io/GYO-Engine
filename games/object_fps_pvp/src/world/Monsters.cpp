@@ -349,8 +349,12 @@ std::optional<SceneData> ReadMonsterPoint(const Json::ObjectView& data, const Sc
             world.Insert(entity, habits);
             world.Insert(entity, MonsterSlot{});
         };
-        const bool onScreen = ComesTo(read, tables).healthBar == character::HealthBar::Screen;
-        return SceneData{.digest = Digest64(h), .put = put, .read = PointAt{point.at, point.spawn, habits, onScreen ? spawn.id : std::string()}};
+        const character::CharacterDefinition& kind = ComesTo(read, tables);
+        const bool onScreen = kind.healthBar == character::HealthBar::Screen;
+        SceneData scene{.digest = Digest64(h), .put = put, .read = PointAt{point.at, point.spawn, habits, onScreen ? spawn.id : std::string()}};
+        // (Of a kind that never moves: PlaceSolids.)
+        if (const auto* const solid = character::SolidShape(kind)) scene.solid = SolidBox({{point.at, point.yaw}}, solid->offset, P::Cuboid{solid->half});
+        return scene;
     });
 }
 

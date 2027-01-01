@@ -23,9 +23,9 @@
 | [批次表](rebuild-batch-plan.zh-Hant.md)第 3 列 | 主會話 | 範圍 |
 | [事件游標的宣告](event-cursor-declaration.zh-Hant.md)修訂 6 | **已核准** | 內容不改；第 4 節只寫和現況的差、「實作批定」的細節、和第 3／4 批交界的過渡 |
 | [T1 宣告](time-types-declaration.zh-Hant.md)修訂 2 | 未核准；寫在 #240、#242、#244、D2 之前 | 第 2.2、2.3 節逐條對照，併進本頁 |
-| [時間設計](rebuild-time-design.zh-Hant.md)修訂 4 | 第 0 節是使用者決定；其餘是設計稿 | 第 0 節照用；其餘和新前提衝突的以本頁為準 |
+| 時間設計（冷庫 `docs/architecture/target/v2/rebuild-time-design.zh-Hant.md`）修訂 4 | 第 0 節是使用者決定；其餘是設計稿 | 第 0 節照用；其餘和新前提衝突的以本頁為準 |
 | [統合](kernel-app-boundary-declaration.zh-Hant.md)（分支 `claude/gyo2-kernel-app-boundary-4af68c`）L2、L8、L10、L13、L19、L27；3.2、15.1、15.2、16、第 7、8 節 | 已核准 | 給時間 Module 的要求 |
-| [回滾份](rollback-module-declaration.zh-Hant.md) 5.7、7.2；[權威份](authority-module-declaration.zh-Hant.md) 5.4；[讀檔份](restore-entry-declaration.zh-Hant.md) 5.5 | 已核准 | 給時間 Module 的要求 |
+| 回滾份（冷庫 `docs/architecture/target/v2/rollback-module-declaration.zh-Hant.md`） 5.7、7.2；權威份（冷庫 `docs/architecture/target/v2/authority-module-declaration.zh-Hant.md`） 5.4；讀檔份（冷庫 `docs/architecture/target/v2/restore-entry-declaration.zh-Hant.md`） 5.5 | 已核准 | 給時間 Module 的要求 |
 | [編排層骨架的宣告](orchestration-skeleton-declaration.zh-Hant.md) 7.4、8.3、8.4；[編排層](orchestration.zh-Hant.md) O-1～O-11 | 已合併（#244） | 延後的守衛、scenario 的接口、Module 的接法 |
 
 **使用者的決定**（原話以 HANDOFF 為準）：`-unified-time`、`-fixed-step-in-world`、`-time-plan-two`、`-same-input-same-result`、`-active-time-name`、`-t1-three-items`、`-clock-out-of-kernel`、`-module-deps-in-registers`、`-products-pick-modules`、`-rollback-module-strategy`、`-layer-duty-lists`、`-events-two-kinds-like-bevy`、`-event-trim-by-cursor`、`-cross-clock-events-open`、`-no-separate-eventbus`、`-scenario-tests`、`-scenario-failure-by-contract`、`-guards-after-mechanism-stable`、`-broken-world-ends-product`、`-k1-no-legacy-product-aliases`、`-authority-guard-gap-later`、`-summary-padding-a-then-c`、Module／Plugin 的定義（#240）。

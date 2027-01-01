@@ -1,8 +1,8 @@
 #pragma once
 
-// The player's stash during a game that takes the carried items (sim::CarriedEntry::Taken; elsewhere the stash's page is
-// the save's own, client/Stash.hpp). The items carried are the World's then, and what goes between the two goes as a
-// request (StashRequests). Whoever keeps the stash writes first what makes fewer items and then what makes more: a game
+// The player's stash during a game. What is carried is the World's, and what goes between the two goes as a request
+// (StashRequests); where the game does not take the save's items (sim::CarriedEntry::Taken) nothing does, and the stash is
+// only shown. Whoever keeps the stash writes first what makes fewer items and then what makes more: a game
 // that stops anywhere between has lost one at worst, never doubled one.
 //
 //   Single player  the stash is in memory from when the player is made to the game's end: the file is written whole,

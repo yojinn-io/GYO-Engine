@@ -14,6 +14,7 @@
 #include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
+#include "object_fps_pvp/world/ContentCheck.hpp"
 #include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
 #include "object_fps_pvp/world/Quests.hpp"
@@ -29,6 +30,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -153,6 +155,20 @@ Json::ObjectView Listed(const std::string& name) {
     return Object(Description().Root());
 }
 
+// Whether a path or an id is written this way, by which a kind of assets says where its own are. A set has one name in both.
+bool IsWritten(std::string way, const std::string& text) {
+    way = std::regex_replace(way, std::regex("\\."), "\\.");
+    way = std::regex_replace(way, std::regex("\\{file\\}"), "[^/ ]+");
+    way = std::regex_replace(way, std::regex("\\{name\\}"), "[a-z0-9_.]+");
+    way = std::regex_replace(way, std::regex("\\{owner\\}"), "([a-z0-9_]+)", std::regex_constants::format_first_only);
+    way = std::regex_replace(way, std::regex("\\{owner\\}"), "\\1");
+    return std::regex_match(text, std::regex(way));
+}
+bool IsAt(const Json::ObjectView& place, const Json::ObjectView& asset) {
+    return IsWritten(Text(place, "path") + " " + Text(place, "id"), Text(asset, "path") + " " + Text(asset, "id"));
+}
+std::vector<Json::ObjectView> AssetKinds() { return Objects(The(Object(The(Object(Description().Root()), "assets")), "kinds")); }
+
 // The ids of a list, or its files as it names them (files), read as the editor reads them (game-contract 2.1).
 std::vector<std::string> ReadList(const std::string& name, const bool files = false) {
     const Json::ObjectView list = Listed(name);
@@ -167,8 +183,18 @@ std::vector<std::string> ReadList(const std::string& name, const bool files = fa
         const Json::Document catalog = parsed(content / "asset_catalog.json");
         const auto assets = The(Object(catalog.Root()), "assets").AsArray();
         REQUIRE(assets.has_value());
+        const auto isListed = [&](const Json::ObjectView& asset) {
+            if (Text(asset, "type") != Text(list, "catalog_type")) return false;
+            const auto only = list.Find("asset_kind");
+            if (!only) return true;
+            std::set<std::string> names;
+            const Json::ArrayView written = only->AsArray().value();
+            for (const Json::Value one : written) names.emplace(one.AsString().value());
+            const std::vector<Json::ObjectView> kinds = AssetKinds();
+            return std::ranges::any_of(kinds, [&](const Json::ObjectView& kind) { return names.contains(Text(kind, "name")) && IsAt(kind, asset); });
+        };
         for (const auto asset : assets.value()) {
-            if (Text(Object(asset), "type") == Text(list, "catalog_type")) ids.push_back(Text(Object(asset), "id"));
+            if (isListed(Object(asset))) ids.push_back(Text(Object(asset), "id"));
         }
         return ids;
     }
@@ -602,6 +628,11 @@ TEST_CASE("world: description: what it says a file of the content may be is what
     std::vector<PS::Brain> brains;
     for (const std::string& id : ReadList("brains")) brains.emplace_back().id = id;
     const std::map<std::string, File> files{
+        // The rest of a map is its own to read: a whole one, but for what the description says.
+        {"maps", {5, {}, {"maps"}, [](std::string text, std::string& error) {
+             if (text.front() == '{') text.insert(1, R"("width": 9, "depth": 9, "map": "a", "kill_height": -1, "spawns": [{"position": [1, 0, 1], "yaw": 0}, {"position": [8, 0, 8], "yaw": 0}], )");
+             return PS::ParseArena(text, error).has_value();
+         }}},
         {"weapons", {3, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
         // Two of what a use does, so that either may be left out: one that does nothing is refused (InventoryRulesTests),
         // as is an effect given twice.
@@ -693,6 +724,90 @@ TEST_CASE("world: description: a new file goes, and is registered, where the shi
             CHECK_MESSAGE(assets[of(Text(registered, "id"), ids[i])] == std::pair(Text(registered, "type"), file), "[pvp-description-new] " << name << ": " << ids[i]);
         }
     }
+}
+
+TEST_CASE("world: description: every shipped model, clip and sound is of one kind of assets, and what goes with them is as it says") {
+    const auto catalog = Json::Parse(ContentFolder::ReadText(Content() / "asset_catalog.json"));
+    REQUIRE(catalog.has_value());
+    const auto kinds = AssetKinds();
+    const auto assets = Objects(The(Object(catalog.value().Root()), "assets"));
+    const auto isIn = [](const Json::ObjectView& place, const Json::ObjectView& asset) { return IsWritten(Text(place, "path"), Text(asset, "path")); };
+    const auto events = [](const Json::ObjectView& of) {
+        std::set<std::string> names;
+        for (const Json::ObjectView& event : Objects(The(of, "events"))) names.insert(Text(event, "event"));
+        return names;
+    };
+    int sounding = 0;
+    int named = 0;
+    for (const Json::ObjectView& asset : assets) {
+        const std::string type = Text(asset, "type");
+        int of = 0;
+        for (const Json::ObjectView& kind : kinds) {
+            const std::string holds = Text(kind, "holds");
+            const bool isClips = asset.Find("settings").has_value(); // read without its meshes
+            if (IsAt(kind, asset) && type == (holds == "sound" ? "sound" : "model") && isClips == (holds == "clips")) ++of;
+            if (kind.Find("pictures") && isIn(Object(The(kind, "pictures")), asset)) CHECK_MESSAGE(type == "image", "[pvp-description-assets] a picture: " << Text(asset, "id"));
+            for (const char* const with : {"markers", "sounds"}) {
+                if (!kind.Find(with)) continue;
+                const Json::ObjectView place = Object(The(kind, with));
+                CHECK_MESSAGE(isIn(place, asset) == IsAt(place, asset), "[pvp-description-assets] " << with << ": " << Text(asset, "id"));
+            }
+            if (!kind.Find("sounds")) continue;
+            const Json::ObjectView markers = Object(The(kind, "markers"));
+            const Json::ObjectView sounds = Object(The(kind, "sounds"));
+            const Json::ObjectView from = Object(The(sounds, "from"));
+            if (isIn(from, asset)) {
+                const auto definition = Json::Parse(ContentFolder::ReadText(Content() / Text(asset, "path")));
+                for (const auto& [member, place] : {std::pair{"markers", markers}, std::pair{"sounds", sounds}}) {
+                    const auto id = Object(definition.value().Root()).Find(Text(from, member));
+                    if (!id) continue;
+                    ++named;
+                    CHECK_MESSAGE(std::ranges::any_of(assets, [&](const Json::ObjectView& one) { return IsAt(place, one) && Text(one, "id") == id->AsString().value(); }),
+                                  "[pvp-description-assets] " << Text(asset, "id") << " names other " << member);
+                }
+            }
+            if (!IsAt(sounds, asset)) continue;
+            ++sounding;
+            std::set<std::string> known = events(markers);
+            known.merge(events(sounds));
+            const auto text = Json::Parse(ContentFolder::ReadText(Content() / Text(asset, "path")));
+            const std::string group((*The(sounds, "groups").AsArray().value().begin()).AsString().value());
+            const Json::ObjectView written = Object(The(Object(text.value().Root()), "events"));
+            for (const Json::Member member : written) {
+                CHECK_MESSAGE(known.contains(std::string(member.key)), "[pvp-description-assets] no event " << member.key);
+                CHECK_MESSAGE(Text(Object(member.value), "group") == group, "[pvp-description-assets] group");
+            }
+        }
+        if (type == "model" || type == "sound") CHECK_MESSAGE(of == 1, "[pvp-description-assets] " << Text(asset, "id") << " is of " << of << " kinds");
+    }
+    CHECK(sounding == 2);
+    CHECK(named == 4);
+}
+
+TEST_CASE("world: description: the sounds heard once and the ambience are apart, and every shipped place's ambience is one of it") {
+    const std::vector<std::string> sounds = ReadList("sounds");
+    const std::vector<std::string> ambience = ReadList("ambience");
+    CHECK(std::ranges::find(sounds, "object_fps_pvp.audio.gun_shoot") != sounds.end());
+    for (const std::string& id : ambience) CHECK_MESSAGE(std::ranges::find(sounds, id) == sounds.end(), "[pvp-ambience-list] " << id);
+    const auto isThere = [&](const std::string& where, const std::optional<object_fps_pvp::data::Ambience>& place) {
+        // None is its author's to say.
+        if (place) CHECK_MESSAGE(std::ranges::find(ambience, place->clip) != ambience.end(), "[pvp-ambience-shipped] " << where << ": " << place->clip);
+    };
+    for (const auto& arena : ShippedContent()->arenas) isThere(arena.id, arena.ambience);
+    std::string error;
+    const auto settings = object_fps_pvp::present::ParseSoundSettings(ContentFolder::ReadText(Content() / "audio/sfx.json"), error);
+    REQUIRE_MESSAGE(settings.has_value(), error);
+    if (settings->ambience) isThere("the title screen", settings->ambience->menu);
+}
+
+TEST_CASE("world: description: sounds and music can be added, a weapon's files not, and every kind of clips moves a model") {
+    std::set<std::string> added, moving;
+    for (const Json::ObjectView& kind : Objects(The(Object(The(Object(Description().Root()), "assets")), "kinds"))) {
+        if (const auto isNew = kind.Find("new"); !isNew || isNew->AsBool().value()) added.insert(Text(kind, "name"));
+        if (const auto moves = kind.Find("moves"); moves && Written(*moves) != "[]") moving.insert(Text(kind, "name"));
+    }
+    CHECK(added == std::set<std::string>{"sound", "music", "ambience"});
+    CHECK(moving == std::set<std::string>{"body_clip", "player_clip", "viewmodel_clip"});
 }
 
 TEST_CASE("world: description: where it says the content, the maps and the player's size are is where the game reads them") {
@@ -912,24 +1027,31 @@ TEST_CASE("world: description: a kind of one file says which, where the game rea
     CHECK_MESSAGE(files == settings, "[pvp-description-one-file]");
 }
 
-// (The other kinds' words are the next change's.)
-TEST_CASE("world: description: each value of the sounds and the controls says what it does, and a number what it is counted in") {
+// An id is the exception: it is a code, whose label says so. A whole number is a count, or its label says what of. (What
+// is placed in a level is not among the files, and a kind without a page is shown to nobody.)
+TEST_CASE("world: description: each value of the files says what it does, and a number what it is counted in") {
     std::size_t values = 0;
-    const std::function<void(const FieldList&, const std::string&)> each = [&](const FieldList& fields, const std::string& at) {
-        for (const Json::ObjectView& field : fields) {
-            const std::string where = at + "." + Text(field, "name");
-            const std::string type = Text(field, "type");
-            CHECK_MESSAGE(field.Find("help"), "[pvp-description-help] " << where);
-            if (type == "group") {
-                each(Fields(field), where);
-                continue;
-            }
-            ++values;
-            if (type == "number") CHECK_MESSAGE((field.Find("unit") && !Text(field, "unit").empty()), "[pvp-description-unit] " << where);
+    const std::function<void(const Json::ObjectView&, const std::string&)> each = [&](const Json::ObjectView& field, const std::string& at) {
+        const std::string type = Text(field, "type");
+        const bool isNamed = field.Find("name").has_value();
+        const std::string where = isNamed ? at + "." + Text(field, "name") : at + "[]";
+        if (isNamed && type != "id") CHECK_MESSAGE(field.Find("help"), "[pvp-description-help] " << where);
+        if (type == "number") CHECK_MESSAGE((field.Find("unit") && !Text(field, "unit").empty()), "[pvp-description-unit] " << where);
+        ++values;
+        if (field.Find("fields")) {
+            for (const Json::ObjectView& inner : Fields(field)) each(inner, where);
         }
+        if (field.Find("cases")) {
+            for (const Json::ObjectView& one : Objects(The(field, "cases"))) {
+                for (const Json::ObjectView& inner : Fields(one)) each(inner, where);
+            }
+        }
+        if (field.Find("of")) each(Object(The(field, "of")), where);
     };
-    each(FieldsOfRecord("sound_settings"), "sound_settings");
-    each(FieldsOfRecord("controls"), "controls");
+    for (const Json::ObjectView& record : Records()) {
+        if (const auto page = record.Find("page"); page && !page->AsBool().value()) continue;
+        for (const Json::ObjectView& field : Fields(record)) each(field, Text(record, "name"));
+    }
     CHECK(values > 0U);
 }
 
@@ -958,6 +1080,41 @@ TEST_CASE("world: description: each sound that is chosen can be heard: as loud a
     };
     for (const Json::ObjectView& record : Records()) each(Fields(record), Text(record, "name"));
     CHECK_MESSAGE(sounds == object_fps_pvp::present::SoundCueCount - 2U, "[pvp-description-listen] " << sounds); // the two shots' sounds are their weapons'
+}
+
+TEST_CASE("world: description: what a new map is made of reads, once its places are filled in") {
+    const auto filled = [](std::string text) {
+        for (const auto& [place, value] : std::vector<std::pair<std::string, std::string>>{
+                 {"\"{width}\"", "40"}, {"\"{depth}\"", "30"}, {"\"{spawns}\"", R"([{"position": [19, 0, 14], "yaw": 0}, {"position": [21, 0, 16], "yaw": 0}])"},
+                 {"{id}", "inn"}, {"{name}", "宿"}}) {
+            for (std::size_t at = text.find(place); at != std::string::npos; at = text.find(place, at + value.size())) text.replace(at, place.size(), value);
+        }
+        return text;
+    };
+    const ContentFolder folder;
+    std::vector<PW::ReplacedFile> made;
+    for (const Json::ObjectView& file : Objects(The(Object(The(Object(Description().Root()), "new_map")), "files"))) {
+        std::string content;
+        Json::Writer writer(content);
+        Json::WriteValue(writer, The(file, "content"));
+        REQUIRE(writer.Finish());
+        made.push_back({.path = filled(Text(file, "path")), .text = filled(content)});
+        const auto index = file.Find("index");
+        if (!index) continue;
+        const std::string path = Text(Object(*index), "file");
+        std::string list = ContentFolder::ReadText(folder.root / path);
+        const std::string name = std::filesystem::path(made.back().path).filename().string();
+        made.push_back({.path = path, .text = list.insert(list.rfind(']'), ", \"" + name + "\"")});
+    }
+    const PW::ContentRead read = PW::CheckGameContent(folder.root.string(), PW::SceneKinds(), made);
+    REQUIRE_MESSAGE(read.problems.empty(), "[pvp-description-new-map] " << read.problems.front().path << ": " << read.problems.front().what.detail);
+    CHECK_MESSAGE(read.checked.size() == made.size(), "[pvp-description-new-map] a file was not read");
+    const auto trip = read.content->FindExpedition("inn");
+    REQUIRE_MESSAGE(trip.has_value(), "[pvp-description-new-map] a room does not offer it");
+    const PW::ExpeditionContent& expedition = read.content->expeditions[*trip];
+    CHECK(expedition.name == "宿");
+    CHECK(expedition.legs[0].stage == read.content->FindStage("field"));
+    CHECK(read.content->arenas[expedition.legs[0].arena].width == 40.0F);
 }
 
 TEST_CASE("world: description: every word is in both languages") {
