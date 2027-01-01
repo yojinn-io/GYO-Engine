@@ -39,19 +39,21 @@ Owner：文件整理。本資料夾只放文件健檢；架構漂移健檢由另
 
 ## 找冷庫裡的文件
 
-- 知道原路徑或批次代號：`python3 tools/cold_lookup.py <原路徑或批次代號>`。
+- 知道原路徑：`python3 tools/cold_lookup.py <原路徑>`。
+- 只知道批次名或檔名：用名字的一段搜 `docs/cold-index.tsv`（例：`grep os-user-data docs/cold-index.tsv`），再用查到的路徑讀。批次代號只有和索引第一欄相同時，才能直接交給 `cold_lookup.py`；舊文件多半登記成 `old-architecture-…` 這類代號。
+- 2027-01 退役的文件，移進冷庫前在第一行加了批次標記。在那之前寫下的行號（例：「第 15 行」），在冷庫的版本裡要加 1。
 - 只知道決定代號：先在 `docs/cold-decisions.tsv` 找到檔與行，再用上面的指令讀那個檔。表裡是 2027-01 退役的 HANDOFF 記下的決定；其他決定在 `docs/architecture/target/v2/` 的 `HANDOFF.md` 與 `handoff-*.zh-Hant.md`。
 
 ## 報告列表
 
 | 日期 | 基準 commit | 報告 |
 |---|---|---|
-| 2026-10-15 | `0f0bc91` | [文件健檢](2026_10_15_documentation.zh-Hant.md) |
-| 2026-10-21 | `5ee499a` | [文件健檢](2026_10_21_documentation.zh-Hant.md) |
-| 2026-11-12 | `74e0eb07` | [文件健檢](2026_11_12_documentation.zh-Hant.md) |
+| 2026-10-15 | `0f0bc91` | 文件健檢（冷庫 `docs/checkup/documentation/2026_10_15_documentation.zh-Hant.md`） |
+| 2026-10-21 | `5ee499a` | 文件健檢（冷庫 `docs/checkup/documentation/2026_10_21_documentation.zh-Hant.md`） |
+| 2026-11-12 | `74e0eb07` | 文件健檢（冷庫 `docs/checkup/documentation/2026_11_12_documentation.zh-Hant.md`） |
 
 ## 交接（其他會話交來的整理事項）
 
 | 日期 | 來源 | 檔 |
 |---|---|---|
-| 2026-11-12 | 架構師會話 | [交接](2026_11_12_handoff_from_architect.zh-Hant.md) |
+| 2026-11-12 | 架構師會話 | 交接（冷庫 `docs/checkup/documentation/2026_11_12_handoff_from_architect.zh-Hant.md`） |

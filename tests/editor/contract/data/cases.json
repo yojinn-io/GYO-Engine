@@ -1,6 +1,12 @@
 {
   "version": 1,
   "descriptions": [
+    {"why": "a list of some kinds of assets", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"catalog_type\": \"sound\", \"asset_kind\": [\"noise\"]},", "reads": true},
+    {"why": "a list of a kind of assets that is not there", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"catalog_type\": \"sound\", \"asset_kind\": [\"noises\"]},", "reads": false},
+    {"why": "a list of a kind of assets of another type", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"catalog_type\": \"sound\", \"asset_kind\": [\"held_model\"]},", "reads": false},
+    {"why": "a list of kinds of assets that names none", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"catalog_type\": \"sound\", \"asset_kind\": []},", "reads": false},
+    {"why": "asset_kind without catalog_type", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"asset_kind\": [\"noise\"]},", "reads": false},
+    {"why": "asset_kind of files an index lists", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"index\": \"loot/loot.json\", \"member\": \"tables\", \"asset_kind\": [\"noise\"]},", "reads": false},
     {"why": "a member this reader does not know, in a kind of data", "written": "\"order\": \"referenced_first\",", "instead": "\"order\": \"referenced_first\", \"later\": 1,", "reads": true},
     {"why": "a decimal limit left out", "written": "\"decimals\": 3, ", "instead": "", "reads": true},
     {"why": "a kind of data nobody can add to", "written": ", \"new\": \"loot/{id}.json\"", "instead": "", "reads": true},

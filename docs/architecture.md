@@ -45,8 +45,8 @@ them, and the orchestration layer checks those of the units a Product carries.
 
 Where a new piece goes is decided by the documents the [entry](architecture/README.md#layers-and-dependencies) names:
 [runtime-composition](architecture/target/runtime-composition.zh-Hant.md) section 4 and
-[naming](architecture/target/naming.zh-Hant.md) Design Invariant 4 (a name in the engine refers only to the engine's own
-concepts). The Framework layer this section once described was removed with its code.
+rules N5 and N6 of [rebuild-naming](architecture/target/v2/rebuild-naming.zh-Hant.md) (a name in the engine refers only
+to the engine's own concepts). The Framework layer this section once described was removed with its code.
 
 The owner of a data format follows from what the format describes. A format that describes one asset belongs to the engine
 (user, 2026-11-04); a format that says what things mean to one product belongs to that product. A document that needs

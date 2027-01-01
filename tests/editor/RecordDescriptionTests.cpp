@@ -182,6 +182,22 @@ TEST_CASE("records: a description's kinds of data are there to use") {
     CHECK(description.FindRecord("maps") == nullptr);
 }
 
+TEST_CASE("records: a kind may have no page, and a yes or no that may be left out says what it is then") {
+    for (const RecordKind& kind : Example().records) CHECK(kind.hasPage);
+    const Description description = Written(R"("name": "weapons",)", R"("name": "weapons", "page": false,)");
+    CHECK_FALSE(description.FindRecord("weapons")->hasPage);
+    CHECK(description.FindRecord("items")->hasPage);
+
+    const std::string automatic = R"("en": "Automatic"},)";
+    const auto unwritten = [](const Description& of) { return FieldAt(FieldAt(of.FindRecord("weapons")->fields, "rules").fields, "automatic").unwritten; };
+    CHECK_FALSE(unwritten(Example()).has_value());
+    CHECK(unwritten(Written(automatic, automatic + R"( "optional": true, "unwritten": true,)")) == true);
+    CHECK(unwritten(Written(automatic, automatic + R"( "optional": true, "unwritten": false,)")) == false);
+    const auto refused = ParseDescription(Instead(ReadFile(kData / "description.json"), automatic, automatic + R"( "unwritten": true,)"));
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().detail.ends_with("automatic.unwritten"));
+}
+
 TEST_CASE("records: a kind of one file, how loud its sounds are, and what of that an older or newer description does not say") {
     const auto described = [](const std::string& played, const std::string& groups = {}) {
         return Written("\"records\": [", groups + "\"records\": [" + played + ",");

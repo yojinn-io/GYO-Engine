@@ -8,6 +8,7 @@
 
 #include <string>
 #include <variant>
+#include <vector>
 
 namespace object_fps_pvp::data {
 
@@ -20,9 +21,11 @@ struct ListedFiles final {
 struct OneFile final {
     std::string file;
 };
-// Every asset of the type in the content's catalog.
+// Every asset of the type in the content's catalog, or only those that are of these kinds of the raw material
+// (world/AssetKinds.hpp).
 struct CatalogAssets final {
     std::string type;
+    std::vector<std::string> kinds{};
 };
 
 struct ContentList final {

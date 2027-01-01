@@ -77,6 +77,7 @@ public:
     enum class Part : std::uint8_t { Maps = 1, Data, Assets };
     void Show(Part part);
     [[nodiscard]] bool ShowsData() const noexcept { return shown_ == Part::Data; }
+    [[nodiscard]] bool HasDataPages() const { return data_ && data_->HasPages(); }
     [[nodiscard]] bool ShowsAssets() const noexcept { return shown_ == Part::Assets; }
     // Everything that is open, together; while one goes on, once more after it.
     void Save();
