@@ -42,6 +42,7 @@ add_library(gyo_editor_level STATIC
     level/src/Operations.cpp
     level/src/Picking.cpp
     level/src/Placing.cpp
+    level/src/Routes.cpp
     level/src/Scene.cpp
 )
 target_include_directories(gyo_editor_level
@@ -66,27 +67,44 @@ target_link_libraries(gyo_editor_data PUBLIC gyo_editor_foundation gyo_asset_bui
 gyo_embed_text(gyo_editor_data FILE data/words.json NAMESPACE editor::detail
     FUNCTION DataWordsText HEADER DataWordsText.hpp)
 
+# The raw material: sounds, models and their pictures, by the kinds its description says.
+add_library(gyo_editor_assets STATIC assets/src/Assets.cpp assets/src/Checks.cpp assets/src/Credits.cpp assets/src/Operations.cpp assets/src/Shown.cpp)
+target_include_directories(gyo_editor_assets
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/assets/include"
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/assets/src")
+# A WAV becomes a clip as the audio editor makes one: that tool may not be in this build itself.
+add_subdirectory(../audio_editor/conversion audio_editor_conversion)
+target_link_libraries(gyo_editor_assets PUBLIC gyo_editor_foundation GYO::Asset GYO::Audio GYO::Image GYO::Math GYO::Model GYO::Shell
+    PRIVATE gyo_asset_builder_registration gyo_audio_editor_conversion GYO::Json GYO::OS)
+gyo_embed_text(gyo_editor_assets FILE assets/words.json NAMESPACE editor::detail
+    FUNCTION AssetWordsText HEADER AssetWordsText.hpp)
+
 add_executable(gyo_editor app/Main.cpp)
-target_link_libraries(gyo_editor PRIVATE gyo_editor_data gyo_editor_level GYO::OS)
-set(_gyo_editor_targets gyo_editor_foundation gyo_editor_foundation_gui gyo_editor_level gyo_editor_data gyo_editor)
+target_link_libraries(gyo_editor PRIVATE gyo_editor_assets gyo_editor_data gyo_editor_level GYO::OS)
+set(_gyo_editor_targets gyo_editor_foundation gyo_editor_foundation_gui gyo_editor_level gyo_editor_data gyo_editor_assets gyo_editor)
 if(GYO_TOOL_VARIANT STREQUAL "gui")
     # The window: Dear ImGui in imgui_tool_window's Product, the map a 3D camera's picture of Mesh3ds. The libraries have
     # no backend; the executable carries sdl_window and sdl_gpu, the window's test none (tests/editor).
-    target_sources(gyo_editor_foundation_gui PRIVATE foundation/gui/src/Fields.cpp foundation/gui/src/Handles.cpp
-        foundation/gui/src/Icons.cpp foundation/gui/src/Look.cpp)
+    target_sources(gyo_editor_foundation_gui PRIVATE foundation/gui/src/CameraPicture.cpp foundation/gui/src/EyeHand.cpp
+        foundation/gui/src/Fields.cpp foundation/gui/src/Handles.cpp foundation/gui/src/Icons.cpp foundation/gui/src/Look.cpp
+        foundation/gui/src/Shapes.cpp)
     gyo_embed_text(gyo_editor_foundation_gui FILE foundation/icons/bootstrap-icons.ttf NAMESPACE editor::detail
         FUNCTION IconsFont HEADER IconsFont.hpp)
     gyo_third_party_license(gyo_editor_foundation_gui NAME "Bootstrap Icons (font)" FILES foundation/icons/bootstrap-icons-LICENSE.txt)
     target_include_directories(gyo_editor_foundation_gui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/foundation/gui/src")
-    target_link_libraries(gyo_editor_foundation_gui PUBLIC GYO::Imgui GYO::Json)
+    target_link_libraries(gyo_editor_foundation_gui PUBLIC GYO::Image GYO::Imgui GYO::Json GYO::Kernel GYO::Model GYO::Render)
 
     add_library(gyo_editor_level_gui STATIC
         level/gui/src/Hand.cpp
         level/gui/src/LevelWindow.cpp
+        level/gui/src/Lines.cpp
         level/gui/src/LinkPanels.cpp
         level/gui/src/MapView.cpp
         level/gui/src/Models.cpp
+        level/gui/src/Mouse.cpp
         level/gui/src/Picture.cpp
+        level/gui/src/Route.cpp
+        level/gui/src/RoutePanel.cpp
         level/gui/src/Wires.cpp)
     target_include_directories(gyo_editor_level_gui
         PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/gui/include"
@@ -100,16 +118,23 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     target_include_directories(gyo_editor_data_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/data/gui/include")
     target_link_libraries(gyo_editor_data_gui PUBLIC gyo_editor_data gyo_editor_foundation_gui)
 
+    # What an asset looks and sounds like, alone and beside another in its place.
+    add_library(gyo_editor_assets_gui STATIC assets/gui/src/AssetsWindow.cpp assets/gui/src/Pictures.cpp assets/gui/src/Preview.cpp assets/gui/src/Stage.cpp)
+    target_include_directories(gyo_editor_assets_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/assets/gui/include")
+    target_link_libraries(gyo_editor_assets_gui
+        PUBLIC gyo_audio_preview gyo_editor_assets gyo_editor_foundation_gui GYO::Audio GYO::Kernel GYO::Orchestration GYO::Render GYO::Transform
+        PRIVATE GYO::Camera GYO::Time)
+
     add_library(gyo_editor_window STATIC app/gui/EditorWindow.cpp)
     target_include_directories(gyo_editor_window PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/app/gui")
-    target_link_libraries(gyo_editor_window PUBLIC gyo_editor_data_gui gyo_editor_level_gui gyo_audio_preview_port GYO::ImguiToolWindow GYO::Window)
+    target_link_libraries(gyo_editor_window PUBLIC gyo_editor_assets_gui gyo_editor_data_gui gyo_editor_level_gui gyo_audio_preview_port GYO::ImguiToolWindow GYO::Window)
 
     target_sources(gyo_editor PRIVATE app/gui/RunEditor.cpp)
     target_compile_definitions(gyo_editor PRIVATE GYO_EDITOR_GUI=1)
     target_link_libraries(gyo_editor PRIVATE gyo_editor_window GYO::SDLAudio)
     include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
     gyo_tool_product_units(gyo_editor MODULES mesh_render PLUGINS sdl_window sdl_audio sdl_gpu)
-    list(APPEND _gyo_editor_targets gyo_editor_level_gui gyo_editor_data_gui gyo_editor_window)
+    list(APPEND _gyo_editor_targets gyo_editor_level_gui gyo_editor_data_gui gyo_editor_assets_gui gyo_editor_window)
 endif()
 gyo_tool_install_target(TARGET gyo_editor ROLE main)
 

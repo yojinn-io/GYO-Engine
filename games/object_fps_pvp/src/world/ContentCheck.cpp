@@ -32,6 +32,32 @@ void WriteText(Json::Writer& writer, const std::string_view key, const std::stri
 
 } // namespace
 
+void WriteWords(Json::Writer& writer, const std::string_view key, const Words& words) {
+    writer.Key(key);
+    writer.BeginObject();
+    WriteText(writer, "ja", words.ja);
+    WriteText(writer, "en", words.en);
+    writer.EndObject();
+}
+
+void WriteProblems(Json::Writer& writer, const std::string_view key, const std::vector<ContentProblem>& problems) {
+    writer.Key(key);
+    writer.BeginArray();
+    for (const ContentProblem& problem : problems) {
+        writer.BeginObject();
+        if (!problem.path.empty()) WriteText(writer, "path", problem.path);
+        if (problem.what.object) {
+            writer.Key("object");
+            writer.Uint(*problem.what.object);
+        }
+        if (!problem.what.member.empty()) WriteText(writer, "member", problem.what.member);
+        if (problem.what.message) WriteWords(writer, "message", *problem.what.message);
+        WriteText(writer, "detail", problem.what.detail);
+        writer.EndObject();
+    }
+    writer.EndArray();
+}
+
 std::optional<CheckRequest> ParseCheckRequest(const std::string_view text, std::string& error) {
     try {
         const auto document = data::ParseDocument(text);
@@ -71,27 +97,8 @@ std::string CheckAnswerText(const ContentRead& read) {
     writer.BeginArray();
     for (const std::string& path : read.checked) writer.String(path);
     writer.EndArray();
-    writer.Key("problems");
-    writer.BeginArray();
-    for (const ContentProblem& problem : read.problems) {
-        writer.BeginObject();
-        if (!problem.path.empty()) WriteText(writer, "path", problem.path);
-        if (problem.what.object) {
-            writer.Key("object");
-            writer.Uint(*problem.what.object);
-        }
-        if (!problem.what.member.empty()) WriteText(writer, "member", problem.what.member);
-        if (problem.what.message) {
-            writer.Key("message");
-            writer.BeginObject();
-            WriteText(writer, "ja", problem.what.message->ja);
-            WriteText(writer, "en", problem.what.message->en);
-            writer.EndObject();
-        }
-        WriteText(writer, "detail", problem.what.detail);
-        writer.EndObject();
-    }
-    writer.EndArray();
+    WriteProblems(writer, "problems", read.problems);
+    if (!read.warnings.empty()) WriteProblems(writer, "warnings", read.warnings);
     if (!read.unread.empty()) {
         writer.Key("unread");
         writer.BeginArray();

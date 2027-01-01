@@ -11,6 +11,7 @@
 #include <set>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 namespace editor {
 namespace {
@@ -85,12 +86,13 @@ std::optional<Phrase> SpanProblem(const Field& field, const Json::Value& value) 
 // Whether a field belongs in the object it is in, by where its when leads from there.
 enum class Belongs : std::uint8_t { Yes = 1, No, Unknown };
 
-Belongs WhetherBelongs(const std::vector<Step>& when, Json::ObjectView from, const RecordAt& recordAt) {
-    for (std::size_t index = 0; index < when.size(); ++index) {
-        const Step& step = when[index];
+// Where a way leads: to nothing, or nobody knows, and else what is there.
+std::variant<Belongs, Json::Value> Lead(const std::vector<Step>& way, Json::ObjectView from, const RecordAt& recordAt) {
+    for (std::size_t index = 0;; ++index) {
+        const Step& step = way[index];
         const auto value = from.Find(step.member);
         if (!value) return Belongs::No;
-        if (index + 1 == when.size()) break;
+        if (index + 1 == way.size()) return *value;
         std::optional<Json::ObjectView> next;
         if (step.list.empty()) {
             if (const auto object = value->AsObject()) next = *object;
@@ -100,7 +102,13 @@ Belongs WhetherBelongs(const std::vector<Step>& when, Json::ObjectView from, con
         if (!next) return Belongs::Unknown;
         from = *next;
     }
-    return Belongs::Yes;
+}
+
+Belongs WhetherBelongs(const std::vector<Step>& when, const Json::ObjectView& from, const RecordAt& recordAt) {
+    if (when.empty()) return Belongs::Yes;
+    const auto end = Lead(when, from, recordAt);
+    const auto* const nowhere = std::get_if<Belongs>(&end);
+    return nowhere != nullptr ? *nowhere : Belongs::Yes;
 }
 
 class Checker final {
@@ -469,6 +477,12 @@ std::string WithId(std::string pattern, const std::string_view id) {
 
 bool MayBeIn(const Field& field, const Json::ObjectView& object, const RecordAt& recordAt) {
     return WhetherBelongs(field.when, object, recordAt) != Belongs::No;
+}
+
+std::optional<Json::Value> ValueAlong(const std::vector<Step>& way, const Json::ObjectView& from, const RecordAt& recordAt) {
+    const auto end = Lead(way, from, recordAt);
+    const auto* const value = std::get_if<Json::Value>(&end);
+    return value != nullptr ? std::optional(*value) : std::nullopt;
 }
 
 std::optional<std::string> Following(const Field& field, const Json::ObjectView& object, const std::string_view member, const ListIds& lists,

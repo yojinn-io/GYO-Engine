@@ -6,6 +6,7 @@
 #include "engine/io/helpers/WriteFileAtomically.hpp"
 #include "engine/os/Files.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -19,12 +20,20 @@ namespace Base = GYO::Engine::Base;
 namespace Io = GYO::Engine::IO;
 namespace Os = GYO::Engine::OS;
 
-// Every file the editor reads is a JSON text people keep in a repository; a larger one is not.
-constexpr std::size_t kMaxReadBytes = std::size_t{64} * 1024U * 1024U;
-
 template <class E>
 auto Fail(const ErrorCode code, std::string message, const E& cause, const std::string& path) {
     return Base::Err(Error::Make(code, std::move(message), Base::CauseDetail(cause, path)));
+}
+
+void AddFilesUnder(const std::string& folder, const std::string& from, std::vector<std::string>& files) {
+    const auto names = Os::Files::ListDirectory(from.empty() ? folder : folder + "/" + from);
+    if (!names) return;
+    for (const std::string& name : *names) {
+        const std::string path = from.empty() ? name : from + "/" + name;
+        const auto status = Os::Files::Stat(folder + "/" + path);
+        if (status && status->kind == Os::Files::FileKind::Directory) AddFilesUnder(folder, path, files);
+        if (status && status->kind == Os::Files::FileKind::Regular) files.push_back(path);
+    }
 }
 
 } // namespace
@@ -45,14 +54,14 @@ std::string UniqueName() {
     return std::to_string(time) + "-" + std::to_string(next++);
 }
 
-Result<std::string> ReadText(const std::string& path) {
-    const auto bytes = Asset::ReadWholeFile(path, kMaxReadBytes);
+Result<std::string> ReadText(const std::string& path, const std::size_t maxBytes) {
+    const auto bytes = Asset::ReadWholeFile(path, maxBytes);
     if (!bytes) return Fail(ErrorCode::ReadFailed, "cannot read", bytes.error(), path);
     return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
 }
 
-Result<std::optional<std::string>> ReadTextIfPresent(const std::string& path) {
-    const auto bytes = Asset::ReadWholeFile(path, kMaxReadBytes);
+Result<std::optional<std::string>> ReadTextIfPresent(const std::string& path, const std::size_t maxBytes) {
+    const auto bytes = Asset::ReadWholeFile(path, maxBytes);
     if (!bytes && bytes.error().code == Asset::FileReadFailureCode::NotFound) return std::optional<std::string>{};
     if (!bytes) return Fail(ErrorCode::ReadFailed, "cannot read", bytes.error(), path);
     return std::optional(std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
@@ -73,6 +82,13 @@ Result<void> RemoveIfPresent(const std::string& path) {
     auto removed = Os::Files::RemoveFile(path);
     if (removed || removed.error().code == Os::OSErrorCode::NotFound) return {};
     return Fail(ErrorCode::WriteFailed, "cannot remove", removed.error(), path);
+}
+
+std::vector<std::string> FilesUnder(const std::string& folder) {
+    std::vector<std::string> files;
+    AddFilesUnder(folder, {}, files);
+    std::ranges::sort(files);
+    return files;
 }
 
 } // namespace editor

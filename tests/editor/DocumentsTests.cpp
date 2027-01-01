@@ -56,7 +56,7 @@ struct DataGame final {
         };
         return session;
     }
-    [[nodiscard]] Workspace Kept() const { return {Utf8(example.root / "user"), "example", Utf8(example.root)}; }
+    [[nodiscard]] Workspace Kept() const { return {Utf8(example.root / "user"), "example", Utf8(example.root), Utf8(example.root / "content")}; }
     [[nodiscard]] std::string Text(const std::string& path) const { return ReadFile(example.root / "content" / path); }
     [[nodiscard]] bool Has(const std::string& path) const { return fs::exists(example.root / "content" / path); }
     [[nodiscard]] bool HasDraft(const std::string& path) const { return Need(Kept().Read(KeptKind::Draft, path)).has_value(); }
@@ -67,11 +67,12 @@ struct DataGame final {
         Savable* const part = &session.documents;
         return session.save->Begin({&part, 1}, ask, {}).has_value();
     }
-    // Every file of the content and what it says.
+    // Every file of the content and what it says; the editor's own beside it are not the game's.
     [[nodiscard]] std::map<std::string, std::string> All() const {
         std::map<std::string, std::string> all;
         for (const auto& one : fs::recursive_directory_iterator(example.root / "content")) {
-            if (one.is_regular_file()) all.emplace(Utf8(one.path()), ReadFile(one.path()));
+            const std::string path = Utf8(one.path().lexically_relative(example.root / "content"));
+            if (one.is_regular_file() && !path.starts_with("_editor/")) all.emplace(path, ReadFile(one.path()));
         }
         return all;
     }
@@ -941,8 +942,29 @@ TEST_CASE("the command line does what the window does, and says how it ended") {
     CHECK(run({"data.set", "loot_tables", "inn"}) == 2);
     CHECK(run({"data.fly"}) == 2);
     CHECK(run({"data.list", "ships"}) == 4);
+    // What the game warns of is said once, however many files it was asked about.
+    const PendingSave::Plan warned = [](const auto& open, const auto& workspace, const auto& requests, const auto&) {
+        return PlanSave(open, workspace, requests, [](const std::vector<Candidate>& asked) {
+            CheckAnswer answer;
+            for (const Candidate& one : asked) answer.checked.push_back(one.path);
+            answer.warnings.push_back({.severity = Severity::Warning, .path = kCrate, .message = LocalText{"a", "It cannot walk there"}});
+            return Result<CheckAnswer>(answer);
+        });
+    };
+    CHECK(run({"data.copy", "loot_tables", "crate", "shed"}, warned) == 0);
+    const std::size_t at = said.find("It cannot walk there");
+    CHECK(at != std::string::npos);
+    CHECK(said.find("It cannot walk there", at + 1) == std::string::npos);
     std::ostringstream out;
     CHECK(RunCommand(Said{"data.list", Utf8(project.example.root / "nowhere"), "items"}, "user", &PlanSave, out, out) == 3);
+    // A kind without a page is the game's, and not to be opened here either.
+    const fs::path description = project.example.root / "editor/description.json";
+    const std::string weapons = R"("name": "weapons",)";
+    std::string text = ReadFile(description);
+    REQUIRE(text.find(weapons) != std::string::npos);
+    WriteFile(description, text.insert(text.find(weapons) + weapons.size(), R"( "page": false,)"));
+    CHECK(run({"data.get", "weapons", "nailer/weapon.json"}) == 4);
+    CHECK(run({"data.get", "items", "nailer"}) == 0);
     CHECK(CommandsHelp().find("gyo_editor data.set <game folder> <kind> <record> <field> <value>") != std::string::npos);
 }
 

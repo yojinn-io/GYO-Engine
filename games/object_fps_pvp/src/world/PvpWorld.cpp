@@ -8,7 +8,6 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
-#include "object_fps_pvp/world/Brains.hpp"
 #include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/MonsterRoute.hpp"
@@ -24,7 +23,6 @@
 #include "object_fps_pvp/world/UseItems.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WalkableGround.hpp"
-#include "object_fps_pvp/world/WearItems.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
 #include "sim/Records.hpp"
 #include "world/ContentReading.hpp"
@@ -33,6 +31,8 @@
 #include "world/DespawnHeld.hpp"
 #include "world/Hurting.hpp"
 #include "world/ItemStates.hpp"
+#include "world/NavCheck.hpp"
+#include "world/RouteCheck.hpp"
 #include "world/Wielding.hpp"
 
 #include "object_fps_pvp/match/AdmissionToken.hpp"
@@ -653,8 +653,12 @@ void Fire(WeaponTiming& timing, PlayerCombat& combat, const sim::WeaponRules& we
 //     begins (nothing to put away: it ends at once, over the default weapon's draw);
 //   - (b) the weapon put away and the slot it goes to holds no weapon: the change ends where it began; when that slot
 //     holds none either, it goes to the default weapon from now.
+// At a Client a weapon new to it may be here with its timing alone: net writes what rolls back of an entity before the
+// rest, and the steps are run again in between (arriving). A slot without a weapon may be that one's then: neither
+// (a) nor (b) is concluded until it is known.
 K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerCombat>, K::Write<ActiveItem>, K::Write<ItemUse>> players, HeldQuery held,
-                              ItemQuery items, K::Query<K::Write<WeaponTiming>> timings, K::MessageReader<WeaponTaken> taken,
+                              ItemQuery items, K::Query<K::Write<WeaponTiming>> timings,
+                              K::Query<K::With<WeaponTiming>, K::Without<Item>, K::Without<ActiveItem>> arriving, K::MessageReader<WeaponTaken> taken,
                               K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const std::uint64_t step = StepNanos(*time);
@@ -684,7 +688,7 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
             }
         }
         const std::optional<Wielded> inHand = WeaponInSlot(*rules, held, items, id, active.slot);
-        if (!active.Changing() && active.slot != 0 && !inHand) change(0, now, 0);
+        if (!active.Changing() && active.slot != 0 && !inHand && arriving.Count() == 0) change(0, now, 0);
         const std::uint32_t wanted = input.select == kSelectDefaultWeapon ? 0U : input.select;
         if (!active.Changing() && input.present != 0 && input.select != 0 && wanted != active.slot &&
             WeaponInSlot(*rules, held, items, id, wanted)) {
@@ -695,6 +699,8 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
             if (now >= PutAwayTick(active.since, hide, step)) {
                 if (const std::optional<Wielded> next = WeaponInSlot(*rules, held, items, id, active.target)) {
                     TakeOut(active, active.target, *next, now, step);
+                } else if (arriving.Count() != 0) {
+                    // It may be the slot's: the change waits for it.
                 } else if (active.slot == 0 || inHand) {
                     // The slot it goes to no longer holds a weapon: the change ends where it began.
                     active.target = active.slot;
@@ -772,8 +778,7 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
                     timing.reloadEndTick = now + sim::TicksFor(magazine.reloadSeconds, step);
                 } else if (trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) {
                     if (rounds > 0) {
-                        // What is worn is a copy: only a change of the save changes its rounds.
-                        if (!rules->tables.entry.Wears()) --rounds;
+                        --rounds;
                         Fire(timing, combat, wielded->rules, now, step);
                     } else if (input.Pressed(kPressFire)) {
                         // The trigger pulled on an empty magazine: a click, once a press (held, an automatic does not
@@ -1502,18 +1507,6 @@ K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns
     return {};
 }
 
-// Match, Main/Update after SeatPlayers: the list a Client says its player wears (WearCarried), for the user of a connection
-// that controls a player; one of a connection that no longer does (a newer one of the user took over) is not taken.
-K::SystemResult TakeWornLists(K::MessageReader<N::FromPeer<WearCarried>> lists, K::Res<SeatedPlayers> seated, K::Res<O::WorldGeneration> generation,
-                              K::ResMut<WornLists> worn) {
-    // They wait, unread, with the connections SeatPlayers holds while the World generates.
-    if (generation->Generating()) return {};
-    for (const N::FromPeer<WearCarried>* list : lists.Read()) {
-        if (seated->byPeer.contains(list->peer)) worn->byUser[list->userId] = list->message.items;
-    }
-    return {};
-}
-
 // A new player at the farthest free spawn from the living (no free spawn now: the first one; a spawn is never inside a
 // wall, and bodies may overlap until they move), made from plan (none: empty-handed) with its items in the same
 // System; nobody controls it yet.
@@ -1592,6 +1585,7 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
         state.pending.erase(gone->peer);
         // Also a connection that ended before its Peer was made (peer 0): its admission took a seat too.
         if (seats->seats) seats->seats->Release(gone->userId);
+        if (seats->seats && gone->reason == N::DisconnectReason::ClosedByRemote) seats->seats->Quit(gone->userId);
     }
     std::vector<sim::UprightBody> living = LivingBodies(*rules, around.monsters, players);
     for (const N::PeerConnected* joined : connected.Read()) {
@@ -1876,7 +1870,12 @@ K::SystemResult MoveOnTogether(K::Res<GameRules> rules, K::Res<WT::Tick> tick, K
                 std::vector<std::uint64_t> along = next.Read().expect;
                 for (const auto& [user, seat] : seated->vacant) along.push_back(user);
                 std::set<std::uint64_t> out;
-                for (const auto& [user, settlement] : seated->settledBefore) out.insert(user);
+                // Settled in the leg before and not back yet: the team went on without waiting for it, and it still may come,
+                // unless it went by itself.
+                for (const auto& [user, settlement] : seated->settledBefore) {
+                    out.insert(user);
+                    if (!seats->seats->HasQuit(user)) along.push_back(user);
+                }
                 for (const auto& [user, settlements] : seated->settled) out.insert(user);
                 seats->seats->LeaveAllBut(along, std::move(out));
             }
@@ -2678,21 +2677,25 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
 
 namespace {
 
-// The arenas (list: their files). False: the reading stopped.
+// The arenas (list: their files), but for what they owe the characters: they are read to their end there. False: the
+// reading stopped.
 bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameContent& content) {
-    GYO::Engine::IO::FS::NativeFileSystem fs;
-    std::string error;
-    const std::string maps = reading.Root() + "/maps/";
-    auto listText = ReadContentText(fs, maps + "arenas.json", error);
-    if (!listText) return reading.Stop(error);
-    auto files = sim::ParseArenaList(*listText, error);
-    if (!files) return reading.Stop(maps + "arenas.json: " + error);
-    list = std::move(*files);
-    for (const std::string& name : list) {
-        auto arenaText = ReadContentText(fs, maps + name, error);
-        if (!arenaText) return reading.Stop(error);
-        auto arena = sim::ParseArena(*arenaText, error);
-        if (!arena) return reading.Stop(maps + name + ": " + error);
+    const auto files = reading.List(sim::ArenaFiles(), sim::ParseArenaList);
+    if (reading.Wrong()) return reading.Stop();
+    for (const ContentReading::File& file : *files) list.push_back(file.name);
+    for (const ContentReading::File& file : *files) {
+        data::Refusal refusal;
+        auto arena = sim::ParseArena(*file.text, refusal);
+        if (arena && content.FindArena(arena->id)) {
+            refusal = {.member = "id",
+                       .message = data::Words{"同じIDのマップがあります", "Another map has this id"},
+                       .detail = "another installed arena has the id '" + arena->id + "'"};
+            arena.reset();
+        }
+        if (!arena) {
+            reading.Refuse(file.path, std::move(refusal));
+            return reading.Stop();
+        }
         content.arenas.push_back(std::move(*arena));
     }
     return true;
@@ -2731,11 +2734,14 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
         const sim::ArenaContent& arena = content.arenas[a];
         for (std::size_t s = 0; s < arena.spawns.size(); ++s) {
             if (!sim::SpawnInBounds(arena, arena.spawns[s], content.characters.Player().bodySize.radius)) {
-                return reading.Stop(root + "/maps/" + list[a] + ": spawn " + std::to_string(s) + " of arena '" + arena.id +
-                                    "' is outside the bounds for the character's radius");
+                reading.Refuse("maps/" + list[a], {.member = "spawns[" + std::to_string(s) + "]",
+                                                   .detail = "spawn " + std::to_string(s) + " of arena '" + arena.id +
+                                                             "' is outside the bounds for the character's radius"});
+                return reading.Stop();
             }
         }
     }
+    for (const std::string& name : list) reading.Read("maps/" + name);
     // Each default weapon: a weapon of the table without a magazine (it is no item: nothing keeps its rounds).
     for (std::size_t kind = 0; kind < content.characters.kinds.size(); ++kind) {
         const character::CharacterDefinition& character = content.characters.kinds[kind];
@@ -2763,7 +2769,8 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
 void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, const std::vector<UnreadRecord>& unreadLoot,
                 const std::vector<UnreadRecord>& unreadSpawns, GameContent& content) {
     ContentRead& read = reading.Result();
-    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns, content.characters.kinds};
+    const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns, content.characters.kinds,
+                             content.brains};
     std::set<std::string> met;
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent& scene = content.scenes.emplace_back();
@@ -2826,20 +2833,15 @@ bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<
         (void)ReadMerchants(reading, items, lines);
         (void)ReadQuests(reading, items, lines);
     }
-    std::string error;
-    auto brains = LoadBrains(root, error);
-    if (!brains) return reading.Stop(error);
-    content.brains = std::move(*brains);
+    if (!ReadBrains(reading, content.brains)) return false;
     MonsterSpawnsRead spawns = ReadMonsterSpawns(reading, content.characters, content.brains, content.loot, loot.unread);
     content.monsterSpawns = std::move(spawns.spawns);
     ReadScenes(reading, list, loot.unread, spawns.unread, content);
+    std::string error;
     auto rules = LoadRules(root, error);
     if (!rules) return reading.Stop(error);
     content.rules = std::move(*rules);
-    auto expeditions = LoadExpeditions(root, content.arenas, content.rules.stages, error);
-    if (!expeditions) return reading.Stop(error);
-    content.expeditions = std::move(*expeditions);
-    return true;
+    return ReadExpeditions(reading, content.arenas, content.rules.stages, content.expeditions);
 }
 
 ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const bool withClientContent) {
@@ -2864,7 +2866,13 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
 } // namespace
 
 ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced) {
-    return ReadContent(ContentReading(root, replaced), kinds, true);
+    ContentRead read = ReadContent(ContentReading(root, replaced), kinds, true);
+    if (read.content) {
+        ContentReading reading(root, replaced);
+        read.warnings = NavWarnings(reading, *read.content);
+        for (ContentProblem& route : RouteWarnings(ContentReading(root, replaced), *read.content)) read.warnings.push_back(std::move(route));
+    }
+    return read;
 }
 
 std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error, const std::vector<SceneKind>& kinds) {
@@ -2903,7 +2911,18 @@ std::optional<match::AdmissionRefusal> Seats::Take(const std::uint64_t userId) {
     const bool seated = connections_.contains(userId) || held_.contains(userId);
     if (!seated && Count() >= capacity_) return match::AdmissionRefusal::MatchFull;
     ++connections_[userId];
+    quit_.erase(userId);
     return std::nullopt;
+}
+
+void Seats::Quit(const std::uint64_t userId) {
+    const std::lock_guard lock(mutex_);
+    if (!connections_.contains(userId)) quit_.insert(userId);
+}
+
+bool Seats::HasQuit(const std::uint64_t userId) const {
+    const std::lock_guard lock(mutex_);
+    return quit_.contains(userId);
 }
 
 void Seats::Release(const std::uint64_t userId) {
@@ -3239,14 +3258,6 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // so their authority numbers and wire ids stay.
     A::AuthorityEntry(setup).Component<PartHealth>("PartHealth", {.rollback = A::RollbackChoice::NoRollback});
     if (networked) N::NetEntry(setup).Replicate<PartHealth>("PartHealth", PartHealthCodec());
-    // What the players wear of the save (pvp-safehouse-body declaration 4.3), after all of the above: every authority number
-    // and wire id before it stays.
-    RegisterWearItems(setup);
-    if (networked) {
-        K::SystemOptions wear = FrameSystem("TakeWornLists", update, N::OnServer());
-        wear.mounts.front().after = {SeatPlayersSystem{}};
-        r.AddSystem<&TakeWornLists>(std::move(wear));
-    }
     // Which kind each character is, after every other registration, as the parts' own HP: written once, at its spawn, so
     // there is nothing to roll back.
     A::AuthorityEntry(setup).Component<CharacterKindId>("CharacterKindId", {.rollback = A::RollbackChoice::NoRollback});
@@ -3274,8 +3285,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     A::AuthorityEntry(setup).Message<StackUsedUp>("StackUsedUp");
     // The monsters' ways, after all of the above: every authority number before them stays.
     RegisterMonsterRoutes(setup);
-    // Their moods, last: every authority number and wire id before them stays.
+    // Their moods, after those: every authority number and wire id before them stays.
     RegisterMonsterMoods(setup);
+    // Their patrols, last, for the same reason.
+    RegisterMonsterPatrols(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];

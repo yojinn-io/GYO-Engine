@@ -4,7 +4,6 @@
     "training.json",
     "field.json",
     "safehouse.json",
-    "raid.json",
-    "safehouse_carry.json"
+    "raid.json"
   ]
 }

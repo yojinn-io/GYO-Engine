@@ -9,7 +9,9 @@
 #include "editor/level/gui/Hand.hpp"
 #include "editor/level/gui/LinkPanels.hpp"
 #include "editor/level/gui/MapView.hpp"
+#include "editor/level/gui/Mouse.hpp"
 #include "editor/level/gui/Picture.hpp"
+#include "editor/level/gui/Route.hpp"
 #include "editor/level/gui/Wires.hpp"
 
 #include "engine/json/Writer.hpp"
@@ -24,8 +26,8 @@
 #include <vector>
 
 // The maps' workspace: one map, the things in it, those that are chosen and those the mouse holds. Every change goes
-// through the workspace's operations, or for links through the level's functions these call: what else a link's change did
-// is more than an operation answers. The editor's window gives each part its place.
+// through the workspace's operations or the level's functions these call, where more is asked or answered than by an
+// operation: what else a link's change did, how things were turned together. The editor's window gives each part its place.
 namespace editor::level::gui {
 
 // The line around what is being chosen.
@@ -47,7 +49,7 @@ public:
     // What the map is by itself has changed since it was opened, and nothing here would be lost by opening it again.
     [[nodiscard]] bool IsToReopen() const { return mapChanged_ && !notReopened_ && !IsBusy() && Document().WhereKept() != KeptIn::Nowhere; }
     // Something is held, typed or saved: not to be changed under the hand.
-    [[nodiscard]] bool IsBusy() const { return hand_ || wires_.Pulled() || asked_ || editing_ || Saving(); }
+    [[nodiscard]] bool IsBusy() const { return mouse_.Held() || wires_.Pulled() || route_.Pulled() || asked_ || editing_ || Saving(); }
     // The game is to be asked again: another program answers.
     void AskAgain() { session_.checked = session_.saving = 0; } // nor is what a save hears now the newest
     // Nothing changed for a while, and the game was not asked about this since.
@@ -66,6 +68,7 @@ public:
     void LookAway() {
         EndEdit();
         wires_.LetGoUnheld(); // nothing there would end it
+        route_.Stop();
     }
     // It could not be: what is here stays, until something changes again.
     void NotReopened(std::string why) { notReopened_ = std::move(why); }
@@ -97,11 +100,13 @@ public:
     [[nodiscard]] const std::vector<std::uint64_t>& Chosen() const noexcept { return chosen_; }
     // Those that are there, and no others; no link.
     void Choose(std::vector<std::uint64_t> ids);
+    [[nodiscard]] const RouteLines& Routes() const noexcept { return route_; }
     [[nodiscard]] const std::optional<Link>& ChosenLink() const noexcept { return wires_.Chosen(); }
     // And no thing.
     void ChooseLink(const Link& link);
     // The window closes, or another map opens: what is not saved was given up.
     void GiveUp() { session_.level.DropBackup(); }
+    [[nodiscard]] Result<void> BackUpNow() { return session_.level.BackUpNow(); }
     // From the ground in the middle of the view, or beside it, the way one looks. None where nobody can stand there.
     [[nodiscard]] std::optional<PlayRequest> PlayFrom() const;
     // Brings the chosen things to the middle of the view.
@@ -112,20 +117,6 @@ public:
     [[nodiscard]] const editor::gui::FlyView& View() const noexcept { return view_.Eye(); }
 
 private:
-    struct Picked final {
-        ImVec2 at;
-        std::vector<std::uint64_t> things;
-    };
-    // The left button went down in the view.
-    struct Pressed final {
-        ImVec2 at;
-        GYO::Engine::Math::Ray ray;
-        std::vector<std::uint64_t> things;
-        std::optional<editor::gui::Handle> handle; // it is over the things
-        std::optional<Wires::Grip> wire;           // as is this; not both
-        bool isShift = false;
-        bool draws = false; // a frame around things to choose
-    };
     // Said over the view until the next change.
     struct Notice final {
         Phrase words;
@@ -149,6 +140,8 @@ private:
     void LookOutside(Session::Clock::time_point now);
     void LookOutside();
     void TakeOutside();
+    // The game is asked about the things as they are now: what it warned of when they were others is not said again.
+    void WarnsOfNow();
     // Asks for one of the two versions.
     void AskWhich(Level::Theirs theirs);
     // Follows the document, the cut and the hand.
@@ -171,16 +164,23 @@ private:
     void Make(const Connect& link);
     [[nodiscard]] Result<Linked> Tried(const Connect& link) const;
     void LetGoOfLink();
+    void FollowRoutes();
+    void ChangeRoute(const RouteEdit& edit);
+    // Each click in the view is one more of its points, until that is stopped.
+    void AddPoints();
+    void LetGoOfRoute();
+    // By the button; another change waits until it is let go.
+    [[nodiscard]] bool HoldsSomething() const { return mouse_.Held() || wires_.Pulled() || (route_.Pulled() && route_.Pulled()->isHeld); }
     // One in the place of another is made at once when nothing else changes.
     void MakeOrAsk(Connect link, LinkOffer offer);
     // One step, or none when a change cannot be made.
     void AsOne(const std::function<bool()>& changes);
     void UseKeys();
     void UseMouse(const MapView::Seen& seen);
+    [[nodiscard]] Mouse::Pressed PressedOn(const MapView::Seen& seen, const GYO::Engine::Math::Ray& ray, std::vector<std::uint64_t> things) const;
     void TakeHold();
-    void LetGo();
-    void PickAt(const Pressed& pressed);
-    void ChooseIn(const MapView::Seen& seen, ImVec2 from, ImVec2 mouse, bool more);
+    // Where it was let go.
+    void PutDown(const Hand& hand);
     // Chooses it as well, or no more.
     void ChooseMore(std::uint64_t id);
     // A value that is dragged or typed is one step: it ends when no field goes on being used.
@@ -208,12 +208,9 @@ private:
     [[nodiscard]] const Link* LinkOf(const Problem& problem) const;
     // In either language, or by its number.
     [[nodiscard]] bool IsFound(const editor::gui::Speech& speech, const SceneObject& object) const;
-    [[nodiscard]] std::optional<ObjectBox> BoxOf(const SceneObject& object) const;
     [[nodiscard]] bool IsChosen(std::uint64_t id) const;
     // Around all that are chosen, or the two of the chosen link.
     [[nodiscard]] std::optional<ObjectBox> ChosenBox() const;
-    // Those of the chosen that can be moved, as they are.
-    [[nodiscard]] std::vector<Hand::Thing> ChosenThings() const;
     // In the middle of what is chosen, or held.
     [[nodiscard]] std::optional<Three> HandlesAt() const;
     [[nodiscard]] std::optional<editor::gui::Handles> HandlesIn(const MapView::Seen& seen) const;
@@ -234,6 +231,9 @@ private:
     Problems problems_;
     // What the game was last heard to say about the map, and why it said nothing.
     Problems games_;
+    // What it only warned of, and the things as they were when it was asked: of this map it is said while they are so.
+    Problems warnings_;
+    std::vector<std::shared_ptr<const SceneObject>> warnedOf_;
     std::optional<Phrase> unheard_;
     float still_ = 0; // seconds since the last change
     bool thingsChanged_ = true;
@@ -243,10 +243,9 @@ private:
     bool reveal_ = false; // the last of them, in the list
     std::string revealField_;
     std::string filter_;
-    std::optional<Picked> picked_;
-    std::optional<Pressed> pressed_;
-    std::optional<Hand> hand_;
+    Mouse mouse_;
     Wires wires_;
+    RouteLines route_;
     std::optional<Question> asked_;
     bool revealLinks_ = false; // in the properties
     bool editing_ = false;

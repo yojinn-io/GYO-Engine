@@ -222,11 +222,47 @@ TEST_CASE("a description written wrongly is refused where it is wrong") {
     CHECK_FALSE(quiet.FindKind("doors")->againstWall);
 }
 
+TEST_CASE("what a new map is made of reads, or is refused where it is wrong") {
+    const std::string good = R"({"files": [{"path": "maps/{id}.json", "register": {"type": "text", "id": "game.arena.{id}"},
+        "index": {"file": "maps/arenas.json", "member": "arenas"}, "content": {"id": "{id}", "wide": "{width}"}}],
+        "terrain": {"map": "game.map.{id}", "region": "game.map.{id}.{file}", "folder": "maps/{id}", "source": "maps-src/{id}", "cell": 0.5}})";
+    const auto read = [&](const std::string_view text, const std::string_view instead) {
+        std::string made = good;
+        REQUIRE(made.find(text) != std::string::npos);
+        return ParseDescription(With(ReadFile(kContract / "description.json"), "new_map", made.replace(made.find(text), text.size(), instead)));
+    };
+    CHECK_FALSE(Example().newMap.has_value());
+    const NewMap map = Need(read("", "")).newMap.value();
+    REQUIRE(map.files.size() == 1);
+    CHECK(map.files[0].path == "maps/{id}.json");
+    CHECK(map.files[0].registerId == "game.arena.{id}");
+    CHECK(map.files[0].index == "maps/arenas.json");
+    CHECK(map.files[0].member == "arenas");
+    const auto content = Need(Json::Parse(map.files[0].content));
+    CHECK(*content.Root().AsObject()->Find("wide")->AsString() == "{width}");
+    CHECK(map.terrain.region == "game.map.{id}.{file}");
+    CHECK(map.terrain.source == "maps-src/{id}");
+    CHECK(map.terrain.cell == 0.5);
+
+    const auto refusedAt = [&](const std::string_view text, const std::string_view instead) {
+        const auto wrong = read(text, instead);
+        return wrong ? "read" : wrong.error().detail;
+    };
+    CHECK(refusedAt("maps/{id}.json", "maps/new.json") == "new_map.files[0].path");
+    CHECK(refusedAt("game.arena.{id}", "game.arena") == "new_map.files[0].register.id");
+    CHECK(refusedAt("maps/arenas.json", "lists/arenas.json") == "new_map.files[0].path");
+    CHECK(refusedAt(R"({"id": "{id}", "wide": "{width}"})", "5") == "new_map.files[0].content");
+    CHECK(refusedAt(".{file}", "") == "new_map.terrain.region");
+    CHECK(refusedAt("maps-src/{id}", "../{id}") == "new_map.terrain.source");
+    CHECK(refusedAt("0.5", "0") == "new_map.terrain.cell");
+}
+
 #ifdef GYO_EDITOR_GAME_DESCRIPTION
 // The description in the repository (games/<product>/editor/description.json), written by the game's program.
 TEST_CASE("the game's own description reads, and each kind it can start a new one of passes its own check") {
     const Description description = Need(ParseDescription(ReadFile(GYO_EDITOR_GAME_DESCRIPTION)));
     CHECK(description.untranslated.empty());
+    CHECK(description.newMap.has_value());
     ListIds lists;
     for (const ListSource& list : description.lists) lists[list.name] = {"first"};
     for (const RecordKind& record : description.records) lists[record.name] = lists[ListKey(record.name, true)] = {"first"};

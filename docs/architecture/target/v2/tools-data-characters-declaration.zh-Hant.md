@@ -2,7 +2,7 @@
 # 補充宣告：聲音、角色、行為能在編輯器裡改，與第 2 步剩下部分的重估（`v8-arch-gyo2-tools-data-characters`）
 
 2026-12-31。作者 Opus 5.6／high。**狀態：核准動工，照第 11 節的 A 全部做**（使用者 2026-12-31，主會話轉達）。
-上位的宣告是 [tools-data-declaration.zh-Hant.md](tools-data-declaration.zh-Hant.md)，下文寫「總宣告」。前一步是 [tools-data-spawns-declaration.zh-Hant.md](tools-data-spawns-declaration.zh-Hant.md)（已合併）。約定是 [data-contract.zh-Hant.md](../../../../tools/editor/docs/data-contract.zh-Hant.md)。
+上位的宣告是 [tools-data-declaration.zh-Hant.md](tools-data-declaration.zh-Hant.md)，下文寫「總宣告」。前一步是冷庫 `docs/architecture/target/v2/tools-data-spawns-declaration.zh-Hant.md`（已合併）。約定是 [data-contract.zh-Hant.md](../../../../tools/editor/docs/data-contract.zh-Hant.md)。
 
 查證基底：master `7a8f1f3d1`。行為照巡邏的本機分支 `claude/pvp-monster-patrol` `fece6918f`（審查中，還沒合併）。全部是讀程式與資料得到的，沒有編譯、沒有執行。
 

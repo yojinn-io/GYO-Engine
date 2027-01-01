@@ -7,11 +7,13 @@
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
+#include "object_fps_pvp/world/MonsterPatrol.hpp"
 #include "object_fps_pvp/world/MonsterRoute.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/ContentReading.hpp"
+#include "world/RouteCheck.hpp"
 #include "world/SceneFields.hpp"
 #include "world/Placeables.hpp"
 #include "world/Respawn.hpp"
@@ -71,6 +73,9 @@ void HashValue(K::Hasher& h, const MonsterSlot& v) {
 
 namespace {
 
+// The behaviour a route belongs to.
+constexpr std::string_view kPatrol = "patrol";
+
 // No tick: a point that brings out no more.
 constexpr std::uint64_t kNever = std::numeric_limits<std::uint64_t>::max();
 
@@ -107,10 +112,10 @@ K::SystemResult RemoveMonsters(K::Query<K::Read<MonsterHealth>, K::Read<Characte
 
 // By ascending point. The time to the next counts from the death, not from when the body is gone, and the next never
 // comes before that.
-K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSlot>> points, K::Query<K::Read<MonsterHealth>> monsters,
+K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Read<MonsterHabits>, K::Write<MonsterSlot>> points, K::Query<K::Read<MonsterHealth>> monsters,
                               K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time,
                               K::Spawn<K::Bundle<CharacterKindId, MonsterBody, MonsterHealth>> spawn,
-                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting, MonsterRoute, MonsterAct, MonsterMood, MonsterDrop>,
+                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting, MonsterRoute, MonsterAct, MonsterMood, MonsterPatrol, MonsterDrop>,
                                               K::Removes<>> commands) {
     for (const K::EntityId id : points.Entities()) {
         const MonsterPoint& point = *points.Get<MonsterPoint>(id);
@@ -132,7 +137,7 @@ K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSl
             if (!monster) return Base::Err(std::move(monster).error());
             if (std::optional<PartHealth> whole = WholePartHealth(*rules, *monster, kind)) commands.Insert(*monster, std::move(*whole));
             if (const std::optional<std::uint32_t> brain = comes.brain) {
-                commands.Insert(*monster, MonsterBrain{.brain = *brain, .home = point.at, .homeYaw = yaw,
+                commands.Insert(*monster, MonsterBrain{.brain = *brain, .behaviours = points.Get<MonsterHabits>(id)->behaviours, .home = point.at, .homeYaw = yaw,
                                                        .attackReady = std::vector<std::uint64_t>(KindOf(*rules, kind).attacks.size(), 0)});
                 commands.Insert(*monster, MonsterIntent{});
                 commands.Insert(*monster, MonsterFooting{.progressAt = point.at, .progressTick = tick->value});
@@ -140,6 +145,8 @@ K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSl
                 commands.Insert(*monster, MonsterAct{});
                 // From the start, not from its first thought: what it comes to by that thought is a change, as any other.
                 commands.Insert(*monster, MonsterMood{sim::MoodNumber(KindOf(*rules, kind).moods, sim::FirstMood(rules->brains.at(*brain)))});
+                // Home is where it begins, and where it rests first.
+                commands.Insert(*monster, MonsterPatrol{.point = id, .post = point.at});
             }
             if (comes.loot) commands.Insert(*monster, MonsterDrop{.spawn = point.spawn, .point = id, .turn = slot.turns});
             slot.monster = *monster;
@@ -172,6 +179,8 @@ struct PointFields final {
     Math::Vec3 at{};
     float yaw = 0.0F;
     std::uint32_t spawn = 0;
+    sim::BehaviourSet behaviours = sim::UnsaidBehaviours();
+    std::optional<PatrolRoute> route;
     std::optional<RespawnFields> respawn;
 };
 
@@ -201,37 +210,101 @@ std::optional<std::string> SolidThatComesAgain(const PointFields& read, const Sc
     return "respawn, and character '" + kind.name + "' has a solid_part: it would come upon who stands there";
 }
 
+FieldTable<PatrolRoute> RouteTable() {
+    // So that no monster stands so long that it seems to have stopped for good.
+    const data::FieldRange rest{.min = 0.5, .max = 60.0};
+    return FieldTable<PatrolRoute>()
+        .List("points", &PatrolRoute::points, {"地点", "Points"},
+              data::GroupElement({"地点", "Point"}, FieldTable<PatrolPoint>().Position("at", &PatrolPoint::at, {"位置", "Position"})),
+              {.min = 1, .max = 16, .refusal = "does not have 1 to 16 points"})
+        .Choice("at_end", &PatrolRoute::atEnd, {"最後まで来たら", "At the end"},
+                {{"back", PatrolEnd::Back, {"来た道を戻る", "Goes back the way it came"}}, {"loop", PatrolEnd::Loop, {"ぐるっと回る", "Goes round again"}}})
+        .Number("rest_seconds", &PatrolRoute::restSeconds, {"止まる時間（最短）", "Rests at least"},
+                {.range = rest, .initial = 2.0, .unit = "s", .refusal = "is not from 0.5 to 60"})
+        .Number("rest_to_seconds", &PatrolRoute::restToSeconds, {"止まる時間（最長）", "Rests at most"},
+                {.range = rest, .initial = 5.0, .unit = "s", .refusal = "is not from 0.5 to 60"})
+        .When("rest_seconds", [](const PatrolRoute& read, const SceneTables&) { return read.restSeconds.has_value(); }, "rest_to_seconds without rest_seconds")
+        .Rule("rest_to_seconds", {"最長は最短より短くできません", "The longest is not shorter than the shortest"},
+              [](const PatrolRoute& read, const SceneTables&) -> std::optional<std::string> {
+                  if (!read.restSeconds || read.restToSeconds >= *read.restSeconds) return std::nullopt;
+                  return "rest_to_seconds is under rest_seconds";
+              });
+}
+
+// Whether what comes at the point has the behaviour, on or off.
+auto Has(const std::size_t behaviour) {
+    return [behaviour](const PointFields& read, const SceneTables& tables) {
+        const std::optional<std::uint32_t> brain = tables.monsterSpawns[read.spawn].brain;
+        return brain && tables.brains[*brain].behaviours.test(behaviour);
+    };
+}
+
+// What goes with a behaviour is there only for a monster that has it.
+void OnlyWith(FieldTable<PointFields>& table, const std::size_t behaviour) {
+    const sim::Behaviour& of = sim::kBehaviours[behaviour];
+    table.When("spawn.brain.behaviours." + std::string(of.name), Has(behaviour), "its spawn's brain has no '" + std::string(of.name) + "'",
+               Words{"この行動には「" + std::string(of.ja) + "」がありません", "This brain has no \"" + std::string(of.en) + "\""});
+}
+
+FieldTable<PointFields> MakePointTable() {
+    FieldTable<PointFields> table;
+    table.Position("at", &PointFields::at, {"位置", "Position"})
+        .Angle("yaw", &PointFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
+        .Reference("spawn", &PointFields::spawn, {"モンスターの種類", "Monster"}, MonsterSpawnList(), &ReadSpawn);
+    for (std::size_t i = 0; i < sim::kBehaviours.size(); ++i) {
+        const sim::Behaviour& one = sim::kBehaviours[i];
+        table.Switch(std::string(one.name), [i](PointFields& read, const bool on) { read.behaviours.set(i, on); }, {std::string(one.ja), std::string(one.en)}, one.on)
+            .Help({std::string(one.helpJa), std::string(one.helpEn)});
+        OnlyWith(table, i);
+    }
+    table.Group("route", &PointFields::route, {"経路", "Route"}, RouteTable());
+    OnlyWith(table, *sim::BehaviourNamed(kPatrol));
+    table.Group("respawn", &PointFields::respawn, {"再出現", "Respawn"}, RespawnTable())
+        .Rule("respawn",
+              {"このモンスターのドロップは消えないので、再出現できません。データの「モンスター」で「消えるまでの時間」を入れるか、この「再出現」をなくしてください",
+               "What this monster leaves never goes, so it cannot come again: give its monster in the data a time to go, or take this respawn out"},
+              &LootThatStays)
+        .Rule("respawn",
+              {"このモンスターは道をふさぐので、再出現できません",
+               "This monster stands in the way, so it cannot come again"},
+              &SolidThatComesAgain);
+    return table;
+}
+
 const FieldTable<PointFields>& PointTable() {
-    static const FieldTable<PointFields> table = FieldTable<PointFields>()
-                                                     .Position("at", &PointFields::at, {"位置", "Position"})
-                                                     .Angle("yaw", &PointFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
-                                                     .Reference("spawn", &PointFields::spawn, {"モンスターの種類", "Monster"}, MonsterSpawnList(), &ReadSpawn)
-                                                     .Group("respawn", &PointFields::respawn, {"再出現", "Respawn"}, RespawnTable())
-                                                     .Rule("respawn",
-                                                           {"このモンスターのドロップは消えないので、再出現できません。データの「モンスター」で「消えるまでの時間」を入れるか、この「再出現」をなくしてください",
-                                                            "What this monster leaves never goes, so it cannot come again: give its monster in the data a time to go, or take this respawn out"},
-                                                           &LootThatStays)
-                                                     .Rule("respawn",
-                                                           {"このモンスターは道をふさぐので、再出現できません",
-                                                            "This monster stands in the way, so it cannot come again"},
-                                                           &SolidThatComesAgain);
+    static const FieldTable<PointFields> table = MakePointTable();
     return table;
 }
 
 // What the link reads of a point again.
 struct PointAt final {
     Math::Vec3 at{};
+    std::uint32_t spawn = 0;
+    MonsterHabits habits{};
     // The spawn whose health shows on the screen (empty: over its head).
     std::string onScreen{};
 };
 
 // Whose health shows on the screen shows it to those in its area (character::HealthBar::Screen): out of one it would never.
+// One of an area sees nobody outside it (AreaAt): a route out of it would lead it past them.
 std::optional<SceneFault> LinkMonsterPoints(SceneContent& scene, const SceneSite&) {
     const std::vector<Area> areas = AreasOf(scene);
     for (std::size_t i = 0; i < scene.objects.size(); ++i) {
         const auto* point = std::any_cast<PointAt>(&scene.objects[i].data.read);
-        if (scene.objects[i].kind != kMonstersKind || point == nullptr || point->onScreen.empty()) continue;
-        if (std::any_of(areas.begin(), areas.end(), [&](const Area& area) { return area.Holds(point->at); })) continue;
+        if (scene.objects[i].kind != kMonstersKind || point == nullptr) continue;
+        const auto area = std::ranges::find_if(areas, [&](const Area& one) { return one.Holds(point->at); });
+        if (area != areas.end()) {
+            if (!point->habits.route) continue;
+            const std::vector<PatrolPoint>& stops = point->habits.route->points;
+            const auto out = std::ranges::find_if_not(stops, [&](const PatrolPoint& stop) { return area->Holds(stop.at); });
+            if (out == stops.end()) continue;
+            const std::string place = std::to_string(out - stops.begin());
+            return SceneFault{.object = i,
+                              .what = "route.points[" + place + "] is outside the area its point is in",
+                              .member = "route.points[" + place + "].at",
+                              .message = Words{"経路の地点は、モンスターと同じエリアの中に置いてください", "The points of its route have to be in the monster's area"}};
+        }
+        if (point->onScreen.empty()) continue;
         return SceneFault{.object = i,
                           .what = "spawn '" + point->onScreen + "' shows its health on the screen to those in its area, and at is in none",
                           .member = "at",
@@ -260,16 +333,32 @@ std::optional<SceneData> ReadMonsterPoint(const Json::ObjectView& data, const Sc
             HashValue(h, static_cast<std::uint8_t>(spawn.loot->seconds ? 1 : 0));
             if (spawn.loot->seconds) HashValue(h, *spawn.loot->seconds);
         }
-        const auto put = [point](K::World& world, const K::EntityId entity) {
+        // (What it does of its own and its route are in no digest: MonsterHabits.)
+        const MonsterHabits habits{read.behaviours, read.route};
+        const auto put = [point, habits](K::World& world, const K::EntityId entity) {
             world.Insert(entity, point);
+            world.Insert(entity, habits);
             world.Insert(entity, MonsterSlot{});
         };
-        const bool onScreen = ComesTo(read, tables).healthBar == character::HealthBar::Screen;
-        return SceneData{.digest = Digest64(h), .put = put, .read = PointAt{point.at, onScreen ? spawn.id : std::string()}};
+        const character::CharacterDefinition& kind = ComesTo(read, tables);
+        const bool onScreen = kind.healthBar == character::HealthBar::Screen;
+        SceneData scene{.digest = Digest64(h), .put = put, .read = PointAt{point.at, point.spawn, habits, onScreen ? spawn.id : std::string()}};
+        // (Of a kind that never moves: PlaceSolids.)
+        if (const auto* const solid = character::SolidShape(kind)) scene.solid = SolidBox({{point.at, point.yaw}}, solid->offset, P::Cuboid{solid->half});
+        return scene;
     });
 }
 
 } // namespace
+
+std::vector<PatrolOf> PatrolsOf(const SceneContent& scene) {
+    std::vector<PatrolOf> all;
+    for (const SceneObject& object : scene.objects) {
+        const auto* point = object.kind == kMonstersKind ? std::any_cast<PointAt>(&object.data.read) : nullptr;
+        if (point != nullptr) all.push_back({object.id, point->at, point->spawn, point->habits});
+    }
+    return all;
+}
 
 // The point itself is not seen in the game; the editor draws the space a monster takes.
 Placeable PlaceableMonster() {
@@ -279,7 +368,9 @@ Placeable PlaceableMonster() {
             .at = "at",
             .yaw = "yaw",
             .box = {.size = std::array<double, 3>{1.0, 1.5, 1.0}, .pivot = {0.5, 0.0, 0.5}, .color = std::array<double, 3>{0.75, 0.25, 0.3}},
-            .fields = PointTable().Notes()};
+            .fields = PointTable().Notes(),
+            .route = PlaceableRoute{.points = "route.points", .loop = "route.at_end", .loopValue = "loop", .on = std::string(kPatrol),
+                                    .radius = "spawn.brain.wander.radius_metres"}};
 }
 
 SceneKind MonstersKind() {

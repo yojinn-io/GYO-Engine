@@ -1,6 +1,6 @@
 # 3D 物理（`engine/modules/physics_3d`）
 
-更新：2026-12-16（World 查詢加 `RayHits`，`v8-arch-gyo2-picking-p5-p6`）；2026-11-23（新頁，`v8-arch-gyo2-physics-3d`）。由來：[事前宣告](physics-3d-declaration.zh-Hant.md)（GYO2 主會話開的任務卡「3D 物理」，薄起步）。**Design Invariants 是草稿，合併前核准定稿。**
+更新：2026-12-31（從網格算方塊 `BoxesOfMesh`，`v8-product-pvp-props`）；2026-12-16（World 查詢加 `RayHits`，`v8-arch-gyo2-picking-p5-p6`）；2026-11-23（新頁，`v8-arch-gyo2-physics-3d`）。由來：事前宣告（冷庫 `docs/architecture/target/v2/physics-3d-declaration.zh-Hant.md`）（GYO2 主會話開的任務卡「3D 物理」，薄起步）。**Design Invariants 是草稿，合併前核准定稿。**
 
 Owner：架構。程式：`engine/modules/physics_3d/`（`GYO::Engine::Physics3d`，target `GYO::Physics3d`，登記單位 `Physics3dModule`）。行為測試：`tests/common/physics_3d/`。
 
@@ -20,12 +20,13 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 ```
 
 - 登記檔一列：`library_only=no`、`default=no`、`depends=transform`。
-- 標頭：`Shapes.hpp`（`Ball`、`Capsule`、`CapsuleY`、`Cuboid`、`BoxSet`、`Shape`、`Pose`、`IsValid`）、`Queries.hpp`（純查詢）、`Collider.hpp`、`SpatialQuery.hpp`（接作者 Query 的函式）、`MoveAndSlide.hpp`（運動學角色的機制）、`Physics3dModule.hpp`、`Physics3dError.hpp`。
+- 標頭：`Shapes.hpp`（`Ball`、`Capsule`、`CapsuleY`、`Cuboid`、`BoxSet`、`Shape`、`Pose`、`IsValid`）、`Queries.hpp`（純查詢）、`Collider.hpp`、`SpatialQuery.hpp`（接作者 Query 的函式）、`MoveAndSlide.hpp`（運動學角色的機制）、`MeshBoxes.hpp`（從網格算方塊）、`Physics3dModule.hpp`、`Physics3dError.hpp`。
 - 純查詢不需要 World，工具與測試也能用。
 
 ## 2. 用法與後果
 
 - **形狀**：`Ball{radius}`（照 parry 的名字，和 `Math::Sphere` 分開）、`Capsule{a, b, radius}`（局部線段＋半徑，照 parry；任意方向；兩端重合是球；`CapsuleY(halfHeight, radius)` 建沿局部 Y 的那顆）、`Cuboid{halfExtents}`（≥ 0，厚度 0 可以）、`BoxSet`（`Build(span<const Aabb>)` 回 `Result`；不可變、共用；建立時算內容摘要；階層的佈局在 Module 內部的 `src/BoxSetData.hpp`，不在介面）。
+- **從網格算方塊** `BoxesOfMesh(vertices, triangles, MeshBoxesConfig)`：給只有網格、要做靜態碰撞的人；回傳的方塊互不重疊，直接交給 `BoxSet::Build`。正對軸的面照原樣，斜面與曲面變成最高 `cell` 的階梯，封閉的內部填滿，有破口的補 `shell` 厚。頂點先對齊 1/4096 公尺、之後全用整數，三平台同一份結果。規則與限制在標頭；做法的比較在[宣告](pvp-props-declaration.zh-Hant.md)第 4.1 節。
 - **姿態** `Pose{translation, rotation}`：`Transform` 去掉縮放。
 - **純查詢**：`CastRay`、`FindContact`、`FindDeepestBoxContact`、`FindBoxContacts`、`CastShape`。結果型別照 parry：`RayHit{t, normal}`、`Contact{point1, point2, normal1, normal2, distance}`、`ShapeHit{time, witness1, witness2, normal1, normal2, status}`；**點與法線都是世界座標**（parry 是各形狀的局部座標）。`t` 以 |direction| 為單位（同 `Math::Intersect`）。碰到就算（touching counts）。
 - **支援的組合**：
@@ -56,7 +57,7 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 - **作者的規則不在這裡**（§1-1）：站地判定、坡度、台階、貼地、重力。rapier 的 `KinematicCharacterController` 把它們綁在一起，這裡不做；PvP 盤點沒有台階與坡。放置檢查用 `Intersections`。
 - 不支援的組合照樣回錯：對球、膠囊 collider 掃掠是 `Unsupported`，角色自己與其他角色用 `filter` 排除。
 - 走訪的順序固定（實體依 EntityId、方塊依索引），同樣的輸入給同樣的位元；golden 一份（`physics_3d.move_and_slide`）。
-- **`BoxSet` 的內部邊（S1，`BoxSetFlags::FixInternalEdges`，預設打開）。** 兩個天面同高、相鄰的方塊（`[-2,0]×[-1,0]×[-1,1]` 與 `[0,2]×[-1,0]×[-1,1]`），`config.planes = {(0,1,0)}`，`CapsuleY(0.5, 0.5)` 在皮膚高度（y＝1.01）以速度 (∓3, −1, 0)、1/60 秒走 60 步越過接縫：關閉旗標時最大 y 1.01882386（**高出 8.8 mm**）、最小水平速度 2.70010996（**慢約 10%**），和 #311 逐位元相同；原因是每個方塊各算最近點，相鄰方塊的頂邊在 `2 × skinWidth` 內時給出約 11° 傾斜的接觸平面，超過 cos 5° 不和地面合併。打開時抬高 0、最小水平速度 3（判定在[事前宣告](physics-3d-declaration.zh-Hant.md)第 12 節，閾值先寫好）。豎直的接縫同理：直立膠囊以 3 m/s 沿兩塊並排的牆滑、同時以 2 m/s 壓向牆，關閉時被推離牆 8.2 mm、慢到 2.511 m/s，打開時兩者都沒有。照 parry 複合形狀的 `FIX_INTERNAL_EDGES`（`src/shape/compound.rs:30-40`、`490-636`，夾法在 `compound_pseudo_normals.rs`），預設照 parry／avian 的 `Voxels`（沒有開關、永遠以鄰居分類避開內部邊，`src/shape/voxels/voxels.rs:14-28`；事前宣告第 12 節修訂 3）。**怎麼關**：`BoxSet::Build(boxes, BoxSetFlags::None)`（要舊行為逐位元相同時，例如既有的 golden）。`BoxSetFlags` 是位元遮罩（`|`、`&`、`HasFlag`）。**規則**（逐位元、沒有容差）：方塊 j 在方塊 i 的面（軸 a、＋側）上的點 p 延續該面，當 j 在 a 的最小值等於 i 在 a 的最大值（float 相等；−側反過來），且 j 在另外兩軸的閉區間包含 p。接觸與掃掠的法線在被延續的面的軸上的分量去掉、重新正規化（全部都要去掉時照原樣）；在方塊裡的形狀從沒被延續的面中推出量最小的那面出去（都被延續時照舊）。判斷用的點 p 是最近點規則選出的那一點：膠囊的線段和邊平行時（直立膠囊靠著豎直接縫），最近點不唯一，取線段參數最小的那一點（`ClosestSegmentPointToBox` 平手取小），延不延續由那一點決定。建立時跑一次找每個面的鄰居（存在隱藏的 `BoxSetData`）；旗標只在不是 `None` 時混進摘要（`None` 的摘要和以前相同），也算進 `==` 與 `Collider` 的雜湊。
+- **`BoxSet` 的內部邊（S1，`BoxSetFlags::FixInternalEdges`，預設打開）。** 兩個天面同高、相鄰的方塊（`[-2,0]×[-1,0]×[-1,1]` 與 `[0,2]×[-1,0]×[-1,1]`），`config.planes = {(0,1,0)}`，`CapsuleY(0.5, 0.5)` 在皮膚高度（y＝1.01）以速度 (∓3, −1, 0)、1/60 秒走 60 步越過接縫：關閉旗標時最大 y 1.01882386（**高出 8.8 mm**）、最小水平速度 2.70010996（**慢約 10%**），和 #311 逐位元相同；原因是每個方塊各算最近點，相鄰方塊的頂邊在 `2 × skinWidth` 內時給出約 11° 傾斜的接觸平面，超過 cos 5° 不和地面合併。打開時抬高 0、最小水平速度 3（判定在事前宣告（冷庫 `docs/architecture/target/v2/physics-3d-declaration.zh-Hant.md`）第 12 節，閾值先寫好）。豎直的接縫同理：直立膠囊以 3 m/s 沿兩塊並排的牆滑、同時以 2 m/s 壓向牆，關閉時被推離牆 8.2 mm、慢到 2.511 m/s，打開時兩者都沒有。照 parry 複合形狀的 `FIX_INTERNAL_EDGES`（`src/shape/compound.rs:30-40`、`490-636`，夾法在 `compound_pseudo_normals.rs`），預設照 parry／avian 的 `Voxels`（沒有開關、永遠以鄰居分類避開內部邊，`src/shape/voxels/voxels.rs:14-28`；事前宣告第 12 節修訂 3）。**怎麼關**：`BoxSet::Build(boxes, BoxSetFlags::None)`（要舊行為逐位元相同時，例如既有的 golden）。`BoxSetFlags` 是位元遮罩（`|`、`&`、`HasFlag`）。**規則**（逐位元、沒有容差）：方塊 j 在方塊 i 的面（軸 a、＋側）上的點 p 延續該面，當 j 在 a 的最小值等於 i 在 a 的最大值（float 相等；−側反過來），且 j 在另外兩軸的閉區間包含 p。接觸與掃掠的法線在被延續的面的軸上的分量去掉、重新正規化（全部都要去掉時照原樣）；在方塊裡的形狀從沒被延續的面中推出量最小的那面出去（都被延續時照舊）。判斷用的點 p 是最近點規則選出的那一點：膠囊的線段和邊平行時（直立膠囊靠著豎直接縫），最近點不唯一，取線段參數最小的那一點（`ClosestSegmentPointToBox` 平手取小），延不延續由那一點決定。建立時跑一次找每個面的鄰居（存在隱藏的 `BoxSetData`）；旗標只在不是 `None` 時混進摘要（`None` 的摘要和以前相同），也算進 `==` 與 `Collider` 的雜湊。
 - **和 parry 不同的地方（衝突點）**：
   - (a) **逐點、部分覆蓋**：parry 只把頂點完全相同的面當切口（`compound.rs:522-547` 的 `face_key`），這裡看接觸點是否落在鄰居的範圍裡。理由：體素工具輸出的是合併過、大小不一的方塊，相鄰的面很少整面相同。
   - (b) **只改法線，距離與點不變**：parry 改了法線後沿新法線重投射線、重算距離與接觸點，打不到就丟掉接觸（`contact_manifolds_convex_ball.rs:85-115`）。這裡為了簡單不重算；後果是距離仍是到邊的距離、法線是面的法線（P3-7）。
@@ -66,10 +67,10 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 
 ## Design Invariants（草稿）
 
-守衛欄：行為測試（ctest `physics_3d.queries`、`physics_3d.box_set`、`physics_3d.golden`、`physics_3d.world`、`physics_3d.move_and_slide`）與突變（`docs/architecture/target/v2/scripts/physics_3d_mutations.json`，`p3-`）。
+守衛欄：行為測試（ctest `physics_3d.queries`、`physics_3d.box_set`、`physics_3d.golden`、`physics_3d.world`、`physics_3d.move_and_slide`、`physics_3d.mesh_boxes`）與突變（`docs/architecture/target/v2/scripts/physics_3d_mutations.json`，`p3-`）。
 
 <a id="p3-1"></a>
-**P3-1 職責。** 形狀、純查詢、`BoxSet`、`Collider`、空間查詢函式與運動學角色的機制（`MoveAndSlide`、`CastMove`、`Depenetrate`、`ProjectVelocity`）。不做：模擬步與剛體、回滾／權威的登記、角色移動規則（站地、坡度、台階、貼地、重力是作者的）、畫面。`Physics3dModule` 只登記 `Collider`。
+**P3-1 職責。** 形狀、純查詢、`BoxSet`、從網格算方塊（`BoxesOfMesh`）、`Collider`、空間查詢函式與運動學角色的機制（`MoveAndSlide`、`CastMove`、`Depenetrate`、`ProjectVelocity`）。不做：模擬步與剛體、回滾／權威的登記、角色移動規則（站地、坡度、台階、貼地、重力是作者的）、畫面。`Physics3dModule` 只登記 `Collider`。
 
 <a id="p3-2"></a>
 **P3-2 判定只讀 `Transform`。** World 查詢的姿態只從 `Transform` 來、不讀 `GlobalTransform`（CCR-12）；縮放不是 (1,1,1) 回錯、不默默忽略。守衛：`physics_3d.world`；突變 `p3-scale-not-checked`；審查。
@@ -81,7 +82,7 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 **P3-4 不支援就說不支援。** 沒實作的組合回 `Unsupported`，不回近似值。守衛：`physics_3d.queries`、`physics_3d.world`。
 
 <a id="p3-5"></a>
-**P3-5 數值。** 第 2 節的數值政策；三平台（linux-x64、windows-x64、macos-arm64）同一份 golden（字面 binary32）。守衛：`physics_3d.golden`。golden 在某平台失敗時停下回報，不在物理裡繞過。
+**P3-5 數值。** 第 2 節的數值政策；三平台（linux-x64、windows-x64、macos-arm64）同一份 golden（字面 binary32）。守衛：`physics_3d.golden`、`physics_3d.mesh_boxes`（`BoxesOfMesh` 的 digest）。golden 在某平台失敗時停下回報，不在物理裡繞過。
 
 <a id="p3-7"></a>
 **P3-7 內部邊只改法線。** `FixInternalEdges` 打開時，對 `BoxSet` 的接觸與掃掠，被鄰居延續的面上的法線分量去掉（第 3 節的規則）；距離、點、時間不重算（和 parry 不同，衝突點 (b)）：在邊附近，距離是到邊的距離、法線是面的法線。守衛：`physics_3d.queries`（`[p3-ie-clamp]` 等）、`physics_3d.move_and_slide`（第 12 節判定 1～3）、`physics_3d.box_set`（旗標打開的等價）；突變 `p3-ie-`。
@@ -101,4 +102,4 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 - 沒有剛體、角色移動規則（只有 move-and-slide 的機制）、子實體 collider、縮放、半空間、凸包、三角網格。
 - `BoxSet` 的內部邊只在 `BoxSetFlags::FixInternalEdges`（預設）時處理，且只認同一個 `BoxSet` 內恰好貼齊的鄰居（差 1 ULP 不算；跨 `BoxSet` 或和 `Cuboid` 之間不算；射線的法線不夾）。**重疊的方塊不算延續**（只有恰好相接才算）；體素契約不禁止重疊（`docs/architecture/voxel-mesh.md:189` 只禁止重複），重疊處的內部邊照舊會出現。
 - golden 是在 Intel Mac（macos-x64）產生的；linux-x64、windows-x64 由 L1 確認，macos-arm64 由合併後的選配 `macos.yml` 確認（2026-12-22 起）。
-- 和 avian、parry、rapier、Jolt 的對照（檔名行號）在[事前宣告](physics-3d-declaration.zh-Hant.md)第 5 節。
+- 和 avian、parry、rapier、Jolt 的對照（檔名行號）在事前宣告（冷庫 `docs/architecture/target/v2/physics-3d-declaration.zh-Hant.md`）第 5 節。
