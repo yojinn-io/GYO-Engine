@@ -192,6 +192,11 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
         // A draft of one that goes is of no use to it.
         if (request.isInFile || isIndex.contains(path) || goes.contains(path)) continue;
         const auto there = version(path);
+        if (request.goes) {
+            goes.insert(path);
+            if (!there || *there) parts.push_back({path, {}, !there || *there != request.document.base});
+            continue;
+        }
         // One that already says the same was written by a save that did not get to drop its draft.
         const bool changed = !there || (*there != request.document.base && *there != VersionOf(request.document.text));
         Part& part = parts.emplace_back(path, request.document.text, changed);

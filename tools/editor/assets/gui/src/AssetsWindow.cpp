@@ -1,8 +1,11 @@
 #include "editor/assets/gui/AssetsWindow.hpp"
 
+#include "editor/foundation/Files.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 
+#include "engine/audio/AudioFormat.hpp"
 #include "engine/base/Error.hpp"
+#include "engine/time/MonotonicClock.hpp"
 
 #include <misc/cpp/imgui_stdlib.h>
 
@@ -15,12 +18,15 @@ namespace {
 
 namespace Base = GYO::Engine::Base;
 namespace Gui = editor::gui;
+namespace Model = GYO::Engine::Model;
 namespace color = editor::gui::color;
 
 constexpr float kThumbnail = 28;
 constexpr int kThumbnailPixels = 64;
 constexpr float kReplacingWidth = 520;
 constexpr float kAboveFoot = 24;
+constexpr float kModels = 180;
+constexpr float kSounds = 320;
 
 std::string FileNameOf(const std::string_view path) { return std::string(path.substr(path.find_last_of("/\\") + 1)); }
 
@@ -60,12 +66,13 @@ std::optional<Credit> AssetsWindow::Maker::Written() const {
     return another.IsWhole() && !another.license.empty() ? std::optional(another) : std::nullopt;
 }
 
-AssetsWindow::AssetsWindow(Assets assets, std::shared_ptr<const Project> project, Elsewhere elsewhere, std::string author)
+AssetsWindow::AssetsWindow(Assets assets, std::shared_ptr<const Project> project, const Workspace& workspace, Elsewhere elsewhere, std::string author)
     : assets_(std::move(assets)), project_(std::move(project)), elsewhere_(std::move(elsewhere)), author_(std::move(author)),
-      problems_(assets_.Check()), preview_(project_->player) {
+      preview_(project_->player), soundings_(project_, workspace) {
+    FindProblems();
     // The first of the first there is.
-    for (const Holds holds : {Holds::Model, Holds::Picture, Holds::Sound}) {
-        const auto first = std::ranges::find(assets_.All(), std::optional(holds), &HeldBy);
+    for (const Holds holds : {Holds::Model, Holds::Clips, Holds::Picture, Holds::Sound}) {
+        const auto first = std::ranges::find(assets_.All(), holds, &HeldBy);
         if (first == assets_.All().end()) continue;
         holds_ = holds;
         Look(first->id);
@@ -75,20 +82,21 @@ AssetsWindow::AssetsWindow(Assets assets, std::shared_ptr<const Project> project
 }
 
 Result<AssetsWindow> AssetsWindow::Open(std::shared_ptr<const Project> project, Workspace workspace, Elsewhere elsewhere, std::string author) {
-    auto assets = Assets::Open(project, std::move(workspace));
+    auto assets = Assets::Open(project, workspace);
     if (!assets) return Base::Err(std::move(assets).error());
-    return AssetsWindow(std::move(*assets), std::move(project), std::move(elsewhere), std::move(author));
+    return AssetsWindow(std::move(*assets), std::move(project), workspace, std::move(elsewhere), std::move(author));
 }
 
-std::optional<AssetsWindow::Holds> AssetsWindow::HeldBy(const Asset& asset) {
+AssetsWindow::Holds AssetsWindow::HeldBy(const Asset& asset) {
     if (asset.isPicture) return Holds::Picture;
     if (asset.kind->holds == AssetHolds::Model) return Holds::Model;
-    return asset.kind->holds == AssetHolds::Sound ? std::optional(Holds::Sound) : std::nullopt; // clips are not looked at here yet
+    return asset.kind->holds == AssetHolds::Clips ? Holds::Clips : Holds::Sound;
 }
 
 // ---- what is looked at
 
-Subject AssetsWindow::Read(const Asset& asset) const {
+Subject AssetsWindow::Read(const Asset& asset) {
+    if (HeldBy(asset) == Holds::Clips) return ReadClip(asset);
     const auto bytes = assets_.BytesOf(asset);
     if (!bytes) return {.unread = Base::Describe(bytes.error())};
     if (HeldBy(asset) == Holds::Picture) return PictureIn(*bytes);
@@ -107,13 +115,84 @@ Subject AssetsWindow::Read(const Asset& asset) const {
     return subject;
 }
 
+Subject AssetsWindow::ReadClip(const Asset& asset) {
+    const auto bytes = assets_.BytesOf(asset);
+    auto clips = bytes ? ReadClips(*bytes) : Result<std::shared_ptr<const Model::ModelData>>(Base::Err(bytes.error()));
+    if (!clips) return {.unread = Base::Describe(clips.error())};
+    if (clip_ >= (*clips)->clips.size()) clip_ = 0;
+    Subject subject{.clips = std::move(*clips), .clip = clip_};
+    on_.clear();
+    const auto files = SoundingOf(*project_, asset);
+    const auto from = files ? ReadText(project_->PathOf(files->from)) : Result<std::string>(std::string());
+    for (const std::string& kind : asset.kind->moves) {
+        On on;
+        std::vector<Moved> fitting;
+        std::ptrdiff_t first = 0; // the one the game has it on
+        const std::string key = kind + "/" + asset.owner;
+        for (const Asset& one : assets_.All()) {
+            if (one.isPicture || one.kind->name != kind || (!one.owner.empty() && !asset.owner.empty() && one.owner != asset.owner)) continue;
+            auto [read, isNew] = read_.try_emplace(one.id);
+            if (isNew) read->second = Read(one);
+            if (!read->second.model) continue;
+            auto clip = ClipOn(*subject.clips, subject.clips->clips[clip_], *read->second.model->model, asset.kind->moves.size() > 1);
+            if (!clip) continue;
+            if (from && from->find('"' + one.id + '"') != std::string::npos) first = std::ssize(on.models);
+            on.models.push_back(one.id);
+            fitting.push_back({*read->second.model, read->second.images, std::move(*clip)});
+        }
+        if (!fitting.empty()) {
+            const auto chosen = onto_.find(key);
+            const auto at = chosen == onto_.end() ? on.models.begin() + first : std::ranges::find(on.models, chosen->second);
+            const std::size_t which = at == on.models.end() ? 0 : static_cast<std::size_t>(at - on.models.begin());
+            on.shown = on.models[which];
+            subject.moved.push_back(std::move(fitting[which]));
+        }
+        on_.push_back(std::move(on));
+    }
+    return subject;
+}
+
+void AssetsWindow::HearMoments() {
+    place_.reset();
+    const auto asset = assets_.Find(shown_);
+    if (!asset || !preview_.Now().clips) return;
+    std::vector<Strip> strips;
+    const auto files = SoundingOf(*project_, *asset);
+    if (files) {
+        auto texts = soundings_.Read(*files);
+        if (!texts) notDone_ = Base::Describe(texts.error());
+        else place_ = ClipPlace{asset->kind, *files, asset->id, Clip().name};
+        texts_ = texts ? std::move(*texts) : SoundingTexts();
+        std::vector<std::string> named;
+        for (const Use& use : uses_) named.push_back(use.member);
+        for (Moment& moment : MomentsOf(*asset->kind, texts_, asset->id, Clip().name, named)) {
+            Strip strip{.moment = std::move(moment)};
+            if (const auto& sound = strip.moment.sound) {
+                const auto of = assets_.Find(sound->id);
+                strip.name = of ? StemOf(of->path) : sound->id;
+                if (of) {
+                    auto [read, isNew] = read_.try_emplace(of->id);
+                    if (isNew) read->second = Read(*of);
+                    strip.sound = read->second.sound;
+                }
+                strip.volume = static_cast<float>(elsewhere_.volumeOf(sound->group).value_or(0));
+            }
+            strips.push_back(std::move(strip));
+        }
+    }
+    timeline_.Set(std::move(strips));
+}
+
 void AssetsWindow::Look(const std::string& id) {
     const auto asset = assets_.Find(id);
     const bool isSame = shown_ == id;
     shown_ = asset ? id : std::string();
     replacing_.reset();
+    if (!isSame) clip_ = 0;
     preview_.Show(asset ? Read(*asset) : Subject{}, isSame);
+    if (preview_.Now().clips) timeline_.Show(StemOf(asset->path), Clip().duration, isSame);
     FindUses();
+    HearMoments();
 }
 
 void AssetsWindow::FindUses() {
@@ -121,7 +200,7 @@ void AssetsWindow::FindUses() {
     uses_.clear();
     const auto asset = assets_.Find(shown_);
     if (!asset) return;
-    uses_ = assets_.UsesOf(shown_, elsewhere_.open());
+    uses_ = assets_.UsesOf(shown_, OpenNow());
     if (!asset->isPicture) return;
     for (const Asset& one : assets_.All()) {
         if (one.isPicture || one.kind != asset->kind || one.owner != asset->owner) continue;
@@ -131,23 +210,49 @@ void AssetsWindow::FindUses() {
     }
 }
 
-void AssetsWindow::Changed() {
-    notDone_.clear();
+std::vector<Candidate> AssetsWindow::OpenNow() const {
+    std::vector<Candidate> open = elsewhere_.open();
+    std::ranges::move(soundings_.Changed(), std::back_inserter(open));
+    return open;
+}
+
+void AssetsWindow::FindProblems() {
     problems_ = assets_.Check();
+    std::ranges::move(assets_.CheckSoundings(soundings_.Changed()), std::back_inserter(problems_));
+    for (const Problem& one : soundings_.Wrong()) {
+        const bool isSaid = std::ranges::any_of(problems_, [&](const Problem& other) { return other.path == one.path && other.member == one.member && other.message == one.message; });
+        if (!isSaid) problems_.push_back(one);
+    }
+}
+
+void AssetsWindow::ReadAgain() {
+    notDone_.clear();
+    read_.clear();
+    FindProblems();
     Look(shown_);
 }
 
+void AssetsWindow::Saved() {
+    FindProblems();
+    HearMoments();
+}
+
 void AssetsWindow::LookAgain() {
-    problems_ = assets_.Check();
+    FindProblems();
     FindUses();
+    HearMoments();
 }
 
 Result<void> AssetsWindow::Follow(std::shared_ptr<const Project> project) {
     if (auto followed = assets_.Follow(project); !followed) return followed;
+    const SoundingTexts before = texts_;
     project_ = std::move(project);
+    place_.reset(); // it points into the description
+    soundings_.Follow(project_);
     if (importing_ && std::ranges::find(project_->description.assets, importing_->kind, &AssetKind::name) == project_->description.assets.end()) importing_.reset();
     if (replacing_ || importing_) LookAgain();
-    else Changed();
+    else ReadAgain();
+    if (texts_ != before) timeline_.Choose(std::nullopt); // another may be at its place
     return {};
 }
 
@@ -157,22 +262,60 @@ bool AssetsWindow::Done(const Result<void>& result) {
 }
 
 void AssetsWindow::Step(Result<void> (Assets::*step)(std::span<const Candidate>)) {
-    if (Done((assets_.*step)(elsewhere_.open()))) Changed();
+    if (Done((assets_.*step)(OpenNow()))) ReadAgain();
 }
 
-bool AssetsWindow::GoTo(const std::string_view idOrPath) {
-    const auto found = std::ranges::find_if(assets_.All(), [&](const Asset& one) { return HeldBy(one) && (one.id == idOrPath || one.path == idOrPath); });
+void AssetsWindow::Undo() {
+    if (!place_) return Step(&Assets::Undo);
+    soundings_.Undo(place_->files.from);
+    Stepped();
+}
+
+void AssetsWindow::Redo() {
+    if (!place_) return Step(&Assets::Redo);
+    soundings_.Redo(place_->files.from);
+    Stepped();
+}
+
+void AssetsWindow::Stepped() {
+    const std::size_t before = timeline_.Strips().size();
+    HearMoments();
+    if (timeline_.Strips().size() != before) timeline_.Choose(std::nullopt); // another may be at its place
+}
+
+bool AssetsWindow::GoTo(const std::string_view idOrPath, const std::string_view member) {
+    const auto found = std::ranges::find_if(assets_.All(), [&](const Asset& one) { return one.id == idOrPath || one.path == idOrPath; });
     if (found != assets_.All().end()) {
         importing_.reset();
         notDone_.clear();
         filter_.clear();
         reveal_ = true;
-        holds_ = *HeldBy(*found);
+        holds_ = HeldBy(*found);
         Look(std::string(found->id));
         return true;
     }
     const std::string path(idOrPath);
     if (std::ranges::find(problems_, path, &Problem::path) == problems_.end()) return false;
+    // What sounds at a set's clips is seen on them.
+    std::string clip;
+    for (const Asset& one : assets_.All()) {
+        const auto files = SoundingOf(*project_, one);
+        if (!files || !files->Has(path)) continue;
+        if (clip.empty()) clip = one.id;
+        GoTo(std::string(one.id));
+        if (const auto texts = soundings_.Read(*files); texts && ClipAt(*texts, member) == one.id) clip = one.id;
+        for (std::uint32_t at = 0; preview_.Now().clips && at < preview_.Now().clips->clips.size(); ++at) {
+            if (at != std::exchange(clip_, at)) Look(shown_);
+            const auto is = std::ranges::find_if(timeline_.Strips(), [&](const Strip& strip) {
+                const Moment& moment = strip.moment;
+                return (!moment.place.empty() && member.starts_with(moment.place)) || (std::string(member) + '.').starts_with("events." + moment.event + '.');
+            });
+            if (is == timeline_.Strips().end()) continue;
+            timeline_.Choose(is->moment.Is());
+            return true;
+        }
+    }
+    if (!clip.empty()) return GoTo(clip);
     const auto kind = std::ranges::find_if(project_->description.assets, [&](const AssetKind& one) { return TakesNew(one) && OwnerIn(one.place.path, path); });
     if (kind == project_->description.assets.end()) return false;
     importing_.reset();
@@ -184,7 +327,7 @@ bool AssetsWindow::GoTo(const std::string_view idOrPath) {
 
 void AssetsWindow::Give(const Wish& wish, const std::string& file) {
     notDone_.clear();
-    if (wish.to == Wish::To::Import) return Add(wish.of, file);
+    if (wish.to == Wish::To::Import) return Add(wish.of, file, wish.onto);
     const auto asset = assets_.Find(wish.of);
     if (!asset) {
         notDone_ = Base::Describe(asset.error());
@@ -195,14 +338,14 @@ void AssetsWindow::Give(const Wish& wish, const std::string& file) {
     }
 }
 
-void AssetsWindow::Add(const std::string& kind, const std::string& file) {
+void AssetsWindow::Add(const std::string& kind, const std::string& file, const std::optional<Wish::Onto>& onto) {
     auto incoming = assets_.LookAt(kind, file);
     if (!incoming) {
         notDone_ = Base::Describe(incoming.error());
         return;
     }
     replacing_.reset();
-    if (!importing_) importing_ = Importing{.kind = kind, .rows = {}, .maker = {.mine = author_}};
+    if (!importing_) importing_ = Importing{.kind = kind, .rows = {}, .maker = {.mine = author_}, .onto = onto};
     importing_->rows.push_back({file, StemOf(file), std::move(*incoming)});
     importing_->shown = importing_->rows.size() - 1;
     ShowRow();
@@ -326,9 +469,9 @@ void AssetsWindow::DrawList(const Gui::Speech& speech) {
 
 void AssetsWindow::DrawKinds(const Gui::Speech& speech) {
     bool isFirst = true;
-    for (const auto& [holds, word] : {std::pair{Holds::Model, "asset.models"}, std::pair{Holds::Picture, "asset.pictures"}, std::pair{Holds::Sound, "asset.sounds"}}) {
+    for (const auto& [holds, word] : {std::pair{Holds::Model, "asset.models"}, std::pair{Holds::Clips, "asset.clips"}, std::pair{Holds::Picture, "asset.pictures"}, std::pair{Holds::Sound, "asset.sounds"}}) {
         const bool isAny = std::ranges::any_of(project_->description.assets, [&, held = holds](const AssetKind& kind) {
-            return held == Holds::Picture ? kind.pictures.has_value() : kind.holds == (held == Holds::Model ? AssetHolds::Model : AssetHolds::Sound);
+            return held == Holds::Picture ? kind.pictures.has_value() : kind.holds == (held == Holds::Model ? AssetHolds::Model : held == Holds::Clips ? AssetHolds::Clips : AssetHolds::Sound);
         });
         if (!isAny) continue;
         const std::string text = speech(word);
@@ -377,9 +520,11 @@ void AssetsWindow::DrawImported(const Gui::Speech& speech) {
         const std::string first = all.front().id;
         if (!Done(assets_.Import(importing.kind, std::move(all), *credit))) return;
         if (importing.maker.who == Maker::Who::Mine) author_ = importing.maker.mine;
-        problems_ = assets_.Check();
+        FindProblems();
         if (good.size() == importing.rows.size()) {
-            GoTo(first);
+            const auto onto = importing.onto; // it goes with the next line
+            GoTo(onto ? onto->clip : first);
+            if (onto) Attach(first, onto->event);
             return;
         }
         // The others are still to be put right.
@@ -388,7 +533,7 @@ void AssetsWindow::DrawImported(const Gui::Speech& speech) {
         ShowRow();
     } else if (stops) {
         importing_.reset();
-        Changed();
+        ReadAgain();
     }
 }
 
@@ -398,6 +543,7 @@ void AssetsWindow::DrawView(const Gui::Speech& speech, Tools& tools) {
     const ImVec2 low = ImGui::GetCursorScreenPos();
     const ImVec2 space = ImGui::GetContentRegionAvail();
     // Above the question, as high as that was in the last frame.
+    preview_.MoveTo(timeline_.Seconds());
     preview_.Draw(speech, tools, {space.x, std::max(space.y - (replacing_ ? replacingHeight_ + kAboveFoot : 0), 0.0F)});
     if (replacing_) DrawReplacing(speech, low, {low.x + space.x, low.y + space.y});
 }
@@ -439,7 +585,7 @@ void AssetsWindow::DrawReplacing(const Gui::Speech& speech, const ImVec2 low, co
         if (!Done(assets_.Replace(replacing.asset, replacing.incoming, also, credit))) return;
         if (replacing.maker.who == Maker::Who::Mine) author_ = replacing.maker.mine;
     }
-    if (replaces || stops) Changed();
+    if (replaces || stops) ReadAgain();
     else if (checks) Give({Wish::To::Replace, replacing.asset.id, {}, {}}, replacing.file);
 }
 
@@ -471,7 +617,11 @@ void AssetsWindow::DrawMaker(const Gui::Speech& speech, Maker& maker, const bool
 void AssetsWindow::DrawProperties(const Gui::Speech& speech, Pictures& pictures) {
     if (importing_) return DrawRow(speech);
     const auto shown = assets_.Find(shown_);
-    if (shown) DrawAsset(speech, *shown, pictures);
+    if (shown && place_ && timeline_.Chosen() != nullptr) {
+        Strip strip(*timeline_.Chosen());
+        strip.moment = timeline_.Now(std::move(strip.moment));
+        DrawChosen(speech, strip);
+    } else if (shown) DrawAsset(speech, *shown, pictures);
     else DrawNotDone(speech);
 }
 
@@ -536,7 +686,8 @@ void AssetsWindow::DrawAsset(const Gui::Speech& speech, const Asset& asset, Pict
     } else if (subject.picture) {
         Gui::ColoredWrapped(color::kInk, Number(subject.picture->Width()) + " × " + Number(subject.picture->Height()));
     }
-    if (subject.model || subject.picture) ImGui::Separator();
+    if (subject.clips) DrawClip(speech);
+    if (subject.model || subject.picture || subject.clips) ImGui::Separator();
     DrawUses(speech, asset);
     ImGui::Separator();
     Gui::Colored(color::kMuted, speech("asset.place"));
@@ -622,9 +773,271 @@ void AssetsWindow::DrawRemove(const Gui::Speech& speech, const Asset& asset) {
     Gui::Colored(color::kMuted, speech("asset.remove_undo", {{"key", std::string(Gui::kCommandKey)}}));
     if (ImGui::Button((speech("asset.remove_now") + "###remove_now").c_str())) {
         ImGui::CloseCurrentPopup();
-        if (Done(assets_.Remove(asset, elsewhere_.open()))) Changed();
+        if (Done(assets_.Remove(asset, OpenNow()))) ReadAgain();
     }
     ImGui::EndPopup();
+}
+
+// ---- a clip
+
+void AssetsWindow::DrawClip(const Gui::Speech& speech) {
+    const Model::ModelData& clips = *preview_.Now().clips;
+    if (clips.clips.size() > 1) {
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("###clip", Clip().name.c_str())) {
+            for (std::uint32_t at = 0; at < clips.clips.size(); ++at) {
+                if (!ImGui::Selectable((clips.clips[at].name + "###clip" + Number(at)).c_str(), at == clip_)) continue;
+                clip_ = at;
+                wanted_ = shown_;
+            }
+            ImGui::EndCombo();
+        }
+    }
+    Gui::ColoredWrapped(color::kInk, speech("asset.clip_long", {{"now", SecondsText(Clip().duration)}}));
+    Gui::ColoredWrapped(color::kMuted, speech("asset.speed_of_file"));
+    if (preview_.Now().moved.empty()) Gui::ColoredWrapped(color::kWarning, speech("asset.fits_none"));
+    DrawClipSounds(speech);
+}
+
+void AssetsWindow::DrawClipSounds(const Gui::Speech& speech) {
+    const std::vector<Strip>& strips = timeline_.Strips();
+    const auto sounding = std::ranges::count_if(strips, [](const Strip& strip) { return strip.moment.sound.has_value(); });
+    Gui::Colored(color::kMuted, sounding == 0 ? speech("asset.no_sounds") : speech("asset.clip_sounds", {{"count", std::to_string(sounding)}}));
+    for (std::size_t at = 0; at < strips.size(); ++at) {
+        const Strip& strip = strips[at];
+        if (!strip.moment.sound) continue;
+        const bool isOfClip = !strip.moment.place.empty();
+        std::string line = strip.name;
+        if (isOfClip) line += "  " + speech("asset.seconds", {{"now", SecondsText(strip.moment.seconds)}});
+        if (!isOfClip || strip.moment.known != nullptr) line += "  " + NameOf(speech, strip.moment);
+        if (ImGui::Selectable((Gui::Shortened(line, ImGui::GetContentRegionAvail().x) + "###strip" + Number(at)).c_str(), timeline_.Chosen() == &strip)) timeline_.Choose(strip.moment.Is());
+    }
+}
+
+// ---- what sounds at it
+
+void AssetsWindow::Edit(SoundingTexts from, const std::function<void(SoundingEdit&)>& change) {
+    SoundingEdit edit(*place_, std::move(from));
+    change(edit);
+    auto texts = std::move(edit).Done();
+    notDone_ = texts ? std::string() : Base::Describe(texts.error());
+    if (texts) soundings_.Change(place_->files, std::move(*texts));
+    HearMoments();
+}
+
+void AssetsWindow::Attach(const std::string& sound, const std::string& event) {
+    const auto asset = assets_.Find(sound);
+    if (!asset || !place_) return;
+    const Subject heard = Read(*asset);
+    if (!heard.sound) {
+        notDone_ = heard.unread;
+        return;
+    }
+    SoundAt at{sound, LoudestOf(heard.sound), 1, place_->kind->sounds->groups.empty() ? std::string() : place_->kind->sounds->groups.front()};
+    const auto before = timeline_.Strips();
+    const auto there = std::ranges::find(before, event, [](const Strip& strip) { return strip.moment.event; });
+    if (!event.empty() && there != before.end() && there->moment.sound) {
+        at.gain = there->moment.sound->gain;
+        at.group = there->moment.sound->group;
+    }
+    Edit(texts_, [&](SoundingEdit& edit) { event.empty() ? edit.AddSound(timeline_.Seconds(), at) : edit.SetSound(event, at); });
+    const auto isIt = [&](const Strip& strip) {
+        return event.empty() ? std::ranges::none_of(before, [&](const Strip& one) { return one.moment.event == strip.moment.event; }) : strip.moment.event == event;
+    };
+    const auto now = std::ranges::find_if(timeline_.Strips(), isIt);
+    if (now == timeline_.Strips().end()) return;
+    if (timeline_.Chosen() == nullptr || timeline_.Chosen()->moment.event != event) timeline_.Choose(now->moment.Is());
+    timeline_.Try();
+}
+
+void AssetsWindow::Put(const Timeline::Hand& hand) {
+    Edit(texts_, [&](SoundingEdit& edit) {
+        if (hand.now.seconds != hand.was.seconds) edit.MoveTo(hand.was, hand.now.seconds);
+        if (hand.now.sound != hand.was.sound) edit.SetSound(hand.was.event, *hand.now.sound);
+    });
+    const Strip* const chosen = timeline_.Chosen();
+    if (!timeline_.IsPlaying() && chosen != nullptr && chosen->moment.Is() == hand.was.Is()) timeline_.Try();
+}
+
+void AssetsWindow::PutDown() {
+    if (const auto hand = timeline_.Take(); hand && place_) Put(*hand);
+}
+
+Savable& AssetsWindow::SaveBegins() {
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) PutDown();
+    return soundings_;
+}
+
+void AssetsWindow::TakeOut() {
+    const Strip* const chosen = timeline_.Chosen();
+    if (chosen == nullptr || (!chosen->moment.sound && chosen->moment.place.empty())) return;
+    // Its sound is not taken from the others of the same moment.
+    const bool takesSound = chosen->moment.sound && (chosen->moment.place.empty() || MarkersOf(texts_, chosen->moment.event) < 2);
+    Edit(texts_, [takesSound, moment = chosen->moment](SoundingEdit& edit) { takesSound ? edit.TakeSound(moment) : edit.TakeMarker(moment); });
+    timeline_.Choose(std::nullopt);
+}
+
+void AssetsWindow::DrawSounds(const Gui::Speech& speech, const char* const popup, const std::string& event) {
+    std::string wanted;
+    ImGui::SetNextWindowSizeConstraints({kSounds, 0}, {kSounds, kSounds});
+    if (!ImGui::BeginPopup(popup)) return;
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+    if (ImGui::IsWindowAppearing()) {
+        soundFilter_.clear();
+        timeline_.Stop(); // where the time is now is where it goes
+    }
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##filter", speech("asset.filter").c_str(), &soundFilter_);
+    // The first is what is heard at a moment; music and the like are kinds of their own.
+    const auto kind = std::ranges::find(project_->description.assets, AssetHolds::Sound, &AssetKind::holds);
+    if (kind == project_->description.assets.end()) return ImGui::EndPopup();
+    if (TakesNew(*kind) && ImGui::Selectable((speech("asset.import") + "###import").c_str())) {
+        wish_ = Wish{Wish::To::Import, kind->name, "wav", {}, Wish::Onto{shown_, event}};
+    }
+    ImGui::Separator();
+    for (const Asset& one : assets_.All()) {
+        if (one.kind == &*kind && Gui::Contains(StemOf(one.path), soundFilter_) && ImGui::Selectable((StemOf(one.path) + "###" + one.id).c_str())) wanted = one.id;
+    }
+    ImGui::EndPopup();
+    if (!wanted.empty()) Attach(wanted, event);
+}
+
+void AssetsWindow::DrawMarkerChoice(const Gui::Speech& speech, const bool isRenamed) {
+    if (!ImGui::BeginPopup("markers")) return;
+    if (ImGui::IsWindowAppearing()) timeline_.Stop();
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+    const AssetEvent* wanted = nullptr;
+    for (const AssetEvent& event : place_->kind->markers->events) {
+        const bool isThere = event.once && std::ranges::any_of(timeline_.Strips(), [&](const Strip& strip) { return strip.moment.event == event.event; });
+        if (ImGui::MenuItem((speech(event.label) + "###" + event.event).c_str(), nullptr, false, !isThere)) wanted = &event;
+        if (!event.help.Empty()) Gui::Colored(color::kMuted, speech(event.help));
+    }
+    ImGui::EndPopup();
+    if (wanted == nullptr) return;
+    const Moment moment = isRenamed ? timeline_.Chosen()->moment : Moment();
+    Edit(texts_, [&](SoundingEdit& edit) { isRenamed ? edit.Rename(moment, wanted->event) : edit.AddMarker(timeline_.Seconds(), wanted->event); });
+    if (isRenamed) timeline_.Choose(Which{moment.place, wanted->event});
+}
+
+void AssetsWindow::UseClipKeys() {
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.WantTextInput || io.KeyCtrl || io.KeySuper || ImGui::IsAnyMouseDown() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return; // S also flies
+    if (ImGui::IsKeyPressed(ImGuiKey_S, false)) ImGui::OpenPopup("sounds");
+    if (ImGui::IsKeyPressed(ImGuiKey_M, false)) ImGui::OpenPopup("markers");
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) TakeOut();
+}
+
+void AssetsWindow::DrawChosen(const Gui::Speech& speech, const Strip& strip) {
+    const Moment& moment = strip.moment;
+    const std::string when = speech("asset.seconds", {{"now", SecondsText(moment.seconds)}});
+    Gui::Title(moment.sound ? strip.name : NameOf(speech, moment), ImGui::GetContentRegionAvail().x);
+    const std::string at = moment.place.empty() ? NameOf(speech, moment) : moment.known != nullptr ? NameOf(speech, moment) + "  " + when : when;
+    Gui::ColoredWrapped(color::kMuted, moment.sound ? speech("asset.sound_at", {{"when", at}}) : at);
+    if (moment.known != nullptr && !moment.known->help.Empty()) Gui::ColoredWrapped(color::kMuted, speech(moment.known->help));
+    DrawNotDone(speech);
+    ImGui::Separator();
+    if (ImGui::Button((speech(moment.sound ? "asset.another_sound" : "asset.add_sound") + "###choose_sound").c_str())) ImGui::OpenPopup("another");
+    if (moment.known != nullptr && !moment.place.empty() && place_->kind->markers->events.size() > 1) {
+        const std::string another = speech("asset.another_marker");
+        Gui::BesideIfRoom(another);
+        if (ImGui::Button((another + "###choose_marker").c_str())) ImGui::OpenPopup("markers");
+        DrawMarkerChoice(speech, true);
+    }
+    if (moment.sound) {
+        Gui::Colored(color::kMuted, speech("asset.volume"));
+        auto percent = static_cast<float>(moment.sound->gain * 100);
+        ImGui::SetNextItemWidth(-1);
+        const bool isMoved = ImGui::SliderFloat("###volume", &percent, 0, static_cast<float>(100 * kMostGain), "%.0f%%", ImGuiSliderFlags_AlwaysClamp);
+        if (ImGui::IsItemActive()) {
+            Moment now = moment;
+            if (isMoved) now.sound->gain = static_cast<double>(percent) / 100;
+            timeline_.Hold(moment, std::move(now));
+        }
+        if (strip.sound && ImGui::Button((speech("asset.realign") + "###realign").c_str())) {
+            SoundAt sound = *moment.sound;
+            sound.sync = LoudestOf(strip.sound);
+            Edit(texts_, [&](SoundingEdit& edit) { edit.SetSound(moment.event, sound); });
+            timeline_.Try();
+        }
+        Gui::ColoredWrapped(color::kMuted, speech(moment.place.empty() ? "asset.stays_with_event" : "asset.stays_aligned"));
+        if (moment.place.empty() && IsNamedTwice(moment)) Gui::ColoredWrapped(color::kMuted, speech("asset.same_elsewhere"));
+        if (!moment.place.empty() && MarkersOf(texts_, moment.event) > 1) Gui::ColoredWrapped(color::kMuted, speech("asset.same_marker", {{"name", NameOf(speech, moment)}}));
+    }
+    if (moment.sound || !moment.place.empty()) {
+        if (ImGui::Button((speech("asset.take_out") + "###take_out").c_str())) TakeOut();
+    }
+    ImGui::Separator();
+    DrawClipSounds(speech);
+    DrawSounds(speech, "another", moment.event);
+}
+
+void AssetsWindow::Update(audio_preview::PreviewPlayer& preview, const bool isShown) {
+    // Not in the middle of drawing what is replaced by it.
+    if (!wanted_.empty()) Look(std::exchange(wanted_, {}));
+    if (const auto hand = timeline_.PutDown(); hand && place_) Put(*hand);
+    if (!isShown || !preview_.Now().clips) timeline_.Stop();
+    timeline_.Update(preview, GYO::Engine::Time::Now());
+}
+
+void AssetsWindow::DrawTimeline(const Gui::Speech& speech) {
+    timeline_.DrawControls(speech);
+    if (place_) {
+        UseClipKeys();
+        ImGui::SameLine();
+        if (ImGui::Button(("+ " + speech("asset.add_sound") + "###add_sound").c_str())) ImGui::OpenPopup("sounds");
+        DrawSounds(speech, "sounds", {});
+        ImGui::SameLine();
+        if (ImGui::Button(("+ " + speech("asset.add_marker") + "###add_marker").c_str())) ImGui::OpenPopup("markers");
+        DrawMarkerChoice(speech, false);
+    }
+    const std::string now = speech("asset.seconds", {{"now", SecondsText(timeline_.Seconds())}});
+    for (std::size_t at = 0; at < on_.size(); ++at) {
+        const On& on = on_[at];
+        if (on.models.size() < 2) continue;
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        Gui::Colored(color::kMuted, speech("asset.seen_on"));
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(kModels);
+        const auto nameOf = [&](const std::string& id) {
+            const auto one = assets_.Find(id);
+            return one ? StemOf(one->path) : id;
+        };
+        const Asset asset = *assets_.Find(shown_);
+        if (!ImGui::BeginCombo(("###on" + Number(at)).c_str(), nameOf(on.shown).c_str())) continue;
+        for (const std::string& id : on.models) {
+            if (!ImGui::Selectable((nameOf(id) + "###" + id).c_str(), id == on.shown)) continue;
+            onto_[asset.kind->moves[at] + "/" + asset.owner] = id;
+            wanted_ = shown_;
+        }
+        ImGui::EndCombo();
+    }
+    // Nothing but the moments' own file names it.
+    const auto asset = assets_.Find(shown_);
+    const std::string markers = asset && asset->kind->markers ? PlaceOf(asset->kind->markers->place, asset->owner, {}, {}).path : std::string();
+    if (std::ranges::all_of(uses_, [&](const Use& use) { return use.path == markers; })) {
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        Gui::Colored(color::kWarning, speech("asset.clip_unused"));
+    }
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(now.c_str()).x, 0.0F));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(now.c_str());
+    timeline_.DrawRows(speech);
+    if (timeline_.TakeAsk() && place_) ImGui::OpenPopup("at_chosen");
+    if (const Strip* const chosen = timeline_.Chosen(); chosen != nullptr && place_) DrawSounds(speech, "at_chosen", std::string(chosen->moment.event));
+}
+
+bool AssetsWindow::IsNamedTwice(const Moment& moment) const {
+    // In a list under the member: "clips.Shoot[0].model" has one beside it, or none.
+    const std::string list = moment.known->at + "[";
+    const auto isOfList = [&](const Use& use) { return use.member.find(list) != std::string::npos; };
+    if (moment.known->at.empty() || std::ranges::none_of(uses_, isOfList)) return false;
+    return std::ranges::any_of(assets_.All(), [&](const Asset& one) {
+        if (one.id == shown_ || one.kind != place_->kind || one.owner != assets_.Find(shown_)->owner) return false;
+        return std::ranges::any_of(assets_.UsesOf(one.id), isOfList);
+    });
 }
 
 // ---- below
@@ -641,9 +1054,23 @@ const Problem* AssetsWindow::DrawProblems(const Gui::Speech& speech) const {
 }
 
 std::vector<Gui::Hint> AssetsWindow::Hints(const Gui::Speech& speech) const {
+    return timeline_.IsHeld() ? std::vector<Gui::Hint>{{"Esc", speech("hint.stop")}} : HintsAtRest(speech);
+}
+
+std::vector<Gui::Hint> AssetsWindow::HintsAtRest(const Gui::Speech& speech) const {
     if (importing_) return {{"", speech("asset.source_stays")}};
     if (replacing_) return {{"", speech("asset.uses_stay")}};
     std::vector<Gui::Hint> hints = preview_.Hints(speech);
+    if (preview_.Now().clips) {
+        hints.push_back({"Space", speech("hint.asset_plays")});
+        hints.push_back({", .", speech("hint.asset_frame")});
+        if (place_) {
+            hints.push_back({"S", speech("asset.add_sound")});
+            hints.push_back({"M", speech("asset.add_marker")});
+            hints.push_back({speech("hint.asset_pull"), speech("hint.asset_moves")});
+            hints.push_back({"Delete", speech("asset.take_out")});
+        }
+    }
     hints.push_back({std::string(Gui::kCommandKey) + " Z", speech("window.undo")});
     return hints;
 }

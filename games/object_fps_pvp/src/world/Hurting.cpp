@@ -1,6 +1,8 @@
 #include "world/Hurting.hpp"
 
 #include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/world/Effects.hpp"
+#include "object_fps_pvp/world/FinalStats.hpp"
 
 #include "engine/base/Assert.hpp"
 
@@ -38,6 +40,17 @@ std::uint32_t TakeHit(Harm& harm, const GameRules& rules, HurtPlayer player, con
         Die(player.combat.Get(), harm.weapons.Of(rules, player.id), harm.weapons.timings, rules.tables.death, hit.tick, stepNanos);
     }
     return hurt.damage;
+}
+
+void TakeAttack(Harm& harm, const GameRules& rules, Struck& players, const K::EntityId player, const K::EntityId striker, const sim::MeleeAttack& attack,
+                const std::uint64_t now, const std::uint64_t stepNanos) {
+    constexpr sim::HitPart kFirstPart{1};
+    const std::optional<sim::BodyPart> part = FinalBodyPart(ViewOf(rules, harm.weapons.items), player, *players.Get<CharacterKindId>(player), kFirstPart);
+    GYO_ASSERT(part && "a kind has a part, one at least (sim::ParseHealth)");
+    TakeHit(harm, rules, {player, players.GetMut<PlayerCombat>(player), players.GetMut<HitLog>(player)}, Hit{now, striker, kFirstPart}, *part,
+            sim::AttackDamage(attack, *part), stepNanos);
+    auto effects = players.GetMut<BodyEffects>(player);
+    GiveEffects(effects, *players.Get<PlayerCombat>(player), attack.gives, now, stepNanos);
 }
 
 } // namespace object_fps_pvp::world

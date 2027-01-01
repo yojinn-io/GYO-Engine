@@ -184,6 +184,12 @@ struct ViewmodelClip final {
     // Its event's playing time (viewmodel.animset.json's seconds; none: the clip's own duration), when the clip times
     // its event (a shot, a new life's Draw, the idle's loop); over a span of the rules' it is stretched to that span.
     std::optional<float> seconds;
+    // What sounds at a time into the clip (gyo.anim_events, gyo.event_sounds): its sync point is at that time.
+    struct Sound final {
+        float seconds = 0.0F;
+        present::EventSound sound;
+    };
+    std::vector<Sound> sounds;
 
     [[nodiscard]] float Duration() const { return source->clips[clip].duration; }
     [[nodiscard]] float Length() const { return seconds.value_or(Duration()); }
@@ -224,8 +230,6 @@ struct ViewmodelDefinition final {
     // camera's X axis by kick x exp(-recovery x seconds since the shot). The view and the aim do not move.
     float recoilKickRadians = 0.0F;
     float recoilRecoveryPerSecond = 0.0F;
-    float magazineInSeconds = 0.0F;                            // the event's time in the Reload clip
-    present::EventSound reloadSound;                           // the sound of its magazine_in
     std::optional<present::EventSound> shotSound;              // its event sounds' shoot (none: its shots are silent)
     // The third-person weapon: its weapon.json's world definition (none: nothing in the hand), its model's asset id and
     // its place in the space of the character's weapon node (its own grip node brought there, moved by its file).
@@ -260,6 +264,8 @@ void PoseViewmodelModel(const GYO::Engine::Model::ModelData& model, std::span<co
 struct ViewmodelPick final {
     const ViewmodelClip* clip = nullptr;
     float seconds = 0.0F;
+    double start = 0.0; // when it was at its first frame, on the clock of the input
+    double rate = 1.0;  // the clip's seconds in one of that clock
     std::vector<std::string_view> abandoned;
 };
 
@@ -268,6 +274,27 @@ struct ViewmodelPick final {
 // time); else the reload over its span, a shot (its clip by shotClip), the draw of a new life, else the idle. An
 // event the weapon has no clip for is abandoned: the next one is looked for (the timing stays the rules').
 [[nodiscard]] ViewmodelPick ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::AnimationInput& input);
+
+// The sounds of the first person's clips: each of a play's sounds once, however fast it goes and whatever is shown in
+// between, and none that comes after the play was broken off.
+class ClipSounds final {
+public:
+    struct Due final {
+        const present::EventSound* sound = nullptr;
+        present::SoundStart start;
+    };
+    // What to send in a frame that shows pick at now: what starts within lookahead, or should have by now.
+    [[nodiscard]] std::vector<Due> At(const ViewmodelPick& pick, double now, double lookahead, std::uint32_t framesPerSecond);
+
+private:
+    struct Play final {
+        double start = 0.0;
+        double rate = 1.0;
+        std::vector<bool> isSent; // by ViewmodelClip::sounds
+    };
+    std::map<const ViewmodelClip*, Play> plays_; // the last of each clip
+    const ViewmodelClip* shown_ = nullptr;
+};
 
 // The abandoned events told so far (unarmed-punch declaration 14.3, B): each weapon's each event is told once.
 class AbandonedEvents final {
