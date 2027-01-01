@@ -1,0 +1,156 @@
+#pragma once
+
+#include <cstdint>
+#include <cstring>
+#include <regex>
+#include <string>
+#include <string_view>
+
+// The bytes of raw material, made here: sounds, pictures, and a model with a picture.
+namespace editor_tests {
+
+inline void Put(std::string& text, const std::uint32_t value, const int bytes) {
+    for (int index = 0; index < bytes; ++index) text += static_cast<char>((value >> (8 * index)) & 0xFFU);
+}
+
+// A WAV of frames of a sound that goes up and down; tag 1: whole numbers, 3: float.
+inline std::string Wav(const std::uint32_t rate, const std::uint16_t channels, const std::uint16_t bits, const std::uint32_t frames, const std::uint16_t tag = 1) {
+    std::string data;
+    for (std::uint32_t at = 0; at < frames * channels; ++at) {
+        const double value = static_cast<double>(at % 64) / 64.0 - 0.5;
+        if (tag == 3) {
+            const auto single = static_cast<float>(value);
+            std::uint32_t written = 0;
+            std::memcpy(&written, &single, sizeof written);
+            Put(data, written, 4);
+        } else if (bits == 8) {
+            Put(data, static_cast<std::uint32_t>(128 + static_cast<int>(value * 127)), 1);
+        } else {
+            Put(data, static_cast<std::uint32_t>(static_cast<std::int32_t>(value * static_cast<double>((std::int64_t{1} << (bits - 1)) - 1))), bits / 8);
+        }
+    }
+    std::string wav = "RIFF";
+    Put(wav, static_cast<std::uint32_t>(36 + data.size()), 4);
+    wav += "WAVEfmt ";
+    Put(wav, 16, 4);
+    Put(wav, tag, 2);
+    Put(wav, channels, 2);
+    Put(wav, rate, 4);
+    Put(wav, rate * channels * bits / 8, 4);
+    Put(wav, static_cast<std::uint32_t>(channels * bits / 8), 2);
+    Put(wav, bits, 2);
+    wav += "data";
+    Put(wav, static_cast<std::uint32_t>(data.size()), 4);
+    return wav + data;
+}
+
+inline std::uint32_t Crc(const std::string_view text) {
+    std::uint32_t crc = 0xFFFFFFFFU;
+    for (const char one : text) {
+        crc ^= static_cast<unsigned char>(one);
+        for (int bit = 0; bit < 8; ++bit) crc = (crc >> 1U) ^ ((crc & 1U) != 0 ? 0xEDB88320U : 0U);
+    }
+    return ~crc;
+}
+
+inline void PutBig(std::string& text, const std::uint32_t value) {
+    for (int index = 3; index >= 0; --index) text += static_cast<char>((value >> (8 * index)) & 0xFFU);
+}
+
+inline std::string Chunk(const std::string& name, const std::string& data) {
+    std::string chunk;
+    PutBig(chunk, static_cast<std::uint32_t>(data.size()));
+    chunk += name + data;
+    PutBig(chunk, Crc(name + data));
+    return chunk;
+}
+
+// A grey picture of one shade; extra: chunks before its end.
+inline std::string Png(const std::uint32_t width, const std::uint32_t height, const char shade, const std::string& extra = {}) {
+    std::string rows;
+    for (std::uint32_t row = 0; row < height; ++row) rows += '\0' + std::string(width, shade);
+    std::uint32_t low = 1;
+    std::uint32_t high = 0;
+    for (const char one : rows) {
+        low = (low + static_cast<unsigned char>(one)) % 65521U;
+        high = (high + low) % 65521U;
+    }
+    std::string stream = "\x78\x01\x01"; // one block, not compressed
+    Put(stream, static_cast<std::uint32_t>(rows.size()), 2);
+    Put(stream, ~static_cast<std::uint32_t>(rows.size()), 2);
+    stream += rows;
+    PutBig(stream, high << 16U | low);
+    std::string header;
+    PutBig(header, width);
+    PutBig(header, height);
+    header += std::string("\x08\x00\x00\x00\x00", 5);
+    return "\x89PNG\r\n\x1A\n" + Chunk("IHDR", header) + extra + Chunk("IDAT", stream) + Chunk("IEND", {});
+}
+
+// One face in metres, 2 high and 1 wide, whose material has that picture; the picture's path is as seen from the model's folder.
+inline std::string Fbx(const std::string& picture) {
+    return R"(; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 7400
+}
+GlobalSettings:  {
+	Version: 1000
+	Properties70:  {
+		P: "UpAxis", "int", "Integer", "",1
+		P: "UpAxisSign", "int", "Integer", "",1
+		P: "FrontAxis", "int", "Integer", "",2
+		P: "FrontAxisSign", "int", "Integer", "",1
+		P: "CoordAxis", "int", "Integer", "",0
+		P: "CoordAxisSign", "int", "Integer", "",1
+		P: "UnitScaleFactor", "double", "Number", "",100
+	}
+}
+Objects:  {
+	Geometry: 1, "Geometry::Face", "Mesh" {
+		Vertices: *9 {
+			a: 0,0,0,1,0,0,0,2,0
+		}
+		PolygonVertexIndex: *3 {
+			a: 0,1,-3
+		}
+		GeometryVersion: 124
+	}
+	Model: 2, "Model::Face", "Mesh" {
+		Version: 232
+	}
+	Material: 3, "Material::Paint", "" {
+		Version: 102
+		ShadingModel: "phong"
+	}
+	Texture: 4, "Texture::Sheet", "" {
+		Type: "TextureVideoClip"
+		Version: 202
+		FileName: ")" + picture + R"("
+		RelativeFilename: ")" + picture + R"("
+	}
+}
+Connections:  {
+	C: "OO",2,0
+	C: "OO",1,2
+	C: "OO",3,2
+	C: "OP",4,3, "DiffuseColor"
+}
+)";
+}
+
+// Two such faces, each with its own picture.
+inline std::string FbxOfTwo(const std::string& picture, const std::string& other) {
+    const std::string first = Fbx(picture);
+    const auto within = [](const std::string& text, const std::string& name) {
+        const std::size_t begin = text.find(name + ":  {\n") + name.size() + 4;
+        return text.substr(begin, text.find("\n}\n", begin) + 1 - begin);
+    };
+    // The other's have numbers and names of their own.
+    std::string objects = std::regex_replace(within(Fbx(other), "Objects"), std::regex(R"((Geometry|Model|Material|Texture): (\d))"), "$1: 1$2");
+    objects = std::regex_replace(objects, std::regex("::"), "::Other");
+    const std::string connections = std::regex_replace(within(first, "Connections"), std::regex(",([1-4])"), ",1$1");
+    return first.substr(0, first.find("Objects:")) + "Objects:  {" + within(first, "Objects") + objects.substr(1) + "}\nConnections:  {" + within(first, "Connections") + connections.substr(1) + "}\n";
+}
+
+} // namespace editor_tests

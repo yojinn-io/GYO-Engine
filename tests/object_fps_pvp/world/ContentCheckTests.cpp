@@ -610,6 +610,24 @@ TEST_CASE("world: check: a weapon or an item that is wrong stops the reading: on
     Same(maps.unknown, {"rules/base.txt"}, "a file of no kind, though the maps do not read");
 }
 
+TEST_CASE("world: check: of the raw material, and what a weapon's clips sound by, nothing is said, also behind a weapon that is wrong") {
+    const Checked content;
+    const Paths paths{"weapons/fists/viewmodel/fists_viewmodel.json", "weapons/fists/viewmodel/viewmodel.anim_events.json", "weapons/inn/viewmodel/viewmodel.event_sounds.json",
+                      "weapons/patchwood_ak/world/textures/Sheet.png", "characters/player/models/Player_V20.fbx", "audio/new.wav"};
+    std::vector<PW::ReplacedFile> given;
+    for (const std::string& path : paths) given.push_back({path, "{"});
+    for (const std::string stops : {"", "weapons/patchwood_ak/weapon.json", "weapons/weapons.json"}) { // the last is not read, so nothing says what it lists
+        if (!stops.empty()) { given.resize(paths.size()); given.push_back(content.With(stops, "\"version\": ", "\"version\": 9")); }
+        const PW::ContentRead read = content.Read(given);
+        CHECK(read.problems.size() == (stops.empty() ? 0 : 1));
+        Same(read.unlisted, paths, "all of them");
+        CHECK_MESSAGE((read.unknown.empty() && read.unread.empty()), "[pvp-check-assets] one is said to be read here, or to be of no kind");
+    }
+    for (const std::string path : {"audio/more/new.wav", "audio", "audio/new.json", "characters/player/models/", "weapons/fists/viewmodel/models.fbx"}) {
+        CHECK_MESSAGE(content.Read({{path, "{"}}).unknown == Paths{path}, "[pvp-check-assets] " << path);
+    }
+}
+
 TEST_CASE("world: check: an effect that is wrong stops the reading, by its member; its line is the content's, before the items' and the merchants'") {
     const Checked content;
     const PW::ReplacedFile index{"effects/effects.json", R"({"version": 1, "effects": ["slow.json", "quick.json"]})"};

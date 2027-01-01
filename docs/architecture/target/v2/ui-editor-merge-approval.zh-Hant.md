@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 合併前核准：ui_editor 與字型的統一方案（`v8-arch-gyo2-tools-ui`）
 
 更新：2026-12-17。**狀態：已合併（2026-12-17，#526 `b903ad2cf`，`-1217-merge-526`；第 2 節三處差異與第 3 節使用者照建議核准）。**

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-result-unification -->
 # Assert／Result 統一：交接
 
 更新：2026-10-04。**R0–R6 完成（#30 `3b9765e`、#31 `9c51b32`、#32 `dedeebd`、#33 `12abe2e`、#34 `88e9641`、#35 `f72bfbd`、#36 `a15c836`）。計畫完成。**

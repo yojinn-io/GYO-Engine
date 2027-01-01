@@ -3,6 +3,8 @@
 
 2026-12-27，任務卡，作者 Opus 5.6／high。上層：主會話（架構師）。
 
+**`worn`、`WornFromSave`、`rules/entry_worn.json`、`rules/player_actions_none.json` 已由 `v8-product-pvp-save-safehouse-taken`（第 5(b) 個 PR）刪除；下文提到它們的地方是當時的內容。**
+
 **狀態：第 1 個 PR 已合併（#663，master `a4618d62f`；使用者 2026-12-28 同意動工，監控卡，原話「轉給主會話，前四件都照建議」）。第 2 個 PR 實作中（分支 `claude/pvp-stage-player-actions`，2026-12-28 動工）。第 3 個 PR 照第 6.0 節的順序。**
 
 - **存檔流程另開設計卡**（`v8-product-pvp-save-flow`，只寫設計）。使用者看完這份設計後說（2026-12-27，由主會話轉達，原話）：「我大概明白了，這個應該是之前的存檔設計的問題，你開一個設計卡來重新梳理這個存檔流程，設計一套新的方式（滿足，單人和聯機差異）」。對這份宣告的影響：

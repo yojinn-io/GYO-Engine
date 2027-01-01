@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 事前宣告：`physics_3d` Module（3D 物理，薄起步，`v8-arch-gyo2-physics-3d`）
 
 更新：2026-11-23（修訂 1：照 PvP 移植準備卡的盤點對齊範圍、記下實作時的差異〔第 11 節〕）。Owner：架構（GYO2 主會話開的任務卡「3D 物理」）。**狀態：實作完成，等合併前核准**。照新 AGENTS §2.6（功能加速階段 `v8-arch-gyo2-speed-phase`）：本宣告不推翻使用者的決定、不動 §1，卡片自己判、直接實作；合併前照批次表〈每批的設計審查〉做一次設計審查。
