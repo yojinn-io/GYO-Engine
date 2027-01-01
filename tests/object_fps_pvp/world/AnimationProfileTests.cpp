@@ -465,6 +465,13 @@ TEST_CASE("world: with the shipped fades the hit shapes differ from a switch at 
 
 namespace {
 
+std::size_t LayerNamed(const C::CharacterRig& rig, const std::string_view name) {
+    for (std::size_t l = 0; l < rig.profile.layers.size(); ++l) {
+        if (rig.profile.layers[l].name == name) return l;
+    }
+    FAIL("no layer " << name);
+    return 0;
+}
 double Degrees(const Math::Quaternion a, const Math::Quaternion b) {
     const Math::Quaternion turn = Math::Multiply(Math::Conjugate(a), b);
     return 2.0 * std::atan2(static_cast<double>(Math::Length(Math::Vec3{turn.x, turn.y, turn.z})), std::abs(static_cast<double>(turn.w))) * 180.0 /
