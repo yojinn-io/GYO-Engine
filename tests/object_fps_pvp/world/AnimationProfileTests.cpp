@@ -465,18 +465,6 @@ TEST_CASE("world: with the shipped fades the hit shapes differ from a switch at 
 
 namespace {
 
-std::size_t LayerNamed(const C::CharacterRig& rig, const std::string_view name) {
-    for (std::size_t l = 0; l < rig.profile.layers.size(); ++l) {
-        if (rig.profile.layers[l].name == name) return l;
-    }
-    FAIL("no layer " << name);
-    return 0;
-}
-const std::vector<float>& MaskNamed(const C::CharacterRig& rig, const std::string_view name) {
-    const auto mask = std::find(rig.profile.masks.begin(), rig.profile.masks.end(), name);
-    REQUIRE(mask != rig.profile.masks.end());
-    return rig.binding.masks[static_cast<std::size_t>(mask - rig.profile.masks.begin())];
-}
 double Degrees(const Math::Quaternion a, const Math::Quaternion b) {
     const Math::Quaternion turn = Math::Multiply(Math::Conjugate(a), b);
     return 2.0 * std::atan2(static_cast<double>(Math::Length(Math::Vec3{turn.x, turn.y, turn.z})), std::abs(static_cast<double>(turn.w))) * 180.0 /
@@ -533,8 +521,12 @@ TEST_CASE("world: a gun points where its aim's clip points it, whatever the legs
 TEST_CASE("world: a hit turns the hands and leaves the fingers closed on what they hold (pvp-hit-fingers)") {
     const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
     RequireSets();
-    const std::vector<float>& upper = MaskNamed(rig, "UpperBody");
-    const std::vector<float>& struck = MaskNamed(rig, "UpperBodyNoFingers");
+    // The fingers by their names, not by the mask: one the mask forgot is one to find.
+    const auto finger = [&](const std::size_t bone) {
+        const std::string& name = rig.body->nodes[bone].name;
+        return std::ranges::any_of(std::array{"index_", "middle_", "ring_", "pinky_", "thumb_"},
+                                   [&](const char* start) { return name.starts_with(start); });
+    };
     for (const std::uint32_t held : {kNailer, kAk, kFists}) {
         for (const char* hit : {"hit_body", "hit_head"}) {
             for (const int variant : {0, 1}) {
@@ -543,9 +535,9 @@ TEST_CASE("world: a hit turns the hands and leaves the fingers closed on what th
                 const Chosen chosen = ChooseCase(rig, c);
                 std::size_t fingers = 0;
                 double moved = 0.0;
-                for (std::size_t i = 0; i < upper.size(); ++i) {
+                for (std::size_t i = 0; i < rig.body->nodes.size(); ++i) {
                     const double turned = Degrees(chosen.still.local[i].rotation, chosen.poser.local[i].rotation);
-                    if (upper[i] > 0.0F && struck[i] == 0.0F) {
+                    if (finger(i)) {
                         ++fingers;
                         CHECK_MESSAGE(turned <= 0.01, "[pvp-hit-fingers] " << rig.body->nodes[i].name << " bends " << turned << " degrees");
                     } else {
