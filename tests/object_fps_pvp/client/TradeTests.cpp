@@ -112,7 +112,7 @@ TEST_CASE("client: trade: what is held to pay with, and why an offer is not to b
                                        {15, 2, PW::Item{items.gun}, std::nullopt, 10}});
     const std::vector<const PW::HeldEntry*> nails = PC::PayableOf(own, items.nails);
     REQUIRE_MESSAGE(nails.size() == 2, "[pvp-merchant-pay] which they are");
-    CHECK_MESSAGE(nails[0]->id + nails[1]->id == 25U, "[pvp-merchant-pay] which they are");
+    CHECK_MESSAGE((std::minmax({nails[0]->id, nails[1]->id}) == std::pair<K::EntityId, K::EntityId>(11, 14)), "[pvp-merchant-pay] which they are");
     CHECK_MESSAGE(PC::HeldOf(own, items.nails) == 100U, "[pvp-merchant-pay] in the slots and in the pack on the back");
     CHECK_MESSAGE(PC::HeldOf(own, items.gun) == 2U, "[pvp-merchant-pay] each that does not stack is one");
     CHECK_MESSAGE(PC::HeldOf(own, items.pack) == 1U, "[pvp-merchant-pay] not a pack with something in it");

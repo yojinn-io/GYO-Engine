@@ -65,7 +65,8 @@ struct CannotPay final {
     friend bool operator==(const CannotPay&, const CannotPay&) = default;
 };
 using OfferRefusal = std::variant<LimitReached, CannotPay>;
-// taken: how many times the player took it on this trip.
+// taken: how many times the player took it on this trip. Whether that is as often as it may be (never, without a limit).
+[[nodiscard]] bool AtLimit(const world::MerchantOffer& offer, std::uint32_t taken) noexcept;
 [[nodiscard]] std::optional<OfferRefusal> WhyNotTaken(const world::MerchantOffer& offer, std::uint32_t taken, const world::ItemTree& own);
 
 // Why a merchant does not buy, the first that is so:

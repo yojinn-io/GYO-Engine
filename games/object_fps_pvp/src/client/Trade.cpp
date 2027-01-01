@@ -101,8 +101,10 @@ OfferTrade TradeOf(const PW::MerchantOffer& offer, const PW::ItemTree& own, cons
     return trade;
 }
 
+bool AtLimit(const PW::MerchantOffer& offer, const std::uint32_t taken) noexcept { return offer.limit && taken >= *offer.limit; }
+
 std::optional<OfferRefusal> WhyNotTaken(const PW::MerchantOffer& offer, const std::uint32_t taken, const PW::ItemTree& own) {
-    if (offer.limit && taken >= *offer.limit) return LimitReached{};
+    if (AtLimit(offer, taken)) return LimitReached{};
     if (!offer.cost) return std::nullopt;
     for (std::size_t part = 0; part < offer.cost->size(); ++part) {
         const std::uint64_t held = HeldOf(own, (*offer.cost)[part].definition);

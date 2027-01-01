@@ -5,6 +5,7 @@
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/Quests.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
+#include "object_fps_pvp/client/Trade.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 
 #include <algorithm>
@@ -189,7 +190,7 @@ std::variant<std::uint64_t, std::string> AskLimited(OwnStash& own, const ClientV
         }
         asked.take = LimitedTake{merchant.id, offer.id, TripOf(save, view.generation)};
         // By the save as it is now: what the shop was shown by may be older, or not have been read.
-        if (TimesTaken(save, *asked.take) >= offer.limit) {
+        if (AtLimit(offer, TimesTaken(save, *asked.take))) {
             refused = UiLine::MerchantTaken;
             return false;
         }
