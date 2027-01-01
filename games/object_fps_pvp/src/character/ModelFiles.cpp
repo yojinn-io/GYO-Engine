@@ -60,6 +60,11 @@ const ModelFiles::Entry& ModelFiles::EntryOf(const std::string& id) const {
     return found->second;
 }
 
+const std::string* ModelFiles::FindPath(const std::string& id) const {
+    const auto found = entries_.find(id);
+    return found != entries_.end() ? &found->second.path : nullptr;
+}
+
 std::vector<std::byte> ModelFiles::Bytes(const std::string& path) {
     const std::string* const given = given_ == nullptr ? nullptr : given_->Take(path);
     if (given == nullptr) return ReadBytes(fs_, root_ + "/" + path);

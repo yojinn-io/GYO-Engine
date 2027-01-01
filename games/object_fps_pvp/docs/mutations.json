@@ -1983,8 +1983,8 @@
     "tools-assets declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/world/Props.cpp",
-   "find": "known->files.emplace(root, given);",
-   "replace": "known->files.emplace(root, nullptr);",
+   "find": "known->catalog.emplace(root, given);",
+   "replace": "known->catalog.emplace(root, nullptr);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: check: a prop's model is checked*",
    "expect": "as\\-replace\\-prop"

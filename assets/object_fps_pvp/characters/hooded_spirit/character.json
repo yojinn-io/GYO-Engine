@@ -1,5 +1,5 @@
 {
-  "version": 20,
+  "version": 21,
   "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
   "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 240},
   "attacks": [

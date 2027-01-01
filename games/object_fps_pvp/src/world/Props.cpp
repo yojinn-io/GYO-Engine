@@ -269,12 +269,13 @@ PropModels PropModelsUnder(std::string root, data::GivenFiles* const given) {
         std::string why;
     };
     struct Known final {
-        std::optional<character::ModelFiles> files;
+        std::optional<character::ModelFiles> catalog;
         std::map<std::string, Read> models;
     };
     return [root = std::move(root), given, known = std::make_shared<Known>()](const std::string& id, const std::string& at) {
-        if (!known->files) known->files.emplace(root, given);
-        if (!known->files->Has(id) || !IsOfKind(kPropModel, id, known->files->PathOf(id))) {
+        if (!known->catalog) known->catalog.emplace(root, given);
+        const std::string* const path = known->catalog->FindPath(id);
+        if (path == nullptr || !IsOfKind(kPropModel, id, *path)) {
             throw data::FieldRefused(at, "'" + id + "' is no prop model of the catalog",
                                      Words{"小道具のモデルの一覧にありません", "Not in the list of prop models"});
         }
@@ -282,7 +283,7 @@ PropModels PropModelsUnder(std::string root, data::GivenFiles* const given) {
         Read& read = entry->second;
         if (isNew) {
             try {
-                read.model = std::make_shared<const PropModel>(PropModelOf(known->files->Fbx(id)));
+                read.model = std::make_shared<const PropModel>(PropModelOf(known->catalog->Fbx(id)));
             } catch (const std::exception& failure) {
                 read.why = failure.what();
             }
