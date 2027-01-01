@@ -8,7 +8,7 @@
 - 工具契約與現況：[architecture.md](architecture.md)（格子 `gyo.voxel_grid` v1、朝向、build、區塊化地圖、The window、Design Invariants／Replacement Criteria）。
 - 記錄器：[voxel-map-editor-HANDOFF.md](../tools/plans/v8/voxel-map-editor-HANDOFF.md)（TODO #6～#10、決定表）。
 - window-1 的宣告：[voxel-map-window-goxel.md](../tools/plans/v8/voxel-map-window-goxel.md)。
-- 大地圖線的待辦：[big-map/todo.zh-Hant.md](../architecture/plans/big-map/todo.zh-Hant.md)；決定 `v8-arch-map-scene-split` 在 [big-map/HANDOFF.md](../architecture/plans/big-map/HANDOFF.md)。
+- 大地圖線的待辦：[big-map/todo.zh-Hant.md](../architecture/plans/big-map/todo.zh-Hant.md)；決定 `v8-arch-map-scene-split` 在 big-map/HANDOFF.md（冷庫 `docs/architecture/plans/big-map/HANDOFF.md`）。
 
 ## 代號對照
 
