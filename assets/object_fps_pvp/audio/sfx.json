@@ -20,5 +20,6 @@
     "effect_bad": { "clip": "object_fps_pvp.audio.hit_flesh", "volume": 0.4, "delay_seconds": 0.3, "group": "effects" }
   },
   "spatial": { "reference_distance": 3.0, "minimum_gain": 0.08, "occluded_gain": 0.25 },
-  "footsteps": { "stride_distance": 1.5, "teleport_distance": 2.0 }
+  "footsteps": { "stride_distance": 1.5, "teleport_distance": 2.0 },
+  "ambience": { "volume": 1.0, "fade_seconds": 1.5 }
 }

@@ -45,7 +45,7 @@ struct Choice final {
 
 struct Case;
 
-// A step of the way a Field::when goes: a member, and where the record is that its value names.
+// A step of the way a Field::when or a route's member goes: a member, and where the record is that its value names.
 struct Step final {
     std::string member;
     std::string list; // empty: the value is an object, or the last step
@@ -60,6 +60,8 @@ struct Field final {
     LocalText help;
     std::string unit;
     bool optional = false;
+    // Boolean, an optional one: what the game takes where it is not written. None: it is not said.
+    std::optional<bool> unwritten;
     // The value a new one starts with, as JSON text.
     std::optional<std::string> initial;
     // Number, Integer, Angle, both of a Span; of a List how many. above itself is not taken.
@@ -130,6 +132,18 @@ inline constexpr std::string_view kUsedEvent = "used";
 // Of a kind that is on or off the first actions are these: turn over, turn on, turn off.
 inline constexpr std::size_t kOnOffActions = 3;
 
+// The points a kind's things go to from where they stand, which are drawn on the map. Its members are ways as a Field::when
+// is; but for the radius they stay in the thing's own data.
+struct RouteFields final {
+    std::string points; // a List of a Group, whose first Position is where the point is
+    std::string at;     // that Position
+    std::optional<std::size_t> most;
+    std::string loop;   // a Choice: with this value the last point leads to the start, with any other one goes back
+    std::string loopValue;
+    std::string on;           // a Boolean: whether it is gone at all
+    std::vector<Step> radius; // a number: how far about the start one goes that has no points
+};
+
 struct Kind final {
     std::string kind; // the scene file's "set"
     LocalText label;
@@ -148,18 +162,21 @@ struct Kind final {
     // The yes or no a thing of it starts with; where it is not written it starts as the one whose state it has, or off.
     // Empty: the game does not say which field that is.
     std::string starts;
+    std::optional<RouteFields> route;
 
     // '.' goes into a group.
     [[nodiscard]] const Field* FindField(std::string_view path) const noexcept;
 };
 
-// Where the ids a reference can name come from: the files an index lists, or the catalog's entries of a type.
+// Where the ids a reference can name come from: the files an index lists, or the catalog's entries of a type, all or those
+// that are assets of some kinds.
 struct ListSource final {
     std::string name;
     LocalText label;
     std::string index;
     std::string member;
     std::string catalogType; // empty: the index
+    std::vector<std::string> assetKinds; // of catalogType, by their names; empty: all of it
 };
 
 // A kind of the game's data other than its maps: one record a file, the files an index lists; or the one file there is.
@@ -181,6 +198,7 @@ struct RecordKind final {
     std::string registerType;        // how a new one is registered in the catalog; empty as newFile is
     std::string registerId;
     bool referencedFirst = false;    // the index has one before those that refer to it
+    bool hasPage = true;             // else it is read, for what refers to it and for a when, and never shown
     std::vector<Field> fields;
 
     [[nodiscard]] bool IsOneFile() const noexcept { return !file.empty(); }
@@ -200,6 +218,8 @@ enum class AssetHolds : std::uint8_t {
     Clips, // of a skeleton: played on a model of another kind
     Sound,
 };
+// The type a catalog registers a file of it as.
+[[nodiscard]] std::string_view CatalogTypeOf(AssetHolds holds) noexcept;
 
 // Where a file is, from the content's root, and what it is registered as. {owner} is the folder that a set of files
 // shares, the same wherever it is written; {file} is a file's name, {name} what tells its id from the others'.
@@ -267,6 +287,30 @@ struct SoundingFiles final {
     [[nodiscard]] bool Has(std::string_view path) const { return path == markers.path || path == sounds.path || path == from; }
 };
 
+// What the game reads of a map, for one that is opened new. The paths and the ids are written with {id}, the texts with
+// {id} and {name} too. A value that is "{width}", "{depth}" or "{spawns}" alone stands for the two sizes in metres and for
+// the places to start at, each {"position": [x, y, z], "yaw"}.
+struct NewMap final {
+    struct File final {
+        std::string path;
+        std::string registerType;
+        std::string registerId;
+        std::string index; // the list its name goes to the end of, and the member there; empty: none
+        std::string member;
+        std::string content; // JSON
+    };
+    struct Terrain final {
+        std::string map;    // what the baked map is registered as
+        std::string region; // and a part of it: {file} is its file's name without the end
+        std::string folder; // of the baked map
+        std::string source; // of what it is baked from
+        double cell = 0;    // in metres
+    };
+    // In the order they are written in: each after those it names.
+    std::vector<File> files;
+    Terrain terrain;
+};
+
 struct PlayerSource final {
     std::string file;
     std::string height; // '.' walks into an object
@@ -286,6 +330,7 @@ struct Description final {
     // One that holds what this editor does not know is not here. Empty also for a game from before them.
     std::vector<AssetKind> assets;
     std::optional<SoundGroups> soundGroups; // none: every sound is as loud as it says itself
+    std::optional<NewMap> newMap; // none: no map can be opened new
     // Where a text is in one language only: it is shown in that one.
     std::vector<std::string> untranslated;
 
