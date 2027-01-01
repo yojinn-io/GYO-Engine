@@ -45,8 +45,8 @@ box(MIDDLE[0] + 2.1, 0, 1.5, MIDDLE[0] + 2.6, 8, 13)
 box(MIDDLE[0] - 2.6, 0, 1.5, MIDDLE[0] + 2.6, 8, 2.5)
 box(MIDDLE[0] - 1.5, 0, MIDDLE[1] - 1.5, MIDDLE[0] + 1.5, 5, MIDDLE[1] + 1.5)
 for line in boxes.read_text().splitlines():
-    x, z, half, height = map(float, line.split())
-    box(MIDDLE[0] + x - half, 0, MIDDLE[1] + z - half, MIDDLE[0] + x + half, height, MIDDLE[1] + z + half)
+    x, z, wide, deep, height = map(float, line.split())
+    box(MIDDLE[0] + x - wide, 0, MIDDLE[1] + z - deep, MIDDLE[0] + x + wide, height, MIDDLE[1] + z + deep)
 
 chunks = []
 for cz in range(7):
@@ -97,7 +97,8 @@ mine = out / "trial_doll"
 mine.mkdir()
 shutil.copy(doll / "Hina_Death.fbx", mine)
 shutil.copy(doll / "Hina_Idle.fbx", mine)
-shutil.copy(doll / "Textures/hina_doll_3d_model_basecolor.jpg", mine / "skin.jpg")
+# The Engine reads no jpeg.
+subprocess.run(["sips", "-s", "format", "png", str(doll / "Textures/hina_doll_3d_model_basecolor.jpg"), "--out", str(mine / "skin.png")], check=True, stdout=subprocess.DEVNULL)
 change("asset_catalog.json", lambda d: d["assets"].extend([
     {"id": f"object_fps_pvp.map.{ID}", "type": "voxel_map", "path": f"maps/{ID}/map.json"},
     {"id": f"object_fps_pvp.map.{ID}.r_0_0", "type": "voxel_region", "path": f"maps/{ID}/{file}"},
@@ -105,7 +106,7 @@ change("asset_catalog.json", lambda d: d["assets"].extend([
     {"id": f"object_fps_pvp.expedition.{ID}", "type": "text", "path": f"expeditions/{ID}.json"},
     {"id": f"object_fps_pvp.trial.{ID}.shader", "type": "shader", "path": "shaders/boss_hall.hlsl",
      "settings": {"use": "material", "variants": ["encoded", "linear"], "stages": ["vertex", "fragment"]}},
-    {"id": f"object_fps_pvp.trial.{ID}.skin", "type": "image", "path": "trial_doll/skin.jpg", "settings": {"mipmaps": True}},
+    {"id": f"object_fps_pvp.trial.{ID}.skin", "type": "image", "path": "trial_doll/skin.png", "settings": {"mipmaps": True}},
     {"id": f"object_fps_pvp.trial.{ID}.death", "type": "model", "path": "trial_doll/Hina_Death.fbx", "settings": {"textures": False}},
     {"id": f"object_fps_pvp.trial.{ID}.idle", "type": "model", "path": "trial_doll/Hina_Idle.fbx", "settings": {"meshes": False, "textures": False}},
 ]))

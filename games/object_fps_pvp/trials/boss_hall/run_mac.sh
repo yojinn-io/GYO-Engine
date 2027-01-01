@@ -24,6 +24,7 @@ build)
   c++ -std=c++20 -O2 $D/heap_main.cpp -o $WORK/heap && $WORK/heap > $WORK/boxes.txt
   python3 -B $D/make_content.py assets/object_fps_pvp $WORK/assets/object_fps_pvp $WORK/boxes.txt $DOLL
   trap 'git -C '$W' checkout -q -- '$T EXIT
+  ls -d $DEPS/*-src > /dev/null  # before the file is changed: zsh leaves without the trap when a pattern finds nothing
   cat >> $T <<C
 # The look trial's, never committed (games/object_fps_pvp/trials/boss_hall/run_mac.sh puts it in and takes it out).
 add_executable(gyo_boss_hall_trial EXCLUDE_FROM_ALL world/TestMain.cpp $WORK/shot.cpp)
@@ -31,7 +32,7 @@ target_include_directories(gyo_boss_hall_trial PRIVATE "\${CMAKE_CURRENT_SOURCE_
 target_link_libraries(gyo_boss_hall_trial PRIVATE \${object_fps_pvp_client} GYO::PortalView GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener GYO::SDLGPU GYO::SDLWindow doctest::doctest)
 gyo_product_units(gyo_boss_hall_trial MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility portal portal_view world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render)
 add_dependencies(gyo_boss_hall_trial gyo_object_fps_pvp_tested_content)
-target_compile_definitions(gyo_boss_hall_trial PRIVATE PVP_CONTENT_ROOT="\${object_fps_pvp_tested}" PVP_SHIPPED_ROOT="\${object_fps_pvp_shipped}" PVP_TEST_DATA_DIR="\${CMAKE_CURRENT_SOURCE_DIR}/data")
+target_compile_definitions(gyo_boss_hall_trial PRIVATE PVP_CONTENT_ROOT="$STAGE/bin/assets/object_fps_pvp" PVP_SHIPPED_ROOT="$STAGE/bin/assets/object_fps_pvp" PVP_TEST_DATA_DIR="\${CMAKE_CURRENT_SOURCE_DIR}/data")
 # The same program as the product's main (games/object_fps_pvp/CMakeLists.txt), from the trial's copy of its source.
 add_executable(gyo_boss_hall_play EXCLUDE_FROM_ALL $WORK/play.cpp)
 target_compile_features(gyo_boss_hall_play PRIVATE cxx_std_20)
@@ -61,7 +62,8 @@ play)
   cp $D/play_settings.json $COPY/settings.json; cp $D/start.sh $D/PLAY.zh-Hant.md $COPY/
   echo "the copy: $COPY" ;;
 pictures)
-  rm -f $WORK/out/*.ppm
+  rm -rf $WORK/out $WORK/png; mkdir -p $WORK/out
+  run "boss hall: walked" walked; grep -oE "WALK .*" $WORK/walked.log
   run "boss hall: pictures" pictures; grep -oE "boss_hall.*" $WORK/pictures.log | head -4
   mkdir -p $WORK/png
   for one in $WORK/out/*.ppm; do python3 -B $D/sheet.py $WORK/png/${one:t:r}.png 1 $one & done; wait ;;

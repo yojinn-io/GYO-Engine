@@ -160,7 +160,7 @@ inline void Heap(std::vector<Monitor>& all, const std::uint64_t seed, const floa
                                          {1.65F, 0.9F, 1.60F}, {-1.3F, 1.3F, 2.72F}, {0, 1.1F, 2.72F}, {1.15F, 1.2F, 2.72F}, {-0.6F, 1.0F, 3.60F}, {0.5F, 0.9F, 3.55F}}};
     for (const V3& s : kStand) {
         for (const float front : {1.0F, -1.0F}) {
-            Monitor m = Placed({s[0], s[2], -14 + front * 0.3F + (dice() - 0.5F) * 0.25F}, Unit({(dice() - 0.5F) * 0.3F, 0, front}), 0, (dice() - 0.5F) * 0.18F, s[1], s[1] * 0.86F, 0.5F, false);
+            Monitor m = Placed({s[0], s[2], -12.5F + front * 0.42F + (dice() - 0.5F) * 0.25F}, Unit({(dice() - 0.5F) * 0.3F, 0, front}), 0, (dice() - 0.5F) * 0.18F, s[1], s[1] * 0.86F, 0.34F, false);
             m.seed = dice.Seed();
             m.dead = dice() < 0.2F ? 1 : 0;
             m.loose = true;

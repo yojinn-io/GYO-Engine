@@ -176,7 +176,7 @@ float4 main(Mesh3DVarying input) : SV_Target0
         const float3 skin = meshTexture.Sample(meshSampler, uv).rgb;
         const float3 low = float3(0.010f, 0.010f, 0.012f) * (1.0f + normal.y);
         const float rim = pow(1.0f - saturate(-dot(normal, away)), 3.0f);
-        light = skin * (low + GlowAt(at, normal, 0.25f) * 0.55f + LampAt(at, normal)) + GlowAt(at, normal, 0.6f) * rim * 0.05f;
+        light = skin * (low + GlowAt(at, normal, 0.35f) * 0.95f + LampAt(at, normal)) + GlowAt(at, normal, 0.6f) * rim * 0.05f;
     }
     else
     {
@@ -214,7 +214,7 @@ float4 main(Mesh3DVarying input) : SV_Target0
         }
         else if (part == kDark)
         {
-            light = float3(0.016f, 0.014f, 0.016f) * (0.15f + GlowAt(at, normal, 0.2f));
+            light = float3(0.0055f, 0.005f, 0.006f) * (0.15f + GlowAt(at, normal, 0.2f));
         }
         else
         {
@@ -256,14 +256,14 @@ float4 main(Mesh3DVarying input) : SV_Target0
                 float3 picture = float3(0.0f, 0.0f, 0.0f);
                 if (shown.x > 0.0f)
                 {
-                    picture = EyeOn(seed, float2(uv.x * 1.22f, uv.y * 1.22f * aspect + 0.05f), towards, pixel * 1.22f) * float3(1.75f, 1.6f, 1.75f) * shown.x + float3(0.012f, 0.012f, 0.015f);
+                    picture = EyeOn(seed, float2(uv.x * 1.22f, uv.y * 1.22f * aspect + 0.05f), towards, pixel * 1.22f) * float3(1.75f, 1.6f, 1.75f) * shown.x + float3(0.0035f, 0.0035f, 0.005f);
                 }
                 if (shown.y > 0.0f)
                 {
                     // Snow, its grains never under a pixel: it greys with distance instead of sparkling.
-                    const float grains = 110.0f;
+                    const float grains = 46.0f;
                     const float grain = HashAt(int3(int(floor(uv.x * grains)), int(floor(uv.y * grains * aspect)), seed + int(floor(seconds * 24.0f)) * 131));
-                    const float seen = lerp(grain * grain, 0.33f, saturate(pixel * grains * 0.7f));
+                    const float seen = lerp(grain * grain * grain, 0.25f, saturate(pixel * grains * 0.7f));
                     picture = float3(0.80f, 0.86f, 1.0f) * seen * 0.55f * shown.y;
                 }
                 picture += float3(0.018f, 0.026f, 0.034f) * shown.z;
@@ -271,7 +271,7 @@ float4 main(Mesh3DVarying input) : SV_Target0
                 const float3 bulged = normalize(normal + (right * uv.x + up * uv.y * aspect) * 0.22f);
                 const float3 back = reflect(away, bulged);
                 const float sheen = pow(saturate(dot(back, normalize(middle + float3(0.0f, 9.0f, 0.0f) - at))), 60.0f) * 0.05f * lamp;
-                light = picture * brightness * rows * round * lerp(0.55f, 1.0f, high) + (float3(0.010f, 0.011f, 0.012f) + GlowAt(at, bulged, 0.2f) * 0.018f + sheen) * high;
+                light = picture * brightness * rows * round * lerp(0.55f, 1.0f, high) + (float3(0.004f, 0.0045f, 0.005f) + GlowAt(at, bulged, 0.2f) * 0.010f + sheen) * high;
                 light = lerp(plastic * around * 0.3f, light, inside);
             }
         }

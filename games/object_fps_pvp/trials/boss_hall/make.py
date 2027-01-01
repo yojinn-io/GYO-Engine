@@ -79,5 +79,6 @@ one("            REQUIRE(static_cast<bool>(match->RunFrame()));\n            if 
             shotMatchMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - matchBegan).count();
             if (afterMatchFrame) afterMatchFrame();
 """)
+one("        auto loaded = PC::LoadPresentation(PVP_CONTENT_ROOT, error);", "        auto loaded = PC::LoadPresentation(setupContentRoot.value_or(PVP_CONTENT_ROOT), error);")
 s += HERE.with_name("cases.cpp").read_text()
 open(sys.argv[2], "w").write(s)

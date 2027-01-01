@@ -30,18 +30,22 @@ struct Trial final {
     std::unique_ptr<Setup> setup;
     BossHall::Hall hall;
 
-    Trial() {
+    // seen: pictures are taken, from wherever the eye is put.
+    explicit Trial(const bool seen = true) {
         setupContentRoot = From("SHOT_CONTENT");
-        shotOn = true;
+        shotOn = seen;
         shotRepeat = 1;
         shotWorld = nullptr;
-        auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+        std::string error;
+        auto loaded = PW::LoadGameContent(*setupContentRoot, error);
+        REQUIRE_MESSAGE(loaded.has_value(), error);
+        auto content = std::make_shared<const PW::GameContent>(std::move(*loaded));
         const auto arena = content->FindArena(BossHall::kArena);
         REQUIRE(arena.has_value());
         setup = std::make_unique<Setup>(1, 4, *arena, std::nullopt, std::string{}, std::nullopt, std::vector<std::uint64_t>{}, 0,
                                         std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content));
         setup->Shown();
-        Look(setup->Client(), {0, 1.6F, -22}, {0, 1.6F, 0});
+        if (seen) Look(setup->Client(), {0, 1.6F, -22}, {0, 1.6F, 0});
         for (int i = 0; i < 600 && !hall.Ready(); ++i) Step(0.0F);
         REQUIRE(hall.Ready());
         for (int i = 0; i < 20; ++i) Step(0.05F);
@@ -104,6 +108,37 @@ TEST_CASE("boss hall: pictures") {
     REQUIRE(t.hall.Now() == BossHall::State::Awake);
     shot("09-awake", kFar, {0, 3.5F, 0});
     shot("09-awake-front", {0.0F, 1.6F, -8.0F}, {0, 3.4F, 0});
+}
+
+// A player who walks it, by the keys alone: in, round the stand, to the doll, and when it is awake past it to the far wall.
+TEST_CASE("boss hall: walked") {
+    Trial t(false);
+    K::World& w = t.setup->Client();
+    const K::EntityId own = PW::OwnPlayer(t.setup->Sim());
+    const auto feet = [&] { return w.Get<PW::PlayerBody>(own)->feet - BossHall::kMiddle; };
+    const auto walk = [&](const char* what, const I::KeyCode key, const auto& there) {
+        t.setup->Next().keys.push_back(Key(key));
+        int frames = 0;
+        for (; frames < 3000 && !there(feet()); ++frames) t.Step(1.0F / 240.0F);
+        t.setup->Next().keys.push_back(Key(key, I::ButtonState::Released));
+        t.Step(0.0F);
+        const M::Vec3 at = feet();
+        MESSAGE("WALK " << what << ": " << frames << " frames, at " << at.x << " " << at.y << " " << at.z << ", " << t.hall.Name());
+        REQUIRE_MESSAGE(there(at), what);
+    };
+    walk("in", I::KeyCode::W, [](const M::Vec3 p) { return p.z > -14.3F; });
+    walk("aside", I::KeyCode::D, [](const M::Vec3 p) { return p.x > 3.3F; });
+    CHECK(t.hall.Now() == BossHall::State::Asleep);
+    walk("near", I::KeyCode::W, [](const M::Vec3 p) { return p.z > -6.5F; });
+    t.Step(0.01F);
+    CHECK(t.hall.Now() == BossHall::State::Round);
+    for (int i = 0; i < 240; ++i) t.Step(0.05F);
+    CHECK(t.hall.Now() == BossHall::State::Awake);
+    walk("past it", I::KeyCode::W, [](const M::Vec3 p) { return p.z > 11.0F; });
+    t.Step(0.0F, true);
+    CHECK(t.hall.Now() == BossHall::State::Falling);
+    for (int i = 0; i < 100; ++i) t.Step(0.05F);
+    CHECK(t.hall.Now() == BossHall::State::Asleep);
 }
 
 // What the picture costs, from a place that sees the most of it.

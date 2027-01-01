@@ -31,6 +31,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -154,7 +155,13 @@ public:
         if (hall_.empty()) Build(w);
         const MD::ModelData* death = view->Get(death_);
         const MD::ModelData* idle = view->Get(idle_);
-        if (doll_.empty() && death != nullptr && idle != nullptr) BuildDoll(w, *death, *idle);
+        if (doll_.empty() && death != nullptr && idle != nullptr && view->Get(skin_) != nullptr) BuildDoll(w, *death, *idle);
+        // A thing that did not load would only not be there.
+        const auto told = [&](const auto& handle) {
+            const A::AssetLoadFailure* failure = view->Failure(handle);
+            if (failure != nullptr && told_.insert(std::string(handle.Id().Text())).second) GYO::Engine::Base::Log(GYO::Engine::Base::LogLevel::Error, "boss_hall", GYO::Engine::Base::Describe(*failure));
+        };
+        told(shader_), told(eyes_), told(skin_), told(death_), told(idle_);
         const float step = std::min(seconds, 0.1F);
         seconds_ += step;
         Go(w, step, again);
@@ -385,6 +392,7 @@ private:
     A::Handle<R::ShaderData> shader_;
     A::Handle<IM::ImageData> eyes_, skin_;
     A::Handle<MD::ModelData> death_, idle_;
+    std::set<std::string> told_;
     std::vector<K::EntityId> hall_, doll_;
     std::vector<std::pair<std::size_t, std::size_t>> fromIdle_;
     std::size_t monitors_ = 0, triangles_ = 0;
