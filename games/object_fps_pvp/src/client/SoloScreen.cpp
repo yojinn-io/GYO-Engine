@@ -91,11 +91,10 @@ Base::Result<ScreenChange, SaveFailure> EnterSoloGame(ScreenChange game, const s
 }
 
 Base::Result<ScreenChange, SaveFailure> EnterSoloLeg(const world::GameContent& game, const world::ExpeditionContent& expedition,
-                                                     const std::size_t leg, const std::string& savePath) {
-    const world::ExpeditionContent::Leg& played = expedition.legs[leg];
-    return EnterSoloGame({.screen = Screen::SoloGame, .arena = game.arenas[played.arena].id, .expedition = expedition.id,
-                          .stage = game.rules.stages[played.stage].id, .leg = leg},
-                         SoloEntryRules(game, played.stage), savePath);
+                                                     const std::size_t leg, const std::size_t stage, const std::string& savePath) {
+    return EnterSoloGame({.screen = Screen::SoloGame, .arena = game.arenas[expedition.legs[leg].arena].id, .expedition = expedition.id,
+                          .stage = game.rules.stages[stage].id, .leg = leg},
+                         SoloEntryRules(game, stage), savePath);
 }
 
 std::string_view SoloRoomDocument() noexcept { return "object_fps_pvp.ui.room"; }

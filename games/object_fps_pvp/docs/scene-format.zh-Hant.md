@@ -30,7 +30,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `id` | scene 的名字，1～64 bytes | 缺、空、超過 64 |
 | `objects` | 物件的陣列，照檔內順序放進 World | 不是陣列 |
 | `objects[].id` | 物件的**穩定身分**：正整數 1～99 999，scene 內唯一 | 0、超過範圍、和另一個物件相同 |
-| `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`、`merchants`、`stash`、`deploy`、`extracts`、`chests`、`monsters`、`portal_shells`、`portal_rooms`、`switches`、`areas`、`sounds`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
+| `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`、`merchants`、`stash`、`deploy`、`extracts`、`chests`、`monsters`、`portal_shells`、`portal_rooms`、`switches`、`areas`、`sounds`、`props`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
 | `objects[].data` | 那一種物件自己的資料（物件），由種類的 `readScene` 解析 | 不是物件、或種類的 reader 說的 |
 | `objects[].on` | 選填：這個物件發生什麼事時，要哪些物件做什麼（第 3.1 節） | 第 3.1 節 |
 | `objects[].state` | 選填：和哪個物件共用同一個「開或關」（第 3.2 節） | 第 3.2 節 |
@@ -57,6 +57,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
   - 開關（`switches`）從 1001 起（場景綁定宣告）。
   - 區域（`areas`）從 1101 起（Boss 宣告第 6.1 節）。
   - 聲音（`sounds`）從 1201 起（定點的聲音宣告）。
+  - 擺設（`props`）從 2001 起：可能有幾千個，所以放在其他種類的後面（擺設宣告第 3.1 節）。
   - 之後由工具負責分配。
 - **`last_ids`**：檔案頂層的選填成員，例 `"last_ids": { "chests": 809 }`：這一種曾經用到幾號。只有刪掉的正好是這一種最大的號時才寫，否則看現有的物件就知道。寫檔的人（工具或手寫）分配新號時要跳過它。Game 不讀它，也不進 `sceneDigest`（[tools-level-objects-declaration.zh-Hant.md](../../../docs/architecture/target/v2/tools-level-objects-declaration.zh-Hant.md) 第 8.5 節）。
 
@@ -84,7 +85,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `stash` | `used` | `open_stash`※ |
 | `deploy` | `used` | `deploy`※ |
 | `extracts` | `used` | `extract`※ |
-| `targets`、`pickups`、`monsters`、`portal_shells`、`portal_rooms`、`areas`、`sounds` | 無 | 無 |
+| `targets`、`pickups`、`monsters`、`portal_shells`、`portal_rooms`、`areas`、`sounds`、`props` | 無 | 無 |
 
 ※ 要有人按：只能接在 `used`，一個 `used` 最多一個。
 
@@ -246,7 +247,26 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 - 兩個區域不能重疊，重疊時讀取失敗；只有邊碰在一起可以。
 - `sceneDigest` 收全部三欄。
 
-### 6.5 聲音（`sounds`）的 `data`
+### 6.5 擺設（`props`）的 `data`
+
+[擺設的宣告](../../../docs/architecture/target/v2/pvp-props-declaration.zh-Hant.md)第 3.1 節。放在地圖上、不會動也不會變的模型，例如木箱、桌子。每一個都會擋住人、子彈和視線。
+
+```json
+{ "id": 2001, "set": "props", "data": { "model": "object_fps_pvp.model.prop.crate", "at": [12.5, 0, 8], "yaw": 0 } }
+```
+
+| 欄位 | 意思 | 讀不進的情形 |
+|---|---|---|
+| `model` | `asset_catalog.json` 裡一個擺設的模型：放在 `props/models/`，代號是 `object_fps_pvp.model.prop.<名字>` | 缺、沒有登記、不是擺設的模型、模型檔讀不進（大小不對、沒有面等） |
+| `at` | 模型的原點放在哪裡 `[x, y, z]`（公尺）。模型的原點建議在底面正中央 | 缺、不是三個有限數 |
+| `yaw` | 繞 +Y 轉的角度 | 缺、不是有限數 |
+
+- 沒有大小：模型做多大就是多大。兩種大小就是兩個模型。
+- 擋的形狀由兩端各自從模型算出來（`physics_3d` 的 `BoxesOfMesh`），不寫在任何檔裡。
+- 角度相同、或差 90° 的倍數的擺設，在 World 裡是同一個碰撞體，放在編號最小的那個物件上；其他物件沒有元件。
+- `sceneDigest` 收全部三欄，加上模型算出來的形狀：同一個代號、兩端的模型檔不同時，連不上。
+
+### 6.6 聲音（`sounds`）的 `data`
 
 [定點的聲音宣告](../../../docs/architecture/target/v2/pvp-placed-sound-declaration.zh-Hant.md)。地圖上一個位置一直在響的聲音，例如收音機、火堆、滴水；越靠近越大聲。看不到、碰不到，只有 Client 用得到。
 

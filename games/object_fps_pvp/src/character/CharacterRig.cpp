@@ -43,12 +43,9 @@ std::string ReadText(IO::FS::NativeFileSystem& fs, const std::string& path) {
     return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 }
 
-// One catalog entry the character names: its path under the content root and its settings (asset_catalog.json, the
-// game's Data Contract with the asset Module).
-struct CatalogEntry final {
-    std::string path;
-    bool meshes = true;
-};
+// One catalog entry: its path under the content root and its settings (asset_catalog.json, the game's Data Contract with
+// the asset Module).
+using CatalogEntry = CatalogModels::Entry;
 
 std::map<std::string, CatalogEntry> ReadCatalog(IO::FS::NativeFileSystem& fs, const std::string& root) {
     const std::string text = ReadText(fs, root + "/asset_catalog.json");
@@ -319,25 +316,11 @@ ProfileSlots FindSlots(const Animation::CompiledProfile& profile, const sim::Bod
     return slots;
 }
 
-// The model's height in its rest pose, skinned as render skins it (model.zh-Hant.md 2.1).
+// The model's height in its rest pose.
 float RestHeight(const Model::ModelData& model) {
-    const std::vector<Math::Matrix4> nodes = RestNodes(model);
     float minimum = std::numeric_limits<float>::max(), maximum = -minimum;
-    for (const Model::Mesh& mesh : model.meshes) {
-        for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
-            Math::Vec3 p{};
-            if (mesh.skin != Model::kNoSkin) {
-                const Model::Skin& skin = model.skins[mesh.skin];
-                for (std::size_t w = 0; w < 4; ++w) {
-                    const float weight = mesh.vertexWeights[v][w];
-                    if (weight == 0.0F) continue;
-                    const std::uint16_t joint = mesh.vertexJoints[v][w];
-                    const Math::Matrix4 m = Math::Multiply(nodes[skin.joints[joint]], skin.inverseBindMatrices[joint]);
-                    p = p + Math::TransformPoint(m, mesh.positions[v]) * weight;
-                }
-            } else {
-                p = Math::TransformPoint(nodes[mesh.node], mesh.positions[v]);
-            }
+    for (const std::vector<Math::Vec3>& mesh : RestPositions(model)) {
+        for (const Math::Vec3& p : mesh) {
             minimum = std::min(minimum, p.y);
             maximum = std::max(maximum, p.y);
         }
@@ -353,6 +336,46 @@ std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model) {
     std::vector<Math::Matrix4> nodes(model.nodes.size());
     Model::ComputeModelSpace(model.nodes, rest, nodes);
     return nodes;
+}
+
+std::vector<std::vector<Math::Vec3>> RestPositions(const Model::ModelData& model) {
+    const std::vector<Math::Matrix4> nodes = RestNodes(model);
+    std::vector<std::vector<Math::Vec3>> meshes;
+    for (const Model::Mesh& mesh : model.meshes) {
+        std::vector<Math::Vec3>& placed = meshes.emplace_back();
+        for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
+            if (mesh.skin == Model::kNoSkin) {
+                placed.push_back(Math::TransformPoint(nodes[mesh.node], mesh.positions[v]));
+                continue;
+            }
+            const Model::Skin& skin = model.skins[mesh.skin];
+            Math::Vec3 p{};
+            for (std::size_t w = 0; w < 4; ++w) {
+                const float weight = mesh.vertexWeights[v][w];
+                if (weight == 0.0F) continue;
+                const std::uint16_t joint = mesh.vertexJoints[v][w];
+                const Math::Matrix4 m = Math::Multiply(nodes[skin.joints[joint]], skin.inverseBindMatrices[joint]);
+                p = p + Math::TransformPoint(m, mesh.positions[v]) * weight;
+            }
+            placed.push_back(p);
+        }
+    }
+    return meshes;
+}
+
+CatalogModels::CatalogModels(std::string root) : root_(std::move(root)) {
+    IO::FS::NativeFileSystem fs;
+    entries_ = ReadCatalog(fs, root_);
+}
+
+const std::string* CatalogModels::PathOf(const std::string& id) const {
+    const auto found = entries_.find(id);
+    return found != entries_.end() ? &found->second.path : nullptr;
+}
+
+Model::ModelData CatalogModels::Read(const std::string& id) const {
+    IO::FS::NativeFileSystem fs;
+    return LoadFbx(fs, root_, entries_, id);
 }
 
 std::optional<std::string> ScaleRefusal(const Model::ModelData& model) {

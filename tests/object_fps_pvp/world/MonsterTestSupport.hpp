@@ -6,6 +6,7 @@
 
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/sim/Brain.hpp"
 #include "object_fps_pvp/sim/GroundDirection.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
@@ -111,16 +112,9 @@ inline constexpr Math::Vec3 kAway{19.0F, 0.0F, 19.0F};
 // Where the monsters stand, looking along +Z.
 inline constexpr Math::Vec3 kHome{5.0F, 0.0F, 4.0F};
 
-// A Match whose walls are the test's own boxes over the arena's floor (20 m x 20 m).
-struct MindMatch : MonsterMatch {
-    MindMatch(std::shared_ptr<const PW::GameContent> content, std::vector<Math::Aabb> boxes, const Math::Vec3& from = kAway)
-        : MonsterMatch(std::move(content), 0, 0, from) {
-        // (A set of boxes has one at least: this one is under the floor.)
-        boxes.push_back({{0.0F, -9.0F, 0.0F}, {1.0F, -8.0F, 1.0F}});
-        auto built = GYO::Engine::Physics3d::BoxSet::Build(boxes);
-        REQUIRE(static_cast<bool>(built));
-        World().Insert(PW::kArenaEntity, GYO::Engine::Physics3d::Collider{GYO::Engine::Physics3d::Shape{std::move(*built)}});
-    }
+// A Match of monsters with a brain: what they know and do.
+struct ThinkingMatch : MonsterMatch {
+    using MonsterMatch::MonsterMatch;
     const PW::MonsterBrain& Mind(const K::EntityId monster) {
         const PW::MonsterBrain* mind = World().Get<PW::MonsterBrain>(monster);
         REQUIRE(mind != nullptr);
@@ -146,8 +140,9 @@ struct MindMatch : MonsterMatch {
     std::string Doing(const K::EntityId monster) {
         const PW::MonsterBrain& mind = Mind(monster);
         if (!mind.standing) return "";
-        return World().Resource<PW::GameRules>()->brains.at(mind.brain).states.at(mind.standing->doing.value()).name;
+        return BrainOf(monster).states.at(mind.standing->doing.value()).name;
     }
+    const object_fps_pvp::sim::Brain& BrainOf(const K::EntityId monster) { return World().Resource<PW::GameRules>()->brains.at(Mind(monster).brain); }
     void Put(const K::EntityId player, const Math::Vec3& feet, const bool crouched = false) {
         World().GetMut<PW::PlayerBody>(player)->feet = feet;
         World().GetMut<PW::PlayerBody>(player)->crouched = crouched ? 1 : 0;
@@ -172,6 +167,50 @@ struct MindMatch : MonsterMatch {
             if (Doing(monster) != deeds.back()) deeds.push_back(Doing(monster));
         }
         return deeds;
+    }
+};
+// ... whose walls are the test's own boxes over the arena's floor (20 m x 20 m).
+struct MindMatch : ThinkingMatch {
+    MindMatch(std::shared_ptr<const PW::GameContent> content, std::vector<Math::Aabb> boxes, const Math::Vec3& from = kAway)
+        : ThinkingMatch(std::move(content), 0, 0, from) {
+        // (A set of boxes has one at least: this one is under the floor.)
+        boxes.push_back({{0.0F, -9.0F, 0.0F}, {1.0F, -8.0F, 1.0F}});
+        auto built = GYO::Engine::Physics3d::BoxSet::Build(boxes);
+        REQUIRE(static_cast<bool>(built));
+        World().Insert(PW::kArenaEntity, GYO::Engine::Physics3d::Collider{GYO::Engine::Physics3d::Shape{std::move(*built)}});
+    }
+};
+// ... of one monster: the one point 701 has out.
+template <class Match>
+struct OneMonster : Match {
+    K::EntityId monster = 0;
+    template <class... Given>
+    explicit OneMonster(Given&&... given) : Match(std::forward<Given>(given)...), monster(this->Out()) {}
+    const Math::Vec3& Feet() { return this->Stood(monster).feet; }
+    std::string Does() { return this->Doing(monster); }
+    // It has just heard somebody there, or somewhere it does not know.
+    void Tell(const std::optional<Math::Vec3>& place) {
+        this->World().template GetMut<PW::MonsterBrain>(monster)->lastKnown = place;
+        this->World().template GetMut<PW::MonsterBrain>(monster)->heard = true;
+    }
+    // Struck from there just now by one it does not see, as SenseMonsters tells it.
+    void Strike(const Math::Vec3& from) {
+        PW::MonsterBrain& mind = *this->World().template GetMut<PW::MonsterBrain>(monster);
+        mind.lastKnown = from;
+        mind.hurt = true;
+    }
+    const object_fps_pvp::sim::Brain& Brain() { return this->BrainOf(monster); }
+    const object_fps_pvp::character::CharacterDefinition& Kind() {
+        return PW::KindOf(*this->World().template Resource<PW::GameRules>(), *this->World().template Get<PW::CharacterKindId>(monster));
+    }
+    // Whether it comes to be so within so long; it runs until it is.
+    template <class Done>
+    bool Until(const Done& done, const double seconds) {
+        for (std::uint64_t step = 0; step <= Ticks(seconds); ++step) {
+            if (done()) return true;
+            this->Run(1);
+        }
+        return false;
     }
 };
 using object_fps_pvp::sim::OverGround;
