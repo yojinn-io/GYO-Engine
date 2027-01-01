@@ -723,6 +723,28 @@ TEST_CASE("world: walk: a body that lands in the step it goes through a doorway 
     CHECK_MESSAGE(landed >= 2, "the premise: some of them land in that step: " << landed);
 }
 
+TEST_CASE("world: walk: a player that landed in a portal's room walks out of it onto the arena's floor without a fall") {
+    FallsOut falls;
+    float highest = 0.0F;
+    for (int i = 0; i < 40; ++i) {
+        falls.Fall(0.1F + 0.004F * static_cast<float>(i), 0.0F, 1.0F, 0.0F);
+        // (A body is made standing.)
+        falls.match.World().GetMut<PW::PlayerBody>(falls.id)->grounded = 0;
+        falls.match.Run(40);
+        REQUIRE_MESSAGE(falls.match.Body(falls.id).grounded == 1, "the premise: it has landed");
+        highest = std::max(highest, falls.match.Body(falls.id).feet.y);
+        falls.match.Steer(falls.id, PW::PlayerInput{.forward = 1.0F, .present = 1});
+        int off = 0;
+        for (int step = 0; step < 48; ++step) {
+            falls.match.Run(1);
+            off += falls.match.Body(falls.id).grounded == 0 ? 1 : 0;
+        }
+        REQUIRE_MESSAGE(falls.match.Body(falls.id).crossings == 1, "the premise: it went through");
+        CHECK_MESSAGE(off == 0, "[ps-step-door] off the ground for " << off << " steps");
+    }
+    CHECK_MESSAGE(highest > 1.5F * kRest, "the premise: some of them stand higher than a walk leaves them: " << highest);
+}
+
 TEST_CASE("world: walk: a landing that hurts takes as much in the step a body goes through a doorway as anywhere") {
     FallsOut falls;
     falls.Fall(0.2F, 14.0F, 4.0F, 0.0F);
