@@ -1974,6 +1974,58 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the rules digest follows each rule value*",
    "expect": "pvp\\-rules\\-digest\\-item\\-counter"
+  },
+  {
+   "id": "pvp-trade-parts-ignored",
+   "what": "a trade gives what it brings and takes nothing for it",
+   "guards": [
+    "pvp-merchant-rules-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "    const TradeDecision decision = PlanTrade(own, request.parts, request.brought);\n    if (const ItemRefusal* refused = std::get_if<ItemRefusal>(&decision)) return MoveOutcome{*refused};\n    if (std::holds_alternative<NotHeld>(decision)) return MoveOutcome{RefusalOf(step, own, request.parts, NotHeld{})};\n    for (const ItemPart& part : request.parts) step.itemStep.Remove(part.item, SomeOf(*own.Find(part.item), part));\n",
+   "replace": "    const TradeDecision decision = PlanTrade(own, {}, request.brought);\n    if (const ItemRefusal* refused = std::get_if<ItemRefusal>(&decision)) return MoveOutcome{*refused};\n    if (std::holds_alternative<NotHeld>(decision)) return MoveOutcome{RefusalOf(step, own, request.parts, NotHeld{})};\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: outside: a trade asked again*",
+   "expect": "pvp\\-trade\\-once"
+  },
+  {
+   "id": "pvp-trade-paid-given-back",
+   "what": "what was paid is told as come back, and its asker stashes it",
+   "guards": [
+    "pvp-merchant-rules-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "    for (const ItemPart& part : request.parts) step.itemStep.Remove(part.item, SomeOf(*own.Find(part.item), part));\n    for (const Brought& brought : std::get<TradePlan>(decision).brought) {\n        const auto placing = PlanBring(own, brought.what, brought.count, {});\n        const BringPlan* plan = std::get_if<BringPlan>(&placing);\n        GYO_ASSERT(plan != nullptr && plan->left == 0);  // as on the copy: where an item goes does not depend on ids\n        if (auto in = BringIn(step, brought, *plan); !in) return Base::Err(std::move(in).error());\n    }\n    return MoveOutcome{};\n}\n",
+   "replace": "    MoveOutcome paid;\n    for (const ItemPart& part : request.parts) paid.back.push_back({own.DefinitionOf(own.Find(part.item)->item)->id, {}, 0, part.count, {}});\n    for (const ItemPart& part : request.parts) step.itemStep.Remove(part.item, SomeOf(*own.Find(part.item), part));\n    for (const Brought& brought : std::get<TradePlan>(decision).brought) {\n        const auto placing = PlanBring(own, brought.what, brought.count, {});\n        const BringPlan* plan = std::get_if<BringPlan>(&placing);\n        GYO_ASSERT(plan != nullptr && plan->left == 0);  // as on the copy: where an item goes does not depend on ids\n        if (auto in = BringIn(step, brought, *plan); !in) return Base::Err(std::move(in).error());\n    }\n    return paid;\n}\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: outside: a trade takes its parts*",
+   "expect": "pvp\\-trade\\-whole"
+  },
+  {
+   "id": "pvp-limit-not-counted-first",
+   "what": "an offer is asked of the World before the save counts it",
+   "guards": [
+    "pvp-merchant-rules-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/OwnStash.cpp",
+   "find": "        CountTake(save, *asked.take);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: in a Match, wherever a game stops*",
+   "expect": "pvp\\-merchant\\-limit\\-crash"
+  },
+  {
+   "id": "pvp-limit-not-given-back",
+   "what": "an offer the World did not give stays counted",
+   "guards": [
+    "pvp-merchant-rules-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/OwnStash.cpp",
+   "find": "UncountTake(save, *answer.asked.take);",
+   "replace": "static_cast<void>(answer.asked.take);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: in a Match, wherever a game stops*",
+   "expect": "pvp\\-merchant\\-limit\\b"
   }
  ]
 }
