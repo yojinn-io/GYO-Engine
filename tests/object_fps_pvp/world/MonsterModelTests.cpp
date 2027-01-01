@@ -398,7 +398,8 @@ TEST_CASE("world: monster models: the check without playing looks for private cl
         CHECK_MESSAGE(wrongIn(check(hidden.model, withPack)) == path + " events", "[mm-pack-events]");
         folder.Write("monsters/events.json", hidden.events);
         folder.Write("characters/walker/hitbox.json", SmallMonster::Hits(R"("model_shapes": [
-            {"part": "body", "kind": "sphere", "bone": "Hips", "radius": 0.2}, {"part": "hand", "kind": "sphere", "bone": "Claw", "radius": 0.1}], )"));
+            {"part": "body", "kind": "sphere", "bone": "Hips", "offset": [0, 0, 0], "radius": 0.2},
+            {"part": "hand", "kind": "sphere", "bone": "Claw", "offset": [0, 0, 0], "radius": 0.1}], )"));
         const PW::ContentRead struck = check(hidden.model, withPack);
         REQUIRE_MESSAGE(struck.problems.size() == 1, "[mm-pack-bones]");
         CHECK_MESSAGE(struck.problems[0].path == "characters/walker", "[mm-pack-bones] " << struck.problems[0].path);

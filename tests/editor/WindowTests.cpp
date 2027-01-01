@@ -4076,7 +4076,8 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
     CHECK_FALSE(Says("選択したビルドが使えません"));
     user.Activate({"bar", "##game"});
     CHECK(Says("非公開のアニメーション：あり"));
-    user.Tap(KeyCode::Escape);
+    user.MoveTo(0, 0); // beside the menu: it closes, and the keys are the map's again
+    user.Click();
 
     fs::remove(elsewhere / bake);
     user.Until([&] { return Says("選択したビルドが使えません"); });
