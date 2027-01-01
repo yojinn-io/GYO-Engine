@@ -110,7 +110,9 @@ TEST_CASE("world: noticing: whom it half noticed it stares at, looks for where h
     match.Put(match.shooter, kAway);
     CHECK_MESSAGE(match.Deeds(match.monster, 4, 14.0) == (Names{"stare", "check", "peer", "walk_off"}), "[mn-stalker]");
     CHECK_MESSAGE(OverGround(match.Stood(match.monster).feet, From(6.0F, 0.0F)) < 0.3F, "[mn-stalker] where he was");
-    CHECK_MESSAGE(match.Deeds(match.monster, 2, 5.0) == (Names{"walk_off", "look_back"}), "[mn-stalker]");
+    // So far out that it is on its way still when it looks back; and beyond where he was, or it would hardly have to turn.
+    match.Place(From(9.0F, 0.0F), kHalfTurn);
+    CHECK_MESSAGE(match.Deeds(match.monster, 2, 8.0) == (Names{"walk_off", "look_back"}), "[mn-stalker]");
     const PW::MonsterBody before = match.Stood(match.monster);
     CHECK_MESSAGE(OverGround(before.feet, kMiddle) > 1.5F, "[mn-look-back] on its way: " << OverGround(before.feet, kMiddle));
     float turned = 0.0F;
@@ -120,7 +122,7 @@ TEST_CASE("world: noticing: whom it half noticed it stares at, looks for where h
     }
     CHECK_MESSAGE(turned > 120.0F * kDegree, "[mn-look-back] " << turned / kDegree);
     CHECK_MESSAGE(match.Doing(match.monster) == "calm", "[mn-stalker]");
-    match.Run(static_cast<int>(Ticks(5.0)));
+    match.Run(static_cast<int>(Ticks(12.0)));
     CHECK_MESSAGE(match.Doing(match.monster) == "calm", "[mn-stalker] once");
     CHECK_MESSAGE(OverGround(match.Stood(match.monster).feet, kMiddle) <= 0.26F, "[mn-stalker] home");
     CHECK_MESSAGE(match.Mind(match.monster).notices.empty(), "[mn-forget]");
@@ -251,7 +253,7 @@ TEST_CASE("world: noticing: one it hunted and lost it is certain of again sooner
     const auto lost = match.Until([&] { return !match.Certain(match.shooter); }, 2.0);
     REQUIRE(lost);
     CHECK_MESSAGE((*lost >= Ticks(0.85) && *lost <= Ticks(1.15)), "[mn-lost] " << *lost);
-    REQUIRE(match.Until([&] { return match.Doing(match.monster) == "walk" || match.Doing(match.monster) == "look"; }, 0.5));
+    REQUIRE(match.Until([&] { return match.Doing(match.monster) == "go_a" || match.Doing(match.monster) == "look"; }, 0.5));
     match.Place(kMiddle, 0.0F);
     match.Put(match.shooter, From(4.0F, 0.0F));
     const auto again = match.Until([&] { return match.Doing(match.monster) == "chase"; }, 3.0);

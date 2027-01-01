@@ -26,8 +26,8 @@ inline constexpr auto kBehaviours = std::to_array<Behaviour>({
      "On, it walks its route, or about nearby when it has none. Off, it stands guard where it comes out", true},
     {"investigate", "音を聞きつける", "Investigate sounds", "オンなら、銃声を聞くと警戒して見に行きます。オフなら、銃声には気づきません。撃たれれば反応します",
      "On, it goes to look into a shot it hears. Off, it hears none; it still reacts when it is hit", true},
-    {"search", "見失ったら探す", "Search after losing you", "オンなら、見失うと最後に見た場所まで探しに行きます。オフなら、すぐにあきらめて戻ります",
-     "On, it searches where it last saw you. Off, it gives up at once and goes back", true},
+    {"search", "見失ったら探す", "Search after losing you", "オンなら、見失うと最後に見た場所のまわりを探します。オフなら、すぐにあきらめて戻ります",
+     "On, it searches around where it last saw you. Off, it gives up at once and goes back", true},
 });
 
 // Some of them, by their places in kBehaviours.

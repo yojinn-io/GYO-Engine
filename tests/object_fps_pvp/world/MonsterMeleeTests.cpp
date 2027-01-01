@@ -3,6 +3,7 @@
 // him, and that they get stuck nowhere. Their characters are the tests' own, as large and as fast as the declaration says.
 #include <doctest/doctest.h>
 
+#include "MonsterBrainTestSupport.hpp"
 #include "MonsterStuckSupport.hpp"
 #include "MonsterTestSupport.hpp"
 #include "MonsterWayTestSupport.hpp"
@@ -37,8 +38,6 @@ namespace Nav = GYO::Engine::Navigation;
 
 // How fast a player walks (characters/player/character.json).
 constexpr float kPlayerWalks = 4.5F;
-// How much later than its time is over it may turn to something else: at its next thought.
-const std::uint64_t kThought = Ticks(0.1) + 1;
 
 // body, movement and attacks: what differs between the two.
 std::string KindText(const std::string& own, const std::string& moods) {
@@ -101,29 +100,6 @@ std::shared_ptr<PW::GameContent> AsShipped(const std::size_t arena, const std::u
     *place = std::move(room->objects.front());
     return copy;
 }
-
-// What a brain says of how long: the seconds are its author's, so no test here says them again.
-double Asks(const sim::Brain& brain, const std::string& state, const sim::BrainConditionKind kind, const bool most = false) {
-    const auto from = std::ranges::find(brain.states, state, &sim::BrainState::name);
-    REQUIRE_MESSAGE(from != brain.states.end(), "[mb-melee-read] no state " << state);
-    for (const sim::BrainTransition& to : from->to) {
-        const auto asked = std::ranges::find(to.when, kind, &sim::BrainCondition::is);
-        if (asked != to.when.end()) return most ? std::max(asked->value, asked->upTo) : asked->value;
-    }
-    FAIL("[mb-melee-read] " << state << " does not ask it");
-    return 0.0;
-}
-// How many steps it stays in a state it leaves after a time.
-struct Stay final {
-    std::uint64_t least = 0;
-    std::uint64_t most = 0;
-};
-Stay StayIn(const sim::Brain& brain, const std::string& state) {
-    const auto kind = sim::BrainConditionKind::InState;
-    return {Ticks(Asks(brain, state, kind)), Ticks(Asks(brain, state, kind, true)) + kThought};
-}
-// How long after it last saw him it is no longer after him.
-double GivesUp(const sim::Brain& brain) { return std::max(brain.sight.loseSeconds, Asks(brain, "hunt", sim::BrainConditionKind::TargetUnseen)); }
 
 float TurnsPerSecond(const object_fps_pvp::character::CharacterDefinition& kind) { return kind.movementAbility.value().turnDegreesPerSecond; }
 // What a surface is drawn for: a character's own body, with as much room over it as over kWalkerBody's.
@@ -366,10 +342,6 @@ TEST_CASE("world: melee brains: the crusher strikes at nobody behind it: it turn
 }
 
 TEST_CASE("world: melee brains: the leaper chases round the training arena's block, door and targets and is stuck nowhere") {
-    // Once round each, a metre from it at least.
-    const std::vector<Math::Vec3> round{{10.0F, 0.0F, 7.9F}, {7.9F, 0.0F, 7.9F},   {7.9F, 0.0F, 12.1F},  {12.1F, 0.0F, 12.1F}, {12.1F, 0.0F, 7.9F},  {12.8F, 0.0F, 6.3F},
-                                        {17.6F, 0.0F, 6.3F}, {17.6F, 0.0F, 1.8F},  {12.8F, 0.0F, 1.8F},  {12.8F, 0.0F, 6.3F},  {13.2F, 0.0F, 14.5F}, {16.8F, 0.0F, 14.5F},
-                                        {16.8F, 0.0F, 17.5F}, {13.2F, 0.0F, 17.5F}, {6.4F, 0.0F, 17.5F}, {6.4F, 0.0F, 14.5F},  {9.6F, 0.0F, 14.5F}};
     for (const std::uint8_t open : {std::uint8_t{0}, std::uint8_t{1}}) {
         CAPTURE(open);
         MonsterMatch match(AsShipped(0, kPoint, "leaper"), 0, 0, {5.0F, 0.0F, 1.0F});
@@ -377,13 +349,13 @@ TEST_CASE("world: melee brains: the leaper chases round the training arena's blo
         SetOnOff(match.World(), PW::SceneEntity(1), open);
         match.Run(static_cast<int>(Ticks(2.0)));
         // He is behind the block until it comes: straight at him is into its middle.
-        Rouse(match, monster, {10.5F, 0.0F, 12.5F}, round.front());
+        Rouse(match, monster, {10.5F, 0.0F, 12.5F}, kTrainingRound.front());
         StuckMeter meter(match.World(), monster);
-        Follows(match, meter, {round.front()}, kPlayerWalks, 2.5);
-        Follows(match, meter, round, kPlayerWalks, 3.0);
+        Follows(match, meter, {kTrainingRound.front()}, kPlayerWalks, 2.5);
+        Follows(match, meter, kTrainingRound, kPlayerWalks, 3.0);
         meter.Check({}, "[mb-melee-stuck] the leaper");
         CHECK_MESSAGE(meter.walked > 40.0F, "[mb-melee-stuck] it walked " << meter.walked << " m");
-        CHECK_MESSAGE(OverGround(meter.Feet(), round.back()) < 2.0F, "[mb-melee-stuck] it is at him: " << OverGround(meter.Feet(), round.back()));
+        CHECK_MESSAGE(OverGround(meter.Feet(), kTrainingRound.back()) < 2.0F, "[mb-melee-stuck] it is at him: " << OverGround(meter.Feet(), kTrainingRound.back()));
     }
 }
 

@@ -63,7 +63,7 @@ struct Mind {
 };
 } // namespace
 
-TEST_CASE("PvP brains: the shipped stalker reads: calm, a patrol of two, wary in three steps, a leaving of two, a search of two, a hunt that picks") {
+TEST_CASE("PvP brains: the shipped stalker reads: calm, a patrol of two, wary in three steps, a leaving of two, a search of five, a stop as it finds him, a hunt that picks") {
     std::string error;
     const auto brain = ParseBrain(FileText("brains/stalker.json"), error);
     REQUIRE_MESSAGE(brain.has_value(), error);
@@ -73,33 +73,35 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, a patrol of two, wary in
     CHECK_MESSAGE(brain->sight == (Sight{{{120.0F, 0.0F, 8.0F, 0.4, 2.0}, {220.0F, 0.0F, 4.0F, 0.8, 1.6}, {360.0F, 0.0F, 1.5F, 0.3, 0.3}}, 3.0F, 0.4F, 5.0, 1.0}), "[mn-read]");
     std::vector<std::string> names;
     for (const BrainState& state : brain->states) names.push_back(state.name);
-    REQUIRE(names == (std::vector<std::string>{"calm", "patrol", "stroll", "rest", "wary", "stare", "check", "peer", "leave", "walk_off", "look_back", "search", "walk", "look", "hunt", "slam",
-                                               "face", "chase"}));
+    REQUIRE(names == (std::vector<std::string>{"calm", "patrol", "stroll", "rest", "wary", "stare", "check", "peer", "leave", "walk_off", "look_back", "circle", "look", "turn", "watch",
+                                               "go_a", "go_b", "spot", "hunt", "slam", "face", "chase", "gaze"}));
     const auto at = [&](const char* name) { return static_cast<std::uint32_t>(std::find(names.begin(), names.end(), name) - names.begin()); };
     const auto state = [&](const char* name) -> const BrainState& { return brain->states.at(at(name)); };
-    CHECK_MESSAGE(state("calm").action == BrainAction{GoTo{BrainPlace::Home}}, "[mm-read]");
-    CHECK_MESSAGE(state("calm").to.front() == (BrainTransition{at("hunt"), {{BrainConditionKind::SeesTarget, 0.0}}}), "[mm-read]");
+    CHECK_MESSAGE((state("calm").action == BrainAction{GoTo{BrainPlace::Home, 0.4F}}), "[mm-read]");
+    CHECK_MESSAGE(state("calm").to.front() == (BrainTransition{at("spot"), {{BrainConditionKind::SeesTarget, 0.0}}}), "[mm-read]");
     CHECK_MESSAGE(state("calm").to.at(2) == (BrainTransition{at("wary"), {{BrainConditionKind::Suspects, 0.0}}}), "[mn-read]");
     CHECK_MESSAGE(state("stare").to.front() == (BrainTransition{at("check"), {{BrainConditionKind::InState, 1.0, 1.5}}}), "[mn-read] a time drawn");
     CHECK_MESSAGE((state("check").action == BrainAction{GoTo{BrainPlace::LastKnown, 0.5F}}), "[mn-read] slowly");
-    for (const char* about : {"peer", "look"}) {
-        CHECK_MESSAGE((state(about).action == BrainAction{Glance{{-70.0F, 70.0F, 180.0F}, 0.6}}), "[mn-read] " << about);
-    }
+    CHECK_MESSAGE((state("peer").action == BrainAction{Glance{{-70.0F, 70.0F, 180.0F}, 0.6}}), "[mn-read]");
+    CHECK_MESSAGE((state("look").action == BrainAction{Rest{{{0.0F, -70.0F, 70.0F}, 0.3}, 1.5, 2.5, 0U}}), "[mn-read] first to where he was");
     CHECK_MESSAGE(state("calm").to.back() == (BrainTransition{at("patrol"), {{.is = BrainConditionKind::Has, .behaviour = *BehaviourNamed("patrol")}}}), "[mp2-read]");
     CHECK_MESSAGE((state("stroll").action == BrainAction{GoTo{BrainPlace::Post, 0.4F}}), "[mp2-read]");
     CHECK_MESSAGE((state("rest").action == BrainAction{Rest{{{-60.0F, 60.0F, 0.0F}, 1.0}, 2.0, 5.0}}), "[mp2-read]");
     CHECK_MESSAGE(state("rest").to.front() == (BrainTransition{at("stroll"), {{BrainConditionKind::Rested}}}), "[mp2-read]");
     CHECK_MESSAGE((brain->behaviours.all() && brain->hearingBehaviour == BehaviourNamed("investigate") && brain->wander == Wander{5.0F, 2.0F, 10.0F}), "[mp2-read]");
-    CHECK_MESSAGE((state("search").kind == BrainStateKind::Steps && state("search").inner == std::vector<std::uint32_t>{at("walk"), at("look")}), "[mm-read] its steps");
-    CHECK_MESSAGE((state("walk").level == 1U && state("walk").parent == std::optional<std::uint32_t>{at("search")}), "[mm-read] where a step is");
-    CHECK_MESSAGE(state("walk").to.at(1) == (BrainTransition{at("look"), {{BrainConditionKind::Stuck, 1.0}}}), "[mm-read] a value");
-    CHECK_MESSAGE((state("hunt").kind == BrainStateKind::Choices && state("hunt").inner == std::vector<std::uint32_t>{at("slam"), at("face"), at("chase")}), "[mm-read] its choices");
+    CHECK_MESSAGE((state("circle").kind == BrainStateKind::Steps &&
+                   state("circle").inner == std::vector<std::uint32_t>{at("look"), at("turn"), at("watch"), at("go_a"), at("go_b")}), "[mm-read] its steps");
+    CHECK_MESSAGE((state("go_a").level == 1U && state("go_a").parent == std::optional<std::uint32_t>{at("circle")}), "[mm-read] where a step is");
+    CHECK_MESSAGE(state("go_b").to.at(1) == (BrainTransition{at("look"), {{BrainConditionKind::Stuck, 1.0}}}), "[mm-read] a value");
+    CHECK_MESSAGE((state("hunt").kind == BrainStateKind::Choices && state("hunt").inner == std::vector<std::uint32_t>{at("slam"), at("face"), at("chase"), at("gaze")}),
+                  "[mm-read] its choices");
     CHECK_MESSAGE(state("slam").action == BrainAction{Attack{"slam"}}, "[ms-brain-read]");
     CHECK_MESSAGE(state("slam").when.back() == (BrainCondition{BrainConditionKind::AttackReady, 0.0, 0.0, "slam"}), "[ms-brain-read]");
     CHECK_MESSAGE((state("face").score == BrainScore{2.0F, {}} && state("face").when.size() == 1U), "[mm-read]");
-    CHECK_MESSAGE((state("chase").action == BrainAction{GoTo{BrainPlace::LastKnown, 1.5F}} && state("chase").when.empty()), "[mm-read]");
+    CHECK_MESSAGE((state("chase").action == BrainAction{GoTo{BrainPlace::LastKnown, 1.5F}} &&
+                   state("chase").when == std::vector<BrainCondition>{{BrainConditionKind::SeesTarget, 0.0}}), "[mm-read] only while it sees him");
     for (const auto& [name, mood] : std::vector<std::pair<const char*, const char*>>{
-             {"calm", "calm"}, {"stare", "wary"}, {"peer", "wary"}, {"walk_off", "calm"}, {"look_back", "wary"}, {"look", "search"}, {"slam", "hunt"}, {"chase", "hunt"}}) {
+             {"calm", "calm"}, {"stare", "wary"}, {"peer", "wary"}, {"walk_off", "calm"}, {"look_back", "calm"}, {"look", "search"}, {"slam", "hunt"}, {"chase", "hunt"}}) {
         CHECK_MESSAGE(state(name).mood == mood, "[mv-shipped-moods] " << name);
     }
     CHECK_MESSAGE(Moves(*brain), "[mm-moves]");

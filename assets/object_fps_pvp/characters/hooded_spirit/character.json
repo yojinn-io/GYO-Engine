@@ -22,8 +22,7 @@
       "search": {
         "again": { "clip": "object_fps_pvp.audio.monster_sniff", "volume": 1.0, "maximum_distance": 16.0, "group": "effects", "seconds": 1.2, "to_seconds": 2.8 }
       }
-    },
-    "footsteps": { "clip": "object_fps_pvp.audio.monster_step", "volume": 1.0, "maximum_distance": 18.0, "group": "effects", "stride_metres": 1.1 }
+    }
   },
   "health": {
     "maximum_hp": 150,

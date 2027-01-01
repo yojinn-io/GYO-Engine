@@ -111,16 +111,9 @@ inline constexpr Math::Vec3 kAway{19.0F, 0.0F, 19.0F};
 // Where the monsters stand, looking along +Z.
 inline constexpr Math::Vec3 kHome{5.0F, 0.0F, 4.0F};
 
-// A Match whose walls are the test's own boxes over the arena's floor (20 m x 20 m).
-struct MindMatch : MonsterMatch {
-    MindMatch(std::shared_ptr<const PW::GameContent> content, std::vector<Math::Aabb> boxes, const Math::Vec3& from = kAway)
-        : MonsterMatch(std::move(content), 0, 0, from) {
-        // (A set of boxes has one at least: this one is under the floor.)
-        boxes.push_back({{0.0F, -9.0F, 0.0F}, {1.0F, -8.0F, 1.0F}});
-        auto built = GYO::Engine::Physics3d::BoxSet::Build(boxes);
-        REQUIRE(static_cast<bool>(built));
-        World().Insert(PW::kArenaEntity, GYO::Engine::Physics3d::Collider{GYO::Engine::Physics3d::Shape{std::move(*built)}});
-    }
+// A Match of monsters with a brain: what they know and do.
+struct ThinkingMatch : MonsterMatch {
+    using MonsterMatch::MonsterMatch;
     const PW::MonsterBrain& Mind(const K::EntityId monster) {
         const PW::MonsterBrain* mind = World().Get<PW::MonsterBrain>(monster);
         REQUIRE(mind != nullptr);
@@ -172,6 +165,17 @@ struct MindMatch : MonsterMatch {
             if (Doing(monster) != deeds.back()) deeds.push_back(Doing(monster));
         }
         return deeds;
+    }
+};
+// ... whose walls are the test's own boxes over the arena's floor (20 m x 20 m).
+struct MindMatch : ThinkingMatch {
+    MindMatch(std::shared_ptr<const PW::GameContent> content, std::vector<Math::Aabb> boxes, const Math::Vec3& from = kAway)
+        : ThinkingMatch(std::move(content), 0, 0, from) {
+        // (A set of boxes has one at least: this one is under the floor.)
+        boxes.push_back({{0.0F, -9.0F, 0.0F}, {1.0F, -8.0F, 1.0F}});
+        auto built = GYO::Engine::Physics3d::BoxSet::Build(boxes);
+        REQUIRE(static_cast<bool>(built));
+        World().Insert(PW::kArenaEntity, GYO::Engine::Physics3d::Collider{GYO::Engine::Physics3d::Shape{std::move(*built)}});
     }
 };
 // ... of one monster: the one point 701 has out.

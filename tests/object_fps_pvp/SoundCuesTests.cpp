@@ -424,6 +424,27 @@ TEST_CASE("PvP sound settings: the shipped stalker breathes once at least betwee
     CHECK_MESSAGE((gains->left > 0.0F && gains->right > 0.0F), "[mn-breath]");
 }
 
+// (pvp-monster-melee-brains declaration 6.1: A12.)
+TEST_CASE("PvP sound settings: the shipped stalker that is wary again and again growls no oftener than its quiet seconds let it") {
+    std::string error;
+    const auto cues = ParseMonsterCues(FileText(std::string(PVP_CONTENT_ROOT) + "/characters/hooded_spirit/character.json"), ProductSettings(), error);
+    REQUIRE_MESSAGE(cues, error);
+    const auto wary = cues->moods.find("wary");
+    REQUIRE((wary != cues->moods.end() && wary->second.enter));
+    const double quiet = wary->second.enter->quietSeconds;
+    CHECK_MESSAGE(quiet > 1.0, "[mb-growl] " << quiet);
+    MonsterVoiceWatch voice(1);
+    std::vector<double> growls;
+    // In it and out of it each half second.
+    for (int half = 0; half < 120; ++half) {
+        const double now = 0.5 * half;
+        const auto heard = voice.Observe(*cues, {.mood = half % 2 == 0 ? "calm" : "wary"}, now, std::nullopt);
+        if (std::ranges::find(heard, &wary->second.enter->cue) != heard.end()) growls.push_back(now);
+    }
+    REQUIRE_MESSAGE(growls.size() > 1U, "[mb-growl] " << growls.size());
+    for (std::size_t i = 1; i < growls.size(); ++i) CHECK_MESSAGE(growls[i] - growls[i - 1] >= quiet, "[mb-growl] after " << growls[i] - growls[i - 1] << " s");
+}
+
 TEST_CASE("PvP footstep tracker steps every stride on the ground and lands once") {
     SoundSettings settings = ProductSettings();
     settings.footsteps = SoundSettings::Footsteps{.strideDistance = 1, .teleportDistance = 2};

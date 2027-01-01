@@ -33,6 +33,20 @@ inline const std::string kTwiceBrain = R"({"version": 5, "id": "twice", "think_s
     {"name": "rest", "do": {"action": "rest", "degrees": [0], "hold_seconds": 1, "seconds": 0.5}, "to": [{"state": "again", "when": [{"is": "rested"}]}]},
     {"name": "again", "do": {"action": "rest", "degrees": [0], "hold_seconds": 1, "seconds": 0.5}, "to": [{"state": "stroll", "when": [{"is": "rested"}]}]}]})";
 
+// Searches where it lost him and nowhere else, and leaves him alone with that off: whatever the shipped ones do there.
+inline const std::string kSeekerBrain = R"({"version": 5, "id": "seeker", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1,
+    "hearing_behaviour": "investigate", "behaviours": {"investigate": true, "search": true}, "states": [
+    {"name": "calm", "do": {"action": "go", "to": "home"}, "to": [{"state": "chase", "when": [{"is": "sees_target"}]},
+        {"state": "walk", "when": [{"is": "hurt"}, {"is": "has", "behaviour": "search"}]}, {"state": "stare", "when": [{"is": "heard"}]}, {"state": "stare", "when": [{"is": "hurt"}]}]},
+    {"name": "wary", "to": [{"state": "chase", "when": [{"is": "sees_target"}]}, {"state": "walk", "when": [{"is": "hurt"}, {"is": "has", "behaviour": "search"}]}], "steps": [
+        {"name": "stare", "do": {"action": "face_target"}, "to": [{"state": "check", "when": [{"is": "in_state", "seconds": 1}]}]},
+        {"name": "check", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "peer", "when": [{"is": "arrived"}]}]},
+        {"name": "peer", "do": {"action": "glance", "degrees": [-70, 70], "hold_seconds": 0.6},
+            "to": [{"state": "stare", "when": [{"is": "hurt"}]}, {"state": "calm", "when": [{"is": "in_state", "seconds": 4}]}]}]},
+    {"name": "walk", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "chase", "when": [{"is": "sees_target"}]}, {"state": "peer", "when": [{"is": "arrived"}]}]},
+    {"name": "chase", "do": {"action": "go", "to": "last_known"}, "to": [
+        {"state": "walk", "when": [{"is": "target_unseen", "seconds": 1}, {"is": "has", "behaviour": "search"}]}, {"state": "calm", "when": [{"is": "target_unseen", "seconds": 1}]}]}]})";
+
 inline const PW::GameContent& Walkers() {
     static const PW::GameContent content = [] {
         const ContentFolder folder;
@@ -45,12 +59,14 @@ inline const PW::GameContent& Walkers() {
         folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "walker"]})");
         folder.Write("brains/puppet.json", kPuppetBrain);
         folder.Write("brains/twice.json", kTwiceBrain);
-        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "puppet.json", "twice.json"]})");
+        folder.Write("brains/seeker.json", kSeekerBrain);
+        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "puppet.json", "twice.json", "seeker.json"]})");
         folder.Write("spawns/stalker.json", R"({"version": 3, "id": "stalker", "character": "walker", "brain": "stalker"})");
         folder.Write("spawns/puppet.json", R"({"version": 3, "id": "puppet", "character": "walker", "brain": "puppet"})");
         folder.Write("spawns/twice.json", R"({"version": 3, "id": "twice", "character": "walker", "brain": "twice"})");
+        folder.Write("spawns/seeker.json", R"({"version": 3, "id": "seeker", "character": "walker", "brain": "seeker"})");
         folder.Write("spawns/post.json", R"({"version": 3, "id": "post", "character": "walker"})");
-        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["stalker.json", "puppet.json", "twice.json", "post.json"]})");
+        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["stalker.json", "puppet.json", "twice.json", "seeker.json", "post.json"]})");
         folder.BareArena();
         std::string error;
         auto loaded = PW::LoadGameContent(folder.root.string(), error);
