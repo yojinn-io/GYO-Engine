@@ -301,11 +301,17 @@ MonsterIntent GlancesFrom(const float yaw, const sim::Glance& glance) {
 
 // What its legs are to do for the action decided.
 MonsterIntent IntentOf(const sim::BrainDecision& decision, const MonsterBrain& mind, const MonsterPatrol& patrol, const float yaw, const MonsterIntent& before) {
+    const auto picked = [&]() -> const RingPick& {
+        GYO_ASSERT(patrol.pick && "what goes to a place it picks, or rests to pick one, has a pick (TendPick)");
+        return *patrol.pick;
+    };
     const auto goesTo = [&](const sim::BrainPlace place) {
         switch (place) {
             case sim::BrainPlace::LastKnown: return mind.lastKnown ? MonsterIntent{.aim = MonsterAim::Go, .place = *mind.lastKnown} : MonsterIntent{};
             case sim::BrainPlace::Home: return MonsterIntent{.aim = MonsterAim::Go, .place = mind.home, .yaw = mind.homeYaw};
             case sim::BrainPlace::Post: return MonsterIntent{.aim = MonsterAim::Go, .place = patrol.post, .orStays = true};
+            // Until it has picked it, it stands.
+            case sim::BrainPlace::Picked: return picked().at ? MonsterIntent{.aim = MonsterAim::Go, .place = *picked().at, .orStays = true} : MonsterIntent{};
         }
         GYO_ASSERT(false && "every place is above");
         return MonsterIntent{};
@@ -323,7 +329,7 @@ MonsterIntent IntentOf(const sim::BrainDecision& decision, const MonsterBrain& m
                                  [&](const sim::Glance& glance) { return decision.begins ? GlancesFrom(yaw, glance) : before; },
                                  // And over and over.
                                  [&](const sim::Rest& rest) {
-                                     return decision.begins || before.glances.empty() ? GlancesFrom(patrol.restYaw, rest.looks) : before;
+                                     return decision.begins || before.glances.empty() ? GlancesFrom(rest.next ? picked().restYaw : patrol.restYaw, rest.looks) : before;
                                  }},
                       decision.action);
 }
@@ -380,11 +386,19 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, K::Query<K::Read<MonsterHabits>
         facts.atHome = HasArrived(route, body.feet, height, mind.home);
         facts.atPost = HasArrived(route, body.feet, height, patrol.Read().post);
         facts.rested = now >= patrol.Read().restUntil && patrol.Read().postState == PostState::Known;
+        if (const std::optional<RingPick>& pick = patrol.Read().pick; pick && pick->at) {
+            facts.atPicked = HasArrived(route, body.feet, height, *pick->at);
+            facts.restedAndPicked = now >= pick->restUntil;
+        }
         facts.behaviours = mind.behaviours;
         facts.progressTick = footing.progressTick;
         const sim::BrainDecision decision = sim::Decide(brain, mind.standing, facts);
         mind.standing = decision.standing;
-        if (const auto* const rest = std::get_if<sim::Rest>(&decision.action)) {
+        if (!brain.places.empty()) {
+            TendPick(patrol, {.monster = id, .brain = brain, .decision = decision, .mind = mind, .there = facts.atPicked, .feet = body.feet, .yaw = body.yaw,
+                              .now = now, .stepNanos = nanos});
+        }
+        if (const auto* const rest = std::get_if<sim::Rest>(&decision.action); rest != nullptr && !rest->next) {
             const MonsterHabits* const says = habits.Get<MonsterHabits>(patrol.Read().point);
             GYO_ASSERT(says != nullptr && "every point has its habits (ReadMonsterPoint)");
             const Resting resting{id, *rest, mind.home, mind.homeYaw, facts.atHome, body.feet, body.yaw, now, nanos};
