@@ -1,6 +1,6 @@
 # 動畫的選擇與組合（`engine/modules/animation`、`engine/modules/animation_model`）
 
-更新：2026-12-09（`v8-arch-gyo2-animation-profile` M2a `animation-resolver`：`animation` 的 Profile、規則片段、`Compile`、`Resolve`；M2b `animation-model`：`animation_model` 的遮罩檔、`Bind`、`CheckCoverage`、`Evaluate`）。草稿，最終文字在合併前核准定稿。
+更新：2026-12-09（`v8-arch-gyo2-animation-profile` M2a `animation-resolver`：`animation` 的 Profile、規則片段、`Compile`、`Resolve`；M2b `animation-model`：`animation_model` 的遮罩檔、`Bind`、`CheckCoverage`、`Evaluate`）；2027-01-01（`v8-product-pvp-player-anims`：遮罩從哪裡開始，那裡的旋轉就以身體為準，第 7.1、7.3 節）。草稿，最終文字在合併前核准定稿。
 
 由來：[事前宣告](animation-profile-declaration.zh-Hant.md)（修訂 1，使用者 2026-12-08 動工前核准，HANDOFF `v8-arch-gyo2-approve-462`）。實作和宣告不同之處列在第 5 節，每一條附理由。
 
@@ -31,7 +31,7 @@ GYO::Model ◄──────── GYO::AnimationModel ──► GYO::Asset�
 - `Compile(profile, fragments)` 把名字換成序號、查第 4 節的每一條規則，回不可變的 `CompiledProfile`，所有實體共用。`Fragment` 是一份規則片段＋呼叫端加的 scope（每條規則多一組條件，例 `weapon: nailer_v2`）＋id 前綴。scope 對規則自己的條件取交集；scope 的維度是 `open` 時可以帶新值（排序後接在後面），封閉維度要已有（`ClosedDimension`）。片段加進 open 維度的值，別的片段與 Profile 的規則也能引用；這樣寫的規則要那個片段在場才編得過（拿掉一把武器就拿掉它的值），作者自己留意。
 - 序號（`DimensionId`、`ValueId`、`ParamId`、`ClockId`、`VariantId`）是 `uint32_t` 的 enum class。`Find*` 在載入時查一次（找不到回 `nullopt`），每步只用序號。
 - `CompiledProfile` 裡指向規則、遮罩、參數、時鐘的 `uint32_t` 索引用 `kNone` 表示「沒有」（層沒有遮罩＝全身、層的權重不是參數、層這一步沒有規則）。
-- `CanonicalBytes` 是 content digest 要雜湊的位元組（`gyo.animation_profile.compiled/1`，小端序）：編譯後的正規順序，和檔案裡規則的順序、片段的順序無關。
+- `CanonicalBytes` 是 content digest 要雜湊的位元組（`gyo.animation_profile.compiled/2`，小端序）：編譯後的正規順序，和檔案裡規則的順序、片段的順序無關。位元組的形狀和 1 相同；改成 2 是因為 `Evaluate` 變了（第 7.3 節），同一份 Profile 在改變前後擺出不同的姿勢，兩邊的程式不該算出同一個 digest。
 
 ### 2.2 正規順序
 
@@ -119,6 +119,7 @@ GYO::Model ◄──────── GYO::AnimationModel ──► GYO::Asset�
 - `clips`：Profile 的每支片段（`CompiledProfile::clips` 的順序）在呼叫端片段池裡的序號。名字 → 序號由呼叫端的 `ResolveClip` 決定；它回的失敗（例 `UnknownClip`）原樣傳回。序號超出池是 Programmer Error。
 - `keyed`：每支片段、每個節點的屬性位元（`kKeyedTranslation`、`kKeyedRotation`、`kKeyedScale`）：那個節點的軌道在這個屬性上有沒有關鍵影格。`Model::SampleClip` 會把沒有關鍵影格的屬性填成靜止值，所以「這條規則有沒有動到這個屬性」要另外記（宣告第 2.6 節第 2 點）。
 - `masks`：Profile 用到的每個遮罩名（`CompiledProfile::masks` 的順序）的逐節點權重。
+- `edges`：Profile 的每一層，遮罩的**邊界**是哪些節點：這一層的 Override 規則用到的任何一個遮罩，在那個節點的權重和父節點不同。例：從脊椎開始的 `UpperBody` 只有脊椎一個；軟邊的遮罩，權重每變一次就有一個。沒有邊界的層是空的。照層算、不照當下播的規則算：只看當下的話，淡出的規則離開的那一刻，它的邊界會換一種混法而跳一下。根節點沒有父節點，不算。
 - 檢查的順序（回第一個不合的）：`MaskWeights` 逐個遮罩依序看名字重複（`DuplicateMask`）、權重數不是一個節點一個、權重不在 0～1（`BadMask`）；接著 Profile 的每個遮罩名在不在 `MaskWeights` 裡（`UnknownMask`）；最後逐支片段：`resolve` 的失敗、`nodeCount` 不是骨架的節點數（`IncompatibleSkeleton`，在載入時報，不走到 `SampleClip` 的 assert）。
 - 前提：池裡的片段都通過 `Model::Validate`（軌道的節點在範圍內、每個關鍵影格一個值）。
 
@@ -131,16 +132,26 @@ GYO::Model ◄──────── GYO::AnimationModel ──► GYO::Asset�
 `Evaluate(binding, pool, plan, skeleton, out, scratch)` 從靜止姿勢開始，照層的順序處理 Plan，逐節點、逐屬性（宣告第 2.6 節）：
 
 1. 層權重夾到 0～1；不大於 0（含 NaN）的層跳過。
-2. 這一層的 Override 條目（條目權重大於 0 的）：條目在節點 i 的貢獻 `w = 條目權重 × 遮罩權重(i)`（沒有遮罩＝1），只算在它的片段有關鍵影格的屬性上（1D 混合取兩支片段的聯集）。照 Bevy `combine` 累加：第一個貢獻 `v = 值、W = w`；之後 `W += w、v = interpolate(v, 值, w / W)`（位移、縮放線性，旋轉 `Math::Slerp`）。條目照 Plan 的順序（最舊的淡出規則在前），所以結果和檔案的順序無關。
-3. 疊到堆疊：`W > 0` 的屬性 `stack = interpolate(stack, v, min(W, 1) × 層權重)`；係數是 1 時直接取 `v`（同一個旋轉，四元數的符號可能和 interpolate 到 1 的結果相反；讓單層全權重的姿勢逐位元等於取樣：場景 1）。`W == 0` 的屬性不碰。
-4. 這一層的 Additive 條目，照 Plan 的順序：`Model::ApplyAdditive`（逐節點權重版），節點 i 的權重 `條目權重 × 遮罩權重(i) × 層權重`；參考是條目自己的（`baked` 用單位變換，否則照參考的取樣，1D 混合時兩個參考取樣也照 `mix` 混）。片段沒有關鍵影格的屬性，動作值設成參考值，所以不疊出假的差值（M1 設計審查 S1）；這個代換在 1D 混合的兩個取樣混合**之前**做（M2b 設計審查 M1）。
+2. 這一層的 Override 條目（條目權重大於 0 的）：條目在節點 i 的貢獻 `w = 條目權重 × 遮罩權重(i)`（沒有遮罩＝1），只算在它的片段有關鍵影格的屬性上（1D 混合取兩支片段的聯集）。照 Bevy `combine` 累加：第一個貢獻 `v = 值、W = w`；之後 `W += w、v = interpolate(v, 值, w / W)`（位移、縮放線性，旋轉 `Math::Slerp`）。條目照 Plan 的順序（最舊的淡出規則在前），所以結果和檔案的順序無關。邊界的節點（第 7.1 節 `edges`）累加的旋轉是它在**身體裡**的朝向（model space，不含縮放），不是相對父節點的。
+3. 疊到堆疊：`W > 0` 的屬性 `stack = interpolate(stack, v, min(W, 1) × 層權重)`；係數是 1 時直接取 `v`（同一個旋轉，四元數的符號可能和 interpolate 到 1 的結果相反；讓單層全權重的姿勢逐位元等於取樣：場景 1）。`W == 0` 的屬性不碰。邊界的節點在「這一層之前，它在身體裡的朝向」與 `v` 之間內插，再換算回相對父節點（父節點在這一層已經算好的朝向）；其他節點照舊用關節角。
+4. 這一層的 Additive 條目，照 Plan 的順序：`Model::ApplyAdditive`（逐節點權重版），節點 i 的權重 `條目權重 × 遮罩權重(i) × 層權重`；參考是條目自己的（`baked` 用單位變換，否則照參考的取樣，1D 混合時兩個參考取樣也照 `mix` 混）。片段沒有關鍵影格的屬性，動作值設成參考值，所以不疊出假的差值（M1 設計審查 S1）；這個代換在 1D 混合的兩個取樣混合**之前**做（M2b 設計審查 M1）。**有遮罩、參考又是取樣的條目**，旋轉改在身體裡算：動作和參考在身體裡差多少，就把節點在身體裡轉多少（差先乘權重），每個有旋轉關鍵影格的節點都這樣算；位移與縮放照舊。`baked` 的片段只有關節的差，沒有姿勢可以換算成身體裡的差，所以有遮罩時也照關節疊。
 5. 一條條目的姿勢：一個取樣；1D 混合是兩個取樣以 `mix` 做 `Model::Blend`，照 Bevy 的 Blend 節點（`animation_curves.rs:481-485`、`lib.rs:1174-1190`）：某個屬性只有一支片段有關鍵影格時，Override 的條目取那一支的值（另一支不貢獻），Additive 的條目把另一支當成不動（參考值），所以只疊 `mix` 份的差值。兩支都沒有的屬性不屬於這條條目（第 2、4 點）。`Normalized` 的時刻乘上片段長度變成秒。`Seconds` 的時刻在 `Loop` 時先以 `double` 取模，再轉成 `float` 交給 `SampleClip`：時鐘跑得再久（例如接世界時間），循環裡的位置也不損失精度（純淨 Code Review① S1）。和現行的 `float` 取樣差在 `float` 的一個刻度以內，M3 的基準比較照 Q5 的容許誤差判。
+
+**遮罩那一塊的朝向以身體為準，不跟著遮罩外面的骨頭轉。** 例：上半身播瞄準、下半身播走路時，走路會轉骨盆；槍口仍然指著瞄準動作指的方向。作者要知道的：
+
+- 沒有遮罩的層完全照關節混。全身一起換的層，沒有「一塊跟著另一塊轉」這件事。
+- 邊界以內照關節混。整塊都用身體裡的朝向的話，淡入到一半時手和手指各走各的最短路，手指會轉到兩端都沒有的角度。
+- 遮罩只含手或手指時也一樣：手的朝向以身體為準，**不跟著前臂**。想讓手跟著前臂，把前臂也放進遮罩。
+- 疊加的動作帶著手指、而手的朝向和參考動作差很多時，手指在身體裡的差套上去會彎錯方向。這種動作的遮罩把手指去掉（`exclude`），手指就維持原本的關節角、跟著手。
+- 沒有旋轉關鍵影格的節點照舊不貢獻，維持相對父節點的角度；算朝向時，片段沒有關鍵影格的祖先用靜止值。
+
+成熟的做法：Unreal 的 Layered Blend per Bone 也有在 mesh space 混旋轉的選項，它對遮罩裡的每根骨頭都這樣做（看的是文件，不是原始碼）；這裡只用在邊界，理由是上面第二點。Bevy 只照關節混。
 
 **遮罩不同的兩條規則淡入淡出時**（舊規則遮罩 A、新規則遮罩 B，新規則淡入到 α），每個骨頭的 W：A 與 B 都有＝1（舊與新之間淡）、只有 A＝1 − α（舊的淡出、露出下面的層）、只有 B＝α（新的從下面淡入）、都沒有＝0（不碰）。測試「…per bone W is 1, 1 - alpha, alpha or 0（masks overlapping in part, and not at all）」兩種遮罩各驗三個 α。
 
-`EvaluateScratch` 是每個節點一份的暫存姿勢、權重與屬性位元，`MakeScratch(binding)` 造一次（每個執行緒一份）；之後 `Evaluate` 不配置。binding、池、骨架、scratch 不是同一套，或 `out` 不是一個節點一個，是 Programmer Error。
+`EvaluateScratch` 是每個節點一份的暫存姿勢、身體裡的朝向、權重與屬性位元，`MakeScratch(binding)` 造一次（每個執行緒一份）；之後 `Evaluate` 不配置。binding、池、骨架、scratch 不是同一套，Plan 的層數不是 Profile 的，或 `out` 不是一個節點一個，是 Programmer Error。
 
-**和 Bevy 不同之處**沿用宣告第 2.6 節的對照表：層內照 Bevy 正規化，疊到下面的層用 `min(W, 1) × 層權重`；遮罩是逐骨權重（有軟邊），不是位元。另外一條見第 5 節：每次從靜止姿勢開始。
+**和 Bevy 不同之處**沿用宣告第 2.6 節的對照表：層內照 Bevy 正規化，疊到下面的層用 `min(W, 1) × 層權重`；遮罩是逐骨權重（有軟邊），不是位元；遮罩的邊界與有遮罩的疊加在身體裡算（上面）。另外一條見第 5 節：每次從靜止姿勢開始。
 
 ## Design Invariants
 
@@ -148,9 +159,9 @@ GYO::Model ◄──────── GYO::AnimationModel ──► GYO::Asset�
 2. **AN-2 和順序無關。** 同一份規則與片段，不論檔案裡的順序、片段的順序，`CanonicalBytes` 相同，每個輸入的 Plan 也相同；同層、同 priority、同具體度、可能同時成立的兩條規則在編譯時拒絕（`AmbiguousRules`），所以執行時每層至多一條最優規則。守衛：「the compiled profile and every plan do not depend on the order of the rules or the fragments（scenario 6）」「refuses ties of one layer and rank that share an input…（scenario 6）」。
 3. **AN-3 決定性。** 同一份 `CompiledProfile`、同樣的 `fades` 與輸入，Plan 與推進後的 `fades` 逐位元相同。不要求跨平台逐位元相同（宣告第 4.4 節）。守衛：「the same inputs from the same fades give the same plan bit for bit」。
 4. **AN-4 不配置。** `Resolve` 不配置、不釋放，在 `MakeFades`／`MakePlan` 造的物件與它們的複本上都一樣；容量在那時定。守衛：「Resolve allocates nothing…」（`gyo_animation_tests` 裡替換全域 `operator new` 計數，序列填滿到容量、再在複本上跑；附正對照）、「copies of the fades and of the plan run on as the originals do」。
-5. **AN-5 淡入淡出連續。** 切換那一刻不移動權重；之後每個權重每步的變化不超過 Σ step / fadeSeconds_j（j 是淡入中的切換）；只有容量滿時丟掉的那一條例外。切換用新規則的淡入時間（新的是「沒有」就用層的）。守衛：「switching swept at 1/240 s…（scenario 4）」（掃過連續切換、層被壓掉再回來、換裝；負控制：淡入時間 0 時跳 1）、「a changed rule fades out…」「a switch fades in over the incoming rule's own fade time…」「a full layer drops its oldest fading rule」；姿勢端：「Evaluate swept at 1/240 s through switches…（scene 4）」（自造骨架的 model space，新舊規則的遮罩部分重疊與不重疊兩種；負控制：淡入時間 0 時每個切換點都超過上限）。
+5. **AN-5 淡入淡出連續。** 切換那一刻不移動權重；之後每個權重每步的變化不超過 Σ step / fadeSeconds_j（j 是淡入中的切換）；只有容量滿時丟掉的那一條例外。切換用新規則的淡入時間（新的是「沒有」就用層的）。守衛：「switching swept at 1/240 s…（scenario 4）」（掃過連續切換、層被壓掉再回來、換裝；負控制：淡入時間 0 時跳 1）、「a changed rule fades out…」「a switch fades in over the incoming rule's own fade time…」「a full layer drops its oldest fading rule」；姿勢端：「Evaluate swept at 1/240 s across a switch…（scene 4）」（自造骨架，新舊規則的遮罩部分重疊與不重疊兩種；每個節點在它被混合的空間裡量：遮罩的邊界是身體裡的朝向，其他是關節角；負控制：淡入時間 0 時每個切換點都超過上限）、「as a fading rule leaves a layer of two masks: no node jumps…」。
 6. **AN-6 依賴。** `GYO::AnimationModel` 只連 `GYO::Base`、`GYO::Math`、`GYO::Animation`、`GYO::Model`、`GYO::Asset` 與（私有）`GYO::Json`；沒有 World、時鐘、裝置。選擇（`animation`）不反過來依賴它。守衛：`gyo_expect_links(gyo_animation_model …)`（`tests/common/animation_model/CMakeLists.txt`）與 AN-1 的 `gyo_expect_links(gyo_animation …)`。
-7. **AN-7 逐骨頭、逐屬性。** Override 的條目只動它的片段有關鍵影格、遮罩權重大於 0 的屬性，其餘留給下面的層（逐位元不變）；Additive 的條目在沒有關鍵影格的屬性上不疊差值（語意上不變；旋轉經過 `ApplyAdditive` 的乘法與正規化，最後幾位可能不同）。1D 混合照兩支片段各自的關鍵影格（第 7.3 節第 5 點）。遮罩不同的規則淡入淡出時，每個骨頭的 W 是第 7.3 節的四種之一。守衛：「…per bone W is 1, 1 - alpha, alpha or 0（masks overlapping in part, and not at all）」「…with soft edges…」「an override clip of rotations only leaves the translations below it」「additive entries: … a property without keys unchanged」「an additive 1D blend: a property one clip has no keys for adds nothing from that clip」「a 1D blend: the two samples mixed…」「one layer fading from an override rule to an additive one…」「a masked override…（scene 2）」。
+7. **AN-7 逐骨頭、逐屬性；遮罩那一塊的朝向以身體為準。** Override 的條目只動它的片段有關鍵影格、遮罩權重大於 0 的屬性，其餘留給下面的層（逐位元不變）；Additive 的條目在沒有關鍵影格的屬性上不疊差值（語意上不變；旋轉經過 `ApplyAdditive` 的乘法與正規化，最後幾位可能不同）。1D 混合照兩支片段各自的關鍵影格（第 7.3 節第 5 點）。遮罩不同的規則淡入淡出時，每個骨頭的 W 是第 7.3 節的四種之一。有遮罩的層，遮罩裡的朝向不隨遮罩外的骨頭改變：Override 在權重滿時，遮罩裡有關鍵影格的每根骨頭都和片段自己在身體裡的朝向相同；Additive 在身體裡轉的角度與方向，不隨下面的姿勢改變。守衛：「a masked override over hips turned any way…」「a masked additive entry: one motion turns each node the same way…」「a masked additive entry leaves a node without keys on its parent…」「Bind marks per layer the nodes where a mask…」；「…per bone W is 1, 1 - alpha, alpha or 0（masks overlapping in part, and not at all）」「…with soft edges…」「an override clip of rotations only leaves the translations below it」「additive entries: … a property without keys unchanged」「an additive 1D blend: a property one clip has no keys for adds nothing from that clip」「a 1D blend: the two samples mixed…」「one layer fading from an override rule to an additive one…」「a masked override…（scene 2）」。
 8. **AN-8 評估不配置。** `MakeScratch` 之後，`Evaluate` 不配置、不釋放。守衛：「Evaluate allocates nothing…」（`gyo_animation_model_tests` 裡替換全域 `operator new` 計數；序列含淡入淡出、1D 混合、Additive、層權重）。
 9. **AN-9 骨架不合在載入時報。** 片段的節點數不是骨架的、或片段庫的骨架沒綁到身體的節點又沒宣告為 unanimated，`Bind`／`CheckCoverage` 回 `IncompatibleSkeleton`，不走到取樣的 assert、也不靜默地得到靜止姿勢。守衛：「Bind refuses each broken binding with its code（scene 7）」「CheckCoverage takes a skeleton…（scene 7）」。
 

@@ -229,7 +229,7 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 ### 3.5 第三人稱的動畫（動畫 Profile）
 
 - `characters/player/animation_profile.json`（`gyo.animation_profile` version 1）：角色的維度、參數、時鐘、層與規則。遊戲交出維度值（`life`、`jump`、`stance`、`hit`、`reloading`、`firing`、`equipment`、`weapon`）、參數、時鐘與變體，每層選哪條規則、播哪支片段都是這份檔的事。Match 用同一份算命中形狀。
-- `characters/player/bone_masks.json`（`gyo.bone_masks` version 1）：Profile 的層與規則用的具名遮罩（例：`UpperBody`）。
+- `characters/player/bone_masks.json`（`gyo.bone_masks` version 1）：Profile 的層與規則用的具名遮罩。`UpperBody` 是脊椎以上；`UpperBodyNoFingers` 再去掉十根手指，中彈的兩條規則用它：中彈動作的手和握槍的手朝向不同，手指照搬會彎錯方向，去掉後手指維持握著。
 - `weapons/<weapon>/weapon.json` 的 `third_person`：`hold` 是 Profile 的 `equipment` 值（`unarmed`、`pistol`、`rifle`）；選填的 `rules` 是這把自己的 `gyo.animation_rules` 片段（catalog id），只在拿著這把時生效；選填的 `shot_seconds` 是開槍動作的長度。手上沒有武器是 `equipment: none`。
 - `presentation.json` 的 `locomotion.walk`、`locomotion.jog`：步態的兩支片段（`{ "clip": { "library", "clip" }, "native_speed" }`），片段長度乘原速是一個步態週期走的距離；要和 Profile 的 `gait` 規則用同一支片段。
 - 片段都在角色身上 retarget 一次（同一個片段庫的同一支只一份）；片段庫要涵蓋皮膚用到的每根骨頭，以及夾在它們中間的節點；少了就讀檔失敗，訊息有檔名與骨頭名。臉、掛點這類節點可以沒有動作。

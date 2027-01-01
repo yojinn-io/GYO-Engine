@@ -8,6 +8,7 @@
 
 #include "engine/animation/Resolve.hpp"
 #include "engine/animation_model/Binding.hpp"
+#include "engine/math/linear/Quaternion.hpp"
 #include "engine/model/ModelData.hpp"
 
 // A playback plan posed on a skeleton (docs/architecture/target/v2/animation.zh-Hant.md section 7.3): from the rest
@@ -25,6 +26,11 @@ struct EvaluateScratch final {
     std::vector<std::array<float, 3>> total;       // their weight per node and property (translation, rotation, scale)
     std::vector<float> weights;                    // an additive entry's weight per node
     std::vector<std::uint8_t> keyed;               // an entry's Keyed bits per node
+    // Rotations in the body's space (model space, without the scales), for the layers with a mask.
+    std::vector<Math::Quaternion> sampleBody;     // of sample
+    std::vector<Math::Quaternion> referenceBody;  // of reference
+    std::vector<Math::Quaternion> belowBody;      // of the pose a layer, or an additive entry, goes onto
+    std::vector<Math::Quaternion> body;           // of the pose as it is being made
 };
 
 [[nodiscard]] EvaluateScratch MakeScratch(const SkeletalBinding& binding);
@@ -38,15 +44,22 @@ struct EvaluateScratch final {
 // result is mixed onto the pose by min(total, 1) x the layer's weight. A property no entry contributes to is left as
 // the layers below made it.
 //
+// Where a mask begins (SkeletalBinding::edges), the rotations mixed are the ones in the body's space, not the ones from
+// the parent: what the mask takes faces as its clip has it, whichever way the layers below turn the bones it hangs on
+// (an upper body that aims over legs that walk). Inside the mask the joints mix as they are.
+//
 // Additive entries follow in the plan's order: Model::ApplyAdditive with the entry's reference (identity for a baked
 // one), each node weighted by entry weight x mask weight x layer weight; a property the clip has no keys for moves
-// nothing (its motion is the reference).
+// nothing (its motion is the reference). An entry with a mask and a reference to sample turns each node it has rotation
+// keys for in the body's space instead: by the turn there from the reference to the motion, whatever pose the layers
+// below hold. (A baked entry has no pose to tell that turn from: it stays in the nodes' own frames.)
 //
 // A 1D blend's two samples are mixed by its mix, as Bevy's blend node mixes two clips: where only one of its clips has
 // keys for a property, an override entry takes that clip's value, an additive one mixes that clip's motion with none.
 //
 // Normalized sample times are fractions of the clip's duration. The binding, pool, skeleton and scratch are the ones
-// the plan's profile was bound with and made for, and out holds one transform per node: otherwise a Programmer Error.
+// the plan's profile was bound with and made for (the plan has a layer for each of the profile's), and out holds one
+// transform per node: otherwise a Programmer Error.
 void Evaluate(const SkeletalBinding& binding, std::span<const Model::AnimationClip> pool,
               const Animation::PlaybackPlan& plan, std::span<const Model::Node> skeleton,
               std::span<Model::LocalTransform> out, EvaluateScratch& scratch);
