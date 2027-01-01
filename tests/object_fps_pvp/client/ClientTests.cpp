@@ -23105,6 +23105,7 @@ TEST_CASE("client: the gun in hand dropped, by another player, a single player o
         StashGame stage(4);
         Setup& setup = stage.setup;
         setup.Frames(120 * 4);
+        setup.first.first.SetOutgoingImpairment(N::MemoryLinkImpairment{.fixedDelaySteps = 2});
         const K::EntityId gun = PW::HeldWeapon(stage.game.Match(), stage.Own());
         REQUIRE(gun != 0);
         watch(setup, setup.Client().Resource<PC::ClientView>()->ownPlayer, [&] { setup.Next().keys.push_back(Key(I::KeyCode::G)); }, 4);
