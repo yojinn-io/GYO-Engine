@@ -6141,10 +6141,22 @@ TEST_CASE("the rows of what has some are put away and brought back, and change n
     on.user.Settle();
     REQUIRE(on.Text() != before);
     CHECK(Says("バックパック"));
+    CHECK_FALSE(Says("ネイラー一式")); // nor is that one brought back
     on.user.Tap(KeyCode::Enter);
     on.Press({"offers", "1", "id", "###field.back"});
     CHECK_FALSE(Says("ネイラー一式"));
     CHECK(Says("バックパック"));
+    // Nor one that is given the name of one that was put away and is gone.
+    on.Press({"offers", "0", "###field.remove"});
+    on.user.Enter(on.At({"offers", "0", "id", "##value"}), "nailer_kit");
+    on.user.Settle();
+    REQUIRE(on.Holds(R"("id":"nailer_kit")"));
+    CHECK(Says("バックパック"));
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(Says("バックパック"));
+    on.Press({"offers", "###field.back"});
+    REQUIRE(on.Text() == before);
 
     // A number, where there is no name.
     on.Go("weapons/nailer/weapon.json");

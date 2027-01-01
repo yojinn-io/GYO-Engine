@@ -540,14 +540,18 @@ private:
     bool Unfolded(const std::string& path) {
         const auto isInside = [&](const std::string& member) { return member != path && IsWithin(member, path); };
         const bool isNeeded = isInside(shown_.reveal) || std::ranges::any_of(shown_.problems, isInside, &Problem::member);
-        bool& isFolded = *ImGui::GetStateStorage()->GetBoolRef(ImHashStr(Named(path).c_str(), 0, folds_), false);
-        isFolded &= !isNeeded;
+        // A name is another with each letter that is typed: until it is written, what it names is as it was at its place.
+        ImGuiStorage& kept = *ImGui::GetStateStorage();
+        const ImGuiID byName = ImHashStr(Named(path).c_str(), 0, folds_);
+        const ImGuiID byPlace = ImHashStr(path.c_str(), 0, foldsDrawn_);
+        bool isFolded = kept.GetBool(ImGui::GetIO().WantTextInput ? byPlace : byName) && !isNeeded;
         const ImVec2 at = ImGui::GetCursorScreenPos();
         if (ImGui::InvisibleButton("###field.fold", {ImGui::GetFontSize(), ImGui::GetFrameHeight()})) isFolded = !isFolded && !isNeeded;
         ImGui::SetItemTooltip("%s", speech_(isFolded ? "field.unfold" : "field.fold").c_str());
         ImGui::RenderArrow(ImGui::GetWindowDrawList(), {at.x, at.y + ImGui::GetStyle().FramePadding.y}, ImGui::IsItemHovered() ? color::kBlue : color::kMuted,
                            isFolded ? ImGuiDir_Right : ImGuiDir_Down, 0.8F);
         ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+        for (const ImGuiID key : {byName, byPlace}) kept.SetBool(key, isFolded);
         return !isFolded;
     }
 
@@ -602,7 +606,7 @@ private:
         const std::vector<std::string> names = field.unique.empty() ? std::vector<std::string>{} : NamesOf(field, cells.front().now);
         for (std::size_t i = 0; i < size; ++i) {
             const std::string place = detail::JoinPlace(path, i);
-            // While two have one name, as when another is typed that begins as it does, neither is known by it.
+            // While two have one name, neither is known by it.
             const bool isKnown = !names.empty() && std::ranges::count(names, names[i]) == 1;
             const RowIn outside = std::exchange(row_, RowIn{place, isKnown ? Named(path) + "[" + names[i] + "]" : Named(place)});
             ImGui::PushID(std::to_string(i).c_str());
@@ -1414,6 +1418,7 @@ private:
     };
     RowIn row_{};
     const ImGuiID folds_ = ImGui::GetID("folds");
+    const ImGuiID foldsDrawn_ = ImGui::GetID("folds drawn");
     std::vector<bool> isSaid_; // each problem
     static inline std::string part_; // typed to find one among many; one is open at a time
 };

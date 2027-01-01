@@ -786,8 +786,11 @@ TEST_CASE("world: check: a character not saved yet is read, and one that is wron
     twin.replace(twin.find(head), head.size(), R"("name": "skull")");
     const PW::ContentRead renamedPart = content.Read({list, {good.path, twin}});
     REQUIRE(renamedPart.problems.size() == 1U);
-    CHECK_MESSAGE((renamedPart.problems[0].what.member.starts_with("health.parts[") && renamedPart.problems[0].what.member.ends_with("].name")),
+    const auto& played = ShippedContent()->characters.Player().parts.list;
+    const auto renamedAt = std::ranges::find(played, "head", &object_fps_pvp::sim::BodyPart::name) - played.begin();
+    CHECK_MESSAGE(renamedPart.problems[0].what.member == "health.parts[" + std::to_string(renamedAt) + "].name",
                   "[pvp-check-data] " << renamedPart.problems[0].what.member);
+    CHECK(renamedPart.problems[0].path == good.path);
     // The part that stands in the way.
     says(with(R"("solid_part": "body", "movement": {"mode": "walk", "movement_speed": 2, "turn_degrees_per_second": 240})"), "solid_part", "移動する");
     says(with(R"("solid_part": "head")"), "solid_part", "この名前の部位");
