@@ -124,11 +124,13 @@ void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::
 // the save is not read.
 [[nodiscard]] GYO::Engine::Base::Result<ScreenChange, SaveFailure> EnterSoloGame(ScreenChange game, const sim::EntryRules& rules,
                                                                                 const std::string& savePath);
-// ... on a leg of an expedition (an index into its legs).
+// ... on a leg of an expedition (an index into its legs), by the rules of a stage (an index into rules.stages: the leg's own, but for
+// EnterPlay).
 [[nodiscard]] GYO::Engine::Base::Result<ScreenChange, SaveFailure> EnterSoloLeg(const world::GameContent& game, const world::ExpeditionContent& expedition,
-                                                                              std::size_t leg, const std::string& savePath);
-// The game the level editor asked for (client/PlayRequest.hpp), on the leg LegToPlay chooses. nullopt with error: no
-// expedition plays its map, or the save does not read.
+                                                                              std::size_t leg, std::size_t stage, const std::string& savePath);
+// The game the level editor asked for (client/PlayRequest.hpp), on the leg LegToPlay chooses, by the rules of the
+// stage StageToPlay does. nullopt with error: no expedition plays its map, no stage has the time limit it needs, or the
+// save does not read.
 [[nodiscard]] std::optional<ScreenChange> EnterPlay(const world::GameContent& game, const PlayRequest& request, const std::string& savePath,
                                                     std::string& error);
 // That game's answer, in the game screen (after BuildGameEnd): written as the game starts. What ends the game before
