@@ -21,7 +21,7 @@
 
 - 什麼時候把收到的值寫進 World，只有 net 與 rollback 決定。作者在第 N 個 frame 沒有辦法知道「還有一半沒寫」，只能猜（現在的兩處繞開就是猜）。
 - 作者可以把 `Item`、`ItemIn` 改登記成會回滾，讓它們一起走入口。但使用者 2026-11-29 選了 U4 (a)（`v8-arch-gyo2-inventory-u4`）：只回滾每 tick 輸入會改的值，物品搬動只在對局改、Client 照收到的寫。這條不動。
-- `rollback.zh-Hant.md` R-2 前提 1 說重跑的 System 只讀可回滾的資料。`SwitchWeapons` 讀 `Item`、`ItemIn`，嚴格說不符合，那是 U4 (a) 帶來的。這一批不把它變成符合，只保證「實體在，它的複製元件就都在」。第 8 節寫剩下什麼。
+- `rollback.zh-Hant.md` R-2 前提 1 說重跑的 System 只讀可回滾的資料。`SwitchWeapons` 讀 `Item`、`ItemIn`，嚴格說不符合，那是 U4 (a) 帶來的。這一批不把它變成符合，只保證「回滾把新實體放回來時，它的複製元件一起齊」，例外在第 8 節。
 
 ## 3. 原因（讀程式）
 
@@ -29,7 +29,7 @@
 
 | 時候 | 誰 | 做什麼 |
 |---|---|---|
-| frame N，`First` | `ApplyReplication` → `MakeEntity`（:1965） | 告訴入口「這個實體從 tick S 起存在」（`Entered`）；會回滾的值進入口；不回滾的值放進 `waitingDirect`，記 `notBefore = S`（:1978-1981） |
+| frame N，`First` | `ApplyReplication` → `MakeEntity`（:1966） | 告訴入口「這個實體從 tick S 起存在」（`Entered`）；會回滾的值進入口；不回滾的值放進 `waitingDirect`，記 `notBefore = S`（:1978-1981） |
 | 同上，尾端 | `ApplyReplication`（:2700-2735） | 交出確認點 C；檢查 `waitingDirect`：實體還不在 World，留著 |
 | frame N，`PreUpdate` | `RunRollback`（`RollbackModule.cpp:114-132`） | 決定回到 C → 放回（這時實體才出現，只有會回滾的元件）→ **立刻重跑到現在** |
 | frame N，之後 | 固定步、畫面 | 照樣只看到一半 |
@@ -63,7 +63,7 @@
 
 | | 新實體什麼時候齊 | 出處（`~/Code/GitHome`） |
 |---|---|---|
-| bevy_replicon | 一則訊息裡一個實體的所有元件讀完才一次寫進去 | `bevy_replicon/src/client.rs:642-755`（`apply_changes`，結尾 `flush`） |
+| bevy_replicon | 一則訊息裡一個實體的所有元件讀完才一次寫進去 | `bevy_replicon/src/client.rs:659-755`（`apply_changes`，結尾 `flush`） |
 | lightyear（用 replicon） | 收 → 檢查 → 放回 → 重跑，都在同一個 `PreUpdate`、固定先後。不預測的元件在「收」就寫好，所以重跑前已經齊 | `lightyear/crates/replication/prediction/src/rollback.rs:142-152`、`:172-179` |
 | Unity Netcode | 快照的元件逐一寫進 ghost（不分預測與否），整組排在預測迴圈之前 | `com.unity.netcode/Runtime/Snapshot/GhostUpdateSystem.cs:32`、`:239-289`；`PredictionTicking/GhostSimulationSystemGroup.cs:22-24` |
 
@@ -74,25 +74,28 @@
 ### 6.1 rollback Module：放回之後跑一張 schedule
 
 - 選了回滾策略的 World 多登記一張 schedule `RollbackRestored`（一個 stage）。`RunRollback` 在 `Restore` 成功之後、`Resimulate` 之前跑它（`ExclusiveWorld::RunSchedule`）。空的也跑，沒有回滾的 frame 不跑。
-- 意思：World 已經在確認點 C 的樣子，還沒重跑。要在重跑前補東西的 System 掛這裡。rollback 不知道掛的是誰（R-3 不變）；沒選策略就沒有這張（R-4 不變）；`RollbackStrategy` 的掛點與簽名不變（R-1 不變），作者自己寫的策略也一樣跑到。
+- 意思：可回滾的資料與存活的實體已經是確認點 C 的；`Tick`、時間、輸入還是現在的（重跑開始時才倒回，`StateRollbackStrategy.cpp` 的 `Resimulate`）。要在重跑前補東西的 System 掛這裡。rollback 不知道掛的是誰（R-3 不變）；沒選策略就沒有這張（R-4 不變）；`RollbackStrategy` 的掛點與簽名不變（R-1 不變），作者自己寫的策略也一樣跑到。
 - 這時「重跑中」是舉起的（決定時就舉起），和放回時跑的 hook 看到的一樣。
+- 作者的義務寫進條文：這裡只補**不回滾**的資料。寫可回滾的資料違反 R-2（第一次跑沒有這一段）。啟動檢查（AU-E6、RB-E7、RB-E8）不看這張 schedule，不為它加檢查。
+- net 的前提寫進條文：net 照這個 frame 交出的確認點判斷能不能寫，所以策略要退回確認點。官方策略就是這樣；作者的策略若退回別的步，不能和 net 的複製一起用（介面允許退回任何較早的步，`RollbackStrategy.hpp:83`；net 現在也已經靠這點）。
 - 前例：狀態機的進入與離開 schedule（`RegisterStateMachine.hpp:192-230`）就是在 `ExclusiveWorld` 的 System 裡巢狀跑。
 
 ### 6.2 net：等著的值改在那裡寫
 
-- `ApplyReplication` 尾端寫 `waitingDirect` 與 `waitingRelationships` 的兩段（:2712-2751）搬成一個 System `WriteWaiting`，條件與順序照舊。掛兩個地方：
+- `ApplyReplication` 尾端寫 `waitingDirect` 與 `waitingRelationships` 的兩段（:2712-2751）搬成一個 System `WriteWaiting`，順序照舊。沒有等待的值就直接返回。掛兩個地方：
   1. `RollbackRestored`：有回滾的 frame，重跑前寫。
   2. 回滾的決定 stage、`RunRollback` 之後：確認點前進但不需要回滾的 frame（例：舊的走、新的來都落在兩個確認點之間，存活的沒變），同一個 frame 寫，不必等下一個。
 - `ApplyReplication` 尾端不再寫，只留一個寫的地方。
-- 「回滾決定過了」的判斷：原本看上一個 frame 交出的確認點，現在看這個 frame 的，加一個條件「確認點不超過 World 現在的 tick」。`Decide` 在確認點超前時會直接返回、什麼都沒決定（`StateRollbackStrategy.cpp` 的 `if (point > tick) return {}`）。現在的程式沒有看這點，這是讀出來的，沒有重現過。
-- 標 `MarkOneEnd`（同 `KeepPeerInBeing`）。
+- 「回滾決定過了」的判斷：原本看上一個 frame 交出的確認點，現在看這個 frame 的，加一個條件「確認點不超過 World 現在的 tick」。只看生成的那種（`notBefore` 不是 0）；只是值先到的，照舊只看實體在不在。關係的 `SpawnUndecided` 用同一個判斷。`Decide` 在確認點超前時會直接返回、什麼都沒決定（`StateRollbackStrategy.cpp` 的 `if (point > tick) return {}`）。現在的程式沒有看這點，這是讀出來的，沒有重現過。
+- 標 `MarkOneEnd`，決定 stage 所在的 schedule 照 `KeepPeerInBeing` 的取法；和同一個 stage 的 `NotifyReplica` 宣告先後。
 
-wire 格式、協議版本、伺服器端都不動。
+wire 格式、協議版本、伺服器端的 net 都不動。拿掉遊戲的 `arriving` 會改 `SwitchWeapons` 讀的東西，遊戲的一致性指紋跟著變（推論，沒有算過），新舊版連不上，和一般改版一樣。
 
 ### 6.3 遊戲：拿掉兩處繞開
 
 - `PvpWorld.cpp` 的 `SwitchWeapons`：`arriving` 查詢、兩個用到它的條件、說明。
 - `ClientWorld.cpp`：`heldComing`（算的一處、用的兩處）；`ClientExchange.hpp` 的欄位。
+- **拿掉畫面那處可能有副作用**：手上的槍被丟下的那一步，`MoveItems`（`PostUpdate`）拿走槍，下一步 `SwitchWeapons`（`Update`）才換成拳頭。中間這一步那一格沒有武器，現在 `heldComing` 順便蓋住了。聯機的自己有預測；別的玩家與單機沒有，手可能消失一步（讀程式推的，沒有跑）。動工先寫 W5 在 master 上跑綠，再拿掉；變紅就停下，由使用者選「留著這處、改寫說明」或「接受一步」。
 
 ### 6.4 比過的做法
 
@@ -105,6 +108,7 @@ wire 格式、協議版本、伺服器端都不動。
 | E. 照 lightyear，在 `First` 直接生成實體 | 推翻閘口 1 的 A，存活集合要重做；`net.zh-Hant.md` RC-NT9 已把它列為成本超出預算時才檢討 |
 | F. 遊戲把 `Item`、`ItemIn` 登記成會回滾 | 推翻使用者的 U4 (a)；別的作者照樣踩到 |
 | G. 不修，留著兩處繞開 | 行為上堪用。代價是第 1 節的情況每種東西都要各自繞；預測那處看的是整個 World，別處有槍沒到齊時，丟槍後手會晚換 |
+| H. net 把寫入掛在固定步最前面，不加新 schedule | 沒有試做，照程式比：rollback 不用動，但每一步都要跑一次；要保證排在作者所有 System 之前；net 登記時未必知道作者的固定步叫什麼；等於在會重跑的 schedule 裡寫不回滾的資料，正是 AU-E6 對作者禁止的事 |
 
 ## 7. 測試
 
@@ -115,32 +119,39 @@ wire 格式、協議版本、伺服器端都不動。
 | W1 `[nt-k3-whole]` | 實體在 Client 出現時，不回滾的複製元件都在：每一步（第一次跑與重跑）與每個 frame 結束時都沒有「有 `Body` 沒有 `Tint`」的箱子。無丟包一次、丟包與亂序三個 seed | `RollbackClientTests` |
 | W2 `[nt-k3-whole-relationship]` | 物品與持有者同一 tick 新來：重跑的每一步，物品都已經在持有者身上 | `RelationshipReplicationTests` |
 | W3 `[nt-k3-whole-no-rollback]` | 確認點前進但沒有回滾時，等著的值在那個 frame 寫進去 | `RollbackClientTests` |
-| W4 `[rb-restored-schedule]` | `RollbackRestored` 在放回後、重跑第一步之前跑一次；World 是確認點的樣子；沒有回滾就不跑；作者自己寫的策略也跑到 | `StrategyTests` |
+| W4 `[rb-restored-schedule]` | `RollbackRestored` 在放回後、重跑第一步之前跑一次；可回滾的資料是確認點的、`Tick` 還是現在的；沒有回滾就不跑；作者自己寫的策略也跑到 | `StrategyTests` |
+| W5 `[pvp-hand-dropped-seen]` | 別的玩家丟下手上的槍、單機丟下手上的槍：手的畫面不准消失 | `ClientTests` |
 | L11（既有） | 從倉庫拿槍、對調，手只換一次。拿掉兩處繞開後要照樣通過，加一個「丟包 10% 加亂序」的情境 | `ClientTests` |
 
 ### 7.2 會動到的既有測試
 
 | 測試 | 守的性質 | 怎麼改 | 誰續守 |
 |---|---|---|---|
-| `SwitchTests.cpp:411`「a weapon known by its timing alone…」`[pvp-hand-coming]` | 繞開的行為 | 刪。這種狀態不會再有 | W1、W2、L11 |
+| `SwitchTests.cpp:411`「a weapon known by its timing alone…」`[pvp-hand-coming]` | 繞開的行為 | 刪。只剩第 8 節的例外還會有這種狀態 | W1、W2、L11 |
 | `ClientTests.cpp:22966`「a gun on its way into the hand…」`[pvp-stash-hand-back]` | 槍剛到就被收走、丟下、斷線，手最後和對局一致 | 前提「只看到一半」不會再成立，改成「剛看到新槍的那個 frame」，三個情境與結果照舊 | 同一條 |
+| `RelationshipReplicationTests.cpp:1680`「an item picked up by a holder coming in waits for it, its other values do not」`[nr-k3-direct-waits]` | 關係等持有者時，物品其他不回滾的值不跟著等 | **會變紅**：它要看到「`Secret` 在、關係還沒在」的 frame，那正是晚一個 frame 造成的。改成把 tick 30 的值擋住幾個 frame，讓持有者真的晚到 | 同一條 |
+| 同檔 `:1711`「an older value that waits…」`[nr-k3-older-waiting-dropped]` | 較新的關係寫了，較舊的等待值要丟 | **會綠但不再走到那段**：舊的值同一個 frame 就寫掉了，突變 `nr-k3-older-waiting-kept` 會存活。同樣把值擋住，並 `REQUIRE` 新值到的時候舊值還在等 | 同一條 |
+| `RollbackClientTests.cpp` 的 S1 a（`withoutTintSoon`，tick 60 生成、61 拿掉 `Tint`） | 等待中的值，元件被拿掉就不准再寫 | **會綠但不再走到那段**，改法同上。現在沒有突變守 `TakeOffWire` 清等待值那段，補一條 | 同一條 |
 
-判定不改、但寫入的時候提早一個 frame，動工時要整組重跑確認的：`net.k3`、`net.relationship`（`[nr-k3-…]` 五條、`[nr-conservation]`）、`net.placed`、`net.diff`、`net.spawn_budget`、`rollback.*`、PvP 的 World 與 Client 全組。S1、B1 的既有判定（`k3: S1 b…` 兩條、`k3: with losses…`）是這一批最重要的回歸：它們守「不能太早寫」。
+判定不改、但寫入的時候提早一個 frame，動工時要整組重跑確認的：`net.k3`、`net.relationship`（上表以外的 `[nr-k3-…]`、`[nr-conservation]`）、`net.placed`、`net.diff`、`net.spawn_budget`、`rollback.*`、PvP 的 World 與 Client 全組。S1、B1 的既有判定（`k3: S1 b…` 兩條、`k3: with losses…`）是這一批最重要的回歸：它們守「不能太早寫」。
+
+這張清單是讀程式列的，第一版就漏了三條（敵對式檢查找到）。所以動工的第一步是只改 Engine、跑完 net 與 rollback 的測試，用結果定清單，再改測試。
 
 突變清單：
 
-- `net_mutations.json` 四條的 `find` 在搬走的段落或旁邊，要改：`nt-k3-not-confirmed`、`nt-k3-waiting-not-written`、`nt-k3-whole-not-taken-off`、`nt-k3-spawn-written-before-decided`。守的性質都不變。
-- 新增：放回後不跑那張 schedule；`WriteWaiting` 少掛第 2 處；不看「確認點不超過現在的 tick」。
+- `net_mutations.json` 三條的 `find` 在搬走的段落，要改：`nt-k3-waiting-not-written`、`nt-k3-whole-not-taken-off`、`nt-k3-spawn-written-before-decided`。守的性質都不變。`nr-k3-older-waiting-kept` 的 `find` 不變，要重跑確認還抓得到。
+- 新增：放回後不跑那張 schedule；`WriteWaiting` 少掛第 2 處；不看「確認點不超過現在的 tick」；`TakeOffWire` 不清等待值。
 - 遊戲端繞開的七條手寫突變（`hand-judged-empty`、`hand-change-given-up`、`hand-judged-empty-seen`、`hand-waits-for-players`、`hand-own-flashes`、`hand-other-flashes`、`hand-kept-dead`）只在存檔卡的暫存清單，不在 repo 的清單，隨程式一起作廢。
 
 ### 7.3 文件
 
-`net.zh-Hant.md` 第 13、15 節（「出現後的那一幀寫」改成「放回後、重跑前寫」）；`rollback.zh-Hant.md` 加 `RollbackRestored`；`pvp-save-safehouse-taken-declaration.zh-Hant.md` 第 3.2、11 節加一句「繞開已拿掉」。條文的最終文字在合併前核准。
+`net.zh-Hant.md` 第 13、15 節（含 :471「上一幀寫的確認點」；「出現後的那一幀寫」改成「放回後、重跑前寫」）；`rollback.zh-Hant.md` 加 `RollbackRestored`；`pvp-save-safehouse-taken-declaration.zh-Hant.md` 第 3.2、11 節加一句「繞開已拿掉」。過時的註解：`Replication.hpp:664-680`、`SoundCuesTests.cpp:690`。條文的最終文字在合併前核准。
 
 ## 8. 不解決的
 
-- **已經在的實體，會回滾與不回滾的值仍可能差幾個 frame。** 結構更新一到就寫不回滾的值，會回滾的等確認點；值的封包丟了或晚到時，兩者分開。實測：同一 tick「來一個新箱子、舊箱子拿掉 `Tint`」，每種丟包 210 次。不丟包、丟 2% 與 10%（加亂序）都在同一個 frame；丟 20% 加亂序時 204 次裡有 1 次差 2 個 frame（另外 6 次沒量到，原因沒查）。平常不分開，是因為結構重送到的時候，較新的值多半已經在等它，確認點當場前進（讀程式推的）。分開本身是現在的規則（`net.zh-Hant.md` 第 13 節），這一批不動。
-- 因此，「新槍 Client 沒見過、被換下的舊槍 Client 還看得到」（例：和地上或別處的東西對調）時，丟包嚴重的話，舊槍可能先離手、新槍晚幾個 frame 才來，中間仍會是拳頭。今天也一樣：預測那處繞開要 World 裡已經有「只有時間」的槍才有用；畫面那處會蓋住它。拿掉畫面那處後，這種丟包的情況會看得到。照上面的實測，這要丟包到 20% 才偶爾發生，所以不為它加條件；L11 加丟包 10% 的情境，那裡不准閃。
+- **已經在的實體，會回滾與不回滾的值仍可能差幾個 frame。** 結構更新一到就寫不回滾的值，會回滾的等確認點；值的封包丟了或晚到時，兩者分開。實測：同一 tick「來一個新箱子、舊箱子拿掉 `Tint`」，每種丟包 210 次。不丟包、丟 2% 與 10%（加亂序）都在同一個 frame（10% 有 2 次沒量到）；丟 20% 加亂序時 204 次裡有 1 次差 2 個 frame（另外 6 次沒量到）。沒量到的原因沒查。平常不分開，是因為結構重送到的時候，較新的值多半已經在等它，確認點當場前進（讀程式推的）。分開本身是現在的規則（`net.zh-Hant.md` 第 13 節），這一批不動。
+- 因此，「新槍 Client 沒見過、被換下的舊槍 Client 還看得到」（例：和地上或別處的東西對調）時，丟包嚴重的話，舊槍可能先離手、新槍晚幾個 frame 才來，中間仍會是拳頭。今天也一樣：預測那處繞開要 World 裡已經有「只有時間」的槍才有用；畫面那處會蓋住它。拿掉畫面那處後，這種丟包的情況會看得到。範例遊戲只有幾個實體，真的遊戲一個 tick 的值會分成多個封包、要到齊才確認，所以會比上面的數字常見，多常沒有量。不為它加條件；L11 加丟包 10% 的情境，那裡不准閃。
+- **剛來就走的實體仍可能缺一半。** 生成（S0）與退出（S1）都收到了，但確認點還在兩者之間（值的封包丟了）：收到退出時等待的值就丟掉，回滾卻照確認點把實體放回，只有會回滾的元件，直到確認點到 S1。今天也一樣。例：槍剛拿到手就被收走又丟包，拿掉預測那處後，手會提早幾個 frame 換成拳頭；槍本來就要走，所以接受。
 - 不減少回滾次數（RC-NT9 照舊）。
 
 ## 9. 行數、模型與檔位、停止條件
@@ -151,11 +162,11 @@ wire 格式、協議版本、伺服器端都不動。
 |---|---|---|
 | Engine（rollback 約 25、net 約 85，其中約 45 是搬） | 110 | 50 |
 | 遊戲 | 10 | 25 |
-| 測試（含突變清單） | 220 | 70 |
-| 文件（不含這份） | 25 | 10 |
-| 合計 | **約 365** | **約 155** |
+| 測試（含突變清單） | 320 | 90 |
+| 文件（不含這份） | 35 | 10 |
+| 合計 | **約 475** | **約 175** |
 
-一個 PR，不拆：只做 Engine 而留著兩處繞開，L11 就看不出根因修好了沒有。上限 550 行（加），超過就停下回報。
+一個 PR，不拆：只做 Engine 而留著兩處繞開，L11 就看不出根因修好了沒有。上限 600 行（加），超過就停下回報。
 
 上段：動 `engine/**`、公開介面（多一張 schedule）。
 
@@ -164,15 +175,16 @@ wire 格式、協議版本、伺服器端都不動。
 | 實作 | Opus 5.6／high | 既有設計上的跨 Module 修改 |
 | 設計審查（敵對式） | Opus／high | navigator 的規則 |
 | 純粹 Code Review | Fable／high | Engine 機制 |
-| 第 7.2 節的檢證 | Opus／high | 刪一條、改一條既有判定 |
+| 第 7.2 節的檢證 | Opus／high | 刪一條、改四條既有測試 |
 
 停下回報：
 
-1. S1、B1 的任何一條要改判定才會過。
+1. 第 7.2 節的表以外，有既有測試要改判定才會過（含 S1 b、B1、其他 `nr-k3-*`）。
 2. 拿掉兩處繞開後，L11 在沒有丟包時還會閃。
 3. 要動 Kernel、wire 格式或 `RollbackStrategy` 的簽名。
 4. L11 的丟包 10% 情境會閃。
-5. 超過 550 行。
+5. 超過 600 行。
+6. W5 在拿掉畫面那處後變紅。
 
 合併前核准：`RollbackRestored` 的名字與條文、`net.zh-Hant.md` 改後的文字。
 
@@ -184,3 +196,7 @@ wire 格式、協議版本、伺服器端都不動。
 
 - 第 8 節的丟包是 net 的範例遊戲量的，沒有用真的遊戲量。
 - 行數與會動到的測試是讀出來的，沒有先做原型試跑。
+
+## 12. 敵對式檢查
+
+2027-01-01，Opus／high，只讀程式，沒有建置。沒有推翻做法 A。照它改的：第 7.2 節補三條測試、更正突變清單；第 2、8 節收窄保證並寫出例外；第 6.1 節補 `Tick` 的狀態、作者義務、net 對策略的前提；第 6.2 節的條件只看生成的值；第 6.3 節的副作用與 W5；第 6.4 節的做法 H；行數上調。
