@@ -96,13 +96,17 @@ struct TrainingMatch : Stalks<ThinkingMatch> {
 
 // On a floor with nothing on it, from its middle.
 constexpr Math::Vec3 kMiddle{10.0F, 0.0F, 10.0F};
+// Its surface goes no farther than a body does, 0.5 m to 19.5 m: to a place beyond that it would walk until it gives up as
+// stuck. In squares of 1.5 m, drawn to 19.5 m but from 0 m, for a square's edge is rounded to the nearest: these two, which
+// do not stand there, keep the first row on either side out of it.
+const std::vector<Math::Aabb> kDrawnEdges{{{0.0F, 0.0F, 0.0F}, {0.3F, 1.0F, 20.0F}}, {{0.0F, 0.0F, 0.0F}, {20.0F, 1.0F, 0.3F}}};
 struct FloorMatch : Stalks<MindMatch> {
     explicit FloorMatch(const std::string& more = kOnGuard, const Math::Vec3& at = kMiddle)
         : Stalks(Furnished(*ContentAsShipped(), Point(701, kShipped, at, 0.0F, more)), std::vector<Math::Aabb>{}) {
         Disarm(monster);
-        // In 100 squares: a look for a place, which looks at 256 at most, comes to the far side.
+        // In 144 squares: a look for a place, which looks at 256 at most, comes to the far side.
         World().ResourceMut<PW::WalkableGround>()->surfaces.clear();
-        World().ResourceMut<PW::WalkableGround>()->surfaces.push_back(DrawnOver({}, 1.9F, BodyOf(Kind())));
+        World().ResourceMut<PW::WalkableGround>()->surfaces.push_back(DrawnOver(kDrawnEdges, 1.5F, BodyOf(Kind())));
         World().ResourceMut<PW::GameRules>()->arena.nav = sim::ArenaNav{};
     }
     // Struck from there it looks about, and next goes where the test says.
