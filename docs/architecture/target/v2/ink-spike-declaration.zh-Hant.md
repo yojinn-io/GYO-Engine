@@ -10,7 +10,7 @@
 ## 0. 根據與讀的版本
 
 - 工作樹 `gyo2-ink-spike-9fa94f`，基底 `origin/gyo2` 00738c36。
-- 已定的決定：研究 #361（[interaction-dialogue-research.zh-Hant.md](interaction-dialogue-research.zh-Hant.md) 第 2.1、2.6、4.2、6 節；HANDOFF `v8-arch-gyo2-interaction-dialogue-decisions`）：Ink＋inkcpp、當 Plugin 接、介面用遊戲的詞、第一批只給一個遊戲用、台本只在權威端跑、line ID 的約定現在定（字串表等第二種語言）。
+- 已定的決定：研究 #361（冷庫 `docs/architecture/target/v2/interaction-dialogue-research.zh-Hant.md` 第 2.1、2.6、4.2、6 節；HANDOFF `v8-arch-gyo2-interaction-dialogue-decisions`）：Ink＋inkcpp、當 Plugin 接、介面用遊戲的詞、第一批只給一個遊戲用、台本只在權威端跑、line ID 的約定現在定（字串表等第二種語言）。
 - 2026-11-27 主會話轉來：最終產品是有怪物的撤離射擊，NPC 之後會在多人的權威端跑，所以 adapter 不能假設單機（第 5.6 節）。
 - inkcpp：`~/Code/GitHome/inkcpp`，HEAD `d38608dffe50de8b6c954419647a5185044fbeee`（`v0.1.12+UEPatch_3` 之後第 10 個 commit），MIT（`LICENSE.txt`）。下面 inkcpp 的行號從該 repo 的根算起。
 - gyo2 的先例：`plugins/sdl`（Plugin 自己的目錄裡 FetchContent，SDL-2：沒被選就不下載）、`third_party/yyjson`（釘 commit、`SOURCE_SUBDIR gyo-no-upstream-cmake`，自己列 source）、`config/plugins.csv` 的 `library_only`、Kernel 的 `ResourceOptions::threadBound`（`engine/ecs/kernel/include/engine/kernel/Declarations.hpp:29-36`）、text 的 TX-7（[text-declaration.zh-Hant.md](text-declaration.zh-Hant.md):278）。

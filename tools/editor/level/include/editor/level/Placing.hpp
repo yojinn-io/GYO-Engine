@@ -9,6 +9,7 @@
 #include <limits>
 #include <cmath>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,11 @@ struct ObjectBox final {
 // Whether it can be a coordinate or an angle: no map is larger, and a float holds it.
 [[nodiscard]] bool IsInReach(double number);
 [[nodiscard]] GYO::Engine::Math::Vec3 ToVec3(const Three& three);
+// As a file has it: to a tenth of a millimetre, and angles (-1.5707963) so that a thing turned a quarter and back is on the
+// line it was.
+[[nodiscard]] Three AsWritten(Three at);
+[[nodiscard]] Placement AsWritten(Placement place);
+[[nodiscard]] std::string TextOfPlace(const Three& at);
 // The nearest whole number of steps; as it is with a step of 0.
 [[nodiscard]] double OnGrid(double value, double step);
 

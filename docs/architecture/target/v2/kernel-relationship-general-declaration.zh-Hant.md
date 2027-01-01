@@ -18,7 +18,7 @@
 根據：
 - HANDOFF `v8-arch-gyo2-inventory-u2-kernel-relationship`（使用者 2026-11-29）。原話：「我偏向（a）…理由如下：1）遊戲就是用來讓Engine承壓的，看看遊戲缺什麼，缺了就補充。2）背包屬於遊戲邏輯，Engine提供的機制，但這個機制不應該只為單一遊戲服務，這個機制應該是通用設計。3）可以等Kernel做完。」追問身上的空間後：「可以，先把 kernel Relationship 弄好」。同一條的「Kernel 宣告要求」：機制通用；六個場景驗證；Bevy 與 flecs 兩家都有的進 Kernel，只有一家有的寫理由；權威 A/B。
 - 同日的 U3～U6（`v8-arch-gyo2-inventory-u3`、`-u4`、`-u4-search-budget`、`-u5`、`-u6`）。
-- 子批 KR 的宣告（[kernel-relationship-declaration.zh-Hant.md](kernel-relationship-declaration.zh-Hant.md)，使用者 2026-11-23 核准 Q1～Q4）與它的 RC 27 (b)：「通用的關係入口開放時，關係的種類需要 Kernel 認得它的意思——停下來交使用者」。本批就是開放通用入口的那一批。
+- 子批 KR 的宣告（冷庫 `docs/architecture/target/v2/kernel-relationship-declaration.zh-Hant.md`，使用者 2026-11-23 核准 Q1～Q4）與它的 RC 27 (b)：「通用的關係入口開放時，關係的種類需要 Kernel 認得它的意思——停下來交使用者」。本批就是開放通用入口的那一批。
 - #382 背包研究（`inventory-equipment-research.zh-Hant.md` 第 3.3 節、第 12 節）。
 
 讀的版本：`origin/gyo2` 22896d6b（365fcae2 之後只有文件）；Bevy 本機 `6a911653f`（`bevy_ecs` 0.20.0-dev）；flecs `09790b5f7`；Unity Entities 本機鏡像 1.5.0（`4630ff5`）；lightyear 本機。行號都是這些版本的。
