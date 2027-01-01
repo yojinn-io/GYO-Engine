@@ -122,6 +122,8 @@ TEST_CASE("PvP attacks: a bolt reads as it is written, its way chosen before it 
     CHECK_MESSAGE(*read.bolt == (BoltThrow{0.3, 0.5F, {12.0F, 10.0F, 0.2F, 1.15F}}), "[pbolt-read]");
     const AttackSteps steps = StepsOf(read, 15'625'000);
     CHECK_MESSAGE(steps.locks == 52U - 20U, "[pbolt-read] 0.3 s before it strikes: 19.2 steps");
+    const AttackSteps early = StepsOf(Read(hex({{"lock_seconds", "0.799"}})), 15'625'000);
+    CHECK_MESSAGE((early.strike == 52U && early.locks == 1U), "[pbolt-lock-early] 0.799 s are 52 steps too: not as it begins");
     for (const char* lead : {"0", "1"}) CHECK_MESSAGE(Read(hex({{"lead", lead}})).bolt.has_value(), "[pbolt-read] " << lead);
     CHECK_MESSAGE(!Read().bolt.has_value(), "[pbolt-read] a blow throws nothing");
 

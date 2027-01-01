@@ -464,12 +464,6 @@ struct PartHealth final {
 };
 void HashValue(K::Hasher& h, const PartHealth& v);
 
-// A kind of thing that flies (world/Flights.hpp): a bolt, an attack of a kind of character.
-struct FlightKind final {
-    std::uint8_t character = 0;
-    std::uint8_t attack = 0;
-};
-
 // The match's arena, the rule tables it plays with (world/Rules.hpp: the common rules, the end's and the team rule's) and
 // the kinds of character, the same at the Match and every Client (a Client World plays only the Match World of its own
 // leg: WorldLeg).
@@ -497,8 +491,6 @@ struct GameRules final {
     // What they think with (brains/brains.json, in its order). A MonsterSpawn names an index into it. The authority's alone
     // uses it: a Client of other brains plays all the same, so they are in no digest.
     std::vector<sim::Brain> brains;
-    // What flies (world::FlightKindsOf: told by the characters, so in no digest). A Flight names an index into it.
-    std::vector<FlightKind> flights;
     // The players' default weapon (GameContent::defaultWeapon, an index into weapons: what ActiveItem 0 holds,
     // FinalWeaponRules).
     std::uint32_t defaultWeapon = 0;

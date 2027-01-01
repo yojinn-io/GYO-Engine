@@ -222,6 +222,23 @@ Base::Result<std::optional<double>, P::Physics3dError> TimeToNotice(const Sightl
     return *clear ? seconds : Taken{};
 }
 
+// Those of the living it has in view now and is certain of, by ascending id. certain: whether it is of a player, asked once of
+// each of the living, in that order, with how long it takes to notice them (TimeToNotice).
+template <class Certain>
+Base::Result<std::vector<Prey>, P::Physics3dError> SeenNow(const Sightlines& walls, const GameRules& rules, const Seen& players, const Looker& looker,
+                                                           const Certain& certain) {
+    std::vector<Prey> seen;
+    for (const K::EntityId id : players.Entities()) {
+        if (players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive) continue;
+        const PlayerBody& body = *players.Get<PlayerBody>(id);
+        const character::CharacterDefinition& kind = KindOf(rules, *players.Get<CharacterKindId>(id));
+        const auto seconds = TimeToNotice(walls, looker, body, kind.bodySize);
+        if (!seconds) return Base::Err(seconds.error());
+        if (certain(id, body, seconds.value()) && seconds.value()) seen.push_back({id, UprightOf(kind, body)});
+    }
+    return seen;
+}
+
 // All that a monster is told of whom it sees.
 struct Perceived final {
     // Those of the living it has in view and is certain of, by ascending id.
@@ -242,29 +259,21 @@ Base::Result<Perceived, P::Physics3dError> Perceive(const Sightlines& walls, con
     std::vector<MonsterNotice> notices;
     float surest = 0.0F;
     bool busy = false;
-    for (const K::EntityId id : players.Entities()) {
-        if (players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive) continue;
-        const PlayerBody& body = *players.Get<PlayerBody>(id);
-        const character::CharacterDefinition& kind = KindOf(rules, *players.Get<CharacterKindId>(id));
-        const auto seconds = TimeToNotice(walls, looker, body, kind.bodySize);
-        if (!seconds) return Base::Err(seconds.error());
-        const bool inView = seconds.value().has_value();
-        if (takesTime) {
-            sim::Notice notice = NoticeOf(mind.notices, id);
-            sim::Look(notice, sight, seconds.value(), time);
-            if (sim::Forgotten(notice, sight, time)) continue;
-            notices.push_back({id, notice});
-            busy = busy || notice.certain || sim::StruckLately(notice, sight, time);
-            if (!notice.certain) {
-                if (inView && notice.share >= sight.waryAt && notice.share > surest) {
-                    surest = notice.share;
-                    perceived.suspect = body.feet;
-                }
-                continue;
-            }
+    auto seen = SeenNow(walls, rules, players, looker, [&](const K::EntityId id, const PlayerBody& body, const std::optional<double>& seconds) {
+        if (!takesTime) return true;
+        sim::Notice notice = NoticeOf(mind.notices, id);
+        sim::Look(notice, sight, seconds, time);
+        if (sim::Forgotten(notice, sight, time)) return false;
+        notices.push_back({id, notice});
+        busy = busy || notice.certain || sim::StruckLately(notice, sight, time);
+        if (!notice.certain && seconds && notice.share >= sight.waryAt && notice.share > surest) {
+            surest = notice.share;
+            perceived.suspect = body.feet;
         }
-        if (inView) perceived.seen.push_back({id, UprightOf(kind, body)});
-    }
+        return notice.certain;
+    });
+    if (!seen) return Base::Err(std::move(seen).error());
+    perceived.seen = std::move(*seen);
     // (The dead and those who left are in it no more.)
     mind.notices = std::move(notices);
     if (busy) perceived.suspect.reset();
@@ -563,16 +572,11 @@ Base::Result<K::EntityId, P::Physics3dError> NearestSeen(const Sightlines& walls
     const sim::Brain& brain = rules.brains[mind.brain];
     const Looker looker{brain, size, body, AreaAt(areas, mind.home)};
     const bool takesTime = sim::TakesTime(brain.sight);
-    std::vector<Prey> seen;
-    for (const K::EntityId id : players.Entities()) {
-        if (players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive || (takesTime && !NoticeOf(mind.notices, id).certain)) continue;
-        const PlayerBody& player = *players.Get<PlayerBody>(id);
-        const character::CharacterDefinition& kind = KindOf(rules, *players.Get<CharacterKindId>(id));
-        const auto inView = TimeToNotice(walls, looker, player, kind.bodySize);
-        if (!inView) return Base::Err(inView.error());
-        if (inView.value()) seen.push_back({id, UprightOf(kind, player)});
-    }
-    return seen.empty() ? K::EntityId{0} : Nearest(seen, body)->id;
+    const auto seen = SeenNow(walls, rules, players, looker, [&](const K::EntityId id, const PlayerBody&, const std::optional<double>&) {
+        return !takesTime || NoticeOf(mind.notices, id).certain;
+    });
+    if (!seen) return Base::Err(seen.error());
+    return seen->empty() ? K::EntityId{0} : Nearest(*seen, body)->id;
 }
 
 void RegisterMonsterMinds(O::WorldSetup& setup) {

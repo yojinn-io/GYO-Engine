@@ -156,7 +156,7 @@ namespace {
 using Strikers = K::Query<K::Read<MonsterAct>, K::Read<MonsterBody>, K::Read<MonsterHealth>, K::Read<CharacterKindId>>;
 
 // Whether an attack that strikes now meets a body, and no wall takes it: an arc's and a box's goes out from the
-// monster's eyes, a circle's comes from over its landing. (A bolt has no landing: it meets them on its way, FlyThings.)
+// monster's eyes, a circle's comes from over its landing.
 Base::Result<bool, P::Physics3dError> Meets(const Sightlines& walls, const Attacker& attacker, const sim::MeleeAttack& attack, const MonsterAct& act,
                                             const sim::UprightBody& struck) {
     const sim::UprightBody from = UprightOf(attacker.kind, attacker.body);
@@ -187,6 +187,8 @@ K::SystemResult StrikePlayers(Strikers strikers, Struck players, Harm harm, Sigh
         const MonsterAct& act = *strikers.Get<MonsterAct>(striker);
         if (!strikers.Get<MonsterHealth>(striker)->Alive() || PhaseOf(kind, act, now, nanos) != AttackPhase::Strike) continue;
         const sim::MeleeAttack& attack = kind.attacks[act.attack];
+        // It strikes on its way (FlyThings).
+        if (attack.shape == sim::AttackShape::Bolt) continue;
         const MonsterBody& body = *strikers.Get<MonsterBody>(striker);
         for (const K::EntityId player : players.Entities()) {
             if (players.Get<PlayerCombat>(player)->life != sim::LifeState::Alive) continue;

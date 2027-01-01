@@ -43,7 +43,8 @@ bool ReadPlace(N::NetReader& r, Math::Vec3& v) { return r.Value(v.x) && r.Value(
 } // namespace
 
 void HashValue(K::Hasher& h, const Flight& v) {
-    HashValue(h, v.kind);
+    HashValue(h, v.character);
+    HashValue(h, v.attack);
     HashValue(h, v.by);
     HashValue(h, v.leaves);
     HashPlace(h, v.from);
@@ -63,17 +64,6 @@ void HashValue(K::Hasher& h, const BoltAim& v) {
     HashPlace(h, v.place);
     HashValue(h, v.radius);
     HashPlace(h, v.velocity);
-}
-
-std::vector<FlightKind> FlightKindsOf(const character::CharacterTable& characters) {
-    std::vector<FlightKind> flights;
-    for (std::size_t kind = 0; kind < characters.kinds.size(); ++kind) {
-        const std::vector<sim::MeleeAttack>& attacks = characters.kinds[kind].attacks;
-        for (std::size_t i = 0; i < attacks.size(); ++i) {
-            if (attacks[i].bolt) flights.push_back({static_cast<std::uint8_t>(kind), static_cast<std::uint8_t>(i)});
-        }
-    }
-    return flights;
 }
 
 Math::Vec3 FlightAt(const Flight& flight, const std::uint64_t tick, const std::uint64_t stepNanoseconds) {
@@ -115,12 +105,6 @@ Base::Result<void, P::Physics3dError> Follow(const Sightlines& walls, const Game
     return {};
 }
 
-std::uint16_t FlightKindOf(const GameRules& rules, const CharacterKindId kind, const MonsterAct& act) {
-    const auto found = std::ranges::find_if(rules.flights, [&](const FlightKind& one) { return one.character == kind.value && one.attack == act.attack; });
-    GYO_ASSERT(found != rules.flights.end() && "every bolt of the characters is a kind of flight (FlightKindsOf)");
-    return static_cast<std::uint16_t>(found - rules.flights.begin());
-}
-
 // Each monster in the windup of a bolt, by ascending id, until its way is chosen. From then on its legs are left as they
 // are: turned to where it throws, not to whom, until the attack is over.
 K::SystemResult AimBolts(Aimers aimers, SeenPlayers players, Areas areas, Sightlines walls, K::Res<GameRules> rules, K::Res<MatchInfo> info,
@@ -156,7 +140,8 @@ K::SystemResult AimBolts(Aimers aimers, SeenPlayers players, Areas areas, Sightl
             const Math::Vec3 meets = sim::MeetingPlace(from, flies.metresPerSecond, wait, aim.place, aim.velocity * attack.bolt->lead);
             // Who runs at it is past it by then, and stops before it all the same: not behind itself.
             aim.place = sim::AtLeastAhead(meets, body.feet, sim::YawTo(body.feet, aim.place).value_or(body.yaw), kind.bodySize.radius + aim.radius);
-            auto thrown = spawn.New(Flight{.kind = FlightKindOf(*rules, kindId, act),
+            auto thrown = spawn.New(Flight{.character = kindId.value,
+                                           .attack = act.attack,
                                            .by = id,
                                            .leaves = act.since + steps.strike,
                                            .from = from,
@@ -177,7 +162,8 @@ constexpr double kEndedSeconds = 1.0;
 // What stops it, and how far along its way through the step.
 struct Met final {
     float metres = 0.0F;
-    FlightStop why = FlightStop::Wall;
+    FlightStop why;
+    // (Of a player.)
     K::EntityId player = 0;
 };
 
@@ -191,10 +177,10 @@ Base::Result<std::optional<Met>, P::Physics3dError> MeetsFirst(const Sightlines&
     };
     auto wall = P::CastShape(walls, P::Shape{P::Ball{radius}}, P::Pose{way.origin, {}}, way.direction * length, P::ShapeCastOptions{});
     if (!wall) return Base::Err(std::move(wall).error());
-    if (*wall) meets({(*wall)->hit.time * length});
+    if (*wall) meets({(*wall)->hit.time * length, FlightStop::Wall});
     // (Its lowest point: it does not sink in before it stops.)
-    if (const auto floor = FloorAlong(rules, {way.origin - Math::Vec3{0.0F, radius, 0.0F}, way.direction})) meets({*floor});
-    if (const auto doorway = rules.portalRooms.Ahead(way, length)) meets({doorway->distance});
+    if (const auto floor = FloorAlong(rules, {way.origin - Math::Vec3{0.0F, radius, 0.0F}, way.direction})) meets({*floor, FlightStop::Wall});
+    if (const auto doorway = rules.portalRooms.Ahead(way, length)) meets({doorway->distance, FlightStop::Wall});
     for (const K::EntityId player : players.Entities()) {
         if (players.Get<PlayerCombat>(player)->life != sim::LifeState::Alive) continue;
         // (A ball meets a body where its middle meets one as much wider.)
@@ -228,10 +214,10 @@ K::SystemResult FlyThings(K::Query<K::Read<Flight>, K::Without<FlightEnd>> fligh
             if (thrower == nullptr || !thrower->Alive()) commands.Insert(id, FlightEnd{now, flight.from, FlightStop::NotLeft});
             continue;
         }
-        const FlightKind& kind = rules->flights[flight.kind];
-        const sim::MeleeAttack& attack = rules->characters.Of(kind.character).attacks[kind.attack];
+        const sim::MeleeAttack& attack = rules->characters.Of(flight.character).attacks[flight.attack];
         const sim::Flies& flies = attack.bolt->flies;
-        const float left = flies.metres - Math::Distance(flight.from, before);
+        // (Rounded, the step before may end a hair beyond: then nothing is left, and it ends here.)
+        const float left = std::max(flies.metres - Math::Distance(flight.from, before), 0.0F);
         const float length = std::min(Math::Distance(before, at), left);
         const Math::Ray way{before, Math::Normalize(flight.velocity)};
         auto met = MeetsFirst(walls, *rules, players, way, length, flies.radiusMetres);
@@ -251,14 +237,15 @@ K::SystemResult FlyThings(K::Query<K::Read<Flight>, K::Without<FlightEnd>> fligh
 
 N::Codec<Flight> FlightCodec() {
     return {[](N::NetWriter& w, const Flight& v) {
-                w.Value(v.kind);
+                w.Value(v.character);
+                w.Value(v.attack);
                 w.Value(v.by);
                 w.Value(v.leaves);
                 WritePlace(w, v.from);
                 WritePlace(w, v.velocity);
             },
             [](N::NetReader& r, Flight& v) {
-                return r.Value(v.kind) && r.Value(v.by) && r.Value(v.leaves) && ReadPlace(r, v.from) && ReadPlace(r, v.velocity);
+                return r.Value(v.character) && r.Value(v.attack) && r.Value(v.by) && r.Value(v.leaves) && ReadPlace(r, v.from) && ReadPlace(r, v.velocity);
             },
             1};
 }

@@ -208,13 +208,22 @@ std::optional<std::vector<MeleeAttack>> ParseAttacks(const std::string_view char
     }
 }
 
+namespace {
+// The step a bolt's way is chosen in. At the earliest the one after it begins, if it does not strike in that: in the first
+// nobody has moved yet, so nobody would be led. (Two times not a step apart may be the same number of steps, and how long a
+// step is no file knows: so here, not as it is read.)
+std::uint64_t LockOf(const BoltThrow& bolt, const std::uint64_t strike, const std::uint64_t stepNanoseconds) noexcept {
+    return std::max(strike - TicksFor(bolt.lockSeconds, stepNanoseconds), std::min<std::uint64_t>(strike - 1, 1));
+}
+} // namespace
+
 AttackSteps StepsOf(const MeleeAttack& attack, const std::uint64_t stepNanoseconds) noexcept {
     const std::uint64_t strike = TicksFor(attack.windupSeconds, stepNanoseconds);
     return {.strike = strike,
             .over = strike + TicksFor(attack.recoverySeconds, stepNanoseconds),
             .ready = TicksFor(attack.cooldownSeconds, stepNanoseconds),
             .covers = strike + (attack.exposes ? TicksFor(attack.exposes->seconds, stepNanoseconds) : 0),
-            .locks = strike - (attack.bolt ? TicksFor(attack.bolt->lockSeconds, stepNanoseconds) : 0)};
+            .locks = attack.bolt ? LockOf(*attack.bolt, strike, stepNanoseconds) : strike};
 }
 
 float GapBetween(const UprightBody& a, const UprightBody& b) noexcept {

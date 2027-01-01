@@ -29,14 +29,15 @@ namespace sim = object_fps_pvp::sim;
 
 constexpr std::uint32_t kDamage = 10'000;
 
-std::string Bolt(const std::string& name, const std::string& lead, const std::string& speed, const std::string& radius) {
+std::string Bolt(const std::string& name, const std::string& lead, const std::string& speed, const std::string& radius,
+                 const std::string& metres = "12") {
     return R"({"name": ")" + name + R"(", "shape": "bolt", "damage": 10, "gives": [{"effect": "bleeding"}], "reach_metres": 7, "lock_seconds": 0.3, "lead": )" + lead +
-           R"(, "flies": {"metres": 12, "metres_per_second": )" + speed + R"(, "radius_metres": )" + radius +
+           R"(, "flies": {"metres": )" + metres + R"(, "metres_per_second": )" + speed + R"(, "radius_metres": )" + radius +
            R"(, "from_height_metres": 1.15}, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2.5})";
 }
 
-// One kind with the three bolts (and a blow before them: a bolt is told by its attack, not by its place among the bolts), and
-// for each a spawn whose brain stands, and throws that one when it may. And one that has no brain.
+// One kind with all the bolts (and a blow before them), and for each but the last a spawn whose brain stands, and throws that one
+// when it may. And one that has no brain.
 const PW::GameContent& Throwers() {
     static const PW::GameContent content = [] {
         const ContentFolder folder;
@@ -46,7 +47,7 @@ const PW::GameContent& Throwers() {
         folder.Kind("thrower", CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
             "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 240}, "attacks": [
             {"name": "jab", "damage": 1, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 1, "recovery_seconds": 1, "cooldown_seconds": 2}, )" +
-                                   Bolt("hex", "1", "10", "0.2") + ", " + Bolt("slack", "0.1", "10", "0.2") + ", " + Bolt("dart", "1", "40", "0.05") +
+                                   Bolt("hex", "1", "10", "0.2") + ", " + Bolt("slack", "0.1", "10", "0.2") + ", " + Bolt("dart", "1", "40", "0.05") + ", " + Bolt("short", "1", "10", "0.2", "10") +
                                    R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.25, "blocks": {"body": [1, 1, 1]}})",
                     HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})");
         folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "thrower"]})");
@@ -220,6 +221,25 @@ TEST_CASE("world: bolts: a jump is not led, and neither is a place somebody was 
     CHECK_MESSAGE(match.End(thrown).why == PW::FlightStop::Player, "[pbolt-teleport]");
 }
 
+// At 4.5 x 0.42 m/s he is behind the pillar in the steps 18 to 31 after it begins, and comes out in the 32nd, in which its way
+// is chosen: 0.443 m from where he was last seen, 0.0295 from where he was the step before.
+TEST_CASE("world: bolts: one who comes out from behind a pillar as its way is chosen is led as he walks, not as far as he was hidden") {
+    constexpr float kStride = 4.5F * 0.42F / 64.0F, kOut = 6.0F;
+    BoltMatch match("hex", {{{5.5F, 0.0F, 8.0F}, {5.8F, 3.0F, 8.2F}}});
+    const K::EntityId prey = match.AddPlayer({kOut + 0.5F * kStride - 32.0F * kStride, 0.0F, 9.0F});
+    match.Steer(prey, Crouch());
+    match.Begin();
+    PW::PlayerInput walk = Walk(kRight);
+    walk.Hold(PW::kHoldCrouch, true);
+    match.Steer(prey, walk);
+    match.RunTo(match.Locks() - 1);
+    REQUIRE_MESSAGE(match.Body(prey).feet.x < kOut, "the premise: behind it still");
+    const Thrown thrown = match.Lock();
+    REQUIRE_MESSAGE(match.Body(prey).feet.x > kOut, "the premise: out");
+    CHECK_MESSAGE(WayOf(thrown.flight) > *sim::YawTo(match.Feet(), match.Body(prey).feet) + 5.0F * kDegree, "[pbolt-comes-out] before him");
+    CHECK_MESSAGE(match.End(thrown).why == PW::FlightStop::Player, "[pbolt-comes-out]");
+}
+
 TEST_CASE("world: bolts: over a low wall it throws at the head, which a crouch saves; at one hidden wholly it throws nothing") {
     const auto wall = [](const float top) { return std::vector<Math::Aabb>{{{3.0F, 0.0F, 8.0F}, {7.0F, top, 8.2F}}}; };
     {
@@ -272,6 +292,51 @@ TEST_CASE("world: bolts: one who hides is thrown at where he was last seen, whoe
     const auto [died, struck] = thrown(true);
     CHECK_MESSAGE(Between(died, *sim::YawTo(kHome, {3.0F, 0.0F, 7.0F})) < 0.1F, "[pbolt-dies] " << died / kDegree);
     CHECK_MESSAGE(struck == kDamage, "[pbolt-dies]");
+}
+
+TEST_CASE("world: bolts: where nobody is left it throws at where he who died was last seen") {
+    BoltMatch match("hex");
+    const Math::Vec3 seen = Around(4.0F, 20.0F);
+    const K::EntityId prey = match.AddPlayer(seen);
+    match.Begin();
+    match.Run(5);
+    match.Kill(prey);
+    match.RunTo(match.Locks());
+    REQUIRE_MESSAGE(match.World().Keys<PW::Flight>().size() == 1U, "[pbolt-nobody]");
+    const Thrown thrown = match.Lock();
+    CHECK_MESSAGE(Between(WayOf(thrown.flight), 20.0F * kDegree) < 0.1F, "[pbolt-nobody] " << WayOf(thrown.flight) / kDegree);
+    CHECK_MESSAGE(match.End(thrown).why == PW::FlightStop::Spent, "[pbolt-nobody]");
+}
+
+// 10 m at 10 m/s: 64 whole steps. Rounded, some of these ways are a hair over 10 m then, and others not yet.
+TEST_CASE("world: bolts: one that flies a whole number of steps ends at its full length, whichever way it goes") {
+    BoltMatch match("hex");
+    const K::EntityId alive = match.AddPlayer(kAside);
+    const auto& attacks = match.Kind().attacks;
+    const auto attack = static_cast<std::uint8_t>(std::ranges::find(attacks, "short", &sim::MeleeAttack::name) - attacks.begin());
+    REQUIRE(attack < attacks.size());
+    std::vector<Thrown> thrown;
+    for (const float z : {16.0F, -2.0F}) {
+        for (int x = -24; x <= 24; ++x) {
+            const PW::Flight flight{.character = match.World().Get<PW::CharacterKindId>(match.monster)->value,
+                                    .attack = attack,
+                                    .by = match.monster,
+                                    .leaves = match.Now(),
+                                    .from = {5.3F, 5.1F, 4.7F},
+                                    .velocity = Math::Normalize(Math::Vec3{static_cast<float>(x), 3.0F, z}) * 10.0F};
+            thrown.push_back({8'000'001 + thrown.size(), flight});
+            match.World().Insert(thrown.back().id, flight);
+        }
+    }
+    match.Run(66);
+    REQUIRE(match.Combat(alive).life == sim::LifeState::Alive);
+    for (const Thrown& one : thrown) {
+        CAPTURE(one.id);
+        const PW::FlightEnd* end = match.World().Get<PW::FlightEnd>(one.id);
+        REQUIRE_MESSAGE(end != nullptr, "[pbolt-length]");
+        CHECK_MESSAGE(end->why == PW::FlightStop::Spent, "[pbolt-length]");
+        CHECK_MESSAGE(Math::Distance(one.flight.from, end->at) == doctest::Approx(10.0F).epsilon(0.0001), "[pbolt-length]");
+    }
 }
 
 // The dart goes 0.622 m a step here, and is 0.1 m thick: from 7.11 in its 5th step to 7.73 in its 6th.
@@ -441,6 +506,23 @@ TEST_CASE("world: bolts: under the arena, and once the match is played no more, 
     }
 }
 
+TEST_CASE("world: bolts: aimed after it thinks and before its legs; what flies strikes after the blows, before all that goes by who died") {
+    BoltMatch match("hex");
+    const auto edges = match.World().Types().OrderGraph(O::DefaultSchedules::fixed);
+    const auto declared = [&](const std::string& first, const std::string& second) {
+        return std::any_of(edges.begin(), edges.end(), [&](const K::OrderEdge& edge) {
+            return edge.first == first && edge.second == second && edge.source == K::OrderSource::Declared;
+        });
+    };
+    CHECK_MESSAGE(declared("ThinkMonsters", "AimBolts"), "[pbolt-order]");
+    CHECK_MESSAGE(declared("AimBolts", "RouteMonsters"), "[pbolt-order]");
+    CHECK_MESSAGE(declared("AimBolts", "WalkMonsters"), "[pbolt-order]");
+    CHECK_MESSAGE(declared("StrikePlayers", "FlyThings"), "[pbolt-order]");
+    CHECK_MESSAGE(declared("FlyThings", "TallyRounds"), "[pbolt-order]");
+    CHECK_MESSAGE(declared("FlyThings", "RespawnPlayers"), "[pbolt-order]");
+    CHECK_MESSAGE(declared("FlyThings", "LeaveCorpses"), "[pbolt-order] and all of ItemMoveSet");
+}
+
 // A round trip of about 0.1 s.
 TEST_CASE("world: bolts: both Clients are told of it before it leaves, and have it where the Match has it") {
     auto content = std::make_shared<PW::GameContent>(Throwers());
@@ -481,6 +563,7 @@ TEST_CASE("world: bolts: both Clients are told of it before it leaves, and have 
         CHECK_MESSAGE(early[i], "[pbolt-net-early]");
         const PW::Flight* told = session.Client(i).Get<PW::Flight>(ball);
         REQUIRE(told != nullptr);
+        CHECK_MESSAGE((told->character == flight.character && told->attack == flight.attack && told->by == flight.by), "[pbolt-net-what]");
         for (std::uint64_t tick = flight.leaves; tick <= end.tick; ++tick) {
             CHECK_MESSAGE(Math::Distance(PW::FlightAt(*told, tick, nanos), PW::FlightAt(flight, tick, nanos)) == 0.0F, "[pbolt-net-place]");
         }
