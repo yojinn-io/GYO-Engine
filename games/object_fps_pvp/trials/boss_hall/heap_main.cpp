@@ -1,4 +1,4 @@
-// For make_content.py: first the hall (its arena, its middle in the map, its radius, half the doll's foot, how high that is; then the numbers of its way in), then the
+// For make_content.py: first the hall (its arena, its middle in the map, its radius, half the doll's foot, how high that is; then the numbers of its rooms, two lines), then the
 // boxes a player walks round: x, z, half its size along each, height of each monitor on the floor.
 //   c++ -std=c++20 -O2 heap_main.cpp -o heap;  heap 0 > boxes_0.txt  (which of kSizes)
 #include "heap.hpp"
@@ -17,7 +17,8 @@ int main(const int count, char** arguments) {
     constexpr auto& n = BossHall::kNumbers;
     std::printf("%s %.3f %.3f %.3f %.3f %.3f\n", size.arena, static_cast<double>(BossHall::kMiddleInMap[0]), static_cast<double>(BossHall::kMiddleInMap[2]), static_cast<double>(size.radius),
                 static_cast<double>(n.dollHeight / 4), static_cast<double>(n.dollHeight * 0.8F));
-    std::printf("%.3f %.3f %.3f %.3f\n", static_cast<double>(BossHall::kHalfWide), static_cast<double>(BossHall::kCorner), static_cast<double>(BossHall::kOuter), static_cast<double>(BossHall::kFarEnd));
+    std::printf("%.3f %.3f %.3f %.3f\n", static_cast<double>(BossHall::kHalfWide), static_cast<double>(BossHall::kRoomHalf), static_cast<double>(BossHall::kPanel), static_cast<double>(BossHall::kDoorHigh));
+    std::printf("%d %.3f %.3f %.3f\n", BossHall::kRooms, static_cast<double>(BossHall::kDeep), static_cast<double>(BossHall::kHeapDeep), static_cast<double>(BossHall::kStart));
     for (const auto& m : all) {
         if (!m.loose || m.width < 0.5F) continue;
         const float deep = m.depth / 2;

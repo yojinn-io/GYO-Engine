@@ -28,11 +28,12 @@ cbuffer Hall : GYO_MATERIAL_PARAMETERS_REGISTER
     float scan_wide;
     float3 tint;       // of what the screens throw
     float shut;        // how far what shuts the way in has come, where it is on
-    float4 way;        // the way in (numbers.hpp): half its width, its corner, how far a player begins from it, its length
-    float alarm;       // 1: it comes down; front: how far along it has; reach: how far its screens are red
-    float front;
-    float reach;
-    float collapses;   // 1: what shuts it is the last that comes down; 0: it falls by itself, and is on
+    float4 rooms;      // before it, in a row (numbers.hpp): from the last one's door to the hall's wall, how deep each is, how many, half their width
+    float4 open_a;     // how far each one's far door is open
+    float4 open_b;
+    float3 door;       // a panel's width, how high they are; the rooms' ceiling
+    float front;       // how far along the rooms the red eyes have come; far before them: there are none
+    float room_lamp;   // how bright their lamps are
     float seen;        // how much of all is seen
 };
 
@@ -57,6 +58,9 @@ static const int kFront = 1;
 static const int kCase = 2;
 static const int kFloor = 3;
 static const int kDark = 4;
+static const int kWall = 5;
+static const int kCeiling = 6;
+static const int kDoor = 7;
 // As the sky's (black_hole_sky.hlsl): eight eyes by three times drawn.
 static const float2 kEyeCell = float2(1.0f / 8.0f, 0.2f);
 
@@ -75,36 +79,15 @@ float4 EyePicture(float2 corner, float2 at, float level)
     return meshTexture.SampleLevel(meshSampler, corner + kEyeCell * clamp(at, keep, 1.0f - keep), level);
 }
 
-// heap.hpp's AlongTheWay.
-float AlongTheWay(float3 at)
-{
-    const float2 from = at.xz - middle.xz;
-    const float outwards = -radius - from.y;
-    if (outwards < way.y) return way.w - outwards;
-    if (from.x > way.x) return way.z - from.x;
-    return way.z - way.x + atan2(way.x - from.x, max(outwards - way.y, 0.0001f)) / (kPi / 2.0f) * 2.0f * way.x;
-}
-// The red of the screens of the way in before they come down: slow, two a second. 0: it is not one of those now.
-static const float3 kAlarm = float3(1.0f, 0.045f, 0.025f);
-float AlarmOf(float along) { return alarm > 0.5f && along > front && along < reach ? 0.22f + 0.78f * (0.5f + 0.5f * sin(seconds * 4.0f * kPi)) : 0.0f; }
+// As numbers.hpp's AlongTheRooms.
+float AlongTheRooms(float3 at) { return at.z - middle.z + radius + rooms.x + rooms.z * rooms.y; }
+static const float3 kRed = float3(1.0f, 0.045f, 0.025f);
 
 // What a screen shows now: x an eye, y snow, z a dull glow (each how bright).
 float3 ShownBy(int seed, float place, float asleep)
 {
     if (asleep > 1.5f) return float3(0.0f, 0.0f, 0.0f);
-    const bool gate = place < -38.5f;
-    if (place < -5.0f && !(gate && collapses < 0.5f))
-    {
-        const float along = -10.0f - place;
-        if (along < front) return float3(0.0f, !gate && HashAt(int3(seed, int(floor(seconds * 9.0f)), 4)) < 0.03f ? 0.5f : 0.0f, 0.0f);
-        if (AlarmOf(along) > 0.0f || gate) return float3(0.0f, 0.0f, 0.0f);
-        // Few of them are on before.
-        const float turn = floor(seconds / (shortest + Own(seed, 2) * longer) + Own(seed, 3) * 9.0f);
-        const float what = HashAt(int3(seed, int(turn), 2));
-        return float3(0.0f, what < 0.07f ? 0.55f : 0.0f, what > 0.9f ? 0.7f : 0.0f);
-    }
-    const bool always = place < -0.5f;  // in the way in: on while the hall is dark
-    if (always && !gate && front > way.z - 1.0f) return float3(0.0f, 0.0f, 0.0f);
+    const bool always = place < -0.5f;  // what shuts the way in: on while the hall is dark
     if (!always && scan > 0.0f)
     {
         const float past = (scan - place + (Own(seed, 4) - 0.5f) * 1.5f) / scan_wide;
@@ -133,13 +116,13 @@ float3 ShownBy(int seed, float place, float asleep)
 }
 
 // The sky's eye at the end of a round: drawn three times, red, green and blue, each at its own place; white where they meet.
-float3 EyeOn(int seed, float2 seen, float2 towards, float pixel)
+float3 EyeOn(int seed, float2 seen, float2 towards, float pixel, float lids)
 {
     const float2 own = float2(Own(seed, 5), Own(seed, 6));
     const float kind = floor(Own(seed, 7) * 7.99f);
     const float every = 2.0f + 4.0f * own.y;
     const float since = frac(seconds / every + own.x) * every;
-    const float blink = phase > 1.5f || scan > 0.0f ? 1.0f : smoothstep(0.0f, 0.09f, abs(since - 0.12f));
+    const float blink = lids * (phase > 1.5f || scan > 0.0f ? 1.0f : smoothstep(0.0f, 0.09f, abs(since - 0.12f)));
     const float level = clamp(log2(100.0f * pixel), 0.0f, 4.0f);
     const float2 corner = float2(kind, floor(frac(seconds * 2.0f + own.x) * 3.0f)) * kEyeCell;
     const int now = int(floor(seconds * 20.0f));
@@ -177,22 +160,49 @@ float3 EyeOn(int seed, float2 seen, float2 towards, float pixel)
     return sum;
 }
 
-// What the screens in the way in throw: those at its corner, and those that shut it.
-float3 WayInAt(float3 at, float3 normal)
+float DoorOpen(int i) { return i < 0 || i > 6 ? 0.0f : i < 4 ? open_a[i] : open_b[i - 4]; }
+float LampOf(int i)
 {
-    const float3 corner = middle + float3(-0.9f, 1.3f, -radius - 7.2f) - at;
+    if (float(i) < 0.0f || float(i) >= rooms.z) return 0.0f;
+    // It dies as what comes reaches it, and is unsteady before.
+    const float off = front - (float(i) + 0.5f) * rooms.y;
+    const float unsteady = smoothstep(-5.0f, -1.5f, off) * step(HashAt(int3(i, int(floor(seconds * 14.0f)), 9)), 0.35f);
+    return room_lamp * lerp(1.0f, 0.5f, float(i) / (rooms.z - 1.0f)) * (1.0f - 0.65f * unsteady) * (1.0f - smoothstep(-1.2f, -0.6f, off));
+}
+// The rooms' light: each one's lamp in it, and through a door that is open into the next.
+float3 RoomsAt(float3 at, float3 normal)
+{
+    const float along = AlongTheRooms(at);
+    if (along > rooms.z * rooms.y + 6.0f) return float3(0.0f, 0.0f, 0.0f);
+    const float3 from = float3(at.x - middle.x, at.y, along) + normal * 0.03f;
+    const int here = int(floor(from.z / rooms.y));
+    float sum = 0.0f;
+    [loop]
+    for (int i = here - 1; i <= here + 1; ++i)
+    {
+        const float lit = LampOf(i);
+        if (lit <= 0.0f) continue;
+        const float3 towards = float3(0.0f, door.z - 0.42f, (float(i) + 0.5f) * rooms.y) - from;
+        const float far2 = dot(towards, towards);
+        float through = 1.0f;
+        if (i != here)
+        {
+            const float plane = float(max(i, here)) * rooms.y;
+            const float2 cross = lerp(from.xy, from.xy + towards.xy, (plane - from.z) / towards.z);
+            const float open = door.x * DoorOpen(min(i, here));
+            through = smoothstep(0.06f, -0.06f, abs(cross.x) - open) * smoothstep(0.06f, -0.06f, cross.y - door.y) * step(0.01f, open);
+        }
+        sum += lit * through * saturate((dot(normal, towards) / sqrt(far2) + 0.25f) / 1.25f) / (0.6f + 0.55f * far2);
+    }
+    const float red = smoothstep(front + 4.5f, front - 0.3f, along) * step(-50.0f, front) * step(along, rooms.z * rooms.y);
+    return float3(1.0f, 0.70f, 0.40f) * (2.6f * sum + (here >= 0 && float(here) < rooms.z ? 0.05f * LampOf(here) : 0.0f)) + kRed * (0.07f * red);
+}
+// What the screens that shut the way in throw.
+float3 GateAt(float3 at, float3 normal)
+{
     const float3 gate = middle + float3(0.0f, 1.8f, 1.2f - radius) - at;
-    const float a = dot(corner, corner);
     const float b = dot(gate, gate);
-    const float facingA = saturate((dot(normal, corner) / sqrt(a) + 0.3f) / 1.3f);
-    const float facingB = saturate((dot(normal, gate) / sqrt(b) + 0.3f) / 1.3f);
-    // The corner's does not come round the corner into the hall.
-    const float along = AlongTheWay(at);
-    const float within = smoothstep(0.4f, -0.4f, at.z - middle.z + radius);
-    const float red = alarm > 0.5f ? AlarmOf(front + 0.01f) * smoothstep(reach + 5.0f, reach - 1.0f, along) * smoothstep(front - 2.5f, front, along) : 0.0f;
-    const float up = 0.75f + 0.25f * normal.y;
-    return within * up * (float3(0.86f, 0.90f, 1.0f) * 0.055f + kAlarm * 0.75f * red)
-         + float3(0.86f, 0.90f, 1.0f) * (0.9f * (front > way.z - 1.0f ? 0.0f : 1.0f) * facingA / (1.0f + 0.10f * a) * smoothstep(3.0f, -2.0f, at.z - middle.z + radius) + 0.9f * shut * facingB / (1.0f + 0.12f * b));
+    return float3(0.86f, 0.90f, 1.0f) * (0.9f * shut * saturate((dot(normal, gate) / sqrt(b) + 0.3f) / 1.3f) / (1.0f + 0.12f * b));
 }
 
 // The light the screens throw into the hall: eight lights before the wall, each as bright as its eighth of it.
@@ -207,7 +217,7 @@ float3 GlowAt(float3 at, float3 normal, float wrapped)
         const float facing = saturate((dot(normal, towards) / sqrt(far2) + wrapped) / (1.0f + wrapped));
         sum += (i < 4 ? glow_a[i] : glow_b[i - 4]) * facing / (1.0f + 3.5f * far2 / (radius * radius));
     }
-    return tint * sum + WayInAt(at, normal);
+    return tint * sum + GateAt(at, normal) + RoomsAt(at, normal);
 }
 
 // The lamp over the middle: a cone down, warm.
@@ -219,6 +229,67 @@ float3 LampAt(float3 at, float3 normal)
     return float3(1.0f, 0.82f, 0.62f) * (lamp * saturate(dot(normal, way)) * smoothstep(0.86f, 0.97f, way.y) * 0.306f / far2);
 }
 
+// Mats of straw, 1.8 m by 0.9 with a border of cloth along them, two and two turned.
+float3 MatsAt(float2 at, float3 away, float pixel)
+{
+    const float2 block = floor(at / 1.8f);
+    const float2 in2 = at - block * 1.8f;
+    const bool turned = frac((block.x + block.y) * 0.5f) > 0.25f;
+    const float2 q = turned ? in2.yx : in2;
+    const float one = floor(q.y / 0.9f);
+    const float across = q.y - one * 0.9f;
+    const int seed = int(block.x * 31.0f + block.y * 57.0f + one * 13.0f);
+    const float2 edge = float2(min(q.x, 1.8f - q.x), min(across, 0.9f - across));
+    const float straw = lerp(0.72f + 0.28f * sin(q.y * 2.0f * kPi / 0.016f) * sin(q.x * 2.0f * kPi / 0.045f), 0.72f, saturate(pixel * 160.0f));
+    const float patch = 0.82f + 0.18f * HashAt(int3(seed, 1, 1)) + 0.10f * (HashAt(int3(int(floor(q.x * 90.0f)), seed, 2)) - 0.5f) * saturate(1.0f - pixel * 70.0f);
+    float3 mat = lerp(float3(0.40f, 0.335f, 0.130f), float3(0.315f, 0.325f, 0.130f), HashAt(int3(seed, 2, 2))) * straw * patch * 1.25f;
+    // Straw shines across itself: mats that lie the other way look lighter or darker than their neighbours.
+    const float2 look = normalize(away.xz + float2(0.0001f, 0.0f));
+    mat *= lerp(0.72f, 1.22f, abs(turned ? look.x : look.y));
+    const float border = smoothstep(0.038f + pixel, 0.038f - pixel, edge.y);
+    const float seam = smoothstep(0.0f, 0.006f + 1.5f * pixel, min(edge.x, edge.y));
+    return lerp(mat, float3(0.030f, 0.052f, 0.036f), border) * (0.62f + 0.38f * seam);
+}
+
+float Cloud(float2 at, int which)
+{
+    const float2 cell = floor(at);
+    const float2 f = (at - cell) * (at - cell) * (3.0f - 2.0f * (at - cell));
+    const int2 c = int2(cell);
+    return lerp(lerp(HashAt(int3(c, which)), HashAt(int3(c + int2(1, 0), which)), f.x), lerp(HashAt(int3(c + int2(0, 1), which)), HashAt(int3(c + int2(1, 1), which)), f.x), f.y);
+}
+// What comes over the rooms after the player, on a surface: a stain with a ragged edge, and red eyes that open in it. on: where
+// it is on the surface, in metres; right, up: those of the eyes on it, for who looks back; ahead: how on goes along the rooms.
+float3 Crept(float3 light, float3 away, float along, float2 on, float3 right, float3 up, float2 ahead, float pixel, int surface)
+{
+    if (front < -50.0f || along > front + 1.5f || along > rooms.z * rooms.y + 0.05f) return light;
+    const float ragged = (Cloud(on * 1.3f, surface) - 0.5f) * 1.7f + (Cloud(on * 5.0f, surface + 1) - 0.5f) * 0.5f;
+    light = lerp(light, kRed * 0.0025f, 0.94f * smoothstep(0.0f, 0.35f, front - along + ragged));
+    const float2 towards = clamp(float2(dot(-away, right), dot(-away, up)) * float2(0.30f, 0.16f), float2(-0.25f, -0.12f), float2(0.25f, 0.12f));
+    [loop]
+    for (int layer = 0; layer < 3; ++layer)
+    {
+        const float2 size = layer == 0 ? float2(0.92f, 0.60f) : layer == 1 ? float2(0.50f, 0.33f) : float2(0.27f, 0.18f);
+        float2 at = on / size + float(layer) * float2(3.3f, 1.7f);
+        const float row = floor(at.y);
+        at.x += HashAt(int3(int(row), layer, surface)) * 5.0f;
+        const float2 cell = floor(at);
+        const int seed = int(HashAt(int3(int2(cell), surface * 7 + layer)) * 60000.0f) + 1;
+        if (Own(seed, 12) > (layer == 0 ? 0.55f : layer == 1 ? 0.45f : 0.35f)) continue;
+        const float2 centre = cell + 0.5f + (float2(Own(seed, 13), Own(seed, 14)) - 0.5f) * 0.24f;
+        const float2 off = (at - centre) * size;
+        // It opens when all of it is under the stain, some sooner.
+        const float lids = smoothstep(0.25f, 0.85f, front - along + dot(off, ahead) - Own(seed, 15) * 1.6f);
+        if (lids <= 0.0f) continue;
+        const float half = size.x * (0.30f + 0.06f * Own(seed, 16));
+        const float lean = (Own(seed, 17) - 0.5f) * 0.7f;
+        const float2 seen2 = float2(off.x * cos(lean) + off.y * sin(lean), off.y * cos(lean) - off.x * sin(lean)) / half;
+        const float3 eye = EyeOn(seed, seen2, towards, pixel / half, lids);
+        light += kRed * (1.35f * max(eye.r, max(eye.g, eye.b)) * smoothstep(0.0f, 0.3f, lids));
+    }
+    return light;
+}
+
 float4 main(Mesh3DVarying input) : SV_Target0
 {
     const GpuView view = viewBuffer[0];
@@ -228,6 +299,7 @@ float4 main(Mesh3DVarying input) : SV_Target0
     const float3 away = normalize(at - eye);
     const float2 uv = input.uv;
     const float pixel = max(length(ddx(uv)), length(ddy(uv)));
+    const float metre = max(length(ddx(at)), length(ddy(at)));
     const float3 stepX = ddx(at);
     const float3 stepY = ddy(at);
     const float2 uvX = ddx(uv);
@@ -255,7 +327,7 @@ float4 main(Mesh3DVarying input) : SV_Target0
         {
             const float2 from = at.xz - middle.xz;
             const float far = length(from);
-            // Worn boards: the wall's light lies on them as on old lacquer.
+            // Mats: the wall's light lies on them dully.
             const float3 mirrored = reflect(away, float3(0.0f, 1.0f, 0.0f));
             const float2 flat = mirrored.xz;
             const float a = max(dot(flat, flat), 0.0001f);
@@ -267,17 +339,77 @@ float4 main(Mesh3DVarying input) : SV_Target0
             const int two = (one + 1) % 8;
             const float wall = lerp(one < 4 ? glow_a[one] : glow_b[one - 4], two < 4 ? glow_a[two] : glow_b[two - 4], smoothstep(0.0f, 1.0f, frac(turn + 8.0f)));
             const float fresnel = 0.05f + 0.95f * pow(1.0f - saturate(-away.y), 5.0f);
-            const float board = frac(at.x * 2.2f);
-            const float worn = 0.75f + 0.25f * HashAt(int3(int(floor(at.x * 2.2f)), int(floor(at.z * 0.35f + 7.3f * HashAt(int3(int(floor(at.x * 2.2f)), 3, 3)))), 5));
-            const float seam = smoothstep(0.0f, 0.03f + 2.2f * pixel, board) * smoothstep(1.0f, 0.97f - 2.2f * pixel, board);
-            const float under = smoothstep(0.12f * top, 0.45f * top, far);
-            const float3 wood = float3(0.055f, 0.030f, 0.022f) * worn * (0.4f + 0.6f * seam);
-            light = wood * (GlowAt(at, normal, 0.0f) * 0.9f + LampAt(at, normal) + 0.03f * lit) * (0.25f + 0.75f * under)
-                  + tint * wall * fresnel * worn * (0.4f + 0.6f * seam) * (0.3f + 0.7f * under) * smoothstep(0.92f * top, 0.2f * top, reach * mirrored.y) * 0.35f;
+            const float along = AlongTheRooms(at);
+            const float3 mats = MatsAt(float2(from.x + 2.7f, along), away, metre);
+            const float worn = 0.55f + 0.45f * saturate(dot(mats, float3(1.6f, 1.6f, 1.6f)));
+            const float under = far < radius ? smoothstep(0.12f * top, 0.45f * top, far) : 1.0f;
+            light = mats * (GlowAt(at, normal, 0.0f) * 0.55f + LampAt(at, normal) * 0.45f + 0.010f * lit) * (0.25f + 0.75f * under)
+                  + tint * wall * fresnel * worn * (0.3f + 0.7f * under) * smoothstep(0.92f * top, 0.2f * top, reach * mirrored.y) * 0.16f * step(far, radius + 1.0f);
+            const float beside = rooms.w - abs(from.x);
+            if (along < rooms.z * rooms.y) light *= 0.45f + 0.55f * smoothstep(0.0f, 0.5f, beside);
+            light = Crept(light, away, along, float2(-from.x, -along), float3(-1.0f, 0.0f, 0.0f), float3(0.0f, 0.0f, -1.0f), float2(0.0f, 1.0f), metre, 1);
         }
         else if (part == kDark)
         {
-            light = float3(0.0055f, 0.005f, 0.006f) * (0.15f * lit + GlowAt(at, normal, 0.2f)) + 0.030f * WayInAt(at, normal);
+            light = float3(0.0055f, 0.005f, 0.006f) * (0.15f * lit + GlowAt(at, normal, 0.2f)) + 0.030f * GateAt(at, normal);
+        }
+        else if (part == kWall)
+        {
+            const float along = AlongTheRooms(at);
+            const float3 glow = RoomsAt(at, normal) + GateAt(at, normal) * step(rooms.z * rooms.y, along);
+            float3 own = float3(0.030f, 0.017f, 0.011f);
+            if (seed == 0)
+            {
+                // Plaster between posts, a rail over the doors' height, a board at the foot.
+                const float post = abs(frac(uv.x / 1.8f + 0.5f) - 0.5f) * 1.8f;
+                const float rail = min(abs(uv.y - (door.y + 0.06f)), min(uv.y, door.z - uv.y));
+                const float grain = 0.86f + 0.28f * (Cloud(uv * 2.1f, 31) - 0.5f) + 0.16f * (Cloud(uv * 37.0f, 32) - 0.5f) * saturate(1.0f - metre * 40.0f);
+                const float3 plaster = float3(0.215f, 0.165f, 0.105f) * grain * (0.62f + 0.38f * smoothstep(0.0f, 0.9f, uv.y));
+                const float fibre = 0.8f + 0.2f * sin(uv.y * 60.0f + 9.0f * Cloud(uv * float2(30.0f, 1.2f), 33)) * saturate(1.0f - metre * 60.0f);
+                const float wood = max(smoothstep(0.055f + metre, 0.055f - metre, post), smoothstep(0.05f + metre, 0.05f - metre, rail));
+                own = lerp(plaster, float3(0.052f, 0.029f, 0.017f) * fibre, wood);
+                own *= 1.0f - 0.45f * smoothstep(0.03f + metre, 0.0f, min(abs(post - 0.06f), abs(rail - 0.055f)));
+            }
+            light = own * glow;
+            const bool aside = abs(normal.x) > 0.5f;
+            const float sideways = aside ? normal.x : -normal.z;
+            light = Crept(light, away, along, float2(aside ? sideways * at.z : sideways * (at.x - middle.x), at.y), aside ? float3(0.0f, 0.0f, sideways) : float3(sideways, 0.0f, 0.0f), float3(0.0f, 1.0f, 0.0f),
+                          float2(aside ? -sideways : 0.0f, 0.0f), metre, aside ? (sideways > 0.0f ? 2 : 3) : 4);
+        }
+        else if (part == kCeiling)
+        {
+            const float along = AlongTheRooms(at);
+            if (seed == 1)
+            {
+                const float2 q = abs(uv);
+                const float frame = smoothstep(0.90f, 0.93f, max(q.x, q.y));
+                light = lerp(float3(1.0f, 0.66f, 0.34f) * (1.1f * LampOf(int(floor(along / rooms.y))) * (1.0f - 0.35f * dot(uv, uv))) + float3(0.004f, 0.003f, 0.002f), float3(0.004f, 0.0025f, 0.002f), frame);
+            }
+            else
+            {
+                const float batten = abs(frac(uv.y / 0.45f + 0.5f) - 0.5f) * 0.45f;
+                const float board = 0.75f + 0.25f * sin(uv.y * 70.0f + 7.0f * Cloud(uv * float2(0.8f, 9.0f), 41)) * saturate(1.0f - metre * 60.0f);
+                const float3 own = lerp(float3(0.10f, 0.060f, 0.034f) * board, float3(0.035f, 0.020f, 0.012f), smoothstep(0.018f + metre, 0.018f - metre, batten));
+                light = own * (RoomsAt(at, normal) + float3(1.0f, 0.7f, 0.4f) * (0.10f * LampOf(int(floor(along / rooms.y)))));
+                light = Crept(light, away, along, float2(at.x - middle.x, -along), float3(-1.0f, 0.0f, 0.0f), float3(0.0f, 0.0f, -1.0f), float2(0.0f, 1.0f), metre, 5);
+            }
+        }
+        else if (part == kDoor)
+        {
+            // Paper in a lacquered frame, faded, with a faint pattern, and a round pull towards where it meets the next one.
+            const float2 q = float2(uv.x, uv.y - door.y * 0.5f);
+            const float edge = min(door.x * 0.5f - abs(q.x), door.y * 0.5f - abs(q.y));
+            const float old = 0.80f + 0.40f * (Cloud(uv * 1.7f + float(seed), 51) - 0.5f) + 0.12f * (Cloud(uv * 23.0f, 52) - 0.5f);
+            const float2 wave = float2(frac(uv.x / 0.15f + 0.5f * floor(uv.y / 0.075f)) - 0.5f, frac(uv.y / 0.075f)) * float2(0.15f, 0.075f);
+            const float rings = abs(frac(length(wave) / 0.025f) - 0.5f);
+            const float printed = smoothstep(0.38f, 0.48f, rings) * saturate(1.0f - metre * 160.0f) * smoothstep(1.25f, 0.5f, uv.y);
+            float3 own = float3(0.43f, 0.35f, 0.225f) * old * (1.0f - 0.22f * printed) * (0.75f + 0.25f * smoothstep(0.0f, 0.5f, uv.y));
+            const float pull = length(q - float2((seed % 2 == 0 ? 1.0f : -1.0f) * (door.x * 0.5f - 0.085f), -0.12f));
+            own = lerp(own, float3(0.05f, 0.036f, 0.018f) * (0.6f + 0.8f * smoothstep(0.018f, 0.030f, pull)), smoothstep(0.034f + metre, 0.034f - metre, pull));
+            own = lerp(own, float3(0.012f, 0.008f, 0.007f), smoothstep(0.030f + metre, 0.030f - metre, edge));
+            light = own * (RoomsAt(at, normal) + GateAt(at, normal) * step(rooms.z * rooms.y, AlongTheRooms(at)));
+            const float sideways = -normal.z;
+            light = Crept(light, away, AlongTheRooms(at), float2(sideways * (at.x - middle.x), at.y), float3(sideways, 0.0f, 0.0f), float3(0.0f, 1.0f, 0.0f), float2(0.0f, 0.0f), metre, 4);
         }
         else
         {
@@ -286,10 +418,9 @@ float4 main(Mesh3DVarying input) : SV_Target0
             const int make = int(Own(seed, 9) * 3.99f);
             const float3 plastic = (make == 0 ? float3(0.24f, 0.21f, 0.15f) : make == 1 ? float3(0.13f, 0.13f, 0.14f) : make == 2 ? float3(0.055f, 0.045f, 0.036f) : float3(0.30f, 0.26f, 0.19f)) * tone;
             const float3 around = (GlowAt(at, normal, 0.35f) * 0.45f + 0.016f * lit) * high;
-            const float alarmed = asleep < 1.5f && place < -5.0f && collapses > 0.5f ? AlarmOf(-10.0f - place) * (Own(seed, 12) < 0.8f ? 1.0f : 0.0f) : 0.0f;
             const bool red = scan > 0.0f && place > -0.5f;
-            const float3 shine = alarmed > 0.0f ? kAlarm : red ? tint : float3(1.0f, 1.0f, 1.0f);
-            const float own = shown.x * 0.35f + shown.y * 0.30f + shown.z * 0.08f + alarmed * 0.5f;
+            const float3 shine = red ? tint : float3(1.0f, 1.0f, 1.0f);
+            const float own = shown.x * 0.35f + shown.y * 0.30f + shown.z * 0.08f;
             if (part == kCase)
             {
                 light = plastic * (around * 0.55f + LampAt(at, normal));
@@ -322,7 +453,7 @@ float4 main(Mesh3DVarying input) : SV_Target0
                 float3 picture = float3(0.0f, 0.0f, 0.0f);
                 if (shown.x > 0.0f)
                 {
-                    picture = EyeOn(seed, float2(uv.x * 1.22f, uv.y * 1.22f * aspect + 0.05f), towards, pixel * 1.22f) * float3(1.75f, 1.6f, 1.75f) * shown.x + float3(0.0035f, 0.0035f, 0.005f);
+                    picture = EyeOn(seed, float2(uv.x * 1.22f, uv.y * 1.22f * aspect + 0.05f), towards, pixel * 1.22f, 1.0f) * float3(1.75f, 1.6f, 1.75f) * shown.x + float3(0.0035f, 0.0035f, 0.005f);
                     // One eye in red: the brightest of the three it is drawn in.
                     if (red) picture = tint * (1.5f * max(picture.r, max(picture.g, picture.b)));
                 }
@@ -335,8 +466,6 @@ float4 main(Mesh3DVarying input) : SV_Target0
                     picture = float3(0.80f, 0.86f, 1.0f) * seen * 0.55f * shown.y;
                 }
                 picture += float3(0.018f, 0.026f, 0.034f) * shown.z;
-                // A tube all in red, brighter in its middle.
-                picture += kAlarm * (alarmed * (0.9f - 0.45f * saturate(dot(uv, uv) * 0.6f)));
                 // What the dark glass mirrors: the room's light and the lamp.
                 const float3 bulged = normalize(normal + (right * uv.x + up * uv.y * aspect) * 0.22f);
                 const float3 back = reflect(away, bulged);

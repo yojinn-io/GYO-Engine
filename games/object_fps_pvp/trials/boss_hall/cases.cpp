@@ -29,11 +29,11 @@ void Look(K::World& w, M::Vec3 eye, M::Vec3 towards) {
 struct Trial final {
     std::unique_ptr<Setup> setup;
     BossHall::Hall hall;
-    bool collapses;
+    float health = 1;
     int sendBack = 0;  // the frames until the player is put back: in the program another World does it, later
 
     // seen: pictures are taken, from wherever the eye is put.
-    Trial(const BossHall::Size& size, const bool seen, const bool down) : collapses(down) {
+    Trial(const BossHall::Size& size, const bool seen) {
         setupContentRoot = From("SHOT_CONTENT");
         shotOn = seen;
         shotRepeat = 1;
@@ -47,7 +47,7 @@ struct Trial final {
         setup = std::make_unique<Setup>(1, 4, *arena, std::nullopt, std::string{}, std::nullopt, std::vector<std::uint64_t>{}, 0,
                                         std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content));
         setup->Shown();
-        if (seen) Look(setup->Client(), {BossHall::kStartX, 1.6F, -size.radius - BossHall::kStartZ}, {0, 1.6F, -size.radius - BossHall::kStartZ});
+        if (seen) Look(setup->Client(), {0, 1.6F, BossHall::OnTheRooms(BossHall::kStart, size.radius)}, {0, 1.5F, 0});
         for (int i = 0; i < 600 && !hall.Ready(); ++i) Step(0.0F);
         REQUIRE(hall.Ready());
         for (int i = 0; i < 20; ++i) Step(0.05F);
@@ -60,12 +60,15 @@ struct Trial final {
     Trial& operator=(const Trial&) = delete;
 
     void Step(const float seconds, const bool again = false) {
-        hall.Frame(setup->Client(), seconds, again, collapses);
+        hall.Frame(setup->Client(), seconds, again);
+        // The health is counted here; the game's own is in "played", where the player's World is the one that decides.
+        health = hall.Among() ? health - seconds / BossHall::kNumbers.drains : health;
+        if (health <= 0.0F) hall.Died();
         const bool back = sendBack > 0 && --sendBack == 0;
-        if (hall.TakeBack()) sendBack = 3;
+        if (hall.TakeBack()) sendBack = 3, health = 1;
         // The game of two ends: the Match decides, this Client foretells.
         for (K::World* w : {&GameWorld(*setup->match), &setup->Sim()}) {
-            BossHall::HoldShut(*w, hall.Shut());
+            BossHall::HoldShut(*w, hall.Solid());
             if (back) BossHall::SendBack(*w, PW::OwnPlayer(setup->Sim()));
         }
         for (const K::EntityId camera : {PC::kViewCamera, PC::kHudCamera}) setup->Client().GetMut<CAM::Camera>(camera)->active = false;
@@ -81,6 +84,16 @@ struct Trial final {
     }
 };
 constexpr M::Vec3 kNear{-4.0F, 1.6F, -9.5F}, kFar{13.0F, 1.6F, -12.5F};
+// Through all the rooms, the eye put where they want it each time: in the hall, nothing begun there.
+void Through(Trial& t, const BossHall::Size& size) {
+    for (int i = t.hall.Passed(); i < BossHall::kRooms; ++i) {
+        for (const float along : {(static_cast<float>(i) + BossHall::kNumbers.opensAt) * BossHall::kDeep + 0.2F, static_cast<float>(i + 1) * BossHall::kDeep + BossHall::kNumbers.past + 0.1F}) {
+            Look(t.setup->Client(), {0, 1.6F, BossHall::OnTheRooms(along, size.radius)}, {0, 1.5F, 0});
+            t.Step(0.05F);
+        }
+    }
+    REQUIRE(t.hall.Passed() == BossHall::kRooms);
+}
 // Every test is of each size.
 #define BOSS_HALL_EACH_SIZE(size) \
     BossHall::Size size = BossHall::kSizes[0]; \
@@ -90,7 +103,7 @@ constexpr M::Vec3 kNear{-4.0F, 1.6F, -9.5F}, kFar{13.0F, 1.6F, -12.5F};
 
 TEST_CASE("boss hall: pictures") {
     BOSS_HALL_EACH_SIZE(size)
-    Trial t(size, true, false);
+    Trial t(size, true);
     K::World& w = t.setup->Client();
     const auto shot = [&](const std::string& name, const M::Vec3 eye, const M::Vec3 towards) {
         Look(w, eye, towards);
@@ -98,8 +111,38 @@ TEST_CASE("boss hall: pictures") {
         t.Step(0.0F);
         SaveShot(size.arena + ("-" + name));
     };
-    shot("01-way-in", {BossHall::kFarEnd - 0.3F, 1.6F, -size.radius - BossHall::kStartZ}, {0, 1.5F, -size.radius - BossHall::kStartZ});
-    shot("01-at-the-corner", {0, 1.6F, -size.radius - BossHall::kStartZ}, {0, 3.4F, 0});
+    // The rooms: from a place along them, on or back.
+    const auto room = [&](const std::string& name, const float along, const bool on, const float seconds, const float x = 0.0F) {
+        const float z = BossHall::OnTheRooms(along, size.radius);
+        Look(w, {x, 1.6F, z}, {0.3F * x, on ? 1.45F : 1.0F, z + (on ? 5.0F : -5.0F)});
+        if (seconds > 0.0F) t.Pass(seconds);
+        t.Step(0.0F);
+        t.Step(0.0F);
+        if (!name.empty()) SaveShot(size.arena + ("-room-" + name));
+    };
+    constexpr float kDeep = BossHall::kDeep;
+    room("01-start", BossHall::kStart + 0.9F, true, 0.1F);
+    room("02-opens", 0.5F * kDeep + 0.1F, true, 0.22F);
+    room("03-open", 0.5F * kDeep + 0.1F, true, 0.5F);
+    room("04-shut-behind", kDeep + 1.9F, false, 0.4F);
+    room("05-the-second", 1.5F * kDeep + 0.2F, true, 0.5F, 0.8F);
+    room("", 2 * kDeep + 1.0F, false, 0.2F);
+    REQUIRE(t.hall.Passed() == 2);
+    room("06-eyes-begin", 2 * kDeep + 2.9F, false, 1.7F);
+    CHECK(t.hall.Front() > 2 * kDeep);
+    room("07-eyes-come", 2 * kDeep + 3.6F, false, 0.6F);
+    room("08-eyes-near", 2 * kDeep + 4.6F, false, 0.7F, -0.9F);
+    room("09-ahead", 2 * kDeep + 4.6F, true, 0.0F, -0.9F);
+    for (int i = 3; i < BossHall::kRooms; ++i) {
+        room("", static_cast<float>(i) * kDeep + 1.0F, true, 0.2F);
+        room(i == 5 ? "10-deeper" : "", (static_cast<float>(i) + 0.5F) * kDeep + 0.2F, true, 0.5F);
+    }
+    room("11-the-last-opens", BossHall::kWay - 1.6F, true, 0.0F);
+    room("12-behind-then", BossHall::kWay - 1.0F, false, 0.5F);
+    CHECK(t.hall.Deaths() == 0);
+    room("13-in-the-dark", BossHall::kWay + 1.1F, false, 0.4F);
+    REQUIRE(t.hall.Passed() == BossHall::kRooms);
+    t.Pass(BossHall::kNumbers.hush);
     const M::Vec3 entered{1.0F, 1.6F, 6.0F - size.radius};
     for (int i = 0; i < 3; ++i) {
         Look(w, entered, {0, 3.4F, 0});
@@ -146,9 +189,9 @@ struct Walker final {
     Trial t;
     const K::EntityId own = PW::OwnPlayer(t.setup->Sim());
 
-    Walker(const BossHall::Size& in, const bool collapses) : size(in), t(in, false, collapses) {}
+    explicit Walker(const BossHall::Size& in) : size(in), t(in, false) {}
     [[nodiscard]] M::Vec3 Feet() { return t.setup->Client().Get<PW::PlayerBody>(own)->feet - BossHall::kMiddle; }
-    [[nodiscard]] float AlongTheWay() { return BossHall::AlongTheWay(Feet().x, Feet().z, size.radius); }
+    [[nodiscard]] float Along() { return BossHall::AlongTheRooms(Feet().z, size.radius); }
     void Press(const I::KeyCode key) { t.setup->Next().keys.push_back(Key(key)); }
     void Release(const I::KeyCode key) { t.setup->Next().keys.push_back(Key(key, I::ButtonState::Released)); }
     void Wait(const float seconds) {
@@ -156,7 +199,7 @@ struct Walker final {
     }
     void Tell(const std::string& what) {
         const M::Vec3 at = Feet();
-        MESSAGE("WALK " << what << ": at " << at.x << " " << at.y << " " << at.z << ", " << t.hall.Name() << ", front " << t.hall.Front() << ", hits " << t.hall.Hits());
+        MESSAGE("WALK " << what << ": at " << at.x << " " << at.y << " " << at.z << ", along " << Along() << ", " << t.hall.Name() << ", front " << t.hall.Front() << ", health " << t.health << ", deaths " << t.hall.Deaths());
     }
     // step: how long a frame is for the hall; the player's is a 60th.
     template <typename There>
@@ -171,156 +214,113 @@ struct Walker final {
     }
 };
 
-// The way in comes down: who stands still or creeps is under it, who runs is not; then it is shut, and only then the red eyes.
-TEST_CASE("boss hall: run") {
+// The rooms: who stands still is reached and has none left in the end, who creeps too, who runs out of it keeps the rest, and no one goes back through a door. Then the hall: shut
+// behind them after the red eyes, round the stand, to the doll, and when it is awake past it to the far wall.
+TEST_CASE("boss hall: walked") {
     BOSS_HALL_EACH_SIZE(size)
-    Walker p(size, true);
+    Walker p(size);
     BossHall::Hall& hall = p.t.hall;
-    const auto past = [](const float along) { return [along](const M::Vec3 at) { return at.x < BossHall::kStartX - along; }; };
-    p.Walk("to where it begins", I::KeyCode::W, past(BossHall::kNumbers.trigger));
-    p.t.Step(0.01F);
-    CHECK(hall.Alarm() > 0.0F);
-    p.Wait(BossHall::kNumbers.warns - 0.2F);
-    CHECK(hall.Hits() == 0);
-    p.Wait(3.0F);
+    constexpr float kDeep = BossHall::kDeep;
+    const auto along = [&](const float to) { return [&size, to](const M::Vec3 at) { return BossHall::AlongTheRooms(at.z, size.radius) > to; }; };
+    const auto inside = [&](const float to) { return [&size, to](const M::Vec3 at) { return at.z > to - size.radius; }; };
+    const auto atStart = [&] { return std::abs(p.Along() - BossHall::kStart) < 1.0F; };
+    std::array<int, 3> heard{};
+    const auto listen = [&] { for (const BossHall::Heard& one : hall.TakeHeard()) ++heard[static_cast<std::size_t>(one.sound)]; };
+    p.Walk("to the second room", I::KeyCode::W, along(kDeep + 1.5F));
+    CHECK(hall.Passed() == 1);
+    p.Press(I::KeyCode::S);
+    p.Wait(2.5F);
+    p.Release(I::KeyCode::S);
+    p.Tell("back at the door");
+    CHECK(p.Along() > kDeep + 0.25F);
+    CHECK(p.Along() < kDeep + 0.6F);
+    CHECK(hall.Front() < 0.0F);  // none come yet
+    listen();
+    CHECK(heard[0] == 1);
+    CHECK(heard[1] == 1);
+    CHECK(heard[2] > 2);
+    p.Walk("to the third room", I::KeyCode::W, along(2 * kDeep + 1.5F));
+    CHECK(hall.Passed() == 2);
+    p.Wait(BossHall::kNumbers.eyesAfter + 0.3F);
+    CHECK(hall.Front() > 2 * kDeep);
+    CHECK(hall.Deaths() == 0);
+    p.Wait(2.5F);
+    p.Tell("stood among them");
+    CHECK(hall.Among());
+    CHECK(p.t.health < 0.85F);
+    CHECK(p.t.health > 0.3F);
+    // Out of them, a little hurt: it stays as it is.
+    p.Walk("out of them", I::KeyCode::W, along(3 * kDeep - 0.5F));
+    CHECK_FALSE(hall.Among());
+    const float kept = p.t.health;
+    p.Wait(0.1F);  // they are half a metre behind, and come on
+    CHECK(p.t.health == kept);
+    CHECK(hall.Deaths() == 0);
+    p.Wait(7.5F);
     p.Tell("stood still");
-    CHECK(hall.Hits() == 1);
-    CHECK(hall.Alarm() == 0.0F);
-    CHECK(p.Feet().x > BossHall::kStartX - 1.0F);
+    CHECK(hall.Deaths() == 1);
+    CHECK(hall.Passed() == 0);
+    CHECK(atStart());
     p.Press(I::KeyCode::ControlLeft);
     p.Press(I::KeyCode::W);
     float reached = 0;
-    for (int i = 0; i < 1800 && hall.Hits() == 1; ++i) {
-        reached = p.AlongTheWay();
+    for (int i = 0; i < 2400 && hall.Deaths() == 1 && hall.Passed() < BossHall::kRooms; ++i) {
+        reached = p.Along();
         p.t.Step(1.0F / 60.0F);
     }
     p.Release(I::KeyCode::ControlLeft);
     p.Release(I::KeyCode::W);
     p.Wait(2.0F);
     p.Tell("crept as far as " + std::to_string(reached) + " of " + std::to_string(BossHall::kWay));
-    CHECK(hall.Hits() == 2);
-    CHECK(reached > BossHall::kNumbers.trigger);
-    CHECK(p.Feet().x > BossHall::kStartX - 1.0F);
-    // Running, after a second and a half of looking back.
-    p.Walk("again to where it begins", I::KeyCode::W, past(BossHall::kNumbers.trigger));
-    p.Wait(1.5F);
-    p.Walk("to the corner", I::KeyCode::W, past(BossHall::kStartX - 0.5F));
-    p.Walk("in", I::KeyCode::D, [&](const M::Vec3 at) { return at.z > 4.5F - size.radius; });
-    CHECK(hall.Hits() == 2);
-    CHECK_FALSE(hall.Shut());
-    float seconds = 0;
-    for (; seconds < 12.0F && !hall.Shut(); seconds += 1.0F / 60.0F) p.t.Step(1.0F / 60.0F);
-    p.Tell("shut after " + std::to_string(seconds) + " s");
-    CHECK(hall.Shut());
-    CHECK(hall.Hits() == 2);
-    p.Wait(BossHall::kNumbers.hush - 0.2F);
-    CHECK(hall.Doing() == "0 ASLEEP");
-    p.Wait(0.5F);
-    CHECK(hall.Doing() == "0 SCAN");
-    p.Press(I::KeyCode::A);
-    p.Wait(3.0F);
-    p.Release(I::KeyCode::A);
-    p.t.Step(0.0F);
-    p.Tell("back");
-    CHECK(p.Feet().z > 0.7F - size.radius);
-    p.Walk("from the gate", I::KeyCode::D, [&](const M::Vec3 at) { return at.z > 3.5F - size.radius; });
-    p.Walk("aside", I::KeyCode::W, [](const M::Vec3 at) { return at.x < -3.3F; });
-    p.Wait(4.0F);
-    p.Walk("near", I::KeyCode::D, [&](const M::Vec3 at) { return at.z > 1.0F - size.wakesAt; });
-    CHECK(hall.Now() == BossHall::State::Round);
-    p.Wait(12.0F);
-    CHECK(hall.Now() == BossHall::State::Awake);
-    // The other play, and this one again, from the start.
-    p.t.collapses = false;
-    p.Wait(1.5F);
-    p.Tell("the other play");
-    CHECK_FALSE(hall.Shut());
-    CHECK(p.Feet().x > BossHall::kStartX - 1.0F);
-    p.Walk("to where it would begin", I::KeyCode::W, past(BossHall::kNumbers.trigger + 2.0F));
-    p.Wait(4.0F);
-    CHECK(hall.Hits() == 2);
-}
-
-// Of the way in coming down.
-TEST_CASE("boss hall: run pictures") {
-    BOSS_HALL_EACH_SIZE(size)
-    Trial t(size, true, true);
-    K::World& w = t.setup->Client();
-    const auto on = [&](const float along) {
-        BossHall::V3 heading{};
-        const BossHall::V3 at = BossHall::OnTheWay(along, BossHall::kHalfWide, size.radius, heading);
-        return M::Vec3{at[0], 1.6F, at[2]};
-    };
-    const auto shot = [&](const std::string& name, const M::Vec3 eye, const M::Vec3 towards, const float seconds) {
-        Look(w, eye, towards);
-        if (seconds > 0.0F) t.Pass(seconds);
-        t.Step(0.0F);
-        t.Step(0.0F);
-        SaveShot(size.arena + ("-run-" + name));
-    };
-    shot("01-start", on(0.0F), on(15.0F), 0.0F);
-    shot("02-before", on(9.0F), on(19.0F) + M::Vec3{0, 0.8F, 0}, 0.0F);
-    shot("03-warned", on(10.5F), on(0.0F), 1.06F);
-    shot("04-ahead", on(10.5F), on(19.0F), 0.1F);
-    shot("05-falling", on(13.0F), on(0.0F), 0.75F);
-    shot("06-falling", on(17.0F), on(5.0F), 0.9F);
-    shot("07-corner", on(26.0F), on(21.0F), 2.6F);
-    const M::Vec3 entered{1.0F, 1.6F, 6.0F - size.radius};
-    shot("08-from-the-hall", entered, {0, 1.8F, -size.radius}, 1.4F);
-    for (int i = 0; i < 3; ++i) shot("09-shut-" + std::to_string(i), entered, {0, 1.8F, -size.radius}, 0.5F);
-    REQUIRE(t.hall.Hits() == 0);
-    REQUIRE(t.hall.Shut());
-    shot("10-hush", entered, {0, 3.4F, 0}, 0.5F);
-    shot("11-scan", entered, {0, 3.4F, 0}, 2.2F);
-    shot("12-the-lamp", entered, {0, 3.4F, 0}, 2.7F);
-}
-
-// In, round the stand, to the doll, and when it is awake past it to the far wall.
-TEST_CASE("boss hall: walked") {
-    BOSS_HALL_EACH_SIZE(size)
-    Walker p(size, false);
-    Trial& t = p.t;
-    const auto feet = [&] { return p.Feet(); };
-    const auto walk = [&](const char* what, const I::KeyCode key, const auto& there) { p.Walk(what, key, there, 1.0F / 240.0F); };
-    // It begins facing -X.
-    walk("to the corner", I::KeyCode::W, [](const M::Vec3 p) { return p.x < 0.5F; });
-    CHECK_FALSE(t.hall.Shut());
-    walk("in", I::KeyCode::D, [&](const M::Vec3 p) { return p.z > 4.5F - size.radius; });
-    CHECK_FALSE(t.hall.Shut());  // the red eyes first
-    for (int i = 0; i < 90; ++i) t.Step(0.05F);
-    CHECK(t.hall.Shut());
-    // Back again: it does not let them.
-    t.setup->Next().keys.push_back(Key(I::KeyCode::A));
-    for (int i = 0; i < 200; ++i) t.Step(1.0F / 60.0F);
-    t.setup->Next().keys.push_back(Key(I::KeyCode::A, I::ButtonState::Released));
-    t.Step(0.0F);
-    MESSAGE("WALK back: at " << feet().z + size.radius << " inside");
-    CHECK(feet().z > 0.7F - size.radius);
-    CHECK(feet().z < 1.5F - size.radius);
-    walk("from the gate", I::KeyCode::D, [&](const M::Vec3 p) { return p.z > 3.5F - size.radius; });
-    walk("aside", I::KeyCode::W, [](const M::Vec3 p) { return p.x < -3.3F; });
-    CHECK(t.hall.Now() == BossHall::State::Asleep);
-    walk("near", I::KeyCode::D, [&](const M::Vec3 p) { return p.z > 1.0F - size.wakesAt; });
-    t.Step(0.01F);
-    CHECK(t.hall.Now() == BossHall::State::Round);
-    for (int i = 0; i < 240; ++i) t.Step(0.05F);
-    CHECK(t.hall.Now() == BossHall::State::Awake);
-    walk("past it", I::KeyCode::D, [&](const M::Vec3 p) { return p.z > size.radius - 6.0F; });
-    t.Step(0.0F, true);
-    CHECK(t.hall.Now() == BossHall::State::Asleep);
-    CHECK_FALSE(t.hall.Shut());
-    for (int i = 0; i < 30; ++i) t.Step(0.05F);
-    CHECK(feet().x > BossHall::kStartX - 1.0F);
-    // And once more.
-    walk("to the corner again", I::KeyCode::W, [](const M::Vec3 p) { return p.x < 0.5F; });
-    walk("in again", I::KeyCode::D, [&](const M::Vec3 p) { return p.z > 4.5F - size.radius; });
-    // Out while the red eyes go round: it is not shut before they are in once more.
-    walk("out", I::KeyCode::A, [&](const M::Vec3 p) { return p.z < -1.0F - size.radius; });
-    for (int i = 0; i < 90; ++i) t.Step(0.05F);
-    CHECK_FALSE(t.hall.Shut());
-    walk("in at last", I::KeyCode::D, [&](const M::Vec3 p) { return p.z > 4.5F - size.radius; });
-    t.Step(0.01F);
-    CHECK(t.hall.Shut());
+    CHECK(hall.Deaths() == 2);
+    CHECK(reached > 2 * kDeep);
+    CHECK(atStart());
+    for (int turn = 0; turn < 2; ++turn) {
+        p.Walk("running, in", I::KeyCode::W, inside(4.5F));
+        CHECK(hall.Deaths() == 2);
+        CHECK(hall.Passed() == BossHall::kRooms);
+        CHECK_FALSE(hall.Shut());  // the red eyes first, and before them nothing
+        CHECK(hall.Front() < 0.0F);
+        listen();
+        const int knocked = heard[2];
+        p.Wait(0.3F);
+        CHECK(hall.Doing() == "0 ASLEEP");
+        listen();
+        CHECK(heard[2] == knocked);
+        if (turn == 1) {
+            // Out while they go round: it is not shut before the player is in once more.
+            p.Walk("out", I::KeyCode::S, [&](const M::Vec3 at) { return at.z < -1.0F - size.radius; });
+            p.Wait(5.5F);
+            CHECK_FALSE(hall.Shut());
+            p.Walk("in at last", I::KeyCode::W, inside(4.5F));
+            p.t.Step(0.01F);
+            CHECK(hall.Shut());
+            break;
+        }
+        p.Wait(5.5F);
+        CHECK(hall.Shut());
+        p.Press(I::KeyCode::S);
+        p.Wait(3.0F);
+        p.Release(I::KeyCode::S);
+        p.Tell("back at the gate");
+        CHECK(p.Feet().z > 0.7F - size.radius);
+        CHECK(p.Feet().z < 1.5F - size.radius);
+        p.Walk("from the gate", I::KeyCode::W, inside(3.5F));
+        p.Walk("aside", I::KeyCode::A, [](const M::Vec3 at) { return at.x < -3.3F; });
+        p.Wait(3.0F);
+        CHECK(hall.Now() == BossHall::State::Asleep);
+        p.Walk("near", I::KeyCode::W, [&](const M::Vec3 at) { return at.z > 1.0F - size.wakesAt; });
+        p.t.Step(0.01F);
+        CHECK(hall.Now() == BossHall::State::Round);
+        p.Wait(12.0F);
+        CHECK(hall.Now() == BossHall::State::Awake);
+        p.Walk("past it", I::KeyCode::W, [&](const M::Vec3 at) { return at.z > size.radius - 6.0F; });
+        p.t.Step(0.0F, true);
+        CHECK(hall.Now() == BossHall::State::Asleep);
+        CHECK_FALSE(hall.Shut());
+        p.Wait(1.5F);
+        CHECK(atStart());
+    }
 }
 
 // The program's whole way, without its window: the start screen, which loads the content itself, into the hall; the other
@@ -352,8 +352,8 @@ TEST_CASE("boss hall: played") {
     } const leave;
     TempDirectory directory;
     const BossHall::Size* size = &BossHall::kSizes[0];
-    auto request = RequestAt(directory, {BossHall::kMiddle.x + BossHall::kStartX, 0.0F, BossHall::kMiddle.z - size->radius - BossHall::kStartZ}, size->arena);
-    request.yaw = -BossHall::kPi / 2;  // as start.sh asks
+    auto request = RequestAt(directory, BossHall::kMiddle + M::Vec3{0.0F, 0.0F, BossHall::OnTheRooms(BossHall::kStart, size->radius)}, size->arena);
+    request.yaw = 0.0F;  // as start.sh asks
     std::string error;
     auto content = PW::LoadGameContent(root, error);
     REQUIRE_MESSAGE(content.has_value(), error);
@@ -369,10 +369,10 @@ TEST_CASE("boss hall: played") {
         }, 4000), what);
         setup->Frames(5);
         tell(what);
-        CHECK(std::abs(feet().x - BossHall::kStartX) < 0.5F);
-        CHECK(std::abs(feet().z + which.radius + BossHall::kStartZ) < 0.5F);
+        CHECK(std::abs(feet().x) < 0.5F);
+        CHECK(std::abs(BossHall::AlongTheRooms(feet().z, which.radius) - BossHall::kStart) < 0.5F);
         CHECK_FALSE(setup->Client().Resource<W::WindowRequest>()->close);
-        CHECK_MESSAGE(hung->name.find("OPEN 0 ASLEEP") != std::string::npos, "nothing has begun");
+        CHECK_MESSAGE(hung->name.find("OPEN 0 ROOM 1") != std::string::npos, "nothing has begun");
     };
     const auto tap = [&](const I::KeyCode key) {
         setup->Next().keys.push_back(Key(key));
@@ -398,51 +398,70 @@ TEST_CASE("boss hall: played") {
     in(BossHall::kSizes[1], "the other size");
     tap(I::KeyCode::B);
     in(BossHall::kSizes[0], "and back");
-    // The way in comes down in this play: who stands is put back to where they began, and the whole of it is as at first.
-    walk(I::KeyCode::W, [](const M::Vec3 p) { return p.x < BossHall::kStartX - BossHall::kNumbers.trigger - 0.5F; }, "to where it begins");
-    until("RUN", 30);
-    REQUIRE(FramesUntil(*setup, [&] { return hung->hall->Hits() == 1; }, 400));
+    const auto atStart = [&] { return std::abs(BossHall::AlongTheRooms(feet().z, size->radius) - BossHall::kStart) < 0.5F; };
+    // Who stands in the third room loses health, and in the end is put back to where they began, all of it as at first.
+    walk(I::KeyCode::W, [&](const M::Vec3 at) { return BossHall::AlongTheRooms(at.z, size->radius) > 2 * BossHall::kDeep + 1.5F; }, "to the third room");
+    // Standing there nothing else sounds: each knock is a sound the game's own player of them sends.
+    setup->Frames(20);
+    const auto sent = [&] { return std::as_const(setup->client->Buffer()).Find<GYO::Engine::Audio::Mixer>()->Stats().submitted; };
+    const auto sentBefore = sent();
+    const int knockedBefore = hung->heard[2];
+    until("EYES", 200);
+    setup->Frames(2);
+    MESSAGE("PLAYED sent to the mixer: " << sent() - sentBefore << ", knocks " << hung->heard[2] - knockedBefore);
+    CHECK(sent() - sentBefore >= static_cast<std::uint64_t>(hung->heard[2] - knockedBefore));
+    CHECK(hung->heard[2] > knockedBefore);
+    const auto hp = [&] { return setup->Solo().Get<PW::PlayerCombat>(PW::OwnPlayer(setup->Solo()))->hp; };
+    const auto struck = [&] { return setup->Solo().Get<PW::HitLog>(PW::OwnPlayer(setup->Solo()))->hits.size(); };
+    const auto full = hp();
+    until("HURT", 200);
+    setup->Frames(80);
+    MESSAGE("PLAYED among them: " << hp() << " of " << full << ", " << struck() << " hits; the HUD " << HudWord(*setup, "health_points"));
+    CHECK(hp() < full);
+    CHECK(struck() > 1);
+    CHECK(HudWord(*setup, "health_points") == std::to_string(hp() / 1000));
+    int frames = 0;
+    for (; frames < 900 && hung->hall->Deaths() == 0; ++frames) setup->Frame();
+    MESSAGE("PLAYED none left after " << frames + 80 << " frames more");
+    REQUIRE(hung->hall->Deaths() == 1);
+    CHECK(setup->Solo().Get<PW::PlayerCombat>(PW::OwnPlayer(setup->Solo()))->life == sim::LifeState::Alive);
     setup->Frames(120);
-    tell("under it");
-    CHECK(std::abs(feet().x - BossHall::kStartX) < 0.5F);
-    walk(I::KeyCode::W, [](const M::Vec3 p) { return p.x < 0.5F; }, "running, to the corner");
-    walk(I::KeyCode::D, [&](const M::Vec3 p) { return p.z > 4.0F - size->radius; }, "running, in");
-    until("SHUT", 600);
-    until("SCAN", 300);
-    CHECK(hung->hall->Hits() == 1);
-    // The other play, by its key.
-    tap(I::KeyCode::N);
-    setup->Frames(60);
-    tell("the other play");
-    CHECK(hung->name.find("RED EYES FIRST OPEN 0 ASLEEP") != std::string::npos);
+    tell("reached");
+    CHECK(hp() == full);
+    CHECK(hung->name.find("OPEN 0 ROOM 1") != std::string::npos);
+    CHECK(atStart());
     for (int turn = 0; turn < 2; ++turn) {
-        walk(I::KeyCode::W, [](const M::Vec3 p) { return p.x < 0.5F; }, "to the corner");
-        walk(I::KeyCode::D, [&](const M::Vec3 p) { return p.z > 4.0F - size->radius; }, "in");
-        until("SCAN", 60);
+        walk(I::KeyCode::W, [&](const M::Vec3 at) { return at.z > 4.0F - size->radius; }, "running, in");
+        CHECK(hung->hall->Deaths() == 1);
+        until("SCAN", 200);
         until("SHUT", 300);
         setup->Frames(200);
         if (turn == 1) break;
         tap(I::KeyCode::V);
         setup->Frames(60);
         tell("from the start");
-        CHECK(hung->name.find("OPEN 0 ASLEEP") != std::string::npos);
-        CHECK(std::abs(feet().x - BossHall::kStartX) < 0.5F);
+        CHECK(hung->name.find("OPEN 0 ROOM 1") != std::string::npos);
+        CHECK(atStart());
     }
-    walk(I::KeyCode::W, [](const M::Vec3 p) { return p.x < -3.3F; }, "aside");
+    MESSAGE("PLAYED heard: " << hung->heard[0] << " slide, " << hung->heard[1] << " slam, " << hung->heard[2] << " knock");
+    CHECK(hung->heard[0] >= 2 * BossHall::kRooms);
+    CHECK(hung->heard[1] >= 2 * BossHall::kRooms);
+    CHECK(hung->heard[2] > 10);
+    walk(I::KeyCode::A, [](const M::Vec3 at) { return at.x < -3.3F; }, "aside");
     setup->Frames(150);
-    walk(I::KeyCode::D, [&](const M::Vec3 p) { return p.z > 1.0F - size->wakesAt; }, "near");
+    walk(I::KeyCode::W, [&](const M::Vec3 at) { return at.z > 1.0F - size->wakesAt; }, "near");
     until("AWAKE", 900);
     // Away from a hall that is shut and awake: the other one is as at first.
     tap(I::KeyCode::B);
     in(BossHall::kSizes[1], "the other size at last");
-    CHECK(hung->name.find("OPEN 0 ASLEEP") != std::string::npos);
 }
 
 // What the picture costs, from a place that sees the most of it.
 TEST_CASE("boss hall: time") {
     BOSS_HALL_EACH_SIZE(size)
-    Trial t(size, true, false);
+    Trial t(size, true);
     K::World& w = t.setup->Client();
+    Through(t, size);
     MESSAGE("device " << ShotDevice().DeviceName() << ", driver " << ShotDevice().DriverName());
     const auto spread = [](std::vector<double> ms) {
         std::ranges::sort(ms);

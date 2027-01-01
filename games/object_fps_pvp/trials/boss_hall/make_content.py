@@ -4,9 +4,12 @@ import hashlib
 import json
 import math
 import pathlib
+import random
 import shutil
+import struct
 import subprocess
 import sys
+import wave
 
 HERE = pathlib.Path(__file__).resolve().parent
 source, out, doll, *boxes = (pathlib.Path(a) for a in sys.argv[1:])
@@ -25,12 +28,13 @@ def change(path, edit):
     (out / path).write_text(json.dumps(data, ensure_ascii=False))
 
 def one(boxes):
-    first, way, *loose = [line.split() for line in boxes.read_text().splitlines()]  # heap_main.cpp
+    first, way, rooms, *loose = [line.split() for line in boxes.read_text().splitlines()]  # heap_main.cpp
     loose = [[float(v) for v in line] for line in loose]
     ID, hall = first[0], [float(v) for v in first[1:]]
     MIDDLE, RADIUS, DOLL, DOLL_HIGH = hall[:2], *hall[2:]
-    WIDE, LONG = 64, 72
-    HALF, CORNER, OUTER, END = map(float, way)  # numbers.hpp
+    WIDE, LONG = 64, 104
+    HALF, ROOM_HALF, PANEL, HIGH = map(float, way)  # numbers.hpp
+    ROOMS, (DEEP, HEAP, START) = int(rooms[0]), map(float, rooms[1:])
     WALL = MIDDLE[1] - RADIUS
     walls = []  # x0, y0, z0, x1, y1, z1 in units
     def box(x0, y0, z0, x1, y1, z1):
@@ -38,7 +42,7 @@ def one(boxes):
 
     # The heap's foot: what is nearer than it is free to walk.
     FOOT, STEP = RADIUS - 1.8, 0.25
-    assert WALL - OUTER > 1 and MIDDLE[0] + FOOT + 3.5 < WIDE and MIDDLE[1] + FOOT + 3.5 < LONG
+    assert WALL - HEAP - ROOMS * DEEP > 1 and MIDDLE[0] + FOOT + 3.5 < WIDE and MIDDLE[1] + FOOT + 3.5 < LONG
     for row in range(int(LONG / STEP)):
         z = row * STEP
         run = None
@@ -52,31 +56,25 @@ def one(boxes):
             if not solid and run is not None:
                 box(run, 0, z, x, 8, z + STEP)
                 run = None
-    # The way in, and the doll's foot.
-    for x0, z0, x1, z1 in ((-HALF - 0.5, -OUTER - 0.5, -HALF, 2), (HALF, -CORNER, HALF + 0.5, 2), (-HALF - 0.5, -OUTER - 0.5, END + 0.5, -OUTER),
-                           (HALF, -CORNER, END + 0.5, 0.5 - CORNER), (END, -OUTER - 0.5, END + 0.5, 0.5 - CORNER)):
-        box(MIDDLE[0] + x0, 0, WALL + z0, MIDDLE[0] + x1, 8, WALL + z1)
-    # From the far end, where the portal is to be, nothing of the hall is seen, whichever way one looks: lines over the floor.
-    passage, limit = [[v * UNIT for v in b] for b in walls[-5:]], MIDDLE[0] + END
-    seen = 0.0
-    for i in range(1, 42):
-        from_z = WALL - OUTER + i * (OUTER - CORNER) / 42
-        for k in range(-895, 896):
-            dx, dz, go = -math.cos(math.radians(k / 10)), math.sin(math.radians(k / 10)), 0.0
-            while go < 60:
-                x, z = limit - 0.01 + dx * go, from_z + dz * go
-                if z > WALL or any(b[0] <= x <= b[3] and b[2] <= z <= b[5] for b in passage):
-                    break
-                go += 0.05
-            seen = max(seen, z - (WALL - CORNER))
-    assert seen < CORNER, "the hall is seen from the far end"
-    print(f"{ID}: from the far end one sees {seen:.2f} m past the corner, the hall begins at {CORNER}")
+    # The rooms in a row, each door's middle open: what shuts behind a player is put in as it does (hall.hpp).
+    LAST = WALL - HEAP
+    FIRST = LAST - ROOMS * DEEP
+    for side in (-1, 1):
+        def beside(a, z0, b, z1, low=0, high=8):
+            box(MIDDLE[0] + min(side * a, side * b), low, z0, MIDDLE[0] + max(side * a, side * b), high, z1)
+        beside(ROOM_HALF, FIRST - 0.5, ROOM_HALF + 0.5, LAST)
+        beside(HALF, LAST, ROOM_HALF + 0.5, WALL + 2)
+        for i in range(1, ROOMS + 1):
+            beside(PANEL, FIRST + i * DEEP - 0.0625, ROOM_HALF, FIRST + i * DEEP + 0.0625)
+    for i in range(1, ROOMS + 1):
+        box(MIDDLE[0] - PANEL, HIGH, FIRST + i * DEEP - 0.0625, MIDDLE[0] + PANEL, 8, FIRST + i * DEEP + 0.0625)
+    box(MIDDLE[0] - ROOM_HALF, 0, FIRST - 0.5, MIDDLE[0] + ROOM_HALF, 8, FIRST + 0.0625)
     box(MIDDLE[0] - DOLL, 0, MIDDLE[1] - DOLL, MIDDLE[0] + DOLL, DOLL_HIGH, MIDDLE[1] + DOLL)
     for x, z, wide, deep, height in loose:
         box(MIDDLE[0] + x - wide, 0, MIDDLE[1] + z - deep, MIDDLE[0] + x + wide, height, MIDDLE[1] + z + deep)
 
     chunks = []
-    for cz in range(9):
+    for cz in range(LONG // 8):
         for cx in range(8):
             low, here = (cx * CHUNK, 0, cz * CHUNK), set()
             for b in walls:
@@ -97,12 +95,12 @@ def one(boxes):
         entries.append({"id": f"object_fps_pvp.map.{ID}.r_0_{rz}", "type": "voxel_region", "path": f"maps/{ID}/{file}"})
     (out / "maps" / ID / "map.json").write_text(json.dumps({
         "schema": "gyo.voxel_map", "version": 1, "source_sha256": regions[0]["sha256"], "build_version": "boss_hall trial", "origin": [0, 0, 0], "cell_size": CELL,
-        "chunk_size": 16, "region_size": 8, "bounds": {"min": [0, 0, 0], "max": [7, 0, 8]},
+        "chunk_size": 16, "region_size": 8, "bounds": {"min": [0, 0, 0], "max": [WIDE // 8 - 1, 0, LONG // 8 - 1]},
         "palette": [{"name": "floor", "faces": [[9, 8, 8, 255]] * 6}], "regions": regions}))
 
     (out / f"maps/{ID}.json").write_text(json.dumps({
         "version": 5, "id": ID, "width": WIDE, "depth": LONG, "map": f"object_fps_pvp.map.{ID}", "sky": SKY, "floor": 0, "kill_height": -10,
-        "spawns": [{"position": [MIDDLE[0] + END - 2 + dx, 0, WALL - (CORNER + OUTER) / 2 + dz], "yaw": -math.pi / 2} for dx, dz in ((0, 0), (1, 0), (-1, 0), (0, 1))]}))
+        "spawns": [{"position": [MIDDLE[0] + dx, 0, FIRST + START + dz], "yaw": 0} for dx, dz in ((0, 0), (0.5, 0), (-0.5, 0), (0, 0.7))]}))
     (out / f"expeditions/{ID}.json").write_text(json.dumps({
         "version": 4, "id": ID, "name": f"ボス部屋（試作 {ID[-2:]} m）", "legs": [{"arena": ID, "stage": "field"}], "after_last": "leave", "after_failure": "leave"}, ensure_ascii=False))
     change("maps/arenas.json", lambda d: d["arenas"].append(f"{ID}.json"))
@@ -112,10 +110,45 @@ def one(boxes):
         {"id": f"object_fps_pvp.arena.{ID}", "type": "text", "path": f"maps/{ID}.json"},
         {"id": f"object_fps_pvp.expedition.{ID}", "type": "text", "path": f"expeditions/{ID}.json"}]
     change("asset_catalog.json", lambda d: d["assets"].extend(entries))
+    print(f"{ID}: a player begins at {MIDDLE[0]}, {FIRST + START:.2f}")
     print(ID, len(walls), "boxes", sum(len(c["colliders"]) for c in chunks), "in chunks")
 
 for each in boxes:
     one(each)
+
+def sounds():
+    # The trial's three, made here: a door of paper and thin wood slides, slams, and is knocked at. Nothing recorded.
+    rng = random.Random(20270101)
+    def write(name, samples):
+        peak = max(abs(v) for v in samples)
+        with wave.open(str(out / "audio" / name), "wb") as f:
+            f.setnchannels(2), f.setsampwidth(2), f.setframerate(48000)
+            f.writeframes(b"".join(struct.pack("<hh", v, v) for v in (round(s / peak * 0.8 * 32767) for s in samples)))
+    def low(samples, k):  # a low pass
+        was, all = 0.0, []
+        for v in samples:
+            was += k * (v - was)
+            all.append(was)
+        return all
+    def hit(t, tones, dies, rough):
+        if t < 0:
+            return 0.0
+        return sum(a * math.sin(2 * math.pi * f * t) * math.exp(-t * d) for f, a, d in tones) * dies + rough * rng.uniform(-1, 1) * math.exp(-t * 140)
+    def each(seconds, of):
+        return [of(i / 48000) for i in range(int(seconds * 48000))]
+    wood = ((118, 1.0, 22), (247, 0.55, 34), (431, 0.3, 48), (905, 0.12, 80))
+    rub = low(each(0.5, lambda t: rng.uniform(-1, 1) * math.sin(math.pi * t / 0.5) ** 0.7 * (0.75 + 0.25 * math.sin(2 * math.pi * 31 * t))), 0.16)
+    write("trial_slide.wav", [r + 0.5 * hit(i / 48000 - 0.43, wood, 1.0, 0.5) for i, r in enumerate(rub)])
+    write("trial_slam.wav", each(0.55, lambda t: hit(t, ((74, 1.2, 13), *wood), 1.0, 0.9) + 0.35 * hit(t - 0.07, wood, 1.0, 0.4)))
+    write("trial_knock.wav", each(0.4, lambda t: hit(t, wood, 1.0, 0.45) + 0.12 * hit(t - 0.022, wood, 1.0, 0.3)))
+    change("asset_catalog.json", lambda d: d["assets"].extend(
+        {"id": f"object_fps_pvp.trial.boss_hall.{name}", "type": "sound", "path": f"audio/trial_{name}.wav"} for name in ("slide", "slam", "knock")))
+    # The cues no one sounds in this arena: no door of the game's, nothing to pick up, no weapon that runs dry (hook.hpp).
+    def cues(d):
+        for cue, name, volume in (("door_open", "slide", 0.7), ("door_close", "slam", 1.3), ("item_pickup", "knock", 1.2)):
+            d["cues"][cue] = {"clip": f"object_fps_pvp.trial.boss_hall.{name}", "volume": volume, "maximum_distance": 60.0, "group": "effects"}
+    change("audio/sfx.json", cues)
+sounds()
 
 def dim(d):
     # No window in the hall: the sky only lights the weapon in the hand, faintly.

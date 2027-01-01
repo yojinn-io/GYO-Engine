@@ -21,17 +21,27 @@ struct Numbers final {
     float held = 0.5F;         // all of them open, before it moves
     float calm = 0.8F;         // from its last pose of waking to its idle one
 
-    // The other play: the way in comes down behind the player, and who is under it begins again. Metres are along the way.
-    float trigger = 9.5F;      // how far the player has come when it begins: a third of the way
-    float warns = 1.5F;        // the screens behind them flash red first
-    float behind = 5.0F;       // all that is farther behind them than this comes down at once, then row by row
-    float speed = 3.75F;       // ... this fast: a player runs 4.5 and walks crouched 1.9
-    float ahead = 4.0F;        // the rows that flash before they come down
-    float hush = 1.5F;         // all dark, from when the way in is shut to the red eyes
-    float pause = 0.8F;        // ... and from them to the lamp
-    float black = 1.1F;        // the one who was hit sees nothing, then it comes back
+    // The rooms before it: the doors ahead slide open one by one, those behind shut, and are knocked at. Metres are along the rooms.
+    float opensAt = 0.5F;      // of a room's depth: who is that far in has its next door open
+    float opens = 0.45F;       // how long a door takes to
+    float shuts = 0.16F;       // ... and to shut, once the player is this far past it:
+    float past = 0.9F;
+    float knocks = 0.7F;       // from then to the first knocks
+    float between = 1.5F;      // from some to the next: two to four at a time
+    float rattle = 0.02F;      // how far a knock moves the door
+
+    // The red eyes that come after the player over the floor and the walls. Who is among them loses health, until out of them.
+    int eyesFrom = 2;          // how many doors have shut behind the player before they come
+    float eyesAfter = 1.3F;    // ... and how long after the last of those
+    float creeps = 2.2F;       // how fast they come: a player runs 4.5 and walks crouched 1.9
+    float leash = 4.5F;        // never farther behind than this, or who runs would not see them
+    float over = 1.2F;         // nor farther before the player: how much of them there is to run out of
+    float drains = 5.0F;       // who stays among them has lost all of a full health after this
+    float bites = 0.4F;        // ... some of it this often
+    float hush = 1.8F;         // nothing seen or heard, from when the last door has shut to the red eyes of the hall
+    float black = 1.1F;        // who has none left sees nothing, then it comes back
     float back = 0.6F;
-    float quake = 0.03F;       // how far it shakes, in metres, when it is near
+    float room = 1.0F;         // how bright the rooms' own lamps are; the last one's half of the first's
 
     // The screens while nothing happens: each shows one thing for shortest to shortest + longer seconds.
     float eyes = 0.30F;        // the share of them that is an eye, snow, a dull glow; the rest is dark
@@ -52,10 +62,18 @@ struct Numbers final {
 };
 inline constexpr Numbers kNumbers{};
 
-// The way in, from the hall's wall outwards: straight, then a right angle to +X. Nothing of the hall is seen from its far end.
-inline constexpr float kHalfWide = 2.1F, kCorner = 4.3F, kOuter = 8.5F, kFarEnd = 24.0F;
-inline constexpr float kStartX = kFarEnd - 2.0F, kStartZ = (kCorner + kOuter) / 2;  // where a player begins, facing -X
-inline constexpr float kWay = kStartX + kHalfWide + kCorner;  // from there to the hall's wall, along the middle
+// The way in: rooms of tatami in a row, straight to the hall; the first begins at 0 along them. The last one's door is before
+// the heap, and under the heap it is dark.
+inline constexpr int kRooms = 7;
+inline constexpr float kDeep = 5.4F, kRoomHalf = 2.7F, kCeiling = 3.0F;  // three mats' lengths each way
+inline constexpr float kPanel = 0.9F, kDoorHigh = 2.1F;                 // a door is four panels; the two in its middle slide
+inline constexpr float kHalfWide = 2.1F;                                // of the way under the heap
+inline constexpr float kHeapDeep = 2.25F;                               // from the last door to the hall's wall
+inline constexpr float kWay = kRooms * kDeep;
+inline constexpr float kStart = 1.5F;                                   // where a player begins, facing the hall
+// How far along the rooms a place is, by its z with the hall's middle 0; past kWay: under the heap or in the hall.
+inline constexpr float AlongTheRooms(const float z, const float hall) { return z + hall + kHeapDeep + kWay; }
+inline constexpr float OnTheRooms(const float along, const float hall) { return along - kWay - kHeapDeep - hall; }
 
 // The sizes to choose from: each is an arena of its own.
 struct Size final {
