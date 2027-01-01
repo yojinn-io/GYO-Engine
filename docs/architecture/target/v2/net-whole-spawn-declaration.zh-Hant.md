@@ -4,6 +4,7 @@
 日期：2027-01-01。寫的人：存檔卡（Opus 5.6／high）。基準：master `e3885ac8f`。
 **狀態：2027-01-01 使用者核准動工，做 A（原話「動工，修引擎」，主會話轉述）。第 9 節的停止條件照舊。**
 **2027-01-01 使用者選「丟槍照 A 做」（`v8-arch-gyo2-net-whole-spawn-drop-a`，原話「可以」，主會話轉述）：只拿掉規則那處繞開，畫面那處留著。見第 6.3 節。**
+**2027-01-02 使用者核准公開名字 `RollbackRestored`，與 `net.zh-Hant.md`、`rollback.zh-Hant.md` 的條文（`v8-arch-gyo2-rollback-restored-approved`，原話「核准。」）。之後要改名字或條文，先停下回報。**
 
 由來：`rebuild-batch-plan.zh-Hant.md`〈後續小事〉「net 對新東西分兩次寫」。觸發是「存檔第 5 個 PR 合併後」，yojinn-io/GYO-Engine#780 已合併（`e3885ac8f`）。
 
@@ -191,7 +192,7 @@ wire 格式、協議版本、伺服器端的 net 都不動。拿掉遊戲的 `ar
 5. 超過 600 行。
 6. W5 在拿掉畫面那處後變紅。（2027-01-01 碰到，使用者選留著那處。）
 
-合併前核准：`RollbackRestored` 的名字與條文、`net.zh-Hant.md` 改後的文字。
+合併前核准：`RollbackRestored` 的名字與條文、`net.zh-Hant.md` 改後的文字（2027-01-02 已核准）。
 
 ## 10. 要使用者決定的
 
