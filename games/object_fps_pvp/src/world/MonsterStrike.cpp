@@ -1,7 +1,5 @@
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 
-#include "object_fps_pvp/world/Effects.hpp"
-#include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/GroundItems.hpp"
 #include "object_fps_pvp/world/RoundReport.hpp"
@@ -65,7 +63,7 @@ Base::Result<bool, P::Physics3dError> Open(const Sightlines& walls, const charac
 }
 
 // Those an attack may be aimed at now, by ascending id. (To see whom one goes to that does not go out from the body is
-// enough.)
+// enough. So it is for a bolt: AimBolts throws at the eyes where the middle is hidden.)
 Base::Result<std::vector<Prey>, P::Physics3dError> AimableAt(const Sightlines& walls, const Attacker& attacker, const sim::MeleeAttack& attack,
                                                              const Quarry& quarry) {
     const sim::UprightBody from = UprightOf(attacker.kind, attacker.body);
@@ -117,7 +115,7 @@ Base::Result<void, P::Physics3dError> BeginAttack(const Sightlines& walls, const
     const auto next = std::find_if(aimable->begin(), aimable->end(), [&](const Prey& prey) { return prey.id > memory.lastAimed; });
     std::rotate(aimable->begin(), next, aimable->end());
     for (const Prey& prey : *aimable) {
-        // (An arc has none.)
+        // (An arc and a bolt have none.)
         if (begun.landings == found->landings) break;
         Math::Vec3 at = prey.body.feet;
         // (A box lies at the height of the striker's feet.)
@@ -156,12 +154,9 @@ N::Codec<MonsterAct> MonsterActCodec() {
 namespace {
 
 using Strikers = K::Query<K::Read<MonsterAct>, K::Read<MonsterBody>, K::Read<MonsterHealth>, K::Read<CharacterKindId>>;
-// (A player SeatPlayers has not seated, without a PlayerMotion, is not in the match.)
-using Struck = K::Query<K::Read<PlayerBody>, K::Read<CharacterKindId>, K::Write<PlayerCombat>, K::Write<HitLog>, K::Write<BodyEffects>,
-                        K::With<PlayerMotion>>;
 
 // Whether an attack that strikes now meets a body, and no wall takes it: an arc's and a box's goes out from the
-// monster's eyes, a circle's comes from over its landing.
+// monster's eyes, a circle's comes from over its landing. (A bolt has no landing: it meets them on its way, FlyThings.)
 Base::Result<bool, P::Physics3dError> Meets(const Sightlines& walls, const Attacker& attacker, const sim::MeleeAttack& attack, const MonsterAct& act,
                                             const sim::UprightBody& struck) {
     const sim::UprightBody from = UprightOf(attacker.kind, attacker.body);
@@ -180,16 +175,13 @@ Base::Result<bool, P::Physics3dError> Meets(const Sightlines& walls, const Attac
 }
 
 // Each monster whose attack strikes in this step, by ascending id: every living player it reaches and no wall is
-// before (Meets) takes the damage, once, on the first part of its kind (an animation of a hit needs
-// one), and, if that leaves it alive, the effects the attack gives. Whether one player may hurt another does not matter
-// here, only whether the stage hurts the players.
+// before (Meets) takes it, once (TakeAttack). Whether one player may hurt another does not matter here, only whether the
+// stage hurts the players.
 K::SystemResult StrikePlayers(Strikers strikers, Struck players, Harm harm, Sightlines walls, K::Res<GameRules> rules, K::Res<WT::Tick> tick,
                               K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const auto nanos = static_cast<std::uint64_t>(time->delta);
     if (nanos == 0 || !rules->tables.harm.playersTakeDamage) return {};
-    const StatView view = ViewOf(*rules, harm.weapons.items);
-    constexpr sim::HitPart kFirstPart{1};
     for (const K::EntityId striker : strikers.Entities()) {
         const character::CharacterDefinition& kind = KindOf(*rules, *strikers.Get<CharacterKindId>(striker));
         const MonsterAct& act = *strikers.Get<MonsterAct>(striker);
@@ -198,17 +190,11 @@ K::SystemResult StrikePlayers(Strikers strikers, Struck players, Harm harm, Sigh
         const MonsterBody& body = *strikers.Get<MonsterBody>(striker);
         for (const K::EntityId player : players.Entities()) {
             if (players.Get<PlayerCombat>(player)->life != sim::LifeState::Alive) continue;
-            const CharacterKindId struckKind = *players.Get<CharacterKindId>(player);
-            const sim::UprightBody to = UprightOf(KindOf(*rules, struckKind), *players.Get<PlayerBody>(player));
+            const sim::UprightBody to = UprightOf(KindOf(*rules, *players.Get<CharacterKindId>(player)), *players.Get<PlayerBody>(player));
             const auto met = Meets(walls, {kind, body}, attack, act, to);
             if (!met) return PhysicsFailed(met.error());
             if (!*met) continue;
-            const std::optional<sim::BodyPart> part = FinalBodyPart(view, player, struckKind, kFirstPart);
-            GYO_ASSERT(part && "a kind has a part, one at least (sim::ParseHealth)");
-            TakeHit(harm, *rules, {player, players.GetMut<PlayerCombat>(player), players.GetMut<HitLog>(player)}, Hit{now, striker, kFirstPart}, *part,
-                    sim::AttackDamage(attack, *part), nanos);
-            auto effects = players.GetMut<BodyEffects>(player);
-            GiveEffects(effects, *players.Get<PlayerCombat>(player), attack.gives, now, nanos);
+            TakeAttack(harm, *rules, players, player, striker, attack, now, nanos);
         }
     }
     return {};

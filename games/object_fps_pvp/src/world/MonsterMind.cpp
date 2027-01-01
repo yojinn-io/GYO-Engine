@@ -193,8 +193,7 @@ K::SystemResult SenseMonsters(Minds minds, Shooters shooters, Areas areas, Activ
     return {};
 }
 
-// (A player SeatPlayers has not seated, without a PlayerMotion, is not in the match.)
-using Seen = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<CharacterKindId>, K::With<PlayerMotion>>;
+using Seen = SeenPlayers;
 
 // Whose eyes look: a monster's.
 struct Looker final {
@@ -272,6 +271,13 @@ Base::Result<Perceived, P::Physics3dError> Perceive(const Sightlines& walls, con
     return perceived;
 }
 
+// The nearest of those it sees, of equals the lowest id (the end: it sees nobody).
+std::vector<Prey>::const_iterator Nearest(const std::vector<Prey>& seen, const MonsterBody& body) {
+    return std::min_element(seen.begin(), seen.end(), [&](const Prey& a, const Prey& b) {
+        return Math::Distance(body.feet, a.body.feet) < Math::Distance(body.feet, b.body.feet);
+    });
+}
+
 // Its target from those it sees: the one it is after for as long as it sees it, else the nearest (of equals the lowest
 // id). One it does not see it is still after, until it sees another or that one is dead or gone.
 void ChooseTarget(const Seen& players, const std::vector<Prey>& seen, const MonsterBody& body, const std::uint64_t now, MonsterBrain& mind) {
@@ -280,11 +286,7 @@ void ChooseTarget(const Seen& players, const std::vector<Prey>& seen, const Mons
     mind.seesTarget = !seen.empty();
     if (seen.empty()) return;
     auto found = std::find_if(seen.begin(), seen.end(), [&](const Prey& prey) { return prey.id == mind.target; });
-    if (found == seen.end()) {
-        found = std::min_element(seen.begin(), seen.end(), [&](const Prey& a, const Prey& b) {
-            return Math::Distance(body.feet, a.body.feet) < Math::Distance(body.feet, b.body.feet);
-        });
-    }
+    if (found == seen.end()) found = Nearest(seen, body);
     mind.target = found->id;
     mind.seenTick = now;
     mind.lastKnown = found->body.feet;
@@ -556,6 +558,23 @@ K::SystemResult WalkMonsters(Bodies bodies, Legs legs, ItemQuery items, Walls wa
 
 } // namespace
 
+Base::Result<K::EntityId, P::Physics3dError> NearestSeen(const Sightlines& walls, const GameRules& rules, const Areas& areas, const SeenPlayers& players,
+                                                         const MonsterBrain& mind, const sim::BodySize& size, const MonsterBody& body) {
+    const sim::Brain& brain = rules.brains[mind.brain];
+    const Looker looker{brain, size, body, AreaAt(areas, mind.home)};
+    const bool takesTime = sim::TakesTime(brain.sight);
+    std::vector<Prey> seen;
+    for (const K::EntityId id : players.Entities()) {
+        if (players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive || (takesTime && !NoticeOf(mind.notices, id).certain)) continue;
+        const PlayerBody& player = *players.Get<PlayerBody>(id);
+        const character::CharacterDefinition& kind = KindOf(rules, *players.Get<CharacterKindId>(id));
+        const auto inView = TimeToNotice(walls, looker, player, kind.bodySize);
+        if (!inView) return Base::Err(inView.error());
+        if (inView.value()) seen.push_back({id, UprightOf(kind, player)});
+    }
+    return seen.empty() ? K::EntityId{0} : Nearest(seen, body)->id;
+}
+
 void RegisterMonsterMinds(O::WorldSetup& setup) {
     A::AuthorityEntry authority(setup);
     authority.Component<MonsterBrain>("MonsterBrain", {.rollback = A::RollbackChoice::NoRollback});
@@ -569,7 +588,7 @@ void RegisterMonsterMinds(O::WorldSetup& setup) {
                                          {MovePlayersSystem{}, SpawnMonstersSystem{}, RemoveMonstersSystem{}}, networked);
     RB::RollbackEntry(setup).SkipDuringResimulation(think);
     r.AddSystem<&ThinkMonsters>(std::move(think));
-    K::SystemOptions walk = FixedSystem("WalkMonsters", update, {ThinkMonstersSystem{}, RouteMonstersSystem{}}, networked);
+    K::SystemOptions walk = FixedSystem(std::string(WalkMonstersSystem::kName), update, {ThinkMonstersSystem{}, RouteMonstersSystem{}}, networked);
     RB::RollbackEntry(setup).SkipDuringResimulation(walk);
     r.AddSystem<&WalkMonsters>(std::move(walk));
     // Before what moves the shooter and what is in its hand: it hears the shot from where, and of what, it was.

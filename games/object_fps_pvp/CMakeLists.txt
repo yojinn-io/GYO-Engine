@@ -128,6 +128,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Fixtures.cpp
     src/world/FixtureShape.cpp
     src/world/FinalStats.cpp
+    src/world/Flights.cpp
     src/world/Targets.cpp
     src/world/GameDescription.cpp
     src/world/GameSystems.cpp
