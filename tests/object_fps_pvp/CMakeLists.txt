@@ -230,15 +230,15 @@ endif()
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
 # ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
 # machine and the time each earlier range took on that runner (2026-12-31, by the times of a Mac and that runner's of
-# #749: at most 123 s; 2027-01-01, by that runner's of #766, 178: is two and the last is three: those five at most 113 s,
-# the last 50 s). One run of that runner can take about 1.5 times another: a range is to stay under
+# #749: at most 123 s; 2027-01-01, by that runner's of #766, 178: is two and the last is three: those five at most 106 s,
+# the last 42 s). One run of that runner can take about 1.5 times another: a range is to stay under
 # 200 s in such a run too, so under 133 s by the estimate. The order is by file and line; look at it before cutting
 # (doctest -ltc -r=xml): a build that names some files by a relative path has another. The last range is the
 # shortest, for the cases to come; cut them again when one entry takes about twice another (doctest --duration=true
 # gives each case's time).
-gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:12" "13:20" "21:38" "39:92" "93:128" "129:177" "178:187" "188:197" "198:214" "215:243"
+gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:12" "13:20" "21:38" "39:92" "93:128" "129:177" "178:195" "196:197" "198:214" "215:243"
     "244:273" "274:283" "284:291" "292:314" "315:332" "333:350" "351:371" "372:388" "389:394"
-    "395:396" "397:403" "404:420" "421:447" "448:466" "467:495" "496:507" "508:522" "523:")
+    "395:396" "397:403" "404:420" "421:447" "448:466" "467:495" "496:513" "514:522" "523:")
 
 # The Client program: the window and the GPU device open, the content loads, 30 frames are drawn and shown, and it
 # closes its window and exits with 0 -- the lobby (main), and the Client with --connect (no Match: it shows that it
