@@ -17,6 +17,10 @@ using data::ListedFiles;
 [[nodiscard]] inline ContentList QuestList() { return {"quests", {"依頼", "Quests"}, ListedFiles{"quests/quests.json", "quests"}}; }
 [[nodiscard]] inline ContentList LootTableList() { return {"loot_tables", {"ドロップ表", "Loot tables"}, ListedFiles{"loot/loot.json", "tables"}}; }
 [[nodiscard]] inline ContentList MonsterSpawnList() { return {"monster_spawns", {"モンスター", "Monsters"}, ListedFiles{"spawns/spawns.json", "spawns"}}; }
+[[nodiscard]] inline ContentList ExpeditionList() {
+    return {"expeditions", {"遠征", "Expeditions"}, ListedFiles{"expeditions/expeditions.json", "expeditions"}};
+}
+[[nodiscard]] inline ContentList StageList() { return {"stages", {"ステージのルール", "Stage rules"}, ListedFiles{"stages/stages.json", "stages"}}; }
 [[nodiscard]] inline ContentList TimelineList() { return {"timelines", {"カットシーン", "Cutscenes"}, CatalogAssets{"timeline"}}; }
 
 } // namespace object_fps_pvp::world

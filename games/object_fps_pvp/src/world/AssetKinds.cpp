@@ -57,7 +57,7 @@ const std::vector<AssetKind>& AssetKinds() {
                        .sounds = AssetKind::Sounds{
                            .place = {"weapons/{owner}/viewmodel/viewmodel.event_sounds.json", "object_fps_pvp.event_sounds.{owner}.viewmodel"},
                            .groups = {"effects"},
-                           .events = {{.event = "shoot", .label = {"撃った時", "When it is fired"}, .help = {}, .once = false}},
+                           .events = {{.event = "shoot", .label = {"撃った時", "When it is fired"}, .help = {}, .once = false, .at = "Shoot"}},
                            .from = "weapons/{owner}/viewmodel/{owner}_viewmodel.json",
                            .markersMember = "animation_events_asset_id",
                            .soundsMember = "event_sounds_asset_id"}});

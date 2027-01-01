@@ -3,27 +3,27 @@
 # saves them in its own document (gyo.model_events), which names the model and sound files by path. It reads no
 # catalog and writes nothing a game reads: turning the document into the game's data is AssetBuilder's. Models load
 # through the model Module's FBX loader (GYO::Model), sounds through the audio Module's WAV loader (GYO::Audio).
+add_subdirectory(playback)
 add_library(gyo_model_viewer_core STATIC
     src/Commands.cpp
+    src/DocumentSounds.cpp
     src/EventHistory.cpp
     src/FileAccess.cpp
     src/Files.cpp
     src/ModelEvents.cpp
     src/Models.cpp
     src/Operations.cpp
-    src/Playback.cpp
     src/References.cpp
-    src/Sounds.cpp
     src/Viewer.cpp
 )
 target_include_directories(gyo_model_viewer_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(gyo_model_viewer_core PUBLIC cxx_std_20)
 target_link_libraries(gyo_model_viewer_core
-    PUBLIC GYO::Base GYO::Model GYO::Audio GYO::Time GYO::IO GYO::Shell
+    PUBLIC gyo_model_viewer_playback GYO::IO GYO::Shell
     PRIVATE GYO::Asset GYO::Json GYO::OS
 )
 
-set(_gyo_model_viewer_targets gyo_model_viewer_core gyo_model_viewer)
+set(_gyo_model_viewer_targets gyo_model_viewer_playback gyo_model_viewer_core gyo_model_viewer)
 add_executable(gyo_model_viewer src/Main.cpp)
 target_compile_features(gyo_model_viewer PRIVATE cxx_std_20)
 # The UTF-8 command line and console come from the OS layer.

@@ -1,0 +1,123 @@
+{
+  "version": 5,
+  "id": "leaper",
+  "think_seconds": 0.1,
+  "hearing": 1,
+  "hearing_behaviour": "investigate",
+  "behaviours": { "patrol": true, "investigate": true, "search": true },
+  "wander": { "radius_metres": 5, "least_metres": 2, "way_metres": 10 },
+  "places": [
+    { "name": "nearby", "about": "last_known", "from_metres": 0, "to_metres": 6, "least_metres": 2, "way_metres": 12 }
+  ],
+  "sight": {
+    "zones": [
+      { "degrees": 120, "from_metres": 0, "to_metres": 8,   "near_seconds": 0.4, "far_seconds": 2.0 },
+      { "degrees": 220, "from_metres": 0, "to_metres": 4,   "near_seconds": 0.8, "far_seconds": 1.6 },
+      { "degrees": 360, "from_metres": 0, "to_metres": 1.5, "near_seconds": 0.3, "far_seconds": 0.3 }
+    ],
+    "crouch_scale": 3, "wary_at": 0.4, "forget_seconds": 5, "lose_seconds": 1, "turned_away_seconds": 2
+  },
+  "states": [
+    { "name": "calm", "mood": "calm", "do": { "action": "go", "to": "home", "speed_scale": 0.6 },
+      "to": [
+        { "state": "hunt", "when": [{ "is": "sees_target" }] },
+        { "state": "search", "when": [{ "is": "hurt" }, { "is": "has", "behaviour": "search" }] },
+        { "state": "wary", "when": [{ "is": "suspects" }] },
+        { "state": "wary", "when": [{ "is": "heard" }] },
+        { "state": "wary", "when": [{ "is": "hurt" }] },
+        { "state": "patrol", "when": [{ "is": "has", "behaviour": "patrol" }] }
+      ] },
+    { "name": "patrol", "mood": "calm",
+      "to": [
+        { "state": "hunt", "when": [{ "is": "sees_target" }] },
+        { "state": "search", "when": [{ "is": "hurt" }, { "is": "has", "behaviour": "search" }] },
+        { "state": "wary", "when": [{ "is": "suspects" }] },
+        { "state": "wary", "when": [{ "is": "heard" }] },
+        { "state": "wary", "when": [{ "is": "hurt" }] }
+      ],
+      "steps": [
+        { "name": "prowl", "do": { "action": "go", "to": "post", "speed_scale": 0.33 },
+          "to": [
+            { "state": "sniff", "when": [{ "is": "arrived" }] },
+            { "state": "sniff", "when": [{ "is": "stuck", "seconds": 2 }] }
+          ] },
+        { "name": "sniff", "mood": "sniff", "do": { "action": "rest", "degrees": [-60, 60, 0], "hold_seconds": 1, "seconds": 2, "to_seconds": 4 },
+          "to": [{ "state": "prowl", "when": [{ "is": "rested" }] }] }
+      ] },
+    { "name": "wary", "mood": "wary",
+      "to": [
+        { "state": "hunt", "when": [{ "is": "sees_target" }] },
+        { "state": "search", "when": [{ "is": "hurt" }, { "is": "has", "behaviour": "search" }] }
+      ],
+      "steps": [
+        { "name": "stare", "do": { "action": "face_target" },
+          "to": [{ "state": "check", "when": [{ "is": "in_state", "seconds": 0.5, "to_seconds": 0.8 }] }] },
+        { "name": "check", "do": { "action": "go", "to": "last_known", "speed_scale": 0.9 },
+          "to": [
+            { "state": "peer", "when": [{ "is": "arrived" }] },
+            { "state": "peer", "when": [{ "is": "stuck", "seconds": 1 }] }
+          ] },
+        { "name": "peer", "do": { "action": "glance", "degrees": [-70, 70], "hold_seconds": 0.6 },
+          "to": [
+            { "state": "stare", "when": [{ "is": "suspects" }] },
+            { "state": "stare", "when": [{ "is": "heard" }] },
+            { "state": "stare", "when": [{ "is": "hurt" }] },
+            { "state": "leave", "when": [{ "is": "in_state", "seconds": 2.2, "to_seconds": 3 }] }
+          ] }
+      ] },
+    { "name": "leave", "mood": "calm", "do": { "action": "go", "to": "home", "speed_scale": 0.6 },
+      "to": [
+        { "state": "hunt", "when": [{ "is": "sees_target" }] },
+        { "state": "search", "when": [{ "is": "hurt" }, { "is": "has", "behaviour": "search" }] },
+        { "state": "wary", "when": [{ "is": "suspects" }] },
+        { "state": "wary", "when": [{ "is": "heard" }] },
+        { "state": "wary", "when": [{ "is": "hurt" }] },
+        { "state": "calm", "when": [{ "is": "arrived" }] },
+        { "state": "calm", "when": [{ "is": "stuck", "seconds": 2 }] }
+      ] },
+    { "name": "search", "mood": "search",
+      "to": [
+        { "state": "hunt", "when": [{ "is": "sees_target" }] },
+        { "state": "leave", "when": [{ "is": "in_state", "seconds": 10, "to_seconds": 14 }] }
+      ],
+      "steps": [
+        { "name": "dash", "do": { "action": "go", "to": "last_known", "speed_scale": 1.8 },
+          "to": [
+            { "state": "look", "when": [{ "is": "arrived" }] },
+            { "state": "look", "when": [{ "is": "stuck", "seconds": 1 }] }
+          ] },
+        { "name": "look", "do": { "action": "rest", "degrees": [0, -70, 70], "hold_seconds": 0.1, "seconds": 0.8, "to_seconds": 1.2, "next": "nearby" },
+          "to": [
+            { "state": "dash", "when": [{ "is": "hurt" }] },
+            { "state": "dash", "when": [{ "is": "heard" }] },
+            { "state": "dash", "when": [{ "is": "suspects" }] },
+            { "state": "rummage", "when": [{ "is": "rested" }] }
+          ] },
+        { "name": "rummage", "do": { "action": "go", "to": "nearby", "speed_scale": 1.2 },
+          "to": [
+            { "state": "dash", "when": [{ "is": "hurt" }] },
+            { "state": "dash", "when": [{ "is": "heard" }] },
+            { "state": "dash", "when": [{ "is": "suspects" }] },
+            { "state": "look", "when": [{ "is": "arrived" }] },
+            { "state": "look", "when": [{ "is": "stuck", "seconds": 1 }] }
+          ] }
+      ] },
+    { "name": "hunt", "mood": "hunt",
+      "to": [
+        { "state": "calm", "when": [{ "is": "no_target" }] },
+        { "state": "search", "when": [{ "is": "target_unseen", "seconds": 1 }, { "is": "has", "behaviour": "search" }] },
+        { "state": "leave", "when": [{ "is": "target_unseen", "seconds": 1 }] }
+      ],
+      "steps": [
+        { "name": "halt", "do": { "action": "face_target" },
+          "to": [{ "state": "pursue", "when": [{ "is": "in_state", "seconds": 0.4 }] }] },
+        { "name": "pursue",
+          "choices": [
+            { "name": "swipe", "score": 3, "when": [{ "is": "target_within", "metres": 0.7 }, { "is": "attack_ready", "attack": "swipe" }],
+              "do": { "action": "attack", "attack": "swipe" } },
+            { "name": "face", "score": 2, "when": [{ "is": "target_within", "metres": 0.7 }], "do": { "action": "face_target" } },
+            { "name": "chase", "score": 1, "do": { "action": "go", "to": "last_known", "speed_scale": 1.8 } }
+          ] }
+      ] }
+  ]
+}
