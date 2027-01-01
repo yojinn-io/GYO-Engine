@@ -242,7 +242,8 @@ private:
     bool showsProblems_ = false;
     bool showsList_ = true;
     bool showsProperties_ = true;
-    float stateWidth_ = 0; // of what is at the bar's right, as last drawn, with all it says
+    float stateWidth_ = 0; // of what is at the bar's right, with all it says, also where that is shortened
+    float whereWidth_ = 0; // of that, what is said of the file
     float besideGame_ = 0;  // what the bar has beside the name of the game, which gives way to it
     bool saidBelow_ = false; // what the bar says of trouble has a line of its own: there was no room beside the state
     bool looks_ = false; // the look is on

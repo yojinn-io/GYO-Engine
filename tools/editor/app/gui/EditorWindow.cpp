@@ -37,6 +37,8 @@ namespace color = editor::gui::color;
 constexpr float kBarHeight = 54; // of one line
 constexpr float kHintsHeight = 40; // of one line of them
 constexpr float kStateApart = 14; // what the bar has at its right
+constexpr float kGameNarrowest = 110; // its name in the bar
+constexpr float kGameWidest = 220;
 constexpr float kProblemsHeight = 180;
 constexpr float kListWidth = 310;
 constexpr float kPropertiesWidth = 350;
@@ -769,7 +771,7 @@ void EditorWindow::DrawBar(const gui::Speech& speech, Frame& frame) {
     constexpr float kApart = 18;
     ImGui::BeginChild("bar", {0, kBarHeight + (saidBelow_ ? ImGui::GetTextLineHeightWithSpacing() : 0)}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
     const std::string title = project_->description.title;
-    const float width = std::clamp(ImGui::GetWindowWidth() - besideGame_, 110.0F, 220.0F);
+    const float width = std::clamp(ImGui::GetWindowWidth() - besideGame_, kGameNarrowest, kGameWidest);
     const std::string shown = gui::Shortened(title, width - ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.x);
     ImGui::SetNextItemWidth(width);
     if (ImGui::BeginCombo("##game", shown.c_str(), ImGuiComboFlags_HeightLargest)) {
@@ -859,10 +861,11 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
     const std::string where = isOpen ? speech(now) : std::string();
     // At the right, or after what is said at the left when that reaches so far.
     ImGui::SameLine(0, kStateApart);
+    const float wide = ImGui::CalcTextSize(where.c_str()).x;
+    stateWidth_ += wide - std::exchange(whereWidth_, wide); // what is said now may not be what was
     const float right = ImGui::GetWindowWidth() - stateWidth_ - ImGui::GetStyle().WindowPadding.x;
     // Where there is no room, what is said of the file gives way: the buttons stay whole. (A part of a pixel is no lack.)
     const float lacking = ImGui::GetCursorPosX() - right;
-    const float wide = ImGui::CalcTextSize(where.c_str()).x;
     const std::string inShort = where.empty() || lacking < 1 ? where : gui::Shortened(where, wide - lacking);
     ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right));
     ImGui::BeginGroup();

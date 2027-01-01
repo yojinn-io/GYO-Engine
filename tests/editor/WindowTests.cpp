@@ -6603,15 +6603,26 @@ TEST_CASE("the bar has room in a window of 1280 for all workspaces, the data's a
     user.Until([&] { return !user.Window().Saving(); });
     user.Window().Show(app::EditorWindow::Part::Data);
     user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{1280, 900}, 1.0F});
+    context->Style.HoverStationaryDelay = context->Style.HoverDelayShort = 0;
+    bool isShortened = false;
     for (const Language language : {Language::Japanese, Language::English}) {
         CAPTURE(static_cast<int>(language));
         user.Window().Speak(language);
         user.Settle();
         REQUIRE(user.Map().Document().WhereKept() == KeptIn::Draft);
         CHECK(Says(language == Language::English ? "No problems" : "問題なし")); // wider than a count of them
-        CHECK(Says(language == Language::English ? "Draft (" : "下書き")); // shortened where there is no room for more
+        CHECK(Says(language == Language::English ? "Draft (" : "下書き（"));
         CHECK(PartOf({"bar"}).ScrollMax.x == 0);
+        const std::string whole = language == Language::English ? "Draft (not in the game yet)" : "下書き（ゲームには未反映）";
+        if (Says(whole)) continue;
+        isShortened = true;
+        // Left of the first button, in the middle of its height.
+        user.MoveOver({"bar", "###window.undo"});
+        static_cast<void>(user.WidthOf(IdOf({"bar", "###window.undo"})));
+        user.MoveBy(-context->Style.ItemSpacing.x - 4, 10);
+        user.Until([&] { return Says(whole); });
     }
+    CHECK(isShortened);
 }
 
 TEST_CASE("in both languages what is said of assets has its room") {
