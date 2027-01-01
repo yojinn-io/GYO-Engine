@@ -18,7 +18,7 @@ struct MerchantVisit final {
     std::string merchant;
     std::vector<std::size_t> stock{};
     std::size_t picked = 0;
-    std::optional<std::size_t> focusedRow;  // the row that had the focus last
+    std::optional<std::size_t> focusedRow{};  // the row that had the focus last
     std::string result{};
     std::uint64_t asked = 0;
     std::string givenText{};
