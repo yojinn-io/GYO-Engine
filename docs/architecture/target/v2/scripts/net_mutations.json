@@ -1559,6 +1559,19 @@
    "target": "gyo_net_tests",
    "cases": "k3: a crate new at the client*",
    "expect": "\\[nt\\-k3\\-whole\\]"
+  },
+  {
+   "id": "nt-k3-confirmed-after-decision",
+   "what": "The confirmed point is handed over after a rollback that decides in First has decided, and counts as decided",
+   "guards": [
+    "net 13"
+   ],
+   "file": "engine/modules/net/src/NetModule.cpp",
+   "find": "        apply.mounts.front().before.push_back(Rollback::RunRollbackSystem{});\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "relationship: K3, a rollback that decides in First*",
+   "expect": "\\[nt\\-k3\\-whole\\-first\\]"
   }
  ]
 }

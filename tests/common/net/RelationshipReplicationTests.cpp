@@ -112,6 +112,7 @@ struct Options {
     // K3: the client simulates and rolls back; rollItem: TestItemIn and its target side roll back.
     bool k3 = false;
     bool rollItem = false;
+    std::string decideStage = R::RollbackOptions{}.decideStage;
     // The server's spawn bytes per tick and Peer (I4-net N2; 0: no limit).
     std::uint32_t spawnBytes = 0;
 };
@@ -293,7 +294,7 @@ struct Rig {
         REQUIRE_MESSAGE(static_cast<bool>(builtServer), Reported(builtServer));
         server = std::move(*builtServer);
         auto description = Describe(c);
-        if (options.k3) description.worlds[0].options.Set(R::RollbackOptions{std::make_shared<R::StateRollbackStrategy>()});
+        if (options.k3) description.worlds[0].options.Set(R::RollbackOptions{.strategy = std::make_shared<R::StateRollbackStrategy>(), .decideStage = options.decideStage});
         auto builtClient = O::Product::Build(std::move(description), Units(true));
         REQUIRE_MESSAGE(static_cast<bool>(builtClient), Reported(builtClient));
         client = std::move(*builtClient);
@@ -1769,9 +1770,9 @@ TEST_CASE("relationship: K3, an item and its holder that come in one tick are ne
 
 namespace {
 
-// The item is not seen at tick 40, and back at 41 with a new place, a new private value and a holder.
-void HideItemOnce() {
-    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+// The item is not seen at tick 40, and back at 41 with a new private value, a holder and (moved) a new place.
+void HideItemOnce(const bool moved = false) {
+    Current().script = [moved](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
         if (tick == 5) {
             Spawn(world, kHolder);
             Spawn(world, kItem);
@@ -1779,6 +1780,7 @@ void HideItemOnce() {
         }
         if (tick == 41) {
             (void)world.Insert(kItem, Secret{2});
+            if (moved) (void)world.Insert(kItem, Position{9, 0});
             Put(world, kItem, kHolder);
         }
     };
@@ -1814,14 +1816,21 @@ TEST_CASE("relationship: K3, what waits for a confirmed point that needs no roll
     CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kHolder, 0}), "[nt-k3-whole-no-rollback] the relationship too");
 }
 
+TEST_CASE("relationship: K3, a rollback that decides in First decides with its frame's confirmed point [nt-k3-whole-first]") {
+    Reset();
+    HideItemOnce(true);
+    Rig rig(Options{.k3 = true, .decideStage = "First"});
+    rig.RunTo(39);
+    REQUIRE(SecretOf(rig.Client(), kItem) == 1);
+    rig.ServerTwiceThenClient();
+    REQUIRE(rig.Replica().inboxConfirmed == std::optional<std::uint32_t>(41));
+    REQUIRE(rig.Client().Get<Position>(kItem) != nullptr);
+    CHECK_MESSAGE((SecretOf(rig.Client(), kItem) == 2 && *rig.Client().Get<Position>(kItem) == Position{9, 0}), "[nt-k3-whole-first] both values in that frame");
+}
+
 TEST_CASE("relationship: K3, a client behind the confirmed point does not write half of what comes back [nt-k3-whole-ahead]") {
     Reset();
-    HideItemOnce();
-    const Script moves = Current().script;
-    Current().script = [moves](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
-        moves(world, tick);
-        if (tick == 41) (void)world.Insert(kItem, Position{9, 0});
-    };
+    HideItemOnce(true);
     Rig rig(Options{.k3 = true});
     rig.RunTo(39);
     REQUIRE(SecretOf(rig.Client(), kItem) == 1);
