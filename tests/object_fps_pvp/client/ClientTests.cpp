@@ -3344,7 +3344,8 @@ TEST_CASE("client: every clip of a weapon has the sounds of its events; the fist
         folder.Write(path, text.replace(at, from.size(), to));
     };
     edit(ak + "viewmodel.anim_events.json", "\"clips\": [", R"("clips": [
-        {"model_asset_id": "object_fps_pvp.model.animation.patchwood_ak.viewmodel.draw", "clip": "Draw", "events": [{"seconds": 0.25, "event": "rack"}, {"seconds": 0.5, "event": "silent"}]},)");
+        {"model_asset_id": "object_fps_pvp.model.animation.patchwood_ak.viewmodel.draw", "clip": "Draw", "events": [{"seconds": 0.25, "event": "rack"}, {"seconds": 0.5, "event": "silent"}]},
+        {"model_asset_id": "object_fps_pvp.model.animation.patchwood_ak.viewmodel.draw", "clip": "Another", "events": [{"seconds": 0.3, "event": "rack"}]},)"); // another clip of the same file is not Draw
     edit(ak + "viewmodel.event_sounds.json", "\"events\": {", R"("events": {
         "rack": {"sound_asset_id": "object_fps_pvp.audio.gun_reload", "sync_seconds": 0.1, "gain": 0.5, "group": "effects"},)");
     // As the editor writes the first sounds of a weapon: two files, their registrations and the two members.
