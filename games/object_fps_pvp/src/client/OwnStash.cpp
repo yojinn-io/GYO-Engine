@@ -8,6 +8,8 @@
 #include "object_fps_pvp/client/Trade.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 
+#include "engine/base/Assert.hpp"
+
 #include <algorithm>
 #include <utility>
 
@@ -180,6 +182,7 @@ std::uint64_t AskGive(OwnStash& own, const ClientView& view, std::vector<PW::Car
 
 std::variant<std::uint64_t, std::string> AskLimited(OwnStash& own, const ClientView& view, const present::UiLines& lines, std::vector<PW::CarriedItem> items,
                                                     std::vector<PW::ItemPart> parts, const Merchant& merchant, const MerchantOffer& offer) {
+    GYO_ASSERT(offer.limit && "an offer without a limit is not counted: AskGive asks for it");
     StashAsked asked = GiveAsked(view, std::move(items), std::move(parts));
     std::optional<UiLine> refused;
     const auto counted = ChangeOwn(own, [&](PlayerSave& save) {
