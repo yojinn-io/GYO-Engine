@@ -1,0 +1,33 @@
+{
+  "schema": "gyo.ui",
+  "version": 10,
+  "design_canvas": {"size": [1920, 1080], "scale_mode": "expand"},
+  "fonts": {"ui": "object_fps_pvp.font.ui"},
+  "default_font": "ui",
+  "colors": {"clear": "#00000000", "plate": "#16181B80", "ink": "#F2F3F5C8"},
+  "bindings": [
+    {"id": "show", "type": "boolean", "preview": true},
+    {"id": "hall", "type": "string", "preview": "大廳：直徑 35 公尺（B 換）"},
+    {"id": "doll", "type": "string", "preview": "Boss：8 公尺，頭頂 6.7 公尺（H 換）"},
+    {"id": "doors", "type": "string", "preview": "身後的門：不關（N 換）"},
+    {"id": "far", "type": "string", "preview": "離 Boss：17.5 公尺"}
+  ],
+  "actions": [],
+  "canvases": [
+    {"id": "words", "backdrop_color": "clear", "focus_order": [], "children": [
+      {"type": "panel", "id": "plate", "visible": {"binding": "show"}, "radius": 6, "color": {"color": "plate"},
+       "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [20, 20], "size_delta": [500, 191]}, "children": [
+        {"type": "text", "id": "hall", "text": {"binding": "hall"}, "point_size": 24, "text_color": {"color": "ink"}, "horizontal_align": "left", "vertical_align": "center",
+         "rect": {"anchor_max": [1, 0], "pivot": [0, 0], "position": [14, 8], "size_delta": [-28, 35]}},
+        {"type": "text", "id": "doll", "text": {"binding": "doll"}, "point_size": 24, "text_color": {"color": "ink"}, "horizontal_align": "left", "vertical_align": "center",
+         "rect": {"anchor_max": [1, 0], "pivot": [0, 0], "position": [14, 43], "size_delta": [-28, 35]}},
+        {"type": "text", "id": "doors", "text": {"binding": "doors"}, "point_size": 24, "text_color": {"color": "ink"}, "horizontal_align": "left", "vertical_align": "center",
+         "rect": {"anchor_max": [1, 0], "pivot": [0, 0], "position": [14, 78], "size_delta": [-28, 35]}},
+        {"type": "text", "id": "far", "text": {"binding": "far"}, "point_size": 24, "text_color": {"color": "ink"}, "horizontal_align": "left", "vertical_align": "center",
+         "rect": {"anchor_max": [1, 0], "pivot": [0, 0], "position": [14, 113], "size_delta": [-28, 35]}},
+        {"type": "text", "id": "keys", "text": {"literal": "V 從頭再來，J 隱藏這些字"}, "point_size": 24, "text_color": {"color": "ink"}, "horizontal_align": "left", "vertical_align": "center",
+         "rect": {"anchor_max": [1, 0], "pivot": [0, 0], "position": [14, 148], "size_delta": [-28, 35]}}
+      ]}
+    ]}
+  ]
+}

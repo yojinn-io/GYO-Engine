@@ -472,8 +472,12 @@ TEST_CASE("boss hall: played") {
         hung = BossHall::Hang(solo, frame, std::move(content), PC::SavePath(directory));
     };
     struct Leave final {
-        ~Leave() { setupWorlds = nullptr, setupLoad = nullptr, setupContentRoot.reset(); }
+        ~Leave() { shotOn = false, setupWorlds = nullptr, setupLoad = nullptr, setupContentRoot.reset(); }
     } const leave;
+    // Every frame is drawn: what a World loads is given to the device once, in the frame it is loaded.
+    shotOn = true;
+    shotRepeat = 1;
+    shotWorld = nullptr;
     TempDirectory directory;
     const BossHall::Size* size = &BossHall::kSizes[0];
     auto request = RequestAt(directory, BossHall::kMiddle + M::Vec3{0.0F, 0.0F, BossHall::OnTheRooms(BossHall::kStart, size->radius)}, size->arena);
@@ -485,6 +489,12 @@ TEST_CASE("boss hall: played") {
     CHECK(setup->Screen().screen == PC::Screen::Splash);
     const auto feet = [&] { return setup->Solo().Get<PW::PlayerBody>(PW::OwnPlayer(setup->Solo()))->feet - BossHall::kMiddle; };
     const auto tell = [&](const std::string& what) { MESSAGE("PLAYED " << what << ": " << setup->Screen().arena << ", at " << feet().x << " " << feet().z << ", " << hung->name); };
+    const auto word = [&](const std::string& id) { return WordOf(setup->Client(), BossHall::kWords, id); };
+    // The picture as the player has it, the words in its corner too.
+    const auto shot = [&](const std::string& name) {
+        setup->Frames(3);
+        SaveShot(size->arena + ("-played-" + name));
+    };
     // In the game of that arena, answered, the hall there.
     const auto in = [&](const BossHall::Size& which, const std::string& what) {
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] {
@@ -497,6 +507,7 @@ TEST_CASE("boss hall: played") {
         CHECK(std::abs(BossHall::AlongTheRooms(feet().z, which.radius) - BossHall::kStart) < 0.5F);
         CHECK_FALSE(setup->Client().Resource<W::WindowRequest>()->close);
         CHECK_MESSAGE(hung->name.find("OPEN 0 ROOM 1") != std::string::npos, "nothing has begun");
+        CHECK(word("hall") == (which.radius == 17.5F ? "大廳：直徑 35 公尺（B 換）" : "大廳：直徑 45 公尺（B 換）"));
     };
     const auto tap = [&](const I::KeyCode key) {
         setup->Next().keys.push_back(Key(key));
@@ -528,11 +539,20 @@ TEST_CASE("boss hall: played") {
     setup->Frames(60);
     tell("the doors shut");
     CHECK(hung->name.find("OPEN 0 ROOM 1, DOORS SHUT") != std::string::npos);
-    for (const char* tall : {"DOLL 10 m", "DOLL 12 m", "DOLL 8 m"}) {
+    CHECK(word("doors") == "身後的門：關（N 換）");
+    shot("the-start");
+    for (const auto& [tall, words] : {std::pair{"DOLL 10 m", "Boss：10 公尺，頭頂 8.3 公尺（H 換）"}, {"DOLL 12 m", "Boss：12 公尺，頭頂 10.0 公尺（H 換）"},
+                                      {"DOLL 8 m", "Boss：8 公尺，頭頂 6.7 公尺（H 換）"}}) {
         CHECK(hung->name.find(tall) == std::string::npos);
         tap(I::KeyCode::H);
         CHECK(hung->name.find(tall) != std::string::npos);
+        CHECK(word("doll") == words);
     }
+    tap(I::KeyCode::J);
+    CHECK(word("hall").empty());
+    CHECK(word("keys").empty());
+    tap(I::KeyCode::J);
+    CHECK_FALSE(word("keys").empty());
     tell("each height, and the first again");
     const auto atStart = [&] { return std::abs(BossHall::AlongTheRooms(feet().z, size->radius) - BossHall::kStart) < 0.5F; };
     // Who stands in the third room loses health, and in the end is put back to where they began, all of it as at first.
@@ -600,6 +620,12 @@ TEST_CASE("boss hall: played") {
     setup->Frames(150);
     walk(I::KeyCode::W, [&](const M::Vec3 at) { return at.z > 1.0F - size->wakesAt; }, "near");
     until("AWAKE", 900);
+    CHECK(word("doors") == "身後的門：不關（N 換）");
+    const float far = std::hypot(feet().x, feet().z);
+    MESSAGE("PLAYED the words: " << word("hall") << " / " << word("doll") << " / " << word("doors") << " / " << word("far") << " / " << word("keys") << "; the feet " << far);
+    CHECK(std::abs(std::stof(word("far").substr(word("far").find("：") + std::string("：").size())) - far) < 0.3F);
+    setup->Frames(60);
+    shot("awake");
     // Away from a hall that is shut and awake: the other one is as at first.
     tap(I::KeyCode::B);
     in(BossHall::kSizes[1], "the other size at last");

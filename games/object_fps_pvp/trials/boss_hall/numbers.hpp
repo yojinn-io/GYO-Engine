@@ -66,6 +66,8 @@ struct Numbers final {
     float loose = 4.2F;        // for each metre of the radius: what lies on the floor before it
 };
 inline constexpr Numbers kNumbers{};
+// Of its height, how high the top of its head is as it is awake: the rest is the fan behind it (run_mac.sh tall).
+inline constexpr float kHead = 0.834F;
 // How tall the doll can be made to compare, by turns; the first is the trial's own.
 inline constexpr float kDollHeights[]{kNumbers.dollHeight, 10.0F, 12.0F};
 

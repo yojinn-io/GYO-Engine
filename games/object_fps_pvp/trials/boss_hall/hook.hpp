@@ -11,10 +11,14 @@
 #include "client/SystemMounts.hpp"
 
 #include "engine/orchestration/Orchestration.hpp"
+#include "engine/ui/UiAsset.hpp"
+#include "engine/ui/UiRoot.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <array>
 #include <atomic>
+#include <cmath>
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -25,6 +29,7 @@ namespace BossHall {
 
 namespace I = GYO::Engine::Input;
 namespace O = GYO::Engine::Orchestration;
+namespace Ui = GYO::Engine::Ui;
 
 // What the two Worlds tell each other, and the program.
 struct Hung final {
@@ -32,10 +37,48 @@ struct Hung final {
     std::atomic<bool> back = false, among = false, died = false;
     bool stay = true;            // the doors passed stay open (N), in whichever size
     std::size_t tall = 0;        // which of kDollHeights (H), in whichever size
+    bool words = true;           // what is set is written on the screen (J)
     std::string name;            // what happens in the hall, for the overlay; empty: no hall is played
     const Hall* hall = nullptr;  // the one played now
     std::array<int, 2> heard{};  // how often each Sound was asked for since the program began
 };
+
+// What is set and how far the player is from the doll, in the picture's corner and, as it changes, in the log: who tells how it
+// looked can tell of what.
+inline constexpr K::EntityId kWords = 3'910'900;
+inline std::string Metres(const float metres) {
+    std::array<char, 16> text{};
+    std::snprintf(text.data(), text.size(), "%.1f", static_cast<double>(metres));
+    return text.data();
+}
+inline void Write(K::World& w, const Hung& hung, const Size& size, const float far) {
+    if (w.Get<Ui::UiRoot>(kWords) == nullptr) {
+        Ui::UiRoot root;
+        root.document = w.Resource<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.trial.boss_hall.words"));
+        root.canvas = "words";
+        root.camera = PC::kHudCamera;
+        root.order = -1;  // with the HUD, under the pages
+        root.acceptsInput = false;
+        w.Insert(kWords, std::move(root));
+        w.Insert(kWords, Ui::UiRootState{});
+        w.Insert(kWords, Ui::UiBindings{});
+    }
+    const float tall = kDollHeights[hung.tall];
+    Ui::UiBindings words;
+    words.Set("show", hung.words);
+    words.Set("hall", "大廳：直徑 " + std::to_string(static_cast<int>(2 * size.radius)) + " 公尺（B 換）");
+    words.Set("doll", "Boss：" + std::to_string(static_cast<int>(tall)) + " 公尺，頭頂 " + Metres(tall * kHead) + " 公尺（H 換）");
+    words.Set("doors", std::string("身後的門：") + (hung.stay ? "不關" : "關") + "（N 換）");
+    words.Set("far", "離 Boss：" + Metres(far) + " 公尺");
+    if (w.Get<Ui::UiBindings>(kWords)->values != words.values) *w.GetMut<Ui::UiBindings>(kWords) = std::move(words);
+}
+inline void Note(const Hung& hung, const Size& size, const float far, const std::int64_t elapsed, const std::string& what) {
+    const float tall = kDollHeights[hung.tall];
+    GYO::Engine::Base::Log(GYO::Engine::Base::LogLevel::Info, "boss_hall",
+                           "set (" + what + "): hall " + std::to_string(static_cast<int>(2 * size.radius)) + " m, doll " + std::to_string(static_cast<int>(tall)) + " m (head " +
+                               Metres(tall * kHead) + " m), doors " + (hung.stay ? "stay open" : "shut") + ", " + Metres(far) + " m from it, words " + (hung.words ? "shown" : "hidden") +
+                               ", at " + Metres(static_cast<float>(static_cast<double>(elapsed) / 1e9)) + " s, " + hung.name);
+}
 
 // What the hall sounds this frame. The game's own way to sound a thing at a place is a monster's (MonsterSounds), which its
 // System writes anew each frame: these are added after it, before they are played.
@@ -94,7 +137,7 @@ inline std::shared_ptr<Hung> Hang(O::WorldDescription& solo, O::WorldDescription
             return {};
         });
         const auto* screens = std::as_const(setup.ProductBuffer()).Find<PC::ScreenDirector>();
-        setup.ExchangeIn([hung, content, save, screens, hall = std::make_shared<Hall>(), again = false, other = false, doors = false, grow = false](K::World& w) mutable -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+        setup.ExchangeIn([hung, content, save, screens, hall = std::make_shared<Hall>(), again = false, other = false, doors = false, grow = false, hide = false, noted = false](K::World& w) mutable -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             const auto* keys = w.Resource<I::ButtonInput<I::KeyCode>>();
             const auto* time = w.Resource<GYO::Engine::WorldTime::RealTime>();
             const auto pressed = [keys](const I::KeyCode key, bool& was) {
@@ -106,9 +149,12 @@ inline std::shared_ptr<Hung> Hang(O::WorldDescription& solo, O::WorldDescription
             const bool change = pressed(I::KeyCode::N, doors);
             hung->stay = hung->stay != change;
             hall->Stay(hung->stay);
-            if (pressed(I::KeyCode::H, grow)) hung->tall = (hung->tall + 1) % std::size(kDollHeights);
+            const bool grown = pressed(I::KeyCode::H, grow), hidden = pressed(I::KeyCode::J, hide);
+            hung->words = hung->words != hidden;
+            if (grown) hung->tall = (hung->tall + 1) % std::size(kDollHeights);
             hall->Tall(kDollHeights[hung->tall]);
-            hall->Frame(w, time != nullptr ? static_cast<float>(static_cast<double>(time->delta) / 1e9) : 0.0F, pressed(I::KeyCode::V, again) || change);
+            const bool restart = pressed(I::KeyCode::V, again);
+            hall->Frame(w, time != nullptr ? static_cast<float>(static_cast<double>(time->delta) / 1e9) : 0.0F, restart || change);
             if (hung->died.exchange(false)) hall->Died();
             if (hall->TakeBack()) hung->back = true;
             hung->among = hall->Among();
@@ -121,6 +167,13 @@ inline std::shared_ptr<Hung> Hang(O::WorldDescription& solo, O::WorldDescription
             }
             hung->name = hall->Name();
             hung->hall = hall.get();
+            if (const Size* size = SizeOf(w); size != nullptr && hall->Ready() && w.Get<T::Transform>(PC::kCamera) != nullptr) {
+                const M::Vec3 from = w.Get<T::Transform>(PC::kCamera)->translation - kMiddle;
+                const float far = std::hypot(from.x, from.z);
+                Write(w, *hung, *size, far);
+                const char* const what = !std::exchange(noted, true) ? "begun" : grown ? "H" : change ? "N" : restart ? "V" : hidden ? "J" : nullptr;
+                if (what != nullptr) Note(*hung, *size, far, time != nullptr ? time->elapsed : 0, what);
+            }
             // The other size: begun as the level editor's play is, once this one's has answered (before, it would close the window).
             const auto* sim = w.Resource<PC::ClientView>();
             const auto* rules = w.Resource<PW::GameRules>();

@@ -162,6 +162,7 @@ def dim(d):
 change("skies/skies.json", dim)
 
 shutil.copy(HERE / "boss_hall.hlsl", out / "shaders/boss_hall.hlsl")
+shutil.copy(HERE / "words.json", out / "ui/trial_boss_hall.json")
 mine = out / "trial_doll"
 mine.mkdir()
 shutil.copy(doll / "Hina_Death.fbx", mine)
@@ -171,6 +172,7 @@ subprocess.run(["sips", "-s", "format", "png", str(doll / "Textures/hina_doll_3d
 change("asset_catalog.json", lambda d: d["assets"].extend([
     {"id": "object_fps_pvp.trial.boss_hall.shader", "type": "shader", "path": "shaders/boss_hall.hlsl",
      "settings": {"use": "material", "variants": ["encoded", "linear"], "stages": ["vertex", "fragment"]}},
+    {"id": "object_fps_pvp.trial.boss_hall.words", "type": "ui", "path": "ui/trial_boss_hall.json"},
     {"id": "object_fps_pvp.trial.boss_hall.skin", "type": "image", "path": "trial_doll/skin.png", "settings": {"mipmaps": True}},
     {"id": "object_fps_pvp.trial.boss_hall.death", "type": "model", "path": "trial_doll/Hina_Death.fbx", "settings": {"textures": False}},
     {"id": "object_fps_pvp.trial.boss_hall.idle", "type": "model", "path": "trial_doll/Hina_Idle.fbx", "settings": {"meshes": False, "textures": False}},
