@@ -507,7 +507,7 @@ std::vector<std::byte> CanonicalBytes(const CompiledProfile& profile) {
     // Every list is in the compiled order (rules layer by layer, best first), which the documents' order does not
     // change.
     Bytes b;
-    // 2: the bytes are as in 1, but the evaluation turns a mask's edge and a masked motion in the body's space. Two
+    // 2: the bytes are as in 1, but the evaluation turns a mask's edge and a masked motion in model space. Two
     // builds on either side of that change would pose the same profile differently, so they must not agree on it.
     b.Text("gyo.animation_profile.compiled/2");
     b.U32(static_cast<std::uint32_t>(profile.dimensions.size()));

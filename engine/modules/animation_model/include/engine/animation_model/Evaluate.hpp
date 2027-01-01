@@ -26,11 +26,11 @@ struct EvaluateScratch final {
     std::vector<std::array<float, 3>> total;       // their weight per node and property (translation, rotation, scale)
     std::vector<float> weights;                    // an additive entry's weight per node
     std::vector<std::uint8_t> keyed;               // an entry's Keyed bits per node
-    // Rotations in the body's space (model space, without the scales), for the layers with a mask.
-    std::vector<Math::Quaternion> sampleBody;     // of sample
-    std::vector<Math::Quaternion> referenceBody;  // of reference
-    std::vector<Math::Quaternion> belowBody;      // of the pose a layer, or an additive entry, goes onto
-    std::vector<Math::Quaternion> body;           // of the pose as it is being made
+    // Rotations in model space, for the layers with a mask.
+    std::vector<Math::Quaternion> sampleInModel;     // of sample
+    std::vector<Math::Quaternion> referenceInModel;  // of reference
+    std::vector<Math::Quaternion> belowInModel;      // of the pose an additive entry goes onto
+    std::vector<Math::Quaternion> poseInModel;       // of the pose as it is being made
 };
 
 [[nodiscard]] EvaluateScratch MakeScratch(const SkeletalBinding& binding);
@@ -44,14 +44,16 @@ struct EvaluateScratch final {
 // result is mixed onto the pose by min(total, 1) x the layer's weight. A property no entry contributes to is left as
 // the layers below made it.
 //
-// Where a mask begins (SkeletalBinding::edges), the rotations mixed are the ones in the body's space, not the ones from
-// the parent: what the mask takes faces as its clip has it, whichever way the layers below turn the bones it hangs on
-// (an upper body that aims over legs that walk). Inside the mask the joints mix as they are.
+// Where a mask begins (SkeletalBinding::edges), the rotations accumulated are the ones in model space, and the pose is
+// mixed toward the rotation from the node's parent, as this layer has it, that faces that way: what the mask takes faces as its
+// clip has it, whichever way the layers below turn the bones it hangs on (an upper body that aims over legs that walk).
+// Inside the mask the joints mix as they are, so a node whose clip has no rotation keys there breaks the chain: what hangs
+// on it goes on turning with it.
 //
 // Additive entries follow in the plan's order: Model::ApplyAdditive with the entry's reference (identity for a baked
 // one), each node weighted by entry weight x mask weight x layer weight; a property the clip has no keys for moves
 // nothing (its motion is the reference). An entry with a mask and a reference to sample turns each node it has rotation
-// keys for in the body's space instead: by the turn there from the reference to the motion, whatever pose the layers
+// keys for in model space instead: by the turn there from the reference to the motion, whatever pose the layers
 // below hold. (A baked entry has no pose to tell that turn from: it stays in the nodes' own frames.)
 //
 // A 1D blend's two samples are mixed by its mix, as Bevy's blend node mixes two clips: where only one of its clips has

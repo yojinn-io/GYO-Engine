@@ -124,13 +124,14 @@ inline AM::MaskWeights::Mask MaskOf(std::string name, std::initializer_list<std:
     return mask;
 }
 
-// The masks of the tests: UpperBody (spine and below it), RightSide (right leg and hand), Legs, RightHand, and
-// SoftUpper (UpperBody with the spine at 0.5).
+// The masks of the tests: UpperBody (spine and below it), RightSide (right leg and hand), Legs, RightHand,
+// SoftUpper (UpperBody with the spine at 0.5), and NoRightHand (UpperBody but for the right hand).
 inline AM::MaskWeights Masks() {
     return {{MaskOf("UpperBody", {{kSpine, 1.0F}, {kHead, 1.0F}, {kHandL, 1.0F}, {kHandR, 1.0F}}),
              MaskOf("RightSide", {{kLegR, 1.0F}, {kHandR, 1.0F}}), MaskOf("Legs", {{kLegL, 1.0F}, {kLegR, 1.0F}}),
              MaskOf("RightHand", {{kHandR, 1.0F}}),
-             MaskOf("SoftUpper", {{kSpine, 0.5F}, {kHead, 1.0F}, {kHandL, 1.0F}, {kHandR, 1.0F}})}};
+             MaskOf("SoftUpper", {{kSpine, 0.5F}, {kHead, 1.0F}, {kHandL, 1.0F}, {kHandR, 1.0F}}),
+             MaskOf("NoRightHand", {{kSpine, 1.0F}, {kHead, 1.0F}, {kHandL, 1.0F}})}};
 }
 
 inline A::CompiledProfile Compiled(const std::string& text) {
@@ -257,8 +258,8 @@ inline double AngleBetween(const Mth::Quaternion a, const Mth::Quaternion b) {
     const double z = aw * bz - ax * by + ay * bx - az * bw;
     return 2.0 * std::atan2(std::sqrt(x * x + y * y + z * z), std::abs(w));
 }
-// Each node's rotation in the body's space: its own after all its parents'.
-inline std::vector<Mth::Quaternion> InBody(const std::vector<M::LocalTransform>& pose) {
+// Each node's rotation in model space: its own after all its parents'.
+inline std::vector<Mth::Quaternion> InModel(const std::vector<M::LocalTransform>& pose) {
     const std::vector<M::Node> skeleton = Skeleton();
     std::vector<Mth::Quaternion> out;
     for (std::size_t i = 0; i < pose.size(); ++i) {

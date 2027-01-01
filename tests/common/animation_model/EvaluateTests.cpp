@@ -104,11 +104,11 @@ void CheckSame(const std::vector<M::LocalTransform>& pose, const std::vector<M::
     }
 }
 
-// The same but for the rotations of the nodes where a mask begins (edges): those face in the body's space as facing has
+// The same but for the rotations of the nodes where a mask begins (edges): those face in model space as facing has
 // them, within 1e-5.
 void CheckSameFacing(const std::vector<M::LocalTransform>& pose, std::vector<M::LocalTransform> expected, std::initializer_list<Bone> edges,
                      const std::vector<Mth::Quaternion>& facing) {
-    const std::vector<Mth::Quaternion> turned = InBody(pose);
+    const std::vector<Mth::Quaternion> turned = InModel(pose);
     for (const Bone edge : edges) {
         INFO("edge " << Skeleton()[edge].name);
         CHECK(Close(turned[edge], facing[edge]));
@@ -177,7 +177,7 @@ TEST_CASE("Evaluate with a masked override: the mask's nodes take its clip, the 
             input.Clock("life", t);
             const auto below = Sampled(walk, static_cast<float>(std::fmod(t, 1.0)), Mth::TimeWrap::Loop);
             const auto top = Sampled(reload, static_cast<float>(t));
-            CheckSameFacing(rig.Step(input.At(t)), Over(below, reload, top, kUpper), {kSpine}, InBody(top));
+            CheckSameFacing(rig.Step(input.At(t)), Over(below, reload, top, kUpper), {kSpine}, InModel(top));
         }
         // No rule on the layer: the walk alone.
         Input none(rig.profile);
@@ -191,8 +191,8 @@ TEST_CASE("Evaluate with a masked override: the mask's nodes take its clip, the 
         const auto below = Sampled(walk, 0.9F, Mth::TimeWrap::Loop);
         const auto top = Sampled(reload, 0.9F);
         // The weight changes at the spine and again at what hangs on it: all four are edges.
-        auto facing = InBody(top);
-        facing[kSpine] = Mth::Slerp(InBody(below)[kSpine], facing[kSpine], 0.5F);
+        auto facing = InModel(top);
+        facing[kSpine] = Mth::Slerp(InModel(below)[kSpine], facing[kSpine], 0.5F);
         CheckSameFacing(rig.Step(input.At(0.9)), Over(below, reload, top, {kHead, kHandL, kHandR}), kUpper, facing);
     }
 }
@@ -217,11 +217,11 @@ TEST_CASE("Evaluate of two profiles in one binary: the one with an ADS walk repl
     const auto aim = Sampled(ThePool().Named("Aim"), 0.0F);
     const auto aimed = Over(walk, ThePool().Named("Aim"), aim, kUpper);
     // The aim's mask begins at the spine, the reload's at the right hand.
-    auto facing = InBody(reload);
-    facing[kSpine] = InBody(aim)[kSpine];
+    auto facing = InModel(reload);
+    facing[kSpine] = InModel(aim)[kSpine];
     CheckSameFacing(without.Step(a.At(t)), Over(aimed, ThePool().Named("Reload"), reload, {kHandR}), {kSpine, kHandR}, facing);
     const auto adsWalk = Sampled(ThePool().Named("AdsWalk"), t, Mth::TimeWrap::Loop);
-    CheckSameFacing(with.Step(b.At(t)), Over(adsWalk, ThePool().Named("Reload"), reload, {kHandR}), {kHandR}, InBody(reload));
+    CheckSameFacing(with.Step(b.At(t)), Over(adsWalk, ThePool().Named("Reload"), reload, {kHandR}), {kHandR}, InModel(reload));
 }
 
 // The fading rules' masks: old A, new B, the new one faded in to alpha (section 2.6 of the declaration).
@@ -229,7 +229,7 @@ TEST_CASE("Evaluate while a rule fades into one of another mask: per bone W is 1
     struct Case final {
         const char* oldMask;
         std::vector<Bone> both, onlyOld, onlyNew, neither;
-        std::vector<Bone> edges;  // where one of the two masks begins: mixed in the body's space
+        std::vector<Bone> edges;  // where one of the two masks begins: mixed in model space
     };
     const std::array<Case, 2> cases{{
         {"RightSide", {kHandR}, {kLegR}, {kSpine, kHead, kHandL}, {kRoot, kPelvis, kLegL}, {kSpine, kLegR, kHandR}},
@@ -249,7 +249,7 @@ TEST_CASE("Evaluate while a rule fades into one of another mask: per bone W is 1
         const auto next = Sampled(ThePool().Named("ActNew"), 0.0F);
         // A node's rotation in the space it is mixed in.
         const auto turnOf = [&c](const std::vector<M::LocalTransform>& p, const Bone i) {
-            return std::find(c.edges.begin(), c.edges.end(), i) == c.edges.end() ? p[i].rotation : InBody(p)[i];
+            return std::find(c.edges.begin(), c.edges.end(), i) == c.edges.end() ? p[i].rotation : InModel(p)[i];
         };
         for (const float alpha : {0.25F, 0.5F, 0.75F}) {
             CAPTURE(alpha);
@@ -307,8 +307,8 @@ TEST_CASE("Evaluate while a rule fades into one of another mask with soft edges:
     const auto& pose = rig.Step(input.At(1.0 + 0.1 * alpha));
     const float fromOld = 0.5F * (1.0F - alpha);
     const float total = fromOld + alpha;
-    // Both nodes are edges of the soft mask: mixed in the body's space.
-    const auto now = InBody(pose), below = InBody(base), from = InBody(old), to = InBody(next);
+    // Both nodes are edges of the soft mask: mixed in model space.
+    const auto now = InModel(pose), below = InModel(base), from = InModel(old), to = InModel(next);
     const Mth::Quaternion mixed = Mth::Slerp(from[kSpine], to[kSpine], alpha / total);
     CHECK(Near(now[kSpine], Mth::Slerp(below[kSpine], mixed, total)));
     CHECK(Near(now[kHead], Mth::Slerp(from[kHead], to[kHead], alpha)));
@@ -394,7 +394,7 @@ constexpr double kFade = 0.15;
 
 // A sweep at 240 steps a second across one switch at 1 s, from 0.9 s to 1.4 s: the largest change of a step, the
 // largest step of each side played on its own throughout (the clips' own speed), and the largest distance between the
-// two sides, per node and channel. The rotations of edges are taken in the body's space, where a layer whose mask begins
+// two sides, per node and channel. The rotations of edges are taken in model space, where a layer whose mask begins
 // there mixes them.
 struct Swept final {
     PerNode step{}, own{}, apart{};
@@ -405,7 +405,7 @@ Swept SweepAcross(const std::string& text, const Config& before, const Config& a
     const auto pose = [&edges](Rig& rig, Input& input, const Config& c, const double t) {
         input.Set("act", c.act).Set("stance", c.stance).Set("equipment", c.equipment).Clock("life", t);
         std::vector<M::LocalTransform> now = rig.Step(input.At(t));
-        const std::vector<Mth::Quaternion> turned = InBody(now);
+        const std::vector<Mth::Quaternion> turned = InModel(now);
         for (const Bone edge : edges) now[edge].rotation = turned[edge];
         return now;
     };
@@ -500,7 +500,7 @@ TEST_CASE("Evaluate per property: an override clip of rotations only leaves the 
     const auto& pose = rig.Step(input.At(0.35));
     CHECK(SameBits(pose[kSpine].translation, below[kSpine].translation));
     CHECK_FALSE(SameBits(pose[kSpine].translation, turn[kSpine].translation));
-    CheckSameFacing(pose, Over(below, ThePool().Named("SpineTurn"), turn, {kSpine}), {kSpine}, InBody(turn));
+    CheckSameFacing(pose, Over(below, ThePool().Named("SpineTurn"), turn, {kSpine}), {kSpine}, InModel(turn));
 }
 
 TEST_CASE("Evaluate of additive entries: each node by entry weight x mask x layer weight, a property without keys unchanged") {
@@ -550,10 +550,10 @@ TEST_CASE("Evaluate of additive entries: each node by entry weight x mask x laye
         weights[kSpine] = 0.25F;
         weights[kHead] = weights[kHandL] = weights[kHandR] = 0.5F;
         const auto reference = Sampled(ThePool().Named("Lean"), 0.0F);
-        // The two nodes the lean turns: by its turn in the body's space.
+        // The two nodes the lean turns: by its turn in model space.
         const auto facing = [&] {
-            const auto from = InBody(reference), to = InBody(motion);
-            auto turned = InBody(below);
+            const auto from = InModel(reference), to = InModel(motion);
+            auto turned = InModel(below);
             for (const Bone i : {kSpine, kHead}) {
                 turned[i] = Mth::Multiply(Mth::Slerp(Mth::Quaternion{}, Mth::Multiply(to[i], Mth::Conjugate(from[i])), weights[i]), turned[i]);
             }
@@ -609,7 +609,7 @@ TEST_CASE("Evaluate of a 1D blend: the two samples mixed, over the properties ei
     // Each property has keys in one clip only: as Bevy's blend node, the layer takes that clip's value, not mixed with
     // the other clip's rest value.
     CHECK(SameBits(pose[kSpine].translation, rise[kSpine].translation));
-    CHECK(Close(InBody(pose)[kSpine], InBody(hunch)[kSpine]));
+    CHECK(Close(InModel(pose)[kSpine], InModel(hunch)[kSpine]));
     for (const Bone i : {kRoot, kPelvis, kLegL, kLegR, kHead, kHandL, kHandR}) CHECK(SameBits(pose[i], base[i]));
 }
 
@@ -730,13 +730,13 @@ Pool WithHips(const Mth::Vec3 axis, const float degrees) {
 
 } // namespace
 
-TEST_CASE("Evaluate with a masked override over hips turned any way: every node of the mask faces in the body's space as its own clip has it") {
+TEST_CASE("Evaluate with a masked override over hips turned any way: every node of the mask faces in model space as its own clip has it") {
     // ActNew has keys for every node; Aim has none below the mask, where its own pose is the rest's.
     for (const std::string top : {"ActNew", "Aim"}) {
         const std::string text = ProfileText("", R"({"name":"base","required":true},{"name":"aim","mask":"UpperBody"})",
                                              R"({"id":"base.hips","layer":"base","source":)" + Source("Hips") +
                                                  R"(},{"id":"aim.top","layer":"aim","source":)" + Source(top) + "}");
-        const auto own = InBody(Sampled(ThePool().Named(top), 0.0F));
+        const auto own = InModel(Sampled(ThePool().Named(top), 0.0F));
         for (const Mth::Vec3 axis : {kX, kY, kZ}) {
             for (float degrees = -90.0F; degrees <= 90.0F; degrees += 30.0F) {
                 CAPTURE(top);
@@ -744,7 +744,7 @@ TEST_CASE("Evaluate with a masked override over hips turned any way: every node 
                 const Pool pool = WithHips(axis, degrees);
                 Rig rig(pool, text);
                 const auto& pose = rig.Step(Input(rig.profile).At(0.0));
-                const auto turned = InBody(pose);
+                const auto turned = InModel(pose);
                 for (const Bone i : kUpper) {
                     CAPTURE(i);
                     CHECK(AngleBetween(turned[i], own[i]) <= 0.01 * kDegree);
@@ -757,10 +757,10 @@ TEST_CASE("Evaluate with a masked override over hips turned any way: every node 
     }
 }
 
-TEST_CASE("Evaluate with a masked additive entry: one motion turns each node the same way in the body's space over any hips and any arms") {
+TEST_CASE("Evaluate with a masked additive entry: one motion turns each node the same way in model space over any hips and any arms") {
     // The reload's turn from its start, over two poses of every node and over hips alone.
     const auto& reload = ThePool().Named("Reload");
-    const auto from = InBody(Sampled(reload, 0.0F)), to = InBody(Sampled(reload, 1.5F));
+    const auto from = InModel(Sampled(reload, 0.0F)), to = InModel(Sampled(reload, 1.5F));
     for (const float weight : {1.0F, 0.5F}) {
         for (const std::string below : {"Base", "Pistol", "Hips"}) {
             for (const Mth::Vec3 axis : {kX, kY}) {
@@ -775,7 +775,7 @@ TEST_CASE("Evaluate with a masked additive entry: one motion turns each node the
                 Input input(rig.profile);
                 input.Param("amount", weight).Clock("life", 1.5);
                 const auto& pose = rig.Step(input.At(0.0));
-                const auto before = InBody(Sampled(pool.Named(below), 0.0F)), after = InBody(pose);
+                const auto before = InModel(Sampled(pool.Named(below), 0.0F)), after = InModel(pose);
                 for (const Bone i : kUpper) {
                     CAPTURE(i);
                     const Mth::Quaternion turn = Mth::Slerp(Mth::Quaternion{}, Mth::Multiply(to[i], Mth::Conjugate(from[i])), weight);
@@ -813,28 +813,47 @@ TEST_CASE("Evaluate with a masked additive entry leaves a node without keys on i
 }
 
 TEST_CASE("Evaluate as a fading rule leaves a layer of two masks: no node jumps when its mask's edge is no longer played") {
-    // At half the layer's weight, a hand mixed in the body's space and one mixed from its parent are not the same. The
-    // old rule's mask begins at the hand, the new one's at the spine.
-    Rig rig(ThePool(), ProfileText(R"({"name":"act","values":["old","new"]})",
-                                   R"({"name":"base","required":true},{"name":"action","weight":{"param":"amount"},"fade_seconds":0.1})",
-                                   R"({"id":"base.pose","layer":"base","source":)" + Source("Base") +
-                                       R"(},{"id":"action.old","layer":"action","when":{"act":"old"},"mask":"RightSide","source":)" + Source("ActOld") +
-                                       R"(},{"id":"action.new","layer":"action","when":{"act":"new"},"mask":"UpperBody","source":)" + Source("ActNew") + "}",
-                                   R"(["amount"])"));
-    Input input(rig.profile);
-    input.Param("amount", 0.5F);
-    rig.Step(input.At(0.0));
-    input.Set("act", "new");
-    rig.Step(input.At(1.0));
-    const auto fading = rig.Step(input.At(1.09999));
-    REQUIRE(rig.plan.layers[1].Entries().size() == 2);
-    const auto left = rig.Step(input.At(1.10001));
-    REQUIRE(rig.plan.layers[1].Entries().size() == 1);
-    for (std::uint32_t i = 0; i < kBoneCount; ++i) {
-        CAPTURE(i);
-        // The fade moves 1e-4 of its way, of at most half a turn.
-        CHECK(AngleBetween(fading[i].rotation, left[i].rotation) <= 0.05 * kDegree);
+    // At half the layer's weight, a hand mixed toward where it faces and one mixed from its parent are not the same.
+    struct Case {
+        std::string oldMask, newMask;
+    };
+    for (const Case& c : {Case{"RightSide", "UpperBody"},       // the hand is the old rule's edge, inside the new one's mask
+                          Case{"RightHand", "NoRightHand"}}) {  // the hand is the old rule's alone, on a spine the new one turns
+        CAPTURE(c.oldMask);
+        Rig rig(ThePool(), ProfileText(R"({"name":"act","values":["old","new"]})",
+                                       R"({"name":"base","required":true},{"name":"action","weight":{"param":"amount"},"fade_seconds":0.1})",
+                                       R"({"id":"base.pose","layer":"base","source":)" + Source("Base") +
+                                           R"(},{"id":"action.old","layer":"action","when":{"act":"old"},"mask":")" + c.oldMask +
+                                           R"(","source":)" + Source("ActOld") +
+                                           R"(},{"id":"action.new","layer":"action","when":{"act":"new"},"mask":")" + c.newMask +
+                                           R"(","source":)" + Source("ActNew") + "}",
+                                       R"(["amount"])"));
+        Input input(rig.profile);
+        input.Param("amount", 0.5F);
+        rig.Step(input.At(0.0));
+        input.Set("act", "new");
+        rig.Step(input.At(1.0));
+        const auto fading = rig.Step(input.At(1.09999));
+        REQUIRE(rig.plan.layers[1].Entries().size() == 2);
+        const auto left = rig.Step(input.At(1.10001));
+        REQUIRE(rig.plan.layers[1].Entries().size() == 1);
+        for (std::uint32_t i = 0; i < kBoneCount; ++i) {
+            CAPTURE(i);
+            // The fade moves 1e-4 of its way, of at most half a turn.
+            CHECK(AngleBetween(fading[i].rotation, left[i].rotation) <= 0.05 * kDegree);
+        }
     }
+}
+
+TEST_CASE("Evaluate with a masked override whose clip has no rotation keys where the mask begins: what hangs there turns with the hips") {
+    Pool pool = WithHips(kY, 40.0F);
+    pool.clips.push_back(Clip("HandOnly", 1.0F, {Turning(kHandR, kX, 30.0F, 30.0F, 1.0F)}));
+    Rig rig(pool, ProfileText("", R"({"name":"base","required":true},{"name":"aim","mask":"UpperBody"})",
+                              R"({"id":"base.hips","layer":"base","source":)" + Source("Hips") +
+                                  R"(},{"id":"aim.hand","layer":"aim","source":)" + Source("HandOnly") + "}"));
+    const auto& pose = rig.Step(Input(rig.profile).At(0.0));
+    const M::AnimationClip& hand = pool.Named("HandOnly");
+    CheckSame(pose, Over(Sampled(pool.Named("Hips"), 0.0F), hand, Sampled(hand, 0.0F), kUpper));
 }
 
 TEST_CASE("Evaluate of two profiles on one pool: each entity equals its own evaluation alone, the clips stay unchanged (scene 5)") {
