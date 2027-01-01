@@ -49,7 +49,7 @@ const PW::GameContent& Throwers() {
                 "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 240}, "attacks": [
                 {"name": "jab", "damage": 1, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 1, "recovery_seconds": 1, "cooldown_seconds": 2}, )" +
                                        Bolt("hex", "1", "10", "0.2") + ", " + Bolt("slack", "0.1", "10", "0.2") + ", " + Bolt("dart", "1", "40", "0.05") + ", " + Bolt("short", "1", "10", "0.2", "10") +
-                                       R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.25, "blocks": {"body": [1, 1, 1]}})",
+                                       R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}})",
                         HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})");
         }
         folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "twin", "thrower"]})");
@@ -472,7 +472,8 @@ TEST_CASE("world: bolts: one whose thrower dies by the step it leaves in does no
         CHECK_MESSAGE(match.Lost(prey) == 0U, "[pbolt-not-left]");
     }
     BoltMatch match("hex");
-    const K::EntityId prey = match.AddPlayer(kFive);
+    // (The ball is 0.65 s on its way to him: what is left of its thrower goes before that, after half a second.)
+    const K::EntityId prey = match.AddPlayer(Around(7.0F, 0.0F));
     match.Begin();
     const Thrown thrown = match.Lock();
     match.RunTo(match.Strikes());
