@@ -490,14 +490,22 @@ TEST_CASE("a monster of the shipped game is copied, changed and removed, and the
     REQUIRE(open.Set(path, "loot", R"({"table": ")" + table + R"(", "to": "ground", "seconds": 5})").has_value());
     REQUIRE(open.Set(path, "loot.seconds", "2.5").has_value());
     REQUIRE(open.Set(path, "brain", "null").has_value());
-    // Whose body it is is only shown.
-    CHECK_FALSE(open.Set(path, "character", "\"player\"").has_value());
     const auto wrong = [&] {
         const Problems all = open.Check();
         return std::ranges::count_if(all, [&](const Problem& one) { return one.path == path; });
     };
     CHECK(wrong() == 0);
-    for (const auto& [member, value] : {std::pair{"loot.seconds", "0"}, {"loot.table", "\"nobody_s\""}, {"loot.to", "\"sky\""}, {"brain", "\"nobody_s\""}}) {
+    // Whose body it is is one of the list of characters, and nobody else's. Which of them no monster may have is the game's to say.
+    const auto* const characters = open.All().Of("characters");
+    REQUIRE((characters != nullptr && characters->size() > 1));
+    Said ids;
+    for (const Entry& one : *characters) ids.push_back(one.id);
+    for (const std::string& id : ids) {
+        CAPTURE(id);
+        REQUIRE(open.Set(path, "character", "\"" + id + "\"").has_value());
+        CHECK(wrong() == 0);
+    }
+    for (const auto& [member, value] : {std::pair{"loot.seconds", "0"}, {"loot.table", "\"nobody_s\""}, {"loot.to", "\"sky\""}, {"brain", "\"nobody_s\""}, {"character", "\"nobody_s\""}}) {
         CAPTURE(member);
         REQUIRE(open.Set(path, member, value).has_value());
         CHECK(wrong() == 1);

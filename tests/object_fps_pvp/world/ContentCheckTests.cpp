@@ -237,10 +237,11 @@ TEST_CASE("world: check: the shipped files are right, the merchants, the quests 
     const Checked content;
     Paths all;
     std::vector<PW::ReplacedFile> given;
-    for (const char* kind : {"weapons", "effects", "items", "loot", "merchants", "quests", "spawns", "audio", "controls"}) {
+    for (const char* kind : {"weapons", "characters", "effects", "items", "loot", "merchants", "quests", "spawns", "audio", "controls"}) {
         for (const auto& file : std::filesystem::recursive_directory_iterator(content.folder.root / kind)) {
             const std::string name = file.path().filename().string();
-            if (name != "weapon.json" && name != "item.json" && name != "merchant.json" && name != "quest.json" && file.path().parent_path().filename() != kind) continue;
+            const bool isCharacter = name == "character.json" && std::string_view(kind) == "characters"; // a weapon's model has one too
+            if (!isCharacter && name != "weapon.json" && name != "item.json" && name != "merchant.json" && name != "quest.json" && file.path().parent_path().filename() != kind) continue;
             if (file.path().extension() != ".json") continue;
             all.push_back(std::filesystem::relative(file.path(), content.folder.root).generic_string());
             given.push_back({all.back(), ContentFolder::ReadText(file.path())});

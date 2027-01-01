@@ -5431,6 +5431,7 @@ TEST_CASE("rows of one case are told apart by their names: each goes back to wha
     WriteFile(smith, merchant);
     OnRecord on(root, "merchants/smith/merchant.json");
     const std::string before = on.Text();
+    on.Press({"offers", "0", "###field.fold"}); // the mouse reaches the second one's
     on.user.Enter(on.At({"offers", "1", "price", "##value"}), "9");
     on.user.Tap(KeyCode::Enter);
     on.user.Settle();

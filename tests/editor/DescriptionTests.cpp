@@ -253,17 +253,19 @@ TEST_CASE("the game's own description: slam_left made straight from round keeps 
     const std::string moves = R"([{"part":"left","landing":1,"offset":[0,1,0],"above_metres":3.5,"drop_seconds":0.2,"return_seconds":0.8}])";
     const auto round = Need(Json::Parse(R"({"name":"slam_left","aim":"target","damage":30,"reach_metres":14,"radius_metres":2,"height_metres":2.5,)"
                                         R"("windup_seconds":1.4,"recovery_seconds":3.8,"cooldown_seconds":10.4,"moves":)" + moves + "}"));
-    const auto made = Need(Json::Parse(Need(AsCase(attack, round.Root(), *straight, {}))));
+    const auto text = AsCase(attack, round.Root(), *straight, {});
+    REQUIRE(text);
+    const auto made = Need(Json::Parse(*text));
     const Json::ObjectView now = *made.Root().AsObject();
     CHECK_FALSE(now.Find("radius_metres"));
     CHECK(now.Find("width_metres"));
     REQUIRE((now.Find("moves") && now.Find("height_metres")));
     const auto written = [](const Json::Value& value) {
-        std::string text;
-        Json::Writer writer(text);
+        std::string json;
+        Json::Writer writer(json);
         Json::WriteValue(writer, value);
         REQUIRE(writer.Finish());
-        return text;
+        return json;
     };
     CHECK(written(*now.Find("moves")) == written(*round.Root().AsObject()->Find("moves")));
     CHECK(*now.Find("height_metres")->AsDouble() == 2.5);

@@ -320,7 +320,8 @@ std::vector<Tried> NumbersOf(const Json::ObjectView& field, const bool whole) {
     if (const auto decimals = Bound(field, "decimals")) {
         // Every last decimal there is up to 100, by the number: many a one times the unit is not a whole number.
         const double unit = std::pow(10.0, *decimals);
-        for (double count = 0.0; count <= 100.0 * unit; count += 7.0) number(min.value_or(0.0) + count / unit, true);
+        const double least = std::round(min.value_or(0.0) * unit);
+        for (double count = 0.0; count <= 100.0 * unit; count += 7.0) number((least + count) / unit, true);
         number(min.value_or(0.0) + 0.5 / unit, false);
         number(min.value_or(0.0) + 16.0 + 1.5 / unit, false);
     }
@@ -439,7 +440,9 @@ std::vector<Tried> ListsOf(const Json::ObjectView& list, const std::map<std::str
     std::string before = ListOf(list, std::max<std::size_t>(least, 1), raw);
     before.pop_back();
     if (!most || *most > static_cast<double>(least)) {
-        for (const Tried& value : ValuesOf(of, raw)) tried.push_back({before + ", " + value.value + "]", value.taken, value.unlistedIn});
+        // Where no two may have one name and only one is known, each is alone: behind another it would be refused for that.
+        const bool isAlone = least <= 1 && list.Find("unique") && raw.contains(Text(list, "unique"));
+        for (const Tried& value : ValuesOf(of, raw)) tried.push_back({(isAlone ? "[" : before + ", ") + value.value + "]", value.taken, value.unlistedIn});
         if (list.Find("unique")) tried.push_back({before + ", " + LastOf(list, 0, "", raw) + "]", false});
     }
     return tried;
