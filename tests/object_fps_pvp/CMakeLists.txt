@@ -135,7 +135,7 @@ endif()
 # (#784, 2027-01-01). By the cases' time on a macOS machine and the time each of the three took on that runner, each is
 # 101 to 112 s there (864 cases), so under 170 s in such a run. Each starts with a file's first case, but the second:
 # world/ContentCheckTests.cpp alone is a third of the whole. A case marked skip is not counted by --first and --last.
-gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:59" "60:160" "161:412" "413:543" "544:")
+gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:60" "61:161" "162:413" "414:544" "545:")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
 gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)
