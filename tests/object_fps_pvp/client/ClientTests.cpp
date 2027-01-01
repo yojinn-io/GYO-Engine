@@ -23035,15 +23035,15 @@ TEST_CASE("client: safehouse carried: another player's gun changes for another i
 }
 
 // The step that drops it leaves the slot in hand empty until the next one takes the fists out.
-TEST_CASE("client: the gun in hand dropped, by another player or a single player: this player sees the gun, then the fists, a hand in every frame") {
-    const auto watch = [](Setup& setup, const K::EntityId player, const std::function<void()>& drop) {
+TEST_CASE("client: the gun in hand dropped, by another player, a single player or this player of a Match: this player sees the gun, then the fists, a hand in every frame") {
+    const auto watch = [](Setup& setup, const K::EntityId player, const std::function<void()>& drop, const int perStep = 1) {
         const auto seen = [&] { return setup.Client().Get<PC::HeldView>(player); };
         REQUIRE((seen() != nullptr && seen()->slot == 1U));
         std::uint32_t weapon = seen()->weapon;
         int none = 0;
         int changes = 0;
         drop();
-        for (int i = 0; i < 120; ++i) {
+        for (int i = 0; i < 120 * perStep; ++i) {
             setup.Frame();
             if (seen() == nullptr) {
                 ++none;
@@ -23080,6 +23080,16 @@ TEST_CASE("client: the gun in hand dropped, by another player or a single player
         REQUIRE(gun != 0);
         watch(*stage.setup, stage.setup->Client().Resource<PC::ClientView>()->ownPlayer, [&] { stage.setup->Next().keys.push_back(Key(I::KeyCode::G)); });
         CHECK_MESSAGE(stage.World().Get<PW::OnGround>(gun) != nullptr, "the premise: dropped");
+    }
+    // What the Match says comes in a frame, its hand is changed in a step: there are frames between.
+    SUBCASE("this player of a Match, four frames a step") {
+        StashGame stage(4);
+        Setup& setup = stage.setup;
+        setup.Frames(120 * 4);
+        const K::EntityId gun = PW::HeldWeapon(stage.game.Match(), stage.Own());
+        REQUIRE(gun != 0);
+        watch(setup, setup.Client().Resource<PC::ClientView>()->ownPlayer, [&] { setup.Next().keys.push_back(Key(I::KeyCode::G)); }, 4);
+        CHECK_MESSAGE(stage.game.Match().Get<PW::OnGround>(gun) != nullptr, "the premise: the Match dropped it");
     }
 }
 

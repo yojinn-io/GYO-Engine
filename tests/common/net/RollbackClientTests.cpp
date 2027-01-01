@@ -469,7 +469,6 @@ struct Run {
     bool hiddenBodySame = false;     // with the server's Body
     bool hiddenSpeed = false;        // it has a Speed at the client (the server took it off while hidden)
     bool hiddenTint = false;         // it has a Tint at the client (the server took it off while hidden)
-    bool tintSoon = false;           // the crate whose Tint was taken off at 61 has a Tint at the client
     bool hiddenTintSame = false;     // the hidden crate has the server's Tint at the client (the blinking case keeps it)
     bool hiddenTooTint = false;      // blinking: the second blinking crate has a Tint at the client (the server took it off)
     std::uint64_t rollbacksForEntries = 0;  // U3: rollbacks an entity said to enter took part in
@@ -609,7 +608,6 @@ Run RunSample(const N::MemoryLinkSettings& link, const std::int64_t serverStepsP
                              *client.Get<Body>(reshape.hidden) == *server.Get<Body>(reshape.hidden);
         run.hiddenSpeed = run.hiddenBack && client.Get<Speed>(reshape.hidden) != nullptr;
         run.hiddenTint = run.hiddenBack && client.Get<Tint>(reshape.hidden) != nullptr;
-        run.tintSoon = reshape.withoutTintSoon != 0 && client.Get<Tint>(reshape.withoutTintSoon) != nullptr;
         run.hiddenTooTint = reshape.hiddenToo != 0 && client.Get<Tint>(reshape.hiddenToo) != nullptr;
         run.hiddenTintSame = run.hiddenTint && server.Get<Tint>(reshape.hidden) != nullptr &&
                              *client.Get<Tint>(reshape.hidden) == *server.Get<Tint>(reshape.hidden);
@@ -721,8 +719,8 @@ TEST_CASE("k3: an entity of a heavier NetPriority waits less") {
 }
 
 TEST_CASE("k3: an entity hidden and seen again comes back with the server's components; components taken off reach the client") {
-    // The review of PR-2: B1 (a component taken off while hidden must not come back), S1 (a component that does not
-    // roll back taken off before the entity is in the World), S5 (Removed of a rolling-back component while seen).
+    // The review of PR-2: B1 (a component taken off while hidden must not come back), S5 (Removed of a rolling-back
+    // component while seen).
     const Run run = RunSample(Slow(), 1, 300, 0, Shape::Seen);
     MESSAGE("K3 reshaped: " << Counts(run) << " | rollbacks for entries=" << run.rollbacksForEntries);
     CHECK_MESSAGE(run.speedOffWhileSeen, "K3: a rolling-back component the server takes off is gone at the client (Removed)");
@@ -730,13 +728,45 @@ TEST_CASE("k3: an entity hidden and seen again comes back with the server's comp
     CHECK_MESSAGE(run.hiddenBodySame, "K3 visibility: it comes back with the server's values");
     CHECK_MESSAGE(!run.hiddenSpeed, "B1: a rolling-back component taken off while hidden does not come back with the entity");
     CHECK_MESSAGE(!run.hiddenTint, "B1: a component that does not roll back taken off while hidden is not at the client");
-    CHECK_MESSAGE(!run.tintSoon, "S1 a: a component that does not roll back taken off before the entity is in the World is not written");
     CHECK_MESSAGE(run.tintAddedAgain, "K3: a component that does not roll back added to a seen entity reaches the client");
     CHECK_MESSAGE(run.tintOffWhileSeen, "K3: a component that does not roll back taken off a seen entity is gone at the client");
     CHECK_MESSAGE(run.replica.inboxEntries == run.serverEntered + 1, "K3 visibility: the crate seen again is an entry again (Entered)");
     CHECK_MESSAGE(run.rollbacksForEntries > 0, "U3: the rollbacks entries take part in are counted");
     REQUIRE(run.serverDigest.has_value());
     CHECK_MESSAGE(run.clientDigest == *run.serverDigest, "K3 visibility: at its step P the client's Digest equals the Match's");
+}
+
+TEST_CASE("k3: a component that does not roll back, taken off in the frame its entity comes in, is not written") {
+    // S1 a of the review of PR-2: the crate of 60 and the taking-off of its Tint at 61 reach the client in one frame,
+    // so its Tint still waits for the crate as it is taken off.
+    Reshaped() = Reshape{.on = true};
+    Sample sample(N::MemoryLinkSettings{}, 1, {.reshape = true});
+    const auto server = [&] { REQUIRE(static_cast<bool>(sample.server->RunFrame())); };
+    const auto client = [&] {
+        REQUIRE(static_cast<bool>(sample.client->RunFrame()));
+        sample.links.first.Advance();
+        *sample.clock += Ms(16);
+    };
+    while (sample.ServerTick() < 59) {
+        server();
+        client();
+    }
+    const std::size_t before = Crates(sample.ClientWorld()).size();
+    REQUIRE(before > 0);
+    server();
+    *sample.serverAhead += Ms(16);
+    server();
+    REQUIRE(sample.ServerTick() == 61);
+    const std::uint64_t entries = sample.Replica().inboxEntries;
+    client();
+    REQUIRE(sample.Replica().inboxEntries == entries + 1);
+    for (int i = 0; i < 20; ++i) {
+        server();
+        client();
+    }
+    REQUIRE(Crates(sample.ClientWorld()).contains(Reshaped().withoutTintSoon));
+    CHECK_MESSAGE(sample.ClientWorld().Get<Tint>(Reshaped().withoutTintSoon) == nullptr,
+                  "S1 a: a component that does not roll back taken off before the entity is in the World is not written");
 }
 
 TEST_CASE("k3: with losses, an entity seen again before its exit reaches the confirmed point keeps its components") {

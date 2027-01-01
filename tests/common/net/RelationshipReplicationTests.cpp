@@ -325,6 +325,18 @@ struct Rig {
     }
     std::uint64_t Dropped(const N::ReplicaDrop reason) { return Replica().drops[static_cast<std::size_t>(reason)]; }
     const HookLog& Hooks(K::World& world) { return *world.Resource<HookLog>(); }
+    // The values of the 16 ticks from from on are lost, not their structure (each values message is made one of tick 2,
+    // long confirmed), until LoseValues(0): what these ticks spawn waits for its confirmed point.
+    void LoseValues(const std::uint32_t from) {
+        tap->edit = {};
+        if (from == 0) return;
+        tap->edit = [from](std::vector<std::byte>& datagram) {
+            for (std::uint32_t tick = from; tick < from + 16; ++tick) {
+                if (const std::size_t at = FindMessage(datagram, 5, tick); at != std::string::npos) datagram[at + 9] = std::byte{2};
+            }
+            return true;
+        };
+    }
     // Frames until the server's tick reaches tick.
     void RunTo(const std::uint64_t tick, const std::function<void()>& each = {}) {
         for (int i = 0; i < 2000 && ServerTick() < tick; ++i) {
@@ -1716,13 +1728,19 @@ TEST_CASE("relationship: K3, an item picked up by a holder coming in waits for i
     };
     Rig rig(Options{.k3 = true});
     bool secretBeforeItem = false, lost = false, had = false;
-    rig.RunTo(120, [&] {
+    rig.RunTo(29);
+    rig.LoseValues(30);
+    const auto watch = [&] {
         K::World& client = rig.Client();
         const bool in = client.Get<TestItemIn>(kItem) != nullptr;
         if (!in && client.Get<Secret>(kItem) != nullptr) secretBeforeItem = true;
         if (had && !in) lost = true;
         had |= in;
-    });
+    };
+    rig.RunTo(34, watch);
+    REQUIRE(!rig.Client().Alive(kHolder));
+    rig.LoseValues(0);
+    rig.RunTo(120, watch);
     CHECK_MESSAGE(rig.Replica().relationshipsWaiting >= 1, "[nr-k3-direct-waits] the relationship waited for its holder");
     CHECK_MESSAGE(secretBeforeItem, "[nr-k3-direct-waits] the item's other value that does not roll back was not held back with it");
     CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kHolder, 0}), "[nr-k3-direct-waits] written once the holder is there");
@@ -1816,7 +1834,8 @@ TEST_CASE("relationship: K3, a client behind the confirmed point does not write 
     }
     bool ahead = false;
     int half = 0;
-    for (int i = 0; i < 60; ++i) {
+    // Its clock catches up little by little.
+    for (int i = 0; i < 1000 && SecretOf(rig.Client(), kItem) != 2; ++i) {
         const std::uint64_t tick = rig.Client().Resource<W::Tick>()->value;
         rig.Frame();
         ahead |= rig.Replica().inboxConfirmed.value_or(0) > tick && rig.Replica().waitingDirect.count(kItem) != 0;
@@ -1842,9 +1861,15 @@ TEST_CASE("relationship: K3, an older value that waits for a holder coming in is
         if (tick == 31) Put(world, kItem, kA, 1);
     };
     Rig rig(Options{.k3 = true});
+    rig.RunTo(29);
+    rig.LoseValues(30);
+    rig.RunTo(30);
+    REQUIRE_MESSAGE(rig.Replica().waitingRelationships.size() == 1, "the premise: the older one still waits as the newer one comes");
+    rig.RunTo(34);
+    REQUIRE(!rig.Client().Alive(kHolder));
+    rig.LoseValues(0);
     rig.RunTo(120);
     REQUIRE(rig.Client().Alive(kHolder));
-    CHECK_MESSAGE(rig.Replica().relationshipsWaiting >= 1, "[nr-k3-older-waiting-dropped] the item put on the holder coming in waited");
     CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kA, 1}),
                   "[nr-k3-older-waiting-dropped] the newer relationship written now stays; the older one that waited does not come after it");
     CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
