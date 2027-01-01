@@ -65,7 +65,7 @@ using PathStep = std::variant<std::string_view, std::size_t>;
 
 // The value as compact JSON text.
 [[nodiscard]] std::string TextOf(const Json::Value& value);
-// And as the text of a content file: what fits is on one line, so that a row of a table is one.
-[[nodiscard]] std::string FileText(const Json::Value& value);
+// As a file: what fits is one line, so that a row of a table is one and a change of it shows as one.
+[[nodiscard]] std::string Printed(const Json::Value& value);
 
 } // namespace editor::detail

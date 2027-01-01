@@ -54,7 +54,7 @@ const Chances* DataFile::ChancesOf(const std::string& list) const {
 
 std::string DataFile::Write() const {
     if (held_ && history_.Current() == held_->says) return held_->text;
-    return detail::FileText(Now()->Root());
+    return detail::Printed(Now()->Root());
 }
 
 } // namespace editor::data

@@ -1,5 +1,7 @@
 #include "EditorWindow.hpp"
 
+#include "../Plan.hpp"
+
 #include "audio_preview/PreviewPort.hpp"
 #include "editor/assets/Shown.hpp"
 #include "editor/data/SaveAll.hpp"
@@ -36,12 +38,15 @@ namespace color = editor::gui::color;
 
 constexpr float kBarHeight = 54; // of one line
 constexpr float kHintsHeight = 40; // of one line of them
-constexpr float kStateApart = 24; // what the bar has at its right
+constexpr float kStateApart = 14; // what the bar has at its right
+constexpr float kGameNarrowest = 110; // its name in the bar
+constexpr float kGameWidest = 220;
 constexpr float kProblemsHeight = 180;
 constexpr float kListWidth = 310;
 constexpr float kPropertiesWidth = 350;
 constexpr float kSideMargin = 14; // of the buttons that show and hide the sides
 constexpr std::chrono::minutes kChangeLimit{10}; // baking the largest map, and asking the game
+constexpr int kNearEndSeconds = 20; // left of the time limit, for what a round ends with
 
 const Words& AllWords() {
     static const Words words = [] {
@@ -180,6 +185,11 @@ void EditorWindow::ShutDown() {
         Savable& part = data_->SaveBegins();
         if (!data_->Document().Unkept().empty()) static_cast<void>(keep(part));
     }
+    if (assets_) {
+        assets_->PutDown();
+        Savable& part = assets_->Part();
+        if (assets_->WhereKept() == KeptIn::Nowhere) static_cast<void>(keep(part));
+    }
 }
 
 void EditorWindow::CloseMap() {
@@ -230,6 +240,7 @@ void EditorWindow::ReadAssets() {
             const auto map = std::ranges::find(project_->maps, std::optional(use.path), &MapEntry::scene);
             return map != project_->maps.end() ? map->id : data_ ? data_->NameAt(speech, use.path) : std::string();
         };
+        elsewhere.volumeOf = [this](const std::string& group) { return data_ ? data::GroupVolume(data_->Document().All(), group) : std::optional(1.0); };
         auto assets = assets::gui::AssetsWindow::Open(project_, *workspace_, std::move(elsewhere), settings_.author);
         if (assets) assets_.emplace(std::move(*assets));
         else noAssets_ = Base::Describe(assets.error());
@@ -269,7 +280,7 @@ void EditorWindow::Show(const Part part) {
 
 void EditorWindow::GoTo(const Problem& problem) {
     if (data_ && data_->GoTo(problem.path, problem.member)) return Show(Part::Data);
-    if (assets_ && assets_->GoTo(problem.path)) {
+    if (assets_ && assets_->GoTo(problem.path, problem.member)) {
         showsProperties_ = true;
         return Show(Part::Assets);
     }
@@ -322,7 +333,7 @@ void EditorWindow::LookOutside(const Watch::Clock::time_point now) {
     }
     rereads_ |= sources_->Look(now);
     if (map_ && !wanted_ && map_->IsToReopen()) wanted_ = Wanted{.map = map_->Document().Map().id, .byItself = true};
-    if (!rereads_ || Saving() || (map_ && map_->IsBusy())) return;
+    if (!rereads_ || Saving() || (map_ && map_->IsBusy()) || (assets_ && assets_->IsBusy())) return;
     rereads_ = false;
     notReread_.reset();
     std::vector<SeenFile> sources;
@@ -565,7 +576,8 @@ std::shared_ptr<const Project> EditorWindow::GameOfOpen() const { return map_ ? 
 
 KeptIn EditorWindow::WhereKept(const bool ofMapAlone) const {
     const KeptIn map = map_ ? map_->Document().WhereKept() : KeptIn::File;
-    return data_ && !ofMapAlone ? std::max(map, data_->WhereKept()) : map;
+    if (ofMapAlone) return map;
+    return std::max({map, data_ ? data_->WhereKept() : KeptIn::File, assets_ ? assets_->WhereKept() : KeptIn::File});
 }
 
 void EditorWindow::Save() {
@@ -583,7 +595,8 @@ void EditorWindow::BeginSave(const SharedSave::Clock::time_point now) {
     std::vector<Savable*> parts;
     if (map_) parts.push_back(&map_->SaveBegins());
     if (data_) parts.push_back(&data_->SaveBegins());
-    save_.emplace(project, workspace, &data::PlanSave);
+    if (assets_) parts.push_back(&assets_->SaveBegins());
+    save_.emplace(project, workspace, &PlanChecked);
     const auto begun = save_->Begin(parts, editor::AskGame(project, workspace), now);
     if (begun) return;
     if (map_) map_->NotSaved(begun.error());
@@ -609,10 +622,12 @@ void EditorWindow::HearGame(const SharedSave::Clock::time_point now) {
     std::vector<Savable*> parts;
     if (map_) parts.push_back(&map_->Part());
     if (data_) parts.push_back(&data_->Part());
+    if (assets_) parts.push_back(&assets_->Part());
     auto outcomes = save_ ? save_->Poll(parts, now) : std::nullopt;
     if (!outcomes) return;
     isAllSaved_ = std::ranges::all_of(*outcomes, [](const auto& one) { return one.second && one.second->state == SaveState::Saved; });
     if (data_) data_->Saved(*outcomes);
+    if (assets_) assets_->Saved();
     for (auto& [path, outcome] : *outcomes) {
         if (outcome && outcome->answer && *outcome->answer) without(**outcome->answer, isData);
     }
@@ -654,18 +669,22 @@ bool EditorWindow::Starting() const {
 
 bool EditorWindow::CanPlay() const { return map_ && !wanted_ && !refused_ && !Starting(); }
 
-void EditorWindow::Play() {
+void EditorWindow::Play(const std::optional<double> timeLeft) {
     if (!CanPlay()) return;
     ForgetPlaying();
     toPlay_ = map_->PlayFrom();
-    if (!toPlay_) playSaid_ = Phrase{"play.no_room", {}};
-    else if (WhereKept() != KeptIn::File) Save();
+    if (!toPlay_) {
+        playSaid_ = Phrase{"play.no_room", {}};
+        return;
+    }
+    toPlay_->timeLeft = timeLeft;
+    if (WhereKept() != KeptIn::File) Save();
 }
 
 void EditorWindow::BeginPlay() {
     if (!toPlay_ || Saving()) return;
     // What was changed while it was saved is not of this game.
-    const bool isInGame = WhereKept() == KeptIn::File || (isAllSaved_ && (!data_ || data_->Document().Drafted().empty()));
+    const bool isInGame = WhereKept() == KeptIn::File || (isAllSaved_ && (!data_ || data_->Document().Drafted().empty()) && (!assets_ || assets_->WhereKept() != KeptIn::Draft));
     if (asksToPlay_ && isInGame) ForgetPlaying(); // they were put right, and saved for that
     else if (isInGame) StartGame();
     else asksToPlay_ = true;
@@ -702,6 +721,7 @@ std::vector<std::string> EditorWindow::NotInGame() const {
     if (data_) {
         for (const auto& some : {data_->Document().Unkept(), data_->Document().Drafted()}) files.insert(files.end(), some.begin(), some.end());
     }
+    for (const Candidate& one : assets_ ? assets_->Changed() : std::vector<Candidate>()) files.push_back(one.path);
     std::ranges::sort(files);
     const auto twice = std::ranges::unique(files);
     files.erase(twice.begin(), twice.end());
@@ -760,12 +780,12 @@ void EditorWindow::Guard(const gui::Speech& speech, TW::CloseGuard& guard) {
     const KeptIn kept = WhereKept(isMapAlone);
     // Until a save has ended it is only a draft, which one who pressed save does not expect.
     guard.SetUnsaved(Saving() || kept == KeptIn::Nowhere);
-    const bool saysData = !isMapAlone && data_ && data_->WhereKept() == KeptIn::Nowhere;
+    const bool saysData = !isMapAlone && ((data_ && data_->WhereKept() == KeptIn::Nowhere) || (assets_ && assets_->WhereKept() == KeptIn::Nowhere));
     const bool saysMap = !saysData || WhereKept(true) == KeptIn::Nowhere;
     const std::string message = (saysMap ? speech("leave.message") : "") + (saysMap && saysData ? "\n" : "") + (saysData ? speech("leave.data") : "");
     guard.SetText({message, speech("leave.title"), speech("leave.save"), speech("leave.discard"), speech("leave.stay")});
     guard.OfferSave(true);
-    if (!map_ && !data_) return;
+    if (!map_ && !data_ && !assets_) return;
     const bool isInFile = !Saving() && kept == KeptIn::File;
     // Saved by now: what was asked about is no more, and one goes on.
     if (guard.Asking() && isInFile) guard.Answer(TW::CloseAnswer::Discard);
@@ -807,6 +827,7 @@ void EditorWindow::Draw(Frame& frame) {
     if (map_) map_->Update(now);
     if (data_) data_->Update(ImGui::GetIO().DeltaTime);
     if (data_) data_->CanListen(preview_.CanPlay());
+    if (assets_) assets_->Update(preview_, ShowsAssets() && !refused_);
     preview_.Update(GYO::Engine::Time::Now());
     ShareRecords();
     AskGame(now);
@@ -890,7 +911,7 @@ void EditorWindow::DrawBar(const gui::Speech& speech, Frame& frame) {
     constexpr float kApart = 18;
     ImGui::BeginChild("bar", {0, kBarHeight + (saidBelow_ ? ImGui::GetTextLineHeightWithSpacing() : 0)}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
     const std::string title = project_->description.title;
-    const float width = std::clamp(ImGui::GetWindowWidth() - besideGame_, 120.0F, 220.0F);
+    const float width = std::clamp(ImGui::GetWindowWidth() - besideGame_, kGameNarrowest, kGameWidest);
     const std::string shown = gui::Shortened(title, width - ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.x);
     ImGui::SetNextItemWidth(width);
     if (ImGui::BeginCombo("##game", shown.c_str(), ImGuiComboFlags_HeightLargest)) {
@@ -980,7 +1001,13 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
     const std::string where = isOpen ? speech(now) : std::string();
     // At the right, or after what is said at the left when that reaches so far.
     ImGui::SameLine(0, kStateApart);
-    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - stateWidth_ - ImGui::GetStyle().WindowPadding.x));
+    const float wide = ImGui::CalcTextSize(where.c_str()).x;
+    stateWidth_ += wide - std::exchange(whereWidth_, wide); // what is said now may not be what was
+    const float right = ImGui::GetWindowWidth() - stateWidth_ - ImGui::GetStyle().WindowPadding.x;
+    // Where there is no room, what is said of the file gives way: the buttons stay whole. (A part of a pixel is no lack.)
+    const float lacking = ImGui::GetCursorPosX() - right;
+    const std::string inShort = where.empty() || lacking < 1 ? where : gui::Shortened(where, wide - lacking);
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right));
     ImGui::BeginGroup();
     const bool isSevere = severe(game) || (map_ && severe(map_->Wrong())) || (data_ && severe(data_->Wrong())) || (assets_ && severe(assets_->Wrong()));
     ImGui::PushStyleColor(ImGuiCol_Text, count == 0 ? color::kGreen : isSevere ? color::kError : color::kWarning);
@@ -989,7 +1016,8 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
     ImGui::PopStyleColor();
     if (isOpen) {
         ImGui::SameLine(0, kStateApart);
-        gui::Colored(kept == KeptIn::File ? color::kMuted : color::kWarning, where);
+        gui::Colored(kept == KeptIn::File ? color::kMuted : color::kWarning, inShort);
+        if (inShort != where) ImGui::SetItemTooltip("%s", where.c_str());
         const auto button = [&](const char* word, const bool can) {
             ImGui::SameLine();
             ImGui::BeginDisabled(!can);
@@ -1009,11 +1037,15 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
         const bool plays = gui::IconTextButton("play", speech("play.play") + "###play");
         ImGui::PopStyleColor();
         ImGui::SetItemTooltip("%s", speech("play.what", {{"key", std::string(gui::kCommandKey) + "+P"}}).c_str());
+        ImGui::SameLine();
+        // Without words: a narrow window has no room for them.
+        const bool playsNearEnd = gui::IconButton("near_end", speech("play.near_end", {{"seconds", std::to_string(kNearEndSeconds)}}), "###play_near_end");
         ImGui::EndDisabled();
         if (plays) Play();
+        if (playsNearEnd) Play(kNearEndSeconds);
     }
     ImGui::EndGroup();
-    stateWidth_ = ImGui::GetItemRectSize().x;
+    stateWidth_ = ImGui::GetItemRectSize().x + wide - ImGui::CalcTextSize(inShort.c_str()).x;
 }
 
 void EditorWindow::DrawProblems(const gui::Speech& speech) {
@@ -1115,9 +1147,10 @@ void EditorWindow::DrawNoMap(const gui::Speech& speech) const {
 
 void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
     const float width = ImGui::GetContentRegionAvail().x;
-    const std::size_t lines = ShowsData() ? gui::HintLines(data_->Hints(speech), width) : ShowsAssets() ? gui::HintLines(assets_->Hints(speech), width) : map_ ? level::gui::LevelWindow::HintLines(speech, width) : 1;
+    const std::size_t lines = ShowsData() ? gui::HintLines(data_->Hints(speech), width) : ShowsAssets() ? gui::HintLines(assets_->HintsAtRest(speech), width) : map_ ? level::gui::LevelWindow::HintLines(speech, width) : 1;
     const float hints = kHintsHeight + static_cast<float>(lines - 1) * ImGui::GetTextLineHeightWithSpacing();
-    const float height = ImGui::GetContentRegionAvail().y - hints -
+    const float timeline = ShowsAssets() ? assets_->TimelineHeight() : 0;
+    const float height = ImGui::GetContentRegionAvail().y - hints - (timeline > 0 ? timeline + ImGui::GetStyle().ItemSpacing.y : 0) -
                          (showsProblems_ ? kProblemsHeight + ImGui::GetStyle().ItemSpacing.y : 0);
     constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Resizable | ImGuiTableFlags_Hideable | ImGuiTableFlags_BordersInnerV |
                                        ImGuiTableFlags_BordersOuterH;
@@ -1170,7 +1203,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
         if (ImGui::TableNextColumn()) {
             ImGui::BeginChild("properties", {0, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
             if (ShowsAssets()) {
-                ImGui::BeginDisabled(Saving());
+                ImGui::BeginDisabled(Saving() && !assets_->IsBusy()); // or what is held would be let go of
                 assets_->DrawProperties(speech, pictures_);
                 ImGui::EndDisabled();
             } else if (map_) {
@@ -1183,6 +1216,13 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
             ImGui::EndChild();
         }
         ImGui::EndTable();
+    }
+    if (timeline > 0) {
+        ImGui::BeginChild("timeline", {0, timeline}, ImGuiChildFlags_AlwaysUseWindowPadding);
+        ImGui::BeginDisabled(Saving() && !assets_->IsBusy());
+        assets_->DrawTimeline(speech);
+        ImGui::EndDisabled();
+        ImGui::EndChild();
     }
     if (assets_) {
         if (auto wish = assets_->TakeWish()) AskFile(speech, frame, std::move(*wish));

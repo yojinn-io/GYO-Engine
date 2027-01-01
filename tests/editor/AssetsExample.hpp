@@ -144,6 +144,57 @@ Connections:  {
 )";
 }
 
+// A clip that moves one node a metre to the right for each second; the node has nothing to be seen on it.
+inline std::string FbxClip(const std::string& name, const std::string& node, const int seconds) {
+    const std::string end = std::to_string(std::int64_t{46186158000} * seconds);
+    std::string curves;
+    std::string links;
+    for (int axis = 0; axis < 3; ++axis) {
+        const std::string id = std::to_string(13 + axis);
+        curves += "\tAnimationCurve: " + id + R"(, "AnimCurve::", "" {
+		Default: 0
+		KeyVer: 4008
+		KeyTime: *2 { a: 0,)" + end + R"( }
+		KeyValueFloat: *2 { a: 0,)" + std::to_string(axis == 0 ? seconds : 0) + R"( }
+		KeyAttrFlags: *1 { a: 4 }
+		KeyAttrDataFloat: *4 { a: 0,0,0,0 }
+		KeyAttrRefCount: *1 { a: 2 }
+	}
+)";
+        links += "\tC: \"OP\"," + id + ",12, \"d|" + std::string(1, static_cast<char>('X' + axis)) + "\"\n";
+    }
+    const std::string model = Fbx("");
+    return model.substr(0, model.find("Objects:")) + R"(Objects:  {
+	Model: 2, "Model::)" + node + R"(", "Null" {
+		Version: 232
+	}
+	AnimationStack: 10, "AnimStack::)" + name + R"(", "" {
+		Properties70:  {
+			P: "LocalStart", "KTime", "Time", "",0
+			P: "LocalStop", "KTime", "Time", "",)" + end + R"(
+		}
+	}
+	AnimationLayer: 11, "AnimLayer::Base", "" {
+	}
+	AnimationCurveNode: 12, "AnimCurveNode::T", "" {
+	}
+)" + curves + R"(}
+Connections:  {
+	C: "OO",2,0
+	C: "OO",11,10
+	C: "OO",12,11
+	C: "OP",12,2, "Lcl Translation"
+)" + links + "}\n";
+}
+
+// A file with the clips of two, which move one node.
+inline std::string FbxOfTwoClips(std::string first, const std::string& second) {
+    const std::string other = std::regex_replace(second, std::regex(R"(\b1([0-5])\b)"), "2$1"); // numbers of their own
+    const std::size_t clip = other.find("\tAnimationStack");
+    first.insert(first.find("}\nConnections:"), other.substr(clip, other.find("}\nConnections:") - clip));
+    return first.replace(first.rfind("}\n"), 2, other.substr(other.find("\tC: \"OO\",21,20")));
+}
+
 // Two such faces, each with its own picture.
 inline std::string FbxOfTwo(const std::string& picture, const std::string& other) {
     const std::string first = Fbx(picture);
