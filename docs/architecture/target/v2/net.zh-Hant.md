@@ -452,7 +452,7 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 - **會回滾的元件**：值寫 `RollbackInbox::Value`、拿掉寫 `Removed`，tick 是那一則的 tick；**不在 `First` 直接加減**（回滾 R-2 前提 5）。
 - **伺服器生成、刪除的實體**：寫 `Entered`／`Exited`（回滾 R-8 的明說，網路 PR-2 閘口 1 的 A）。網路不在 `First` 生成或刪除實體：實體在確認點的回滾裡用同一個編號生成、照入口的值放回；之後的回滾不會刪掉它（記下的存活集合沒有它也一樣）。退出的實體在確認點的回滾裡刪掉。
   - 〔實作，PR-2 設計審查 B1〕再看到的實體（入口還記得它）：生成是整份，所以它沒帶的會回滾的元件寫 `Removed`（隱藏期間被拿掉的；入口裡較舊的值不會把它放回）。
-- **不會回滾的複製元件**：直接寫（同 K1）。實體還不在 World 時（等確認點的回滾放回）先留著（`NetReplicaState::waitingDirect`，每個 wire 留最新的），由 `WriteWaiting` 寫進去，實體一出現就是齊的：重跑的每一步、那一幀結束時都看得到〔`v8-arch-gyo2-net-whole-spawn`，實作，合併前核准定稿〕。它掛兩處：回滾放回之後、重跑之前（`RollbackRestored`）；回滾的決定階段、`RunRollback` 之後（確認點前進但不必回滾的那一幀）。〔實作，PR-2 設計審查 S1、B1〕
+- **不會回滾的複製元件**：直接寫（同 K1）。實體還不在 World 時（等確認點的回滾放回）先留著（`NetReplicaState::waitingDirect`，每個 wire 留最新的），由 `WriteWaiting` 寫進去，實體一出現就是齊的：重跑的每一步、那一幀結束時都看得到（例外：生成與退出都收到了、確認點還在兩者之間時，回滾放回的實體只有會回滾的元件，到確認點過了退出為止）〔`v8-arch-gyo2-net-whole-spawn`，實作，合併前核准定稿〕。它掛兩處：回滾放回之後、重跑之前（`RollbackRestored`）；回滾的決定階段、`RunRollback` 之後（確認點前進但不必回滾的那一幀）。〔實作，PR-2 設計審查 S1、B1〕
   - 生成帶來的值一律先留著，等回滾在 ≥ 生成 tick 的確認點決定過、實體在 World 裡才寫：之前那份實體（退出還沒在確認點生效）可能被回到退出與進入之間的回滾刪掉。留著的期間，這個實體後來的值也留著。
   - 生成是整份：寫的時候，不在生成清單裡的不回滾元件從實體上拿掉（之前那份留下的）。
   - 拿掉不回滾的元件時，留著的那一個 wire 一併丟掉，之後不會寫回去。
@@ -468,9 +468,9 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
   - 〔PR-2 設計審查 M7〕伺服器的生成、刪除與會回滾的值只經回滾放進 World。回滾模式是 `Check` 或 `Disabled` 時永遠不放回，Client 的 World 只剩自己的預測。
   - 〔PR-2 設計審查 M4〕`BeyondDepth` 用策略的 `DefaultInputLength()`（輸入紀錄的長度）代替回滾深度：官方策略兩者相同，作者的策略不一定。回滾目前沒有查深度的 API，這一步不加；入口本來就會被較新的條目蓋過、修剪也會整理。
   - 〔U2 (a) 的待辦〕K3 上 V ≠ R 的會回滾 Resource（例如狀態機）一直拒絕。有點名的功能需要時，由狀態機 Module 提供「伺服器的值變成 R」的轉換給網路用（會碰狀態機 DI 8：網路與狀態機互不依賴），那時另開。
-  - 〔PR-2 設計審查 S1〕生成帶來的不回滾元件，在回滾於 ≥ 生成 tick 的確認點決定過之後才寫。`WriteWaiting` 看這一幀交出的確認點；它超過 World 現在的 tick 時回滾還沒決定，等著〔`v8-arch-gyo2-net-whole-spawn`，實作，合併前核准定稿〕。前提是策略退回的就是交出的確認點（官方策略如此）。在 `RollbackRestored` 裡寫的時候「重跑中」是舉起的，即使這個值是第一次寫進 World：讀它的 hook 與 observer 要自己判斷。放棄的回滾（超過深度）不放回實體時，它們一直留著。
+  - 〔PR-2 設計審查 S1〕生成帶來的不回滾元件，在回滾於 ≥ 生成 tick 的確認點決定過之後才寫。`WriteWaiting` 看這一幀交出的確認點（`ApplyReplication` 排在 `RunRollback` 之前，決定階段設在 `First` 也一樣）；它超過 World 現在的 tick 時回滾還沒決定，等著〔`v8-arch-gyo2-net-whole-spawn`，實作，合併前核准定稿〕。前提是策略退回的就是交出的確認點（官方策略如此）。在 `RollbackRestored` 裡寫的時候「重跑中」是舉起的，即使這個值是第一次寫進 World：讀它的 hook 與 observer 要自己判斷。放棄的回滾（超過深度）不放回實體時，它們一直留著。
   - 〔PR-2 設計審查 S6〕入口忘掉一個退出的實體之後，比退出更早的值才晚到時，入口會再為它留一筆（MC-1 照收）；數量受晚到的值限制。
-- **守衛**：G-10（`net.k3`：確定性的 2D 樣本，最後 80 步輸入是預設值；Client 第 P 步的 `Digest` 等於 Match 的；網路生成的實體不被回滾刪掉；件數）、伺服器一幀三步、權威刪掉整個實體；PR-2 設計審查：`net.k3` 的「hidden and seen again」（B1、S1 a、權威拿掉會回滾的元件、K3＋可見性、不回滾元件的值等實體與加上）、「with losses」（B1 的入口還記得的情況；種子 1、18、24）、「S1 b made to happen」兩案（確定性的 Link，確認點落在 [退出, 進入)；窄複查 N1）、`net.replication` 的 `NT-E6`；突變 `nt-k3-*`。
+- **守衛**：G-10（`net.k3`：確定性的 2D 樣本，最後 80 步輸入是預設值；Client 第 P 步的 `Digest` 等於 Match 的；網路生成的實體不被回滾刪掉；件數）、伺服器一幀三步、權威刪掉整個實體；PR-2 設計審查：`net.k3` 的「hidden and seen again」（B1、權威拿掉會回滾的元件、K3＋可見性、不回滾元件的值等實體與加上）、「with losses」（B1 的入口還記得的情況；種子 1、18、24）、「S1 b made to happen」兩案（確定性的 Link，確認點落在 [退出, 進入)；窄複查 N1）、「taken off in the frame its entity comes in」（S1 a）；一次寫齊：`[nt-k3-whole]`、`[nt-k3-whole-relationship]`、`-no-rollback`、`-ahead`、`-first`；`net.replication` 的 `NT-E6`；突變 `nt-k3-*`。
 
 ## 14. 相關性與優先度（宣告 C-VIS1、C-VIS2、F4、F7、F19，第 5 步）
 

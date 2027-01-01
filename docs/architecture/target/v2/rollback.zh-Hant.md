@@ -41,6 +41,7 @@ PvP 射擊的 Client：玩家按前進，Client 不等伺服器，當場預測�
 - 看到的：可回滾的資料與存活的實體是目標步的；`Tick`、時間與輸入還是現在的；「重跑中」已舉起。
 - 策略的義務：`Restore` 回來時，World 已經完整地在目標步。
 - 掛在這裡的 System 的義務：只寫不回滾的資料，不生成、不刪除實體（第一次跑沒有這一段，寫了就違反 R-2；帶 `KeepThroughRollback` 的實體除外）。不加檢查。
+- 守衛：`[rb-restored-schedule]`、`[rb-r4-no-schedule]`。
 
 重跑的每一步外面有一段 trace（經 Base 的門面，category `rollback`、name `resimulate`；回滾份 10.4）：祖先裡有 `span.rollback` 的段是重跑，第一次跑沒有這一層。不依賴 trace Module，不讀寫 World 的值。
 
