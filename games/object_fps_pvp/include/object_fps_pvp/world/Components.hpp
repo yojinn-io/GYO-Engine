@@ -539,7 +539,8 @@ struct MatchInfo final {
     std::uint64_t arenaDigest = 0;
     std::uint64_t sceneDigest = 0;
     MatchPhase phase = MatchPhase::Waiting;
-    // Playing: the first step of the match (the steps before it wait, also when a Client simulates them again).
+    // Playing: the first step of the match (the steps before it wait, also when a Client simulates them again); before the
+    // World's own first where it was asked to start late (WorldOptions::timeLeft).
     std::uint64_t startTick = 0;
     // The match's id (not 0 at a Match: --match-id, or one drawn at random when it starts).
     std::uint64_t matchId = 0;

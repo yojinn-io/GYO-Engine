@@ -25,11 +25,11 @@ using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
 
 // It sees nobody and hears twice as well.
-const std::string kBlind = R"({"version": 4, "id": "blind", "think_seconds": 0.1, "hearing": 2, "states": [
+const std::string kBlind = R"({"version": 5, "id": "blind", "think_seconds": 0.1, "hearing": 2, "states": [
     {"name": "wait", "do": {"action": "stand"}, "to": [{"state": "go", "when": [{"is": "heard"}]}]},
     {"name": "go", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "wait", "when": [{"is": "arrived"}]}]}]})";
 // Its sight takes no time.
-const std::string kQuick = R"({"version": 4, "id": "quick", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
+const std::string kQuick = R"({"version": 5, "id": "quick", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
     {"name": "stand", "do": {"action": "stand"}}]})";
 
 const PW::GameContent& Noticing() {

@@ -46,6 +46,7 @@ constexpr auto kConditions = std::to_array<ConditionForm>({
     {"target_unseen", BrainConditionKind::TargetUnseen, "seconds", Asked::Anywhere},
     {"no_target", BrainConditionKind::NoTarget, "", Asked::Anywhere},
     {"target_within", BrainConditionKind::TargetWithin, "metres", Asked::Anywhere},
+    {"target_beyond", BrainConditionKind::TargetBeyond, "metres", Asked::Anywhere},
     {"attack_ready", BrainConditionKind::AttackReady, "attack", Asked::Anywhere},
     {"heard", BrainConditionKind::Heard, "", Asked::InTo},
     {"hurt", BrainConditionKind::Hurt, "", Asked::InTo},
@@ -61,6 +62,7 @@ struct Named final {
     std::string_view name;
     Value value;
 };
+// Those every brain has.
 constexpr auto kPlaces = std::to_array<Named<BrainPlace>>({{"last_known", BrainPlace::LastKnown}, {"home", BrainPlace::Home}, {"post", BrainPlace::Post}});
 constexpr auto kMeasures =
     std::to_array<Named<BrainMeasure>>({{"target_distance", BrainMeasure::TargetDistance}, {"health_share", BrainMeasure::HealthShare}});
@@ -97,7 +99,21 @@ Glance ReadLooks(const Json::ObjectView& action) {
     return glance;
 }
 
-BrainAction ReadAction(const Json::Value& json) {
+// One of the brain's own places as an action names it, in which of its members. Which one that is is looked up once all is
+// read (BrainOf).
+struct OwnPlace final {
+    std::string_view member;
+    std::string name;
+};
+
+GoTo ReadGo(const Json::ObjectView& action, std::optional<OwnPlace>& own) {
+    const std::string to = data::String(data::Member(action, "to"), "to");
+    const auto known = std::ranges::find(kPlaces, to, &Named<BrainPlace>::name);
+    if (known == kPlaces.end()) own = OwnPlace{"to", to};
+    return {.place = own ? BrainPlace::Picked : known->value, .speedScale = data::PositiveOr(action, "speed_scale", 1.0F)};
+}
+
+BrainAction ReadAction(const Json::Value& json, std::optional<OwnPlace>& own) {
     const auto action = data::AsObject(json, "do");
     const std::string name = data::String(data::Member(action, "action"), "action");
     if (name == "stand") {
@@ -106,7 +122,7 @@ BrainAction ReadAction(const Json::Value& json) {
     }
     if (name == "go") {
         data::OnlyMembers(action, {"action", "to", "speed_scale"}, "go");
-        return GoTo{OneOf(kPlaces, data::Member(action, "to"), "to"), data::PositiveOr(action, "speed_scale", 1.0F)};
+        return ReadGo(action, own);
     }
     if (name == "face_target") {
         data::OnlyMembers(action, {"action"}, "face_target");
@@ -117,11 +133,15 @@ BrainAction ReadAction(const Json::Value& json) {
         return ReadLooks(action);
     }
     if (name == "rest") {
-        data::OnlyMembers(action, {"action", "degrees", "hold_seconds", "seconds", "to_seconds"}, "rest");
+        data::OnlyMembers(action, {"action", "degrees", "hold_seconds", "seconds", "to_seconds", "next"}, "rest");
         Rest rest{.looks = ReadLooks(action), .seconds = data::PositiveSeconds(data::Member(action, "seconds"), "seconds")};
         if (data::HasMember(action, "to_seconds")) {
             rest.toSeconds = data::PositiveSeconds(data::Member(action, "to_seconds"), "to_seconds");
             if (rest.toSeconds < rest.seconds) throw std::runtime_error("to_seconds is under its seconds");
+        }
+        if (data::HasMember(action, "next")) {
+            own = OwnPlace{"next", data::String(data::Member(action, "next"), "next")};
+            rest.next = 0;
         }
         return rest;
     }
@@ -271,10 +291,20 @@ bool LeadsOut(const std::vector<BrainState>& states, const std::uint32_t state, 
     return false;
 }
 
+// The states, and the places of the brain's own that they name.
+struct StatesRead final {
+    struct Use final {
+        std::uint32_t state;
+        OwnPlace place;
+    };
+    std::vector<BrainState> all;
+    std::vector<Use> uses;
+};
+
 // Reads the tree of states into its list, a state before those in it; the names its to say are looked up once all are read.
 class StatesReader final {
 public:
-    std::vector<BrainState> Read(const Json::Value& json) {
+    StatesRead Read(const Json::Value& json) {
         for (const auto item : Filled(json, "states")) (void)ReadState(item, std::nullopt, false);
         for (const Leading& leading : leading_) Resolve(leading);
         const std::vector<bool> reached = Reached(states_, [](const BrainTransition&) { return true; });
@@ -282,7 +312,7 @@ public:
         if (unreached != reached.end()) {
             throw std::runtime_error("state '" + states_[static_cast<std::size_t>(unreached - reached.begin())].name + "': nothing leads to it");
         }
-        return std::move(states_);
+        return {std::move(states_), std::move(uses_)};
     }
 
 private:
@@ -325,9 +355,15 @@ private:
         }
     }
 
+    void ReadDo(const Json::ObjectView& object, const std::uint32_t index) {
+        std::optional<OwnPlace> own;
+        states_[index].action = ReadAction(data::Member(object, "do"), own);
+        if (own) uses_.push_back({index, std::move(*own)});
+    }
+
     void ReadOption(const Json::ObjectView& object, const std::uint32_t index) {
         data::OnlyMembers(object, {"name", "mood", "score", "when", "do"}, "an option");
-        states_[index].action = ReadAction(data::Member(object, "do"));
+        ReadDo(object, index);
         states_[index].score = ReadScore(data::Member(object, "score"));
         if (data::HasMember(object, "when")) states_[index].when = ReadConditions(data::Member(object, "when"), false, nullptr);
     }
@@ -336,7 +372,7 @@ private:
         data::OnlyMembers(object, {"name", "mood", "do", "steps", "choices", "to"}, "a state");
         const bool does = data::HasMember(object, "do"), steps = data::HasMember(object, "steps"), choices = data::HasMember(object, "choices");
         if (int{does} + int{steps} + int{choices} != 1) throw std::runtime_error("it has not one of do, steps and choices");
-        if (does) states_[index].action = ReadAction(data::Member(object, "do"));
+        if (does) ReadDo(object, index);
         if (data::HasMember(object, "to")) {
             for (const auto item : Filled(data::Member(object, "to"), "to")) {
                 const auto to = data::AsObject(item, "a to");
@@ -371,6 +407,7 @@ private:
     }
 
     std::vector<BrainState> states_;
+    std::vector<StatesRead::Use> uses_;
     std::vector<Leading> leading_;
 };
 
@@ -388,17 +425,42 @@ struct BrainFields final {
     std::optional<std::size_t> hearingBehaviour{};
     std::optional<BehaviourSet> behaviours{};
     std::optional<Wander> wander{};
-    std::vector<BrainState> states;
+    std::optional<std::vector<RingPlace>> places{};
+    StatesRead states;
 };
+
+std::optional<std::uint32_t> PlaceNamed(const BrainFields& read, const std::string_view name) {
+    if (!read.places) return std::nullopt;
+    const auto found = std::ranges::find(*read.places, name, &RingPlace::name);
+    if (found == read.places->end()) return std::nullopt;
+    return static_cast<std::uint32_t>(found - read.places->begin());
+}
+
+std::optional<std::string> UnknownPlace(const BrainFields& read) {
+    for (const auto& [state, place] : read.states.uses) {
+        if (!PlaceNamed(read, place.name)) return "state '" + read.states.all[state].name + "': " + std::string(place.member) + " '" + place.name + "' is not known";
+    }
+    return std::nullopt;
+}
+
 Brain BrainOf(const BrainFields& read) {
-    return {.id = read.id,
-            .thinkSeconds = read.thinkSeconds,
-            .sight = read.sight.value_or(Sight{}),
-            .hearing = read.hearing,
-            .hearingBehaviour = read.hearingBehaviour,
-            .behaviours = read.behaviours.value_or(BehaviourSet{}),
-            .wander = read.wander,
-            .states = read.states};
+    Brain brain{.id = read.id,
+                .thinkSeconds = read.thinkSeconds,
+                .sight = read.sight.value_or(Sight{}),
+                .hearing = read.hearing,
+                .hearingBehaviour = read.hearingBehaviour,
+                .behaviours = read.behaviours.value_or(BehaviourSet{}),
+                .wander = read.wander,
+                .places = read.places.value_or(std::vector<RingPlace>{}),
+                .states = read.states.all};
+    for (const auto& [state, place] : read.states.uses) {
+        // (One that is none is refused: UnknownPlace.)
+        const std::uint32_t which = PlaceNamed(read, place.name).value_or(0);
+        BrainAction& action = brain.states[state].action;
+        if (auto* const goes = std::get_if<GoTo>(&action)) goes->picked = which;
+        if (auto* const rests = std::get_if<Rest>(&action)) rests->next = which;
+    }
+    return brain;
 }
 
 BehaviourSet AskedFor(const Brain& brain) {
@@ -454,7 +516,8 @@ std::optional<std::string> ShutIn(const Brain& brain) {
 std::optional<std::string> PostsWithoutWander(const Brain& brain) {
     const auto posts = std::ranges::find_if(brain.states, [](const BrainState& state) {
         const GoTo* const goes = std::get_if<GoTo>(&state.action);
-        return std::holds_alternative<Rest>(state.action) || (goes != nullptr && goes->place == BrainPlace::Post);
+        const Rest* const rests = std::get_if<Rest>(&state.action);
+        return (rests != nullptr && !rests->next) || (goes != nullptr && goes->place == BrainPlace::Post);
     });
     if (brain.wander || posts == brain.states.end()) return std::nullopt;
     return "state '" + posts->name + "' rests or goes to its post, and there is no wander" + std::string(kNotTogether);
@@ -486,12 +549,29 @@ Table<Wander> WanderTable() {
         });
 }
 
+Table<RingPlace> RingPlaceTable() {
+    return Table<RingPlace>()
+        .Id("name", &RingPlace::name, {"名前", "Name"}, kMaxContentIdBytes, "nearby")
+        .Choice("about", &RingPlace::about, {"中心", "About"}, {{"last_known", RingCentre::LastKnown, {"最後に相手がいた所", "Where it last knew you to be"}}})
+        .Number("from_metres", &RingPlace::from, {"中心からの最短の距離", "At least from it"}, {.range = {.min = 0.0}, .initial = 0.0, .unit = "m", .refusal = "is below 0"})
+        .Number("to_metres", &RingPlace::to, {"中心からの最長の距離", "At most from it"}, {.range = {.above = 0.0}, .initial = 6.0, .unit = "m"})
+        .Number("least_metres", &RingPlace::least, {"一度に歩く最短の距離", "Least way"}, {.range = {.above = 0.0}, .initial = 2.0, .unit = "m"})
+        .Number("way_metres", &RingPlace::way, {"一度に歩く最長の道のり", "Longest way"}, {.range = {.above = 0.0}, .initial = 12.0, .unit = "m"})
+        .Rule("name", {"この名前は、どの行動にもある場所のものです", "Every behaviour has a place of this name already"}, [](const RingPlace& read, const data::NoTables&) {
+            const bool taken = std::ranges::find(kPlaces, read.name, &Named<BrainPlace>::name) != kPlaces.end();
+            return taken ? std::optional("name '" + read.name + "' is of a place every brain has") : std::nullopt;
+        })
+        .Rule("to_metres", {"「中心からの最短の距離」より大きくしてください", "Make it more than the least from it"}, [](const RingPlace& read, const data::NoTables&) {
+            return read.from < read.to ? std::nullopt : std::optional("to_metres is not over from_metres" + std::string(kNotTogether));
+        });
+}
+
 const Table<BrainFields>& BrainTable() {
     static const Table<BrainFields> table = [] {
         const auto rule = [](std::optional<std::string> (*says)(const Brain&)) { return [says](const BrainFields& read, const data::NoTables&) { return says(BrainOf(read)); }; };
         // (raw: the editor has no page of the brains yet.)
         return Table<BrainFields>()
-            .Version(4)
+            .Version(5)
             .Id("id", &BrainFields::id, {"ID", "Id"}, kMaxContentIdBytes)
             .Raw("think_seconds", &BrainFields::thinkSeconds, {"考える間隔", "Thinks every"},
                  [](const Json::Value& value, const std::string& at, const data::NoTables&) { return data::PositiveSeconds(value, at); })
@@ -502,9 +582,13 @@ const Table<BrainFields>& BrainTable() {
                  [](const Json::Value& value, const std::string& at, const data::NoTables&) { return ReadBehaviour(value, at); })
             .Group("behaviours", &BrainFields::behaviours, {"切り替えられる行動", "May be off"}, BehavioursTable())
             .Group("wander", &BrainFields::wander, {"近くを歩き回る", "Wander"}, WanderTable())
+            .List("places", &BrainFields::places, {"近くの場所", "Places nearby"}, data::GroupElement<RingPlace, data::NoTables>({"場所", "Place"}, RingPlaceTable()),
+                  {.min = 1, .unique = "name"})
             .Raw("states", &BrainFields::states, {"状態", "States"},
                  [](const Json::Value& value, const std::string&, const data::NoTables&) { return StatesReader{}.Read(value); })
             .Rule("behaviours", {"この行動が実際に使うものと合っていません", "These are not the ones it uses"}, rule(&OthersThanAsked))
+            .Rule("states", {"「近くの場所」にない名前を使っています", "They name a place that is not one of the places nearby"},
+                  [](const BrainFields& read, const data::NoTables&) { return UnknownPlace(read); })
             .Rule("states", {"オフにすると、動けなくなる状態があります", "With some of them off, it would stop for good"}, rule(&ShutIn))
             .Rule("wander", {"見回る行動には「近くを歩き回る」が必要です", "A behaviour that patrols needs this"}, rule(&PostsWithoutWander));
     }();
@@ -530,6 +614,7 @@ bool At(const BrainPlace place, const BrainFacts& facts) {
         case BrainPlace::LastKnown: return facts.atLastKnown;
         case BrainPlace::Home: return facts.atHome;
         case BrainPlace::Post: return facts.atPost;
+        case BrainPlace::Picked: return facts.atPicked;
     }
     GYO_ASSERT(false && "every place is above");
     return false;
@@ -555,6 +640,7 @@ bool Holds(const BrainCondition& condition, const BrainState& state, const Brain
         case BrainConditionKind::TargetUnseen: return facts.hasTarget && !facts.seesTarget && passedSince(facts.seenTick);
         case BrainConditionKind::NoTarget: return !facts.hasTarget;
         case BrainConditionKind::TargetWithin: return facts.seesTarget && static_cast<double>(facts.targetDistance) <= condition.value;
+        case BrainConditionKind::TargetBeyond: return facts.seesTarget && static_cast<double>(facts.targetDistance) > condition.value;
         case BrainConditionKind::AttackReady:
             return std::find(facts.readyAttacks.begin(), facts.readyAttacks.end(), condition.attack) != facts.readyAttacks.end();
         case BrainConditionKind::Heard: return facts.heard;
@@ -563,7 +649,7 @@ bool Holds(const BrainCondition& condition, const BrainState& state, const Brain
         case BrainConditionKind::Stuck:
             return !At(std::get<GoTo>(state.action).place, facts) && passedSince(std::max(facts.progressTick, entered));
         case BrainConditionKind::InState: return passed(DrawnSeconds(condition.value, condition.upTo, facts.self, entered), entered);
-        case BrainConditionKind::Rested: return facts.rested;
+        case BrainConditionKind::Rested: return std::get<Rest>(state.action).next ? facts.restedAndPicked : facts.rested;
         case BrainConditionKind::Has: return facts.behaviours.test(condition.behaviour);
     }
     GYO_ASSERT(false && "every kind of condition is above");
@@ -677,6 +763,18 @@ std::optional<Brain> ParseBrain(const std::string_view text, std::string& error)
     auto brain = ParseBrain(text, refusal);
     error = std::move(refusal.detail);
     return brain;
+}
+
+std::uint32_t KeeperOf(const Brain& brain, const BrainStanding& standing) {
+    const std::uint32_t doing = standing.doing.value_or(standing.state);
+    return brain.states[doing].parent.value_or(doing);
+}
+
+std::optional<std::uint64_t> CameTo(const Brain& brain, const BrainStanding& standing, const std::uint32_t state) {
+    for (std::optional<std::uint32_t> at = standing.state; at; at = brain.states[*at].parent) {
+        if (*at == state) return standing.entered[brain.states[state].level];
+    }
+    return std::nullopt;
 }
 
 double DrawnSeconds(const double least, const double most, const std::uint64_t self, const std::uint64_t tick) noexcept {

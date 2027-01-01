@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "id": "inn_keeper",
   "think_seconds": 0.1,
   "sight": { "zones": [{ "degrees": 360, "from_metres": 0, "to_metres": 20 }] },
