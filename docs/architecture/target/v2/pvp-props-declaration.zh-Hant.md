@@ -497,7 +497,7 @@ pictures "props/textures/{file}"、"object_fps_pvp.texture.prop.{name}"、canAdd
    - PR 2 只改 `BoxAround` 遇到擺設時的訊息，不放寬。
 5. **「重算」PR 1 的測試**：它的 N2（訓練場的每一塊不變）與 N3（轉 37 度的門與箱子，對齊後包得住）守的是「往外對齊」那一步，PR 3 換掉那一步，所以要跟著改。N3 的「包得住」仍要成立；N2 換成這裡的 N2。還沒看到寫好的測試，動工時照實際的樣子補完這一項，再給主會話看。PR 3。
 6. **兩張出貨圖的走路面**：塊有變的話重烘、重新登記。PR 3。
-7. **說明檔裡「可以新增的素材種類」**（`tests/object_fps_pvp/world/DescriptionTests.cpp`，#769 加的測試，動工後才進 master）：`{"sound", "music"}` 改成多一個 `"prop"`，測試名稱也跟著改。PR 2。**等使用者同意；同意前不合併。**
+7. **說明檔裡「可以新增的素材種類」**（`tests/object_fps_pvp/world/DescriptionTests.cpp`，#769 加的測試，動工後才進 master）：`{"sound", "music"}` 改成多一個 `"prop"`，測試名稱也跟著改。PR 2。**使用者 2027-01-01 同意（主會話問的，原話「同意」）。**
    - 守的性質：只有遊戲收得下新檔的種類，說明檔才說可以新增；武器的檔不行。
    - 放寬：擺設的模型也算可以新增（第 3 節的種類本來就寫可以）。其他種類多了或少了，一樣會紅。
    - 由誰繼續守：新登記的模型放得進場景，由 `world: props: a model the author adds and registers…`（`[pvp-prop-added]`）守；出貨的模型讀得進，由 `[pvp-prop-list]` 守。
