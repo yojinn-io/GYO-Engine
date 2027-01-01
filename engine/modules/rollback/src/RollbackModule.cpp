@@ -50,6 +50,7 @@ void RollbackModule::Build(Orchestration::WorldSetup& setup) {
         r.Resource<RollbackPending>({.name = "RollbackPending"});
         r.Message<RollbackAbandoned>({.name = "RollbackAbandoned"});
         r.Component<KeepThroughRollback>({.name = "KeepThroughRollback"});
+        r.Schedule({.name = std::string(kRollbackRestoredSchedule), .stages = {std::string(kRollbackRestoredStage)}});
         Kernel::SystemOptions decide;
         decide.name = std::string(RunRollbackSystem::kName);
         decide.mounts.push_back(Kernel::Mount{frame, options->decideStage, {}, {}, {}, {}});
@@ -126,6 +127,7 @@ Ok RunRollback(Exclusive world) {
     if (!decide.Target()) return {};
     RestoreContext restore(world, *decide.Target(), tick);
     if (auto restored = runtime->strategy->Restore(restore); !restored) return restored;
+    if (auto completed = world.RunSchedule(kRollbackRestoredSchedule); !completed) return completed;
     ResimulateContext resimulate(world, *decide.Target(), tick, runtime->stepSchedule);
     return runtime->strategy->Resimulate(resimulate);
 }
