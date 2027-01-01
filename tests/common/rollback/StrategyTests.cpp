@@ -463,6 +463,8 @@ TEST_CASE("rollback strategy: R-4: a World without a strategy has no history and
     K::World& world = (*built)->World("Main").GetWorld();
     CHECK_MESSAGE(!world.Types().ResourceIdOf<R::RollbackHistory>().has_value(), "[rb-r4-no-history] a history without a strategy");
     CHECK_MESSAGE(world.Types().SystemNamed("RollbackRecord:FixedUpdate") == nullptr, "[rb-r4-no-record] a record System");
+    CHECK_MESSAGE(std::ranges::none_of(world.Types().Schedules(), [](const K::ScheduleInfo& info) { return info.options.name == R::kRollbackRestoredSchedule; }),
+                  "[rb-r4-no-schedule] RollbackRestored without a strategy");
 }
 
 TEST_CASE("rollback strategy: R-5: a replaced World starts with no history of the old one") {

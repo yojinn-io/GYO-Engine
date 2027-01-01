@@ -1104,9 +1104,12 @@ TEST_CASE("k3: a crate new at the client is never seen in part: no step, run the
         Sample sample(link, 1);
         std::set<K::EntityId> seen;
         int bareFrames = 0;
+        int wholeAtClient = 0;
         for (int i = 0; i < 260; ++i) {
             REQUIRE(static_cast<bool>(sample.server->RunFrame()));
+            const int atServer = Watched().whole;
             REQUIRE(static_cast<bool>(sample.client->RunFrame()));
+            wholeAtClient += Watched().whole - atServer;
             sample.links.first.Advance();
             *sample.clock += Ms(16);
             K::World& world = sample.ClientWorld();
@@ -1118,7 +1121,7 @@ TEST_CASE("k3: a crate new at the client is never seen in part: no step, run the
         const StepsSeen steps = Watched();
         Watched() = StepsSeen{};
         REQUIRE(seen.size() == 7);
-        REQUIRE(steps.whole > 0);
+        REQUIRE(wholeAtClient > 0);
         CHECK_MESSAGE(steps.bare == 0, "[nt-k3-whole] steps that saw a crate without its Tint: " << steps.bare);
         CHECK_MESSAGE(bareFrames == 0, "[nt-k3-whole] frames that ended with a crate without its Tint: " << bareFrames);
     }

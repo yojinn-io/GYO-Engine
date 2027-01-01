@@ -1545,6 +1545,20 @@
    "target": "gyo_net_tests",
    "cases": "k3:*",
    "expect": "S1\\ a\\:"
+  },
+  {
+   "id": "nt-k3-waiting-not-in-rollback",
+   "what": "The waiting values are written only after the rollback has run the steps again, which see the entity in part. Only it catches the System's place in RollbackRestored",
+   "guards": [
+    "net 13",
+    "net-whole-spawn-declaration 6.2"
+   ],
+   "file": "engine/modules/net/src/NetModule.cpp",
+   "find": "            write.mounts.push_back(Kernel::Mount{",
+   "replace": "            (void)(Kernel::Mount{",
+   "target": "gyo_net_tests",
+   "cases": "k3: a crate new at the client*",
+   "expect": "\\[nt\\-k3\\-whole\\]"
   }
  ]
 }
