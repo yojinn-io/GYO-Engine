@@ -295,7 +295,7 @@
 | 4. 由誰繼續守 | 同一個案例逐一列名；新的案例在 `MapLoadTests.cpp` | `safehouse_team`、訓練場用代號找，在的話內容照查（訓練場不動存檔由這裡守）；新地圖由 N-2 守。**不再守的**，改由作者決定：每張出貨的地圖都進得去、第一條是安全屋、其他地圖走 `field`、只有一段、打完離開 | 同一個案例，8 條逐一列名 |
 | 5. 證據 | `ArenaTests.cpp`、`MapLoadTests.cpp` | `ExpeditionTests.cpp`、`main_test.go`；`pvp-exp-shipped`、`pvp-stage-shipped` 等標記留著 | `ExtractionTests.cpp`，標記留著 |
 
-**判定五：三條視窗測試與一條說明檔的測試**（第 3 個 PR 做的時候才發現沒有列；(a)～(c) 在 `tests/editor/WindowTests.cpp`，(d) 在 `tests/object_fps_pvp/world/DescriptionTests.cpp`。**等使用者同意**，同意前這個 PR 不合併）
+**判定五：三條視窗測試與一條說明檔的測試**（第 3 個 PR 做的時候才發現沒有列；(a)～(c) 在 `tests/editor/WindowTests.cpp`，(d) 在 `tests/object_fps_pvp/world/DescriptionTests.cpp`。**使用者 2027-01-01 已同意**，原話「同意」，由主會話轉達；題目列了 (a)～(d) 各自的改法與放寬的面）
 
 (a)「the game's lists and maps that others change are read again, and the changes here stay」
 - 改前：別的程式把地圖檔的 `width` 從 16 改成 20，編輯器說「存檔後會重讀地圖」，這時大小還是 16；存檔後才重開、變成 20。
