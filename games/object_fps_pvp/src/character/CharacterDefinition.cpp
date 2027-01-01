@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -50,8 +52,7 @@ HitShapeDefinition ReadHitShape(const Json::Value& value, const sim::BodyParts& 
     };
     HitShapeDefinition shape;
     const std::string part = data::String(data::Member(json, "part"), "part");
-    shape.part = parts.Named(part);
-    if (shape.part == sim::HitPart::None) throw PartsDiffer("health.parts", "the character has no part '" + part + "'");
+    shape.part = parts.Named(part); // it has one of this name (CheckParts)
     const std::string kind = data::String(data::Member(json, "kind"), "kind");
     if (kind == "sphere") {
         data::OnlyMembers(json, {"part", "kind", "bone", "offset", "radius"}, "a sphere");
@@ -239,32 +240,38 @@ std::string TextOf(const FileText& text, const std::string& path) {
     return std::move(*read);
 }
 
-HitShapes ReadHitShapes(const std::string_view text, const sim::BodyParts& parts,
-                        const std::function<std::optional<std::uint32_t>(std::string_view)>& node) {
-    const auto document = data::ParseDocument(text);
-    const auto json = data::AsObject(document.Root(), "the hit shapes");
+Json::ArrayView ShapesIn(const Json::ObjectView& json) {
     data::OnlyMembers(json, {"version", "character_asset_id", "shapes", "label_part"}, "the file");
     if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported version");
     const auto list = data::Member(json, "shapes").AsArray();
     if (!list) throw std::runtime_error("shapes is not an array");
-    HitShapes hits;
-    const auto isNamed = [&list](const std::string& name) {
-        for (const auto item : list.value()) {
-            if (data::String(data::Member(data::AsObject(item, "a hit shape"), "part"), "part") == name) return true;
-        }
-        return false;
-    };
-    for (const auto item : list.value()) {
-        try {
-            hits.shapes.push_back(ReadHitShape(item, parts, node));
-        } catch (const PartsDiffer& differ) {
-            // A part under another name than its shapes': that one is to be looked at, and not all of them.
-            for (std::size_t i = 0; i < parts.list.size(); ++i) {
-                if (!isNamed(parts.list[i].name)) throw PartsDiffer(NameOfPart(i), differ.what());
-            }
-            throw;
-        }
+    return list.value();
+}
+
+// Every shape is of a part, and every part has a shape.
+void CheckParts(const Json::ArrayView& shapes, const sim::BodyParts& parts) {
+    std::set<std::string, std::less<>> named;
+    std::optional<std::string> nobodys;
+    for (const auto item : shapes) {
+        std::string part = data::String(data::Member(data::AsObject(item, "a hit shape"), "part"), "part");
+        if (!nobodys && parts.Named(part) == sim::HitPart::None) nobodys = part;
+        named.insert(std::move(part));
     }
+    const auto bare = std::ranges::find_if(parts.list, [&](const sim::BodyPart& part) { return !named.contains(part.name); });
+    const bool isBare = bare != parts.list.end();
+    const std::string at = isBare ? NameOfPart(static_cast<std::size_t>(bare - parts.list.begin())) : "health.parts";
+    if (nobodys) throw PartsDiffer(at, "the character has no part '" + *nobodys + "'");
+    if (isBare) throw PartsDiffer(at, "no shape is of the part '" + bare->name + "'");
+}
+
+HitShapes ReadHitShapes(const std::string_view text, const sim::BodyParts& parts,
+                        const std::function<std::optional<std::uint32_t>(std::string_view)>& node) {
+    const auto document = data::ParseDocument(text);
+    const auto json = data::AsObject(document.Root(), "the hit shapes");
+    const Json::ArrayView list = ShapesIn(json);
+    CheckParts(list, parts);
+    HitShapes hits;
+    for (const auto item : list) hits.shapes.push_back(ReadHitShape(item, parts, node));
     // The first shape of a part.
     const auto first = [&hits](const sim::HitPart part) -> std::optional<std::size_t> {
         for (std::size_t i = 0; i < hits.shapes.size(); ++i) {
@@ -272,10 +279,6 @@ HitShapes ReadHitShapes(const std::string_view text, const sim::BodyParts& parts
         }
         return std::nullopt;
     };
-    for (std::size_t i = 0; i < parts.list.size(); ++i) {
-        const std::string& name = parts.list[i].name;
-        if (!first(parts.Named(name))) throw PartsDiffer(NameOfPart(i), "no shape is of the part '" + name + "'");
-    }
     if (data::HasMember(json, "label_part")) {
         const std::string label = data::String(data::Member(json, "label_part"), "label_part");
         hits.label = first(parts.Named(label));
@@ -284,27 +287,41 @@ HitShapes ReadHitShapes(const std::string_view text, const sim::BodyParts& parts
     return hits;
 }
 
-// The shapes of a kind whose other members are read. What is wrong is the character's file's to mend where the two do not
-// go together: the shapes have no page of their own yet.
-void TakeHitShapes(const ListedCharacter& listed, const FileText& text, CharacterDefinition& kind, data::FileRefusal& refusal) {
-    const std::string its = "characters/" + listed.file.hitbox;
+// What is wrong is the character's file's to mend where its parts and its hit shapes do not go together: the shapes have no
+// page of their own yet.
+[[noreturn]] void RefuseHitShapes(const ListedCharacter& listed, const std::string& member, const std::string& detail, data::Words words,
+                                  data::FileRefusal& refusal) {
+    refusal.path = "characters/" + listed.path;
+    Refuse(member, SplitPath(listed.file.hitbox).second + ": " + detail, std::move(words));
+}
+
+// The text of the hit shapes, which are of the parts of this kind.
+std::string HitShapesOf(const ListedCharacter& listed, const FileText& text, const sim::BodyParts& parts, data::FileRefusal& refusal) {
+    refusal.path = "characters/" + listed.file.hitbox;
+    std::string its = TextOf(text, refusal.path);
+    const auto document = data::ParseDocument(its);
+    try {
+        CheckParts(ShapesIn(data::AsObject(document.Root(), "the hit shapes")), parts);
+    } catch (const PartsDiffer& differ) {
+        RefuseHitShapes(listed, differ.Member(), differ.what(),
+                        {"部位の追加・削除・名前の変更には、当たり判定の変更も必要です。まだここではできません",
+                         "To add, remove or rename a part its hit shapes must change too, which is not done here yet"},
+                        refusal);
+    }
+    return its;
+}
+
+// The shapes of a kind whose other members are read.
+void TakeHitShapes(const ListedCharacter& listed, const std::string_view text, CharacterDefinition& kind, data::FileRefusal& refusal) {
     const auto refuse = [&](const std::string& member, const std::string& detail, data::Words words) {
-        refusal.path = "characters/" + listed.path;
-        Refuse(member, SplitPath(its).second + ": " + detail, std::move(words));
+        RefuseHitShapes(listed, member, detail, std::move(words), refusal);
     };
     const auto node = [&kind](const std::string_view bone) -> std::optional<std::uint32_t> {
         if (!kind.rig) return std::nullopt;
         return kind.rig->body->FindNode(bone);
     };
-    refusal.path = its;
-    HitShapes hits;
-    try {
-        hits = ReadHitShapes(TextOf(text, its), kind.parts, node);
-    } catch (const PartsDiffer& differ) {
-        refuse(differ.Member(), differ.what(),
-               {"部位の追加・削除・名前の変更には、当たり判定の変更も必要です。まだここではできません",
-                "To add, remove or rename a part its hit shapes must change too, which is not done here yet"});
-    }
+    refusal.path = "characters/" + listed.file.hitbox;
+    HitShapes hits = ReadHitShapes(text, kind.parts, node);
     if (!kind.rig) {
         for (const HitShapeDefinition& shape : hits.shapes) {
             if (shape.kind == HitShapeDefinition::Kind::Box) continue;
@@ -328,18 +345,21 @@ CharacterDefinition LoadCharacter(const std::string& root, const ListedCharacter
     CharacterDefinition kind = DefinitionOf(listed.file, player);
     kind.file = listed.path;
     const bool model = kind.blocks.empty();
+    // Before the model's files: they name parts too, and do not say which.
+    const std::string shapes = HitShapesOf(listed, text, kind.parts, refusal);
     if (model) {
+        refusal.path = "characters/" + listed.path;
         auto rig = LoadCharacterRig(root, kind, listed.text, weapons, refusal);
-        if (!rig && refusal.path == "characters/" + listed.path) {
-            // One of the files beside it, which have no page: a character copied from this one has none of them.
+        if (!rig && refusal.what.member.empty()) {
+            // Of the model or of a file beside it, which have no page; a weapon's says its member.
             Refuse("model_asset_id", refusal.what.detail,
-                   {"モデルと一緒に使うファイルが、このキャラクターのフォルダーにないか、読めません",
-                    "A file that goes with the model is not in this character's folder, or does not read"});
+                   {"モデルか、一緒に使うファイルが読めないか、このキャラクターと合いません。コピーで増やしたキャラクターには、そのファイルがありません",
+                    "The model or a file that goes with it does not read, or does not suit this character. One made as a copy has no such files"});
         }
         if (!rig) throw data::FieldRefused(refusal.what.member, refusal.what.detail, refusal.what.message);
         kind.rig = std::make_shared<const CharacterRig>(std::move(*rig));
     }
-    TakeHitShapes(listed, text, kind, refusal);
+    TakeHitShapes(listed, shapes, kind, refusal);
     if (!model) kind.enclosing = EnclosingCapsule(kind.hitShapes);
     return kind;
 }

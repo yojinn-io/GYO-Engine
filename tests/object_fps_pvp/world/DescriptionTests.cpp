@@ -284,6 +284,8 @@ struct Tried final {
     bool taken = false;
     // The name of the object (none: "") a member the description does not list was put in.
     std::optional<std::string> unlistedIn = std::nullopt;
+    // What the others of its object change one thing of.
+    bool isWhole = false;
 };
 
 // A step off a bound that a float still sees.
@@ -366,7 +368,7 @@ std::vector<Tried> GroupsOf(const FieldList& fields, const std::map<std::string,
     }
     std::vector<Tried> tried{{"1", false}};
     for (const Data& whole : wholes) {
-        tried.push_back({Written(whole), true});
+        tried.push_back({.value = Written(whole), .taken = true, .isWhole = true});
         tried.push_back({Written(With(whole, std::string(kUnlisted), "1")), false, object});
         for (const Json::ObjectView& field : fields) {
             const std::string name = Text(field, "name");
@@ -633,7 +635,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
                          "missing member turn_degrees_per_second in movement", "missing member corpse_name", "missing member name", "lethal without a maximum_hp of its own",
                          "to_seconds is under its seconds", "exposes a part for longer than recovery_seconds", "covers is of an attack that exposes nothing",
                          "several landings at one target (aim turns has one for each)", "for a landing it does not have", "is longer than windup_seconds",
-                         "is longer than recovery_seconds", "the character has no part '"}}},
+                         "is longer than recovery_seconds", "the character has no part '", "' twice"}}},
         {"sound_settings", {7, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseSoundSettings(text, error).has_value(); }}},
         // The ring of a hold comes before the hold ends.
         {"controls", {2, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseControlsSettings(text, error).has_value(); },
@@ -643,15 +645,14 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         const std::string name = Text(record, "name");
         const auto file = files.find(name);
         REQUIRE_MESSAGE(file != files.end(), "the test has no reader of " << name);
-        const std::vector<Tried> all = GroupsOf(Fields(record), file->second.raw, name);
-        for (const Tried& tried : all) {
+        for (const Tried& tried : GroupsOf(Fields(record), file->second.raw, name)) {
             const bool other = tried.unlistedIn && file->second.others.contains(*tried.unlistedIn);
             std::string text = tried.value;
             if (text.front() == '{') text.insert(1, "\"version\": " + std::to_string(file->second.version) + (text.starts_with("{}") ? "" : ", "));
             std::string error;
             const bool taken = file->second.read(text, error);
-            // What each of the others changes one thing of: were a rule to refuse it, it would refuse them all.
-            if (&tried == &all.at(1)) REQUIRE_MESSAGE(taken, "[pvp-description-range] " << name << " " << text << ": a new one is refused: " << error);
+            // Were a rule to refuse it, it would refuse all of the others too, and nothing would be seen.
+            if (tried.isWhole) REQUIRE_MESSAGE(taken, "[pvp-description-range] " << name << " " << text << ": a new one is refused: " << error);
             const std::string unnamed = error.ends_with('\'') ? error.substr(0, error.rfind('\'', error.size() - 2) + 1) : error;
             const auto said = [&](const std::string& rule) { return error.ends_with(rule) || unnamed.ends_with(rule); };
             if (!taken && tried.taken && std::ranges::any_of(file->second.rules, said)) continue;

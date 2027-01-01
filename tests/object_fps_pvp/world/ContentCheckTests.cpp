@@ -596,7 +596,15 @@ TEST_CASE("world: check: a character not saved yet is read, and one that is wron
     twin.insert(twin.find('{') + 1, R"("remains_seconds": 1, )");
     const std::string id = R"("id": "player")";
     twin.replace(twin.find(id), id.size(), R"("id": "guard")");
-    says({good.path, twin}, "model_asset_id", "モデルと一緒に使うファイル");
+    says({good.path, twin}, "model_asset_id", "一緒に使うファイル");
+    // The model's files name its parts too: of a part with another name it is the part that is told.
+    const std::string head = R"("name": "head")";
+    REQUIRE(twin.find(head) != std::string::npos);
+    twin.replace(twin.find(head), head.size(), R"("name": "skull")");
+    const PW::ContentRead renamedPart = content.Read({list, {good.path, twin}});
+    REQUIRE(renamedPart.problems.size() == 1U);
+    CHECK_MESSAGE((renamedPart.problems[0].what.member.starts_with("health.parts[") && renamedPart.problems[0].what.member.ends_with("].name")),
+                  "[pvp-check-data] " << renamedPart.problems[0].what.member);
     // The part that stands in the way.
     says(with(R"("solid_part": "body", "movement": {"mode": "walk", "movement_speed": 2, "turn_degrees_per_second": 240})"), "solid_part", "移動する");
     says(with(R"("solid_part": "head")"), "solid_part", "この名前の部位");

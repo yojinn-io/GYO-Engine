@@ -5401,6 +5401,15 @@ TEST_CASE("the rows of what has some are put away and brought back, and change n
     on.user.Settle();
     CHECK_FALSE(Says("ネイラー一式"));
     CHECK(on.Text() == before);
+    // Another that is given its name, as on the way to a longer one, is not put away with it.
+    on.user.Enter(on.At({"offers", "1", "id", "##value"}), "nailer_kit");
+    on.user.Settle();
+    REQUIRE(on.Text() != before);
+    CHECK(Says("バックパック"));
+    on.user.Tap(KeyCode::Enter);
+    on.Press({"offers", "1", "id", "###field.back"});
+    CHECK_FALSE(Says("ネイラー一式"));
+    CHECK(Says("バックパック"));
 
     // A number, where there is no name.
     on.Go("weapons/nailer/weapon.json");

@@ -578,7 +578,9 @@ private:
         const std::vector<std::string> names = field.unique.empty() ? std::vector<std::string>{} : NamesOf(field, cells.front().now);
         for (std::size_t i = 0; i < size; ++i) {
             const std::string place = detail::JoinPlace(path, i);
-            const RowIn outside = std::exchange(row_, RowIn{place, names.empty() ? Named(place) : Named(path) + "[" + names[i] + "]"});
+            // While two have one name, as when another is typed that begins as it does, neither is known by it.
+            const bool isKnown = !names.empty() && std::ranges::count(names, names[i]) == 1;
+            const RowIn outside = std::exchange(row_, RowIn{place, isKnown ? Named(path) + "[" + names[i] + "]" : Named(place)});
             ImGui::PushID(std::to_string(i).c_str());
             Row(of, rows[i], place, {.label = speech_(of.label) + " " + std::to_string(i + 1), .isRow = true});
             ImGui::PopID();
