@@ -3549,6 +3549,101 @@ TEST_CASE("a value that is typed or dragged is one step, any is taken, and the f
     CHECK(has("\"table\":\"crate\""));
 }
 
+TEST_CASE("an angle with a step is turned by two buttons: to the next multiple, round, as long as one is held, in one step") {
+    const auto root = MakeTown("window-steps");
+    std::string description = ReadFile(kContract / "description.json");
+    const std::string chest = description.substr(0, description.find(R"("chests")"));
+    const std::string plain = R"("label": {"ja": "向き", "en": "Direction"}, "initial")";
+    description.replace(description.find(plain, chest.size()), plain.size(), R"("label": {"ja": "向き", "en": "Direction"}, "step": 0.2617994, "initial")");
+    WriteFile(root / "games/object_fps_pvp/editor/description.json", description);
+    std::string scene = kScene;
+    const std::size_t other = scene.find("\"yaw\": 0.0", scene.find("\"id\": 803"));
+    scene.replace(other, 10, "\"yaw\": 0.6457718"); // 37 degrees
+    WriteFile(ContentFolder(root) / kPath, scene);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const Widget less{"properties", "801", "yaw", "###less"};
+    const Widget more{"properties", "801", "yaw", "###more"};
+    const auto choose = [&](const Ids& ids) {
+        user.Map().Choose(ids);
+        user.Settle();
+    };
+    const auto has = [&](const std::uint64_t id, const std::string& yaw) { return Data(user, id).find("\"yaw\":" + yaw + ",") != std::string::npos; };
+    const auto click = [&](const Widget& button) {
+        user.MoveOver(button);
+        user.Click();
+        user.Settle();
+    };
+    // Shown as it is, from 0 to 360, and not written for that.
+    choose({803});
+    CHECK(Says("37°"));
+    CHECK_FALSE(user.Map().Document().CanUndo());
+    choose({801});
+    const std::string before = Data(user, 801);
+    CHECK(Says("0°"));
+    click(less);
+    CHECK(has(801, "-0.2617994"));
+    CHECK(Says("345°"));
+    click(more);
+    CHECK(has(801, "0"));
+    user.Click(); // the button is where it was
+    user.Settle();
+    CHECK(has(801, "0.2617994"));
+    CHECK(Says("15°"));
+    for (int i = 0; i < 3; ++i) user.Command(KeyCode::Z);
+    CHECK(Data(user, 801) == before);
+    CHECK_FALSE(user.Map().Document().CanUndo());
+
+    // Held it goes on, past half a turn and round, and is one step.
+    user.MoveOver(more);
+    user.Press(MouseButton::Left);
+    user.Until([&] { return has(801, "3.1415927"); });
+    user.Until([&] { return has(801, "-2.8797933"); });
+    user.Until([] { return Says("195°"); });
+    user.Until([&] { return has(801, "0.2617994"); });
+    CHECK_FALSE(user.Map().Document().CanUndo());
+    user.Release(MouseButton::Left);
+    user.Settle();
+    user.Command(KeyCode::Z);
+    CHECK(Data(user, 801) == before);
+    CHECK_FALSE(user.Map().Document().CanUndo());
+
+    // Given up while it is held: what it was, and it does not begin again.
+    user.MoveOver(more);
+    user.Press(MouseButton::Left);
+    user.Until([&] { return has(801, "0.5235988"); });
+    user.Tap(KeyCode::Escape);
+    const auto later = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+    user.Until([&] { return std::chrono::steady_clock::now() > later; });
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(Data(user, 801) == before);
+    CHECK_FALSE(user.Map().Document().CanUndo());
+
+    // From between two, to the one on that side.
+    choose({803});
+    const Widget otherLess{"properties", "803", "yaw", "###less"};
+    const Widget otherMore{"properties", "803", "yaw", "###more"};
+    click(otherLess);
+    CHECK(has(803, "0.5235988"));
+    user.Command(KeyCode::Z);
+    click(otherMore);
+    CHECK(has(803, "0.7853982"));
+    user.Command(KeyCode::Z);
+    CHECK_FALSE(user.Map().Document().CanUndo());
+
+    // Of several every one gets what is next to the first's, in one step.
+    choose({801, 803});
+    CHECK(Says("複数の値"));
+    click(more);
+    CHECK(has(801, "0.2617994"));
+    CHECK(has(803, "0.2617994"));
+    user.Command(KeyCode::Z);
+    CHECK(has(801, "0.0"));
+    CHECK(has(803, "0.6457718"));
+    CHECK_FALSE(user.Map().Document().CanUndo());
+}
+
 TEST_CASE("where several differ that is said, and a value that is given is every one's, in one step") {
     const auto root = MakeTown("window-mixed");
     std::string scene = kScene;

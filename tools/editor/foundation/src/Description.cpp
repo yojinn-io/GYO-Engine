@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <initializer_list>
+#include <numbers>
 #include <set>
 #include <utility>
 
@@ -885,6 +886,13 @@ private:
         field.unit = unit.value_or("");
         // Of a type this editor does not know they may say something else.
         if (field.type != FieldType::Raw && field.min && field.max && *field.min > *field.max) return Base::Err(Invalid("at least more than at most", where));
+        if (field.type == FieldType::Number || field.type == FieldType::Angle) {
+            if (auto read = detail::Optional(*object, "step", where, field.step); !read) return read;
+            if (field.step && !(std::isfinite(*field.step) && *field.step > 0)) return Base::Err(Invalid("not a step", Join(where, "step")));
+            // To the digits a description writes an angle with.
+            const double turns = field.step && field.type == FieldType::Angle ? 2 * std::numbers::pi / *field.step : 1;
+            if (std::round(turns) < 1 || std::abs(turns - std::round(turns)) > 1e-3) return Base::Err(Invalid("does not divide a turn", Join(where, "step")));
+        }
         if (field.decimals > kMostDecimals) return Base::Err(Invalid("more decimals than a number has", Join(where, "decimals")));
         if (when) field.when = WayOf(*when);
         if (field.type == FieldType::Boolean) {
