@@ -157,8 +157,13 @@ private:
                     if (auto read = Strings(*object, "asset_kind", where, list.assetKinds); !read) return read;
                     if (list.assetKinds.empty()) return Base::Err(Invalid("a list of no kind of assets", where));
                 }
+                if (object->Find("folder")) {
+                    if (auto read = Text(*object, "folder", where, list.folder); !read) return read;
+                    if (auto read = ContentPath(list.folder, Join(where, "folder")); !read) return read;
+                }
             } else {
                 if (object->Find("asset_kind")) return Base::Err(Invalid("has asset_kind without catalog_type", where));
+                if (object->Find("folder")) return Base::Err(Invalid("has folder without catalog_type", where));
                 if (auto read = Text(*object, "index", where, list.index); !read) return read;
                 if (auto read = Text(*object, "member", where, list.member); !read) return read;
                 if (auto read = ContentPath(list.index, Join(where, "index")); !read) return read;

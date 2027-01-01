@@ -2,6 +2,7 @@
 
 #include "client/BoxModel.hpp"
 #include "client/FrameEntities.hpp"
+#include "client/ShowView.hpp"
 #include "client/SkyView.hpp"
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/present/SkyCourse.hpp"
@@ -33,10 +34,15 @@ namespace {
 // How far before the camera the box's place is: further than anything of an arena.
 constexpr float kBehindAll = 1000.0F;
 
-// The moment of the round that is shown (none: nothing yet).
+// The moment of the round that is shown (none: nothing yet), and what the show had over it.
 struct ShownMoment final {
     std::optional<float> progress;
+    ShowValues show;
 };
+
+bool IsShown(const ShownMoment& shown, const float progress, const ShowValues& show) {
+    return shown.progress == progress && shown.show.weight == show.weight && shown.show.fog == show.fog && shown.show.numbers == show.numbers;
+}
 
 // The leg's time limit.
 std::optional<double> LimitSecondsOf(const ClientView& sim) noexcept {
@@ -54,7 +60,7 @@ std::shared_ptr<const R::Material3d> WithNumbers(R::Material3d material, std::ve
 }
 
 K::SystemResult ShowSkyBox(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res<TimeUp> timeUp, K::Res<WA::AssetView> view, K::Local<ShownMoment> shown,
-                           K::Query<K::Write<T::Transform>> placed, K::Query<K::Write<R::MeshMaterial3d>, K::Write<R::RenderLayers>> drawn) {
+                           K::Query<K::Read<ShowValues>> shows, K::Query<K::Write<T::Transform>> placed, K::Query<K::Write<R::MeshMaterial3d>, K::Write<R::RenderLayers>> drawn) {
     if (sky->course.empty()) return {};
     const auto camera = placed.GetMut<T::Transform>(kCamera);
     auto place = placed.GetMut<T::Transform>(kSkyBox);
@@ -62,7 +68,8 @@ K::SystemResult ShowSkyBox(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res
         place->translation = camera.Read().translation + Math::Rotate(camera.Read().rotation, {0.0F, 0.0F, kBehindAll});
     }
     const float progress = MomentNow(*sim, *timeUp);
-    if (shown->progress == progress) return {};
+    const ShowValues& show = *shows.Get<ShowValues>(kShow);
+    if (IsShown(*shown, progress, show)) return {};
     // One whose shader or picture did not load is never complete: the box stays unseen, and the clear colour shows.
     if (!shown->progress && !view->Ready({sky->material}).complete) return {};
     const R::Material3d* material = view->Get(sky->material);
@@ -71,18 +78,22 @@ K::SystemResult ShowSkyBox(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res
     auto layers = drawn.GetMut<R::RenderLayers>(kSkyBox);
     if (!on || !layers) return {};
     if (!shown->progress) layers->mask = 1U << kWorldLayer;
-    on->material = WithNumbers(*material, present::NumbersAt(sky->course, sky->afterLimit, progress, LimitSecondsOf(*sim)));
-    shown->progress = progress;
+    std::vector<present::SkyNumbers> numbers = present::NumbersAt(sky->course, sky->afterLimit, progress, LimitSecondsOf(*sim));
+    show.NumbersOver(numbers);
+    on->material = WithNumbers(*material, std::move(numbers));
+    *shown = {progress, show};
     return {};
 }
 
-K::SystemResult ShowCourseFog(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res<TimeUp> timeUp, K::Local<ShownMoment> shown, K::Query<K::Read<R::DistanceFog>> fogged,
+K::SystemResult ShowCourseFog(K::Res<ClientSky> sky, K::Res<ClientView> sim, K::Res<TimeUp> timeUp, K::Local<ShownMoment> shown,
+                              K::Query<K::Read<ShowValues>> shows, K::Query<K::Read<R::DistanceFog>> fogged,
                               K::CommandsFor<K::Inserts<R::DistanceFog>, K::Removes<R::DistanceFog>> commands) {
-    if (sky->course.empty()) return {};
     const float progress = MomentNow(*sim, *timeUp);
-    if (shown->progress == progress) return {};
-    shown->progress = progress;
-    const std::optional<present::SkyFog> fog = present::FogOf(sky->fog, sky->afterLimit, progress);
+    const ShowValues& show = *shows.Get<ShowValues>(kShow);
+    if (IsShown(*shown, progress, show)) return {};
+    *shown = {progress, show};
+    // (A sky that does not change has none of its own.)
+    const std::optional<present::SkyFog> fog = show.FogOver(present::FogOf(sky->fog, sky->afterLimit, progress));
     if (fog) {
         const auto byte = [](const float light) { return static_cast<std::uint8_t>(std::lround(Math::EncodeSrgb(light) * 255.0F)); };
         R::DistanceFog around;
@@ -115,8 +126,8 @@ void PutSkyBox(K::World& world) {
 }
 
 void BuildSkyCourseView(GYO::Engine::Orchestration::WorldSetup& setup) {
-    setup.Registrar().AddSystem<&ShowSkyBox>(InUpdate("object_fps_pvp.ShowSkyBox"));
-    setup.Registrar().AddSystem<&ShowCourseFog>(InUpdate("object_fps_pvp.ShowCourseFog"));
+    setup.Registrar().AddSystem<&ShowSkyBox>(InUpdate("object_fps_pvp.ShowSkyBox", {FollowShowSystem{}}));
+    setup.Registrar().AddSystem<&ShowCourseFog>(InUpdate("object_fps_pvp.ShowCourseFog", {FollowShowSystem{}}));
 }
 
 } // namespace object_fps_pvp::client

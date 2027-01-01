@@ -169,7 +169,7 @@ struct Kind final {
 };
 
 // Where the ids a reference can name come from: the files an index lists, or the catalog's entries of a type, all or those
-// that are assets of some kinds.
+// that are assets of some kinds, or whose file is in a folder.
 struct ListSource final {
     std::string name;
     LocalText label;
@@ -177,6 +177,7 @@ struct ListSource final {
     std::string member;
     std::string catalogType; // empty: the index
     std::vector<std::string> assetKinds; // of catalogType, by their names; empty: all of it
+    std::string folder;                  // of catalogType, those whose file is in it; empty: wherever it is
 };
 
 // A kind of the game's data other than its maps: one record a file, the files an index lists; or the one file there is.

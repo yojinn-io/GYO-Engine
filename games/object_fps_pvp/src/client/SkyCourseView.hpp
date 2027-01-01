@@ -7,7 +7,8 @@
 //   prepare       PutSkyBox        the box, seeing no layer (PrepareSky, where the arena's sky has a course)
 //   Main/Update   ShowSkyBox       once the material is there with its shader and its picture: the box in the world's layer,
 //                                  its numbers those of the moment
-//                 ShowCourseFog    the fog on the world camera; what is in the hand is at no distance
+//                 ShowCourseFog    the fog on the world camera (under any sky: the show may have one, ShowView.hpp); what is
+//                                  in the hand is at no distance
 //
 // The box's material puts it round the camera that draws it and behind everything (its vertex stage). Its own place only
 // says when it is drawn: nearer things first, so that what they cover of the sky is not drawn at all.

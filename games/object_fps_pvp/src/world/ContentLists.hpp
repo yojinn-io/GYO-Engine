@@ -24,7 +24,10 @@ using data::ListedFiles;
     return {"expeditions", {"遠征", "Expeditions"}, ListedFiles{"expeditions/expeditions.json", "expeditions"}};
 }
 [[nodiscard]] inline ContentList StageList() { return {"stages", {"ステージのルール", "Stage rules"}, ListedFiles{"stages/stages.json", "stages"}}; }
-[[nodiscard]] inline ContentList TimelineList() { return {"timelines", {"カットシーン", "Cutscenes"}, CatalogAssets{"timeline"}}; }
+// Not the shows (shows/), which are timelines too: what they show is the sky and the screen, not things of a map.
+[[nodiscard]] inline ContentList TimelineList() {
+    return {"timelines", {"カットシーン", "Cutscenes"}, CatalogAssets{.type = "timeline", .folder = "timelines"}};
+}
 [[nodiscard]] inline ContentList PropModelList() {
     return {"prop_models", {"小道具のモデル", "Prop models"}, CatalogAssets{"model", {std::string(kPropModel)}}};
 }

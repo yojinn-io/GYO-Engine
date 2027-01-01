@@ -4,7 +4,7 @@
     {"id": "kiriyu_mist", "image": "object_fps_pvp.sky.kiriyu_mist", "brightness": 1000, "rotation_degrees": 0,
      "light": {"diffuse": "object_fps_pvp.sky.kiriyu_mist.diffuse", "specular": "object_fps_pvp.sky.kiriyu_mist.specular",
                "intensity": 1000, "diffuse_desaturation": 0.75}},
-    {"id": "kiriyu_black_hole", "material": "object_fps_pvp.sky.kiriyu_black_hole", "course": [
+    {"id": "kiriyu_black_hole", "material": "object_fps_pvp.sky.kiriyu_black_hole", "time_up_show": "object_fps_pvp.show.black_hole_end", "course": [
       {"at": 0, "parameters": {
          "elevation": 24, "radius": 0, "edge": 0.12, "lens": 9, "lens_soft": 1, "lens_far": 20, "swirl": 150, "swirl_width": 8,
          "near_gain": 1, "near_far": 5, "cloud": 0.5, "arcs": 0, "arcs_far": 5, "light_cap": 1000,

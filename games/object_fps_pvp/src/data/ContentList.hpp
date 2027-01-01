@@ -22,10 +22,11 @@ struct OneFile final {
     std::string file;
 };
 // Every asset of the type in the content's catalog, or only those that are of these kinds of the raw material
-// (world/AssetKinds.hpp).
+// (world/AssetKinds.hpp), or whose file is in the folder: of two uses of one type, each lists its own.
 struct CatalogAssets final {
     std::string type;
     std::vector<std::string> kinds{};
+    std::string folder{};
 };
 
 struct ContentList final {

@@ -2,48 +2,45 @@
 
 #include "client/FrameEntities.hpp"
 #include "client/Pages.hpp"
-#include "client/SoundOut.hpp"
 #include "client/SystemMounts.hpp"
+#include "client/TimelineSounds.hpp"
 #include "gyo/GameConfig.hpp"
 
-#include "engine/audio/AudioFormat.hpp"
-#include "engine/audio/Clip.hpp"
 #include "engine/base/Log.hpp"
 #include "engine/camera/CameraModule.hpp"
 #include "engine/state_machine/Conditions.hpp"
 #include "engine/state_machine/RegisterStateMachine.hpp"
-#include "engine/time/MonotonicClock.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
+#include "engine/world_time/TimeTypes.hpp"
 #include "engine/world_timeline/TimelinePlayer.hpp"
 #include "engine/world_timeline/WorldTimelineModule.hpp"
 
-#include <algorithm>
-#include <cstdint>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace object_fps_pvp::client {
 
 namespace A = GYO::Engine::Asset;
-namespace AU = GYO::Engine::Audio;
 namespace Base = GYO::Engine::Base;
 namespace C = GYO::Engine::Camera;
 namespace R = GYO::Engine::Render;
 namespace SM = GYO::Engine::StateMachine;
 namespace T = GYO::Engine::Transform;
 namespace TL = GYO::Engine::Timeline;
-namespace TM = GYO::Engine::Time;
 namespace Ui = GYO::Engine::Ui;
 namespace WA = GYO::Engine::WorldAsset;
+namespace WT = GYO::Engine::WorldTime;
 namespace WTL = GYO::Engine::WorldTimeline;
 
 namespace {
 
-// The cutscene under way: its timeline, and the sounds of its segments playing (by track and segment).
+// The cutscene under way: its timeline, and the sounds of its segments.
 struct CutsceneRun final {
     static constexpr bool kInSummary = false;
     A::Handle<TL::Timeline> timeline;
-    std::map<std::pair<std::uint32_t, std::uint32_t>, AU::SoundHandle> sounds;
+    TimelineSounds sounds;
 };
 
 // The stage of DeriveDeparturePhase: right before Main/Update, so after every state's apply (each in a stage of its own
@@ -188,36 +185,13 @@ K::SystemResult CloseSkip(K::ResMut<CutsceneSkip> skip) {
     return {};
 }
 
-// The sounds of the cutscene (J12): a segment of a sound track entered plays its clip from where the segment is in it,
-// centred, in the volume group its payload names (none of the settings' groups: not played); one left stops.
-K::SystemResult SoundCutscene(K::MessageReader<WTL::TimelineSegment> entered, K::Query<K::Read<WTL::TimelinePlayer>> players,
-                              K::Res<WA::AssetView> view, K::Res<CutscenePlayback> playback, K::ResMut<CutsceneRun> run) {
-    const TM::TimePoint at = TM::MonotonicClock::now();
-    for (const WTL::TimelineSegment* segment : entered.Read()) {
-        if (segment->player != kCutscenePlayer || playback->submitter == nullptr) continue;
-        const std::pair<std::uint32_t, std::uint32_t> key{segment->track, segment->segment};
-        if (!segment->entered) {
-            if (const auto playing = run.Read().sounds.find(key); playing != run.Read().sounds.end()) {
-                static_cast<void>(playback->submitter->Stop(playing->second, at));
-                run->sounds.erase(key);
-            }
-            continue;
-        }
-        const WTL::TimelinePlayer* player = players.Get<WTL::TimelinePlayer>(segment->player);
-        const TL::Timeline* timeline = player != nullptr ? WTL::TimelineOf(*player, *view) : nullptr;
-        if (timeline == nullptr || segment->track >= timeline->Data().tracks.size()) continue;
-        const TL::Track& track = timeline->Data().tracks[segment->track];
-        const TL::Segments* segments = track.kind == kCutsceneSoundTrack ? TL::BodyOf<TL::Segments>(track) : nullptr;
-        if (segments == nullptr || segment->segment >= segments->size()) continue;
-        const TL::Segment& played = (*segments)[segment->segment];
-        const present::SoundSettings& settings = playback->presentation->sound;
-        const std::optional<std::size_t> group = present::FindGroup(settings, played.payload);
-        // The timeline's dependency: held by the asset store as long as the timeline is.
-        const AU::Clip* loaded = view->Get(A::AssetRef<AU::Clip>(A::AssetId(played.asset)));
-        if (!group || loaded == nullptr) continue;
-        const auto offset = static_cast<std::uint32_t>(std::max(0.0F, segment->clipTime) * static_cast<float>(AU::kSampleRate));
-        run->sounds[key] = SendSound(*playback->submitter, *loaded, present::CentredGains(1.0F), *group, settings, at, offset);
-    }
+// The sounds of the cutscene (J12).
+K::SystemResult SoundCutscene(K::Query<K::Read<WTL::TimelinePlayer>, K::Read<WTL::TimelineStatus>> players, K::Res<WA::AssetView> view,
+                              K::Res<CutscenePlayback> playback, K::Res<WT::ActiveTime> active, K::Res<WT::RealTime> real, K::ResMut<CutsceneRun> run) {
+    const auto* player = players.Get<WTL::TimelinePlayer>(kCutscenePlayer);
+    const auto* status = players.Get<WTL::TimelineStatus>(kCutscenePlayer);
+    if (player == nullptr || status == nullptr) return {};
+    FollowPlayer(run->sounds, run.Read().timeline.Id().Text(), *player, *status, *view, *active, *real, playback->presentation->sound);
     return {};
 }
 
@@ -270,7 +244,7 @@ void RegisterDepartureViewTypes(O::WorldSetup& setup) {
 void BuildDepartureView(O::WorldSetup& setup, K::ConditionRef gameShows) {
     SM::RegisterStateMachine<Departure>(setup);
     // The cutscenes' sound tracks are this World's to play (SoundCutscene).
-    WTL::RegisterTrackReader<TL::Segments>(setup, kCutsceneSoundTrack);
+    WTL::RegisterTrackReader<TL::Segments>(setup, kTimelineSoundTrack);
     K::Registrar& r = setup.Registrar();
     r.InsertStage(O::DefaultSchedules::frame, O::DefaultSchedules::update, K::StagePlace::Before, std::string(kPhaseStage));
     r.AddSystem<&DeriveDeparturePhase>(InFrame("object_fps_pvp.DeriveDeparturePhase", kPhaseStage));
@@ -297,9 +271,9 @@ void PrepareDepartureView(K::World& world, DepartureViewSetup setup) {
     bindings.Set(std::string(kCutsceneCameraBinding), kCutsceneCamera);
     world.Insert(kCutscenePlayer, std::move(bindings));
     world.SetResource(std::move(assets));
+    world.SetResource(CutsceneRun{.timeline = {}, .sounds = TimelineSounds(setup.playback.submitter, kCutsceneFades)});
     world.SetResource(std::move(setup.playback));
     world.SetResource(NextScreen{std::move(setup.nextDocument), {}});
-    world.SetResource(CutsceneRun{});
     world.SetResource(CutsceneSkip{});
     world.SetResource(DepartureLoad{});
     world.SetResource(DeparturePhase{});

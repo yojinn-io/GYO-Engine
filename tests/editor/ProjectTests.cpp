@@ -104,6 +104,22 @@ TEST_CASE("a list of some kinds of assets has those registered as one of them, a
     CHECK(project.lists.at("sounds") == std::vector<std::string>{"sample.door.open", "sample.wind.low", "sample.gate.open", "sample.door.far"});
 }
 
+TEST_CASE("a list of a folder has the assets of its type whose file is in it, however deep, and no folder that begins alike") {
+    const auto root = MakeProject("project-folder");
+    const auto after = [](const fs::path& file, const std::string& what, const std::string& added) {
+        std::string text = ReadFile(file);
+        REQUIRE(text.find(what) != std::string::npos);
+        WriteFile(file, text.insert(text.find(what) + what.size(), added));
+    };
+    after(root / "games/object_fps_pvp/editor/description.json", "\"lists\": {",
+          R"("shows": {"label": {"ja": "演出", "en": "Shows"}, "catalog_type": "timeline", "folder": "shows"}, )");
+    after(ContentFolder(root) / "asset_catalog.json", "\"assets\": [",
+          R"({"id": "sample.show", "type": "timeline", "path": "shows/a.json"}, {"id": "sample.show.deep", "type": "timeline", "path": "shows/in/b.json"},
+             {"id": "sample.show.text", "type": "text", "path": "shows/c.txt"}, {"id": "sample.cutscene", "type": "timeline", "path": "shows_not/d.json"}, )");
+    const Project project = Need(OpenProject(ProjectFolder(root)));
+    CHECK(project.lists.at("shows") == std::vector<std::string>{"sample.show", "sample.show.deep"});
+}
+
 TEST_CASE("from a folder inside a game the game is found, the nearest one above") {
     const auto root = MakeProject("project-above");
     const std::string game = ProjectFolder(root);

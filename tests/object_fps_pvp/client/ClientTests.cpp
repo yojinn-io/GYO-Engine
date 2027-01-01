@@ -21,7 +21,9 @@
 #include "client/RemoteView.hpp"
 #include "world/Corpses.hpp"
 #include "client/SceneLight.hpp"
+#include "client/ShowView.hpp"
 #include "client/SkyView.hpp"
+#include "client/TimelineSounds.hpp"
 #include "client/TimeUpPage.hpp"
 #include "MerchantTestSupport.hpp"
 #include "ShippedLines.hpp"
@@ -12536,7 +12538,7 @@ std::string TestCutsceneText() {
     text << R"({"schema": "gyo.timeline", "version": 1, "duration": )" << kTestCutsceneSeconds << R"(, "wrap": "clamp", "tracks": [)"
          << R"({"kind": "transform.translation", "binding": ")" << camera << R"(", "type": "vec3", "keys": [{"t": 0.0, "value": )"
          << vec(kTestCameraFrom) << R"(, "interp": "linear"}, {"t": )" << kTestCutsceneSeconds << R"(, "value": )" << vec(kTestCameraTo) << "}]}, "
-         << R"({"kind": ")" << PC::kCutsceneSoundTrack << R"(", "binding": ")" << camera
+         << R"({"kind": ")" << PC::kTimelineSoundTrack << R"(", "binding": ")" << camera
          << R"(", "segments": [{"start": 1.0, "end": 2.0, "asset": "object_fps_pvp.audio.door_open", "payload": "effects"}]}]})";
     return text.str();
 }
@@ -21616,6 +21618,484 @@ TEST_CASE("client: time up: not where the sky has nothing for it, where the roun
         REQUIRE(PageNow(*setup) == PC::GamePage::Leaving);
         CHECK_MESSAGE(!comes(20), "[pvp-time-up-loading] another page over it: the arena is not there all the same");
     }
+}
+
+// The show of a sky, played around the time limit (show-mechanism declaration S-1 to S-6 and S-10 to S-12).
+namespace {
+
+// Seconds into the test's show that the limit is; the time after it is LooksAfter's second.
+constexpr double kShowMark = 2.0;
+
+struct ShowText final {
+    double duration = kShowMark + 1.0;
+    std::string markers = R"([{"t": 2.0, "name": "time_up"}])";
+    std::string tracks = "[]";
+    std::string wrap = "clamp";
+    [[nodiscard]] std::string File() const {
+        return R"({"schema": "gyo.timeline", "version": 1, "duration": )" + std::to_string(duration) + R"(, "wrap": ")" + wrap + R"(", "tracks": )" + tracks + R"(, "markers": )" + markers + "}";
+    }
+};
+
+// All of a show's kinds, each from a second into it on; from a second and a half the show has half of each.
+const std::string kEveryKind = R"([
+    {"kind": "sky.number", "binding": "size", "type": "float", "keys": [{"t": 1, "value": 121, "interp": "linear"}, {"t": 3, "value": 321}]},
+    {"kind": "sky.color", "binding": "tint", "type": "color", "keys": [{"t": 1, "value": [1, 0.5, 0.25, 1]}]},
+    {"kind": "light.scale", "binding": "sky", "type": "float", "keys": [{"t": 1, "value": 0.25}]},
+    {"kind": "fog.color", "binding": "sky", "type": "color", "keys": [{"t": 1, "value": [1, 1, 1, 1]}]},
+    {"kind": "fog.density", "binding": "sky", "type": "float", "keys": [{"t": 1, "value": 0.25}]},
+    {"kind": "camera.shake", "binding": "eye", "type": "float", "keys": [{"t": 1, "value": 2}, {"t": 2.5, "value": 2}]},
+    {"kind": "show.weight", "binding": "show", "type": "float", "keys": [{"t": 1.5, "value": 0.5}]},
+    {"kind": "sky.number", "binding": "nothing", "type": "float", "keys": [{"t": 0, "value": 1}]},
+    {"kind": "sky.number", "binding": "tint", "type": "float", "keys": [{"t": 0, "value": 1}]}])";
+// One sound over all of the show.
+const std::string kOneSound =
+    R"([{"kind": "sound", "binding": "sky", "segments": [{"start": 0, "end": 3, "asset": "test.audio.long", "payload": "effects"}]}])";
+
+// Four seconds of the same sample.
+std::string LongSound() {
+    std::string file;
+    const auto put = [&](const std::uint32_t value, const int bytes) {
+        for (int i = 0; i < bytes; ++i) file.push_back(static_cast<char>(value >> (8 * i) & 0xFFU));
+    };
+    constexpr std::uint32_t kFrames = 4 * GYO::Engine::Audio::kSampleRate;
+    file += "RIFF";
+    put(36 + kFrames * 2, 4);
+    file += "WAVEfmt ";
+    put(16, 4);
+    put(1, 2);
+    put(1, 2);
+    put(GYO::Engine::Audio::kSampleRate, 4);
+    put(GYO::Engine::Audio::kSampleRate * 2, 4);
+    put(2, 2);
+    put(16, 2);
+    file += "data";
+    put(kFrames * 2, 4);
+    for (std::uint32_t i = 0; i < kFrames; ++i) put(1000, 2);
+    return file;
+}
+
+// TestSkies whose skies with an end have this show (nullopt: its file is not there).
+struct TestShow final {
+    TestSkies skies;
+    explicit TestShow(const std::optional<ShowText>& show) {
+        skies.Catalog(R"({"id": "test.timeline.show", "type": "timeline", "path": "timelines/test_show.json"})");
+        skies.Catalog(R"({"id": "test.audio.long", "type": "sound", "path": "audio/test_long.wav"})");
+        skies.Write("audio/test_long.wav", LongSound());
+        if (show) skies.Write("timelines/test_show.json", show->File());
+        setupPresentation = [inner = std::move(setupPresentation)](PC::PresentationContent& presentation) {
+            inner(presentation);
+            for (object_fps_pvp::present::Sky& sky : presentation.skies.skies) {
+                if (sky.afterLimit) sky.timeUpShow = "test.timeline.show";
+            }
+        };
+    }
+};
+
+const WTL::TimelinePlayer* ShowPlaying(Setup& setup) { return setup.Client().Get<WTL::TimelinePlayer>(PC::kShow); }
+double ShowTime(Setup& setup) {
+    const WTL::TimelinePlayer* player = ShowPlaying(setup);
+    REQUIRE(player != nullptr);
+    return player->playhead.time;
+}
+// How far the show is from where the limit has it.
+double ShowOff(Setup& setup) {
+    const auto timeUp = setup.Client().Resource<PC::TimeUp>();
+    if (timeUp->since) return ShowTime(setup) - (kShowMark + static_cast<double>(timeUp->gone));
+    const PC::ClientView& view = ViewOf(setup);
+    REQUIRE((view.limitTick && view.tick <= *view.limitTick));
+    return ShowTime(setup) - (kShowMark - static_cast<double>(*view.limitTick - view.tick) * static_cast<double>(kStep) / 1e9);
+}
+constexpr std::uint64_t StepsOf(const double seconds) { return static_cast<std::uint64_t>(seconds * 1e9 / static_cast<double>(kStep)); }
+constexpr double kAFrame = 1.0 / 60.0;
+
+GYO::Engine::Audio::MixerStats SentOf(Setup& setup) { return setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>()->Stats(); }
+
+} // namespace
+
+TEST_CASE("client: show: it begins as far before the limit as its marker says, or in the middle where less is left") {
+    ShowText text;
+    double begins = 0.0;
+    double left = 3.0;
+    SUBCASE("before the limit") {}
+    SUBCASE("less left than that") {
+        left = 0.75;
+        begins = kShowMark - left;
+    }
+    const TestShow show(text);
+    const auto setup = SkyGame(RoundUnder("ending", 100.0));
+    setup->Shown();
+    setup->Frames(30);
+    CHECK_MESSAGE(ShowPlaying(*setup) == nullptr, "[show-start] not before");
+    TimeUpIn({&setup->Sim()}, StepsOf(left));
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return ShowPlaying(*setup) != nullptr; }, 100), "[show-start]");
+    CHECK_MESSAGE(std::abs(ShowTime(*setup) - begins) < 3 * kAFrame, "[show-start] at " << ShowTime(*setup));
+    CHECK_MESSAGE(std::abs(ShowOff(*setup)) < 2 * kAFrame, "[show-start] off by " << ShowOff(*setup));
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::TimeUp>()->gone > 0.5F; }, 300));
+    CHECK_MESSAGE(std::abs(ShowOff(*setup)) < 2 * kAFrame, "[show-start] off by " << ShowOff(*setup));
+    // Over, it stands at its end, and does not begin again.
+    setup->Frames(100);
+    CHECK_MESSAGE(ShowTime(*setup) == doctest::Approx(3.0), "[show-start] over");
+}
+
+TEST_CASE("client: show: without a marker it begins with the limit; without a limit, or before the arena is there, it does not") {
+    SUBCASE("no marker") {
+        const TestShow show(ShowText{.duration = 1.0, .markers = "[]"});
+        const auto setup = SkyGame(RoundUnder("ending", 100.0));
+        setup->Shown();
+        TimeUpIn({&setup->Sim()}, 20);
+        while (!setup->Client().Resource<PC::TimeUp>()->since) {
+            CHECK_MESSAGE(ShowPlaying(*setup) == nullptr, "[show-start-unmarked] not before");
+            setup->Frame();
+        }
+        setup->Frame();
+        CHECK_MESSAGE(ShowTime(*setup) < 3 * kAFrame, "[show-start-unmarked]");
+    }
+    SUBCASE("no limit") {
+        const TestShow show(ShowText{});
+        const auto setup = SkyGame(TrainingUnder("ending"));
+        setup->Shown();
+        setup->Frames(60);
+        REQUIRE(!ViewOf(*setup).limitTick);
+        CHECK_MESSAGE(ShowPlaying(*setup) == nullptr, "[show-start-unlimited]");
+    }
+    SUBCASE("loading") {
+        const TestShow show(ShowText{});
+        HeldImage held;
+        const auto setup = SkyGame(RoundUnder("ending_held", 100.0));
+        REQUIRE(FramesUntil(*setup, [&] { return ViewOf(*setup).limitTick.has_value(); }, 2000));
+        TimeUpIn({&setup->Sim()}, StepsOf(1.75));
+        setup->Frames(30);
+        REQUIRE(PageNow(*setup) == PC::GamePage::Loading);
+        CHECK_MESSAGE(ShowPlaying(*setup) == nullptr, "[show-start-loading]");
+        held.LetGo();
+        // How long the picture takes to load is not known: from wherever the limit is by then.
+        TimeUpIn({&setup->Sim()}, StepsOf(1.75));
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return ShowPlaying(*setup) != nullptr; }, 300), "[show-start-loading] joined");
+        CHECK_MESSAGE((ShowTime(*setup) > 0.2 && std::abs(ShowOff(*setup)) < 2 * kAFrame), "[show-start-loading] in its middle: " << ShowTime(*setup));
+    }
+}
+
+TEST_CASE("client: show: it goes by itself: a frame that hangs, or being a little off, does not move it; the limit moved does, and the limit reached sets it right") {
+    const TestShow show(ShowText{.tracks = kOneSound});
+    const auto setup = SkyGame(RoundUnder("ending", 100.0));
+    setup->Shown();
+    TimeUpIn({&setup->Sim()}, StepsOf(kShowMark));
+    REQUIRE(FramesUntil(*setup, [&] { return ShowPlaying(*setup) != nullptr; }, 10));
+    setup->Frames(5);
+    const std::uint64_t plays = SentOf(*setup).submitted;
+    const auto movedBy = [&](const double seconds) {
+        const PC::ClientView& view = ViewOf(*setup);
+        const std::uint64_t left = *view.limitTick - view.tick;
+        TimeUpIn({&setup->Sim()}, left - static_cast<std::uint64_t>(seconds * 64.0));
+    };
+    SUBCASE("a hang") {
+        // The clock and the Match go on by half a second in one frame.
+        const auto lasts = [&](const std::int64_t nanoseconds) {
+            setup->Client().SetResource(GYO::Engine::WorldTime::TimeSampling{nanoseconds, GYO::Engine::WorldTime::SamplingMode::ManualDelta});
+        };
+        const double before = ShowTime(*setup);
+        lasts(kStep + 32 * kStep);
+        movedBy(0.5);
+        setup->Frame();
+        lasts(kStep);
+        CHECK_MESSAGE(ShowTime(*setup) == doctest::Approx(before + 33.0 / 64.0).epsilon(1e-3), "[show-hang]");
+        setup->Frames(5);
+        CHECK_MESSAGE(SentOf(*setup).submitted == plays, "[show-hang] its sound is not begun again");
+    }
+    SUBCASE("a little off") {
+        movedBy(0.1875);
+        setup->Frames(5);
+        CHECK_MESSAGE(std::abs(ShowOff(*setup) + 0.1875) < 3 * kAFrame, "[show-right] left as it is: " << ShowOff(*setup));
+        REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::TimeUp>()->since.has_value(); }, 200));
+        setup->Frame();
+        CHECK_MESSAGE(std::abs(ShowOff(*setup)) < 1.5 * kAFrame, "[show-right] right at the limit: " << ShowOff(*setup));
+        CHECK_MESSAGE(SentOf(*setup).submitted == plays, "[show-right] its sound is not begun again");
+    }
+    SUBCASE("moved nearer") {
+        movedBy(0.5);
+        setup->Frames(3);
+        CHECK_MESSAGE(std::abs(ShowOff(*setup)) < 2 * kAFrame, "[show-moved] " << ShowOff(*setup));
+        CHECK_MESSAGE(SentOf(*setup).submitted == plays + 1, "[show-moved] from its new place");
+    }
+    SUBCASE("moved away") {
+        TimeUpIn({&setup->Sim()}, StepsOf(kShowMark + 1.0));
+        setup->Frames(3);
+        CHECK_MESSAGE(ShowPlaying(*setup) == nullptr, "[show-moved] put away");
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return ShowPlaying(*setup) != nullptr; }, 100), "[show-moved] and begun again");
+        CHECK_MESSAGE(ShowTime(*setup) < 3 * kAFrame, "[show-moved]");
+    }
+}
+
+TEST_CASE("client: show: each of its tracks counts from its first key, over the sky's own, by its weight; what it has no place for is told of") {
+    const TestShow show(ShowText{.tracks = kEveryKind});
+    // Two frames a step: the round's time stands every other frame, and the show's does not.
+    Setup setup(2, 4, 0, std::nullopt, std::string{}, std::nullopt, {}, 0, {}, nullptr, RoundUnder("ending", 100.0));
+    setup.Shown();
+    // Past the sky's last look, which stands: size 21, tint black, a quarter of the 1000 of light; and past its last fog.
+    REQUIRE(FramesUntil(setup, [&] { return ViewOf(setup).tick > ViewOf(setup).startTick + StepsOf(2.5); }, 1000));
+    TimeUpIn({&setup.Sim()}, StepsOf(4.0));
+    K::World& world = setup.Client();
+    const K::EntityId eye = WorldCamera(world);
+    const auto close = [](const double value, const double expected) { return std::abs(value - expected) < 1e-3 * std::max(1.0, std::abs(expected)); };
+    const auto light = [&] { return static_cast<double>(world.Get<R::EnvironmentMapLight>(eye)->intensity); };
+    const auto fog = [&] { return static_cast<double>(std::get<R::DistanceFog::ExponentialSquared>(world.Get<R::DistanceFog>(eye)->falloff).density); };
+    const auto red = [&] { return static_cast<int>(world.Get<R::DistanceFog>(eye)->color.r); };
+    const auto green = [&] { return static_cast<int>(world.Get<R::DistanceFog>(eye)->color.g); };
+    // Its light's pictures take some frames to make.
+    setup.Frames(30);
+    const double ownLight = light();
+    const double ownFog = fog();
+    const int ownRed = red();
+    const auto view = Forward(setup);
+    REQUIRE(SkyNumbersOf(world)["size"] == std::vector<double>{21.0});
+    TimeUpIn({&setup.Sim()}, StepsOf(kShowMark));
+    REQUIRE(FramesUntil(setup, [&] { return ShowPlaying(setup) != nullptr; }, 10));
+    const auto off = [&] { return static_cast<double>(GYO::Engine::Math::Length(Forward(setup) - view)); };
+    while (ShowTime(setup) < 0.95) {
+        CHECK_MESSAGE((SkyNumbersOf(world)["size"] == std::vector<double>{21.0} && light() == ownLight && fog() == ownFog && red() == ownRed && off() < 1e-5),
+                      "[show-first-key] at " << ShowTime(setup));
+        setup.Frame();
+    }
+    // What is drawn is of the frame before.
+    const auto shown = [&] {
+        const double time = ShowTime(setup);
+        setup.Frame();
+        return time;
+    };
+    while (ShowTime(setup) < 1.05) setup.Frame();
+    double furthest = 0.0;
+    double last = 0.0;
+    while (ShowTime(setup) < 1.45) {
+        const double time = shown();
+        const double size = SkyNumbersOf(world)["size"][0];
+        CHECK_MESSAGE(close(size, 121.0 + 100.0 * (time - 1.0)), "[show-tracks] a number, at " << time << ": " << size);
+        CHECK_MESSAGE(size > last, "[show-every-frame] the round's time stands, the show's does not");
+        last = size;
+        CHECK_MESSAGE((SkyNumbersOf(world)["tint"] == std::vector<double>{1.0, 0.5, 0.25}), "[show-tracks] a colour");
+        CHECK_MESSAGE(close(light(), ownLight * 0.25), "[show-tracks] the light: " << light());
+        CHECK_MESSAGE((close(fog(), 0.25) && red() == 255 && green() == 255), "[show-tracks] the fog");
+        furthest = std::max(furthest, off());
+    }
+    CHECK_MESSAGE((furthest > 0.0175 && furthest < 0.035), "[show-tracks] the camera, by up to two degrees: " << furthest);
+    const auto* sent = setup.Sim().Get<PW::PlayerInput>(PW::OwnPlayer(setup.Sim()));
+    REQUIRE(sent != nullptr);
+    CHECK_MESSAGE(sent->pitch == 0.0F, "[show-tracks] not where the player aims");
+    const auto* status = world.Get<WTL::TimelineStatus>(PC::kShow);
+    REQUIRE(status != nullptr);
+    for (std::uint32_t track = 0; track < 7; ++track) CHECK_MESSAGE(!status->IssueOf(track), "[show-tracks] track " << track);
+    CHECK_MESSAGE(status->IssueOf(7) == WTL::TimelineIssueCode::NoBinding, "[show-no-place] a number the sky has not");
+    CHECK_MESSAGE(status->IssueOf(8) == WTL::TimelineIssueCode::NoTarget, "[show-no-place] one for a colour");
+    while (ShowTime(setup) < 1.55) setup.Frame();
+    furthest = 0.0;
+    while (ShowTime(setup) < 1.9) {
+        const double time = shown();
+        CHECK_MESSAGE(close(SkyNumbersOf(world)["size"][0], (21.0 + 121.0 + 100.0 * (time - 1.0)) / 2.0), "[show-weight] at " << time);
+        CHECK_MESSAGE(close(light(), ownLight * 0.625), "[show-weight] the light: " << light());
+        CHECK_MESSAGE((close(fog(), (ownFog + 0.25) / 2.0) && red() > ownRed && red() < 255 && green() > 0 && green() < 255), "[show-weight] the fog");
+        furthest = std::max(furthest, off());
+    }
+    CHECK_MESSAGE((furthest > 0.00875 && furthest < 0.0175), "[show-weight] the camera: " << furthest);
+    // The sky's own end goes on under it; the shake stands from its last key, and is gone with the end.
+    REQUIRE(FramesUntil(setup, [&] { return ShowTime(setup) > 2.6; }, 200));
+    const auto stands = Forward(setup);
+    setup.Frames(3);
+    CHECK_MESSAGE(GYO::Engine::Math::Length(Forward(setup) - stands) < 1e-6F, "[show-shake-stands]");
+    REQUIRE(FramesUntil(setup, [&] { return PageNow(setup) == PC::GamePage::Playing; }, 200));
+    setup.Frames(3);
+    CHECK_MESSAGE(off() < 1e-4, "[show-over] level in the game: " << off());
+}
+
+TEST_CASE("client: show: a sky that does not change, which has no fog of its own, can have the show's") {
+    const TestSkies skies;
+    const auto setup = SkyGame(TrainingUnder("first"));
+    setup->Shown();
+    K::World& world = setup->Client();
+    REQUIRE(world.Get<R::DistanceFog>(PC::kCamera) == nullptr);
+    world.GetMut<PC::ShowValues>(PC::kShow)->fog = {std::array<float, 3>{1.0F, 0.0F, 0.0F}, 0.5F};
+    setup->Frames(2);
+    const auto* fog = world.Get<R::DistanceFog>(PC::kCamera);
+    REQUIRE_MESSAGE(fog != nullptr, "[show-fog-picture]");
+    CHECK_MESSAGE((fog->color == R::Color8{255, 0, 0, 255} && std::get<R::DistanceFog::ExponentialSquared>(fog->falloff).density == 0.5F), "[show-fog-picture]");
+    // Half of it, which is of its colour: the sky has none to mix in.
+    world.GetMut<PC::ShowValues>(PC::kShow)->weight = 0.5F;
+    setup->Frames(2);
+    fog = world.Get<R::DistanceFog>(PC::kCamera);
+    REQUIRE(fog != nullptr);
+    CHECK_MESSAGE((fog->color == R::Color8{255, 0, 0, 255} && std::get<R::DistanceFog::ExponentialSquared>(fog->falloff).density == 0.25F), "[show-fog-picture] half");
+    world.GetMut<PC::ShowValues>(PC::kShow)->fog = {};
+    setup->Frames(2);
+    CHECK_MESSAGE(world.Get<R::DistanceFog>(PC::kCamera) == nullptr, "[show-fog-picture] gone with the show's");
+}
+
+TEST_CASE("client: show: a single player's pause holds it and its sound, not the time being up") {
+    const TestShow show(ShowText{.tracks = kOneSound});
+    TempDirectory directory;
+    const auto setup = LastRaid(directory, 0, EveryArenaUnder("ending"));
+    TimeUpIn({&setup->Solo()}, StepsOf(1.5));
+    REQUIRE(FramesUntil(*setup, [&] { return ShowPlaying(*setup) != nullptr; }, 10));
+    setup->Frames(10);
+    const auto before = SentOf(*setup);
+    TapEscape(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "pause"); }, 100));
+    setup->Frames(3);
+    const double held = ShowTime(*setup);
+    setup->Frames(40);
+    CHECK_MESSAGE(ShowTime(*setup) == held, "[show-pause] held");
+    CHECK_MESSAGE((SentOf(*setup).stopsSubmitted == before.stopsSubmitted + 1), "[show-pause] its sound is let go");
+    OpenPauseSettings(*setup);
+    setup->Frames(20);
+    CHECK_MESSAGE(ShowTime(*setup) == held, "[show-pause] in the settings the pause opens, too");
+    TapEscape(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "pause"); }, 400));
+    const std::uint64_t plays = SentOf(*setup).submitted;
+    ClickAt(*setup, ElementCentre(*setup, "resume"));
+    REQUIRE(FramesUntil(*setup, [&] { return ShowTime(*setup) > held; }, 100));
+    CHECK_MESSAGE((ShowTime(*setup) < held + 3 * kAFrame && std::abs(ShowOff(*setup)) < 3 * kAFrame), "[show-pause] goes on from there");
+    CHECK_MESSAGE(SentOf(*setup).submitted >= plays + 1, "[show-pause] its sound too");
+    REQUIRE(FramesUntil(*setup, [&] { return OnTimeUp(*setup); }, 200));
+    setup->Frames(20);
+    CHECK_MESSAGE((OnTimeUp(*setup) && std::abs(ShowOff(*setup)) < 2 * kAFrame), "[show-time-up] goes on: " << ShowOff(*setup));
+}
+
+// A clock of the show's own that missed a pause would be off for all of it, with nothing to see before it begins.
+TEST_CASE("client: show: a pause by the focus lost, before it begins or in it, ends with 続ける and not with the focus; it is in time after") {
+    const TestShow show(ShowText{.tracks = kOneSound});
+    TempDirectory directory;
+    const auto setup = LastRaid(directory, 0, EveryArenaUnder("ending"));
+    const auto left = [&] { return *ViewOf(*setup).limitTick - ViewOf(*setup).tick; };
+    const auto playsOn = [&] {
+        ClickAt(*setup, ElementCentre(*setup, "resume"));
+        REQUIRE(FramesUntil(*setup, [&] { return PageNow(*setup) == PC::GamePage::Playing; }, 100));
+    };
+    SUBCASE("before it begins") {
+        TimeUpIn({&setup->Solo()}, StepsOf(kShowMark + 1.0));
+        OpenPause(*setup);
+        setup->Frames(3);
+        const std::uint64_t held = left();
+        setup->Frames(200);  // longer than all that was left
+        CHECK_MESSAGE((PageNow(*setup) == PC::GamePage::Paused && left() == held), "[show-pause-before] the round's time stands");
+        CHECK_MESSAGE(ShowPlaying(*setup) == nullptr, "[show-pause-before] not begun meanwhile");
+        playsOn();
+        REQUIRE(FramesUntil(*setup, [&] { return ShowPlaying(*setup) != nullptr; }, 100));
+        CHECK_MESSAGE(ShowTime(*setup) < 3 * kAFrame, "[show-pause-before] from its start: " << ShowTime(*setup));
+    }
+    SUBCASE("in it") {
+        TimeUpIn({&setup->Solo()}, StepsOf(1.5));
+        REQUIRE(FramesUntil(*setup, [&] { return ShowPlaying(*setup) != nullptr; }, 10));
+        setup->Frames(10);
+        OpenPause(*setup);
+        setup->Frames(3);
+        const double held = ShowTime(*setup);
+        const std::uint64_t plays = SentOf(*setup).submitted;
+        setup->Frames(40);
+        CHECK_MESSAGE((PageNow(*setup) == PC::GamePage::Paused && ShowTime(*setup) == held), "[show-pause-focus] held with the focus back");
+        CHECK_MESSAGE(SentOf(*setup).submitted == plays, "[show-pause-focus] its sound too");
+        playsOn();
+        REQUIRE(FramesUntil(*setup, [&] { return ShowTime(*setup) > held; }, 100));
+        CHECK_MESSAGE(ShowTime(*setup) < held + 3 * kAFrame, "[show-pause-focus] goes on from there");
+    }
+    CHECK_MESSAGE(std::abs(ShowOff(*setup)) < 3 * kAFrame, "[show-pause] in time: " << ShowOff(*setup));
+    REQUIRE(FramesUntil(*setup, [&] { return OnTimeUp(*setup); }, 300));
+    setup->Frames(3);
+    CHECK_MESSAGE(std::abs(ShowOff(*setup)) < 2 * kAFrame, "[show-pause] at the limit: " << ShowOff(*setup));
+}
+
+TEST_CASE("client: show: a multiplayer game's pause does not hold it") {
+    const TestShow show(ShowText{});
+    const auto setup = SkyGame(RoundUnder("ending", 100.0));
+    setup->Shown();
+    TimeUpIn({&setup->Sim()}, StepsOf(kShowMark));
+    REQUIRE(FramesUntil(*setup, [&] { return ShowPlaying(*setup) != nullptr; }, 10));
+    TapEscape(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return PageNow(*setup) == PC::GamePage::Paused; }, 60));
+    const double paused = ShowTime(*setup);
+    setup->Frames(10);
+    CHECK_MESSAGE((PageNow(*setup) == PC::GamePage::Paused && ShowTime(*setup) > paused + 0.1), "[show-pause-multi]");
+}
+
+TEST_CASE("client: show: setting off, and the screen changing, end it and its sound") {
+    const TestShow show(ShowText{.tracks = kOneSound});
+    TempDirectory directory;
+    std::unique_ptr<Setup> setup;
+    const auto begin = [&] {
+        TimeUpIn({&setup->Solo()}, StepsOf(1.75));
+        REQUIRE(FramesUntil(*setup, [&] { return ShowPlaying(*setup) != nullptr; }, 10));
+        setup->Frames(5);
+        return SentOf(*setup);
+    };
+    SUBCASE("set off") {
+        setup = std::make_unique<Setup>(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                        std::function<void(PC::ClientStart&)>{}, nullptr, EveryArenaUnder("ending"));
+        SoloSafehouse(*setup);
+        setup->Solo().GetMut<PW::PlayerBody>(PW::OwnPlayer(setup->Solo()))->feet = kAtGateSide;
+        REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == kDeployPrompt; }));
+        const auto before = begin();
+        TapE(*setup);
+        REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::DeparturePhase>()->setOff; }, 60));
+        setup->Frames(2);
+        CHECK_MESSAGE((ShowPlaying(*setup) == nullptr && setup->Client().Get<WTL::TimelineStatus>(PC::kShow) == nullptr), "[show-set-off]");
+        CHECK_MESSAGE((SentOf(*setup).stopsSubmitted == before.stopsSubmitted + 1 && SentOf(*setup).gainsSubmitted > before.gainsSubmitted),
+                      "[show-set-off] its sound fades away");
+    }
+    SUBCASE("the screen changes") {
+        setup = LastRaid(directory, 0, EveryArenaUnder("ending"));
+        const auto before = begin();
+        FailRaid(*setup, true);
+        CHECK_MESSAGE((SentOf(*setup).stopsSubmitted == before.stopsSubmitted + 1 && SentOf(*setup).gainsSubmitted > before.gainsSubmitted),
+                      "[show-screen] its sound fades away");
+    }
+}
+
+TEST_CASE("client: show: one that cannot be played is told of once, and the sky's end is as it was") {
+    std::optional<ShowText> text = ShowText{.tracks = kEveryKind};
+    std::string why;
+    SUBCASE("no file") {
+        text.reset();
+        why = "did not load";
+    }
+    SUBCASE("two markers") {
+        text->markers = R"([{"t": 1.0, "name": "time_up"}, {"t": 2.0, "name": "time_up"}])";
+        why = "more than one marker time_up";
+    }
+    SUBCASE("nothing after the marker") {
+        text->markers = R"([{"t": 3.0, "name": "time_up"}])";
+        why = "nothing of it comes after";
+    }
+    SUBCASE("another length than the sky says") {
+        text->duration = 3.5;
+        why = "after the time limit";
+    }
+    SUBCASE("one that begins again") {
+        text->wrap = "loop";
+        why = "(wrap)";
+    }
+    const TestShow show(text);
+    const LogNotes notes("the show test.timeline.show is not played: ");
+    const auto setup = SkyGame(RoundUnder("ending", 100.0));
+    setup->Shown();
+    TakeTo(*setup, 0.025F);
+    TimeUpIn({&setup->Sim()}, 20);
+    bool played = false;
+    REQUIRE(FramesUntil(*setup, [&] {
+        played = played || ShowPlaying(*setup) != nullptr;
+        return setup->Client().Resource<PC::TimeUp>()->gone > 0.95F;
+    }, 200));
+    CHECK_MESSAGE(!played, "[show-refused]");
+    CHECK_MESSAGE(SkyNumbersOf(setup->Client())["size"] == std::vector<double>{56.0}, "[show-refused] the sky's own end");
+    REQUIRE_MESSAGE(notes.Lines().size() == 1U, "[show-refused] " << notes.Lines().size());
+    CHECK_MESSAGE(notes.Last().find(why) != std::string::npos, "[show-refused] " << notes.Last());
+}
+
+TEST_CASE("client: show: the shipped sky's plays, and goes on after the limit for as long as the sky says") {
+    const LogNotes notes("the show ");
+    const auto setup = SkyGame(RoundUnder("kiriyu_black_hole", 100.0));
+    setup->Shown();
+    const std::uint64_t before = SentOf(*setup).submitted;
+    TimeUpIn({&setup->Sim()}, StepsOf(8.0));
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return ShowPlaying(*setup) != nullptr; }, 100), "[show-shipped] " << notes.Last());
+    setup->Frames(3);
+    CHECK_MESSAGE(notes.Lines().empty(), "[show-shipped] " << notes.Last());
+    CHECK_MESSAGE(SentOf(*setup).submitted == before + 1, "[show-shipped] its sound");
 }
 
 TEST_CASE("client: round sky: on to a leg under another sky, nothing of it is left") {

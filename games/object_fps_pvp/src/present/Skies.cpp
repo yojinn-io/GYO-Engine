@@ -175,11 +175,16 @@ std::optional<SkySettings> ParseSkySettings(const std::string& text, std::string
             if (sky.id.empty()) throw std::runtime_error("a sky's id is empty");
             if (Find(settings.skies, sky.id) != nullptr) throw std::runtime_error("the sky '" + sky.id + "' is written twice");
             if (data::HasMember(entry, "material")) {
-                data::OnlyMembers(entry, {"id", "material", "course", "fog", "after_limit"}, "a sky with a material");
+                data::OnlyMembers(entry, {"id", "material", "course", "fog", "after_limit", "time_up_show"}, "a sky with a material");
                 sky.material = AssetIdOf(entry, "material", sky.id);
                 sky.course = ReadCourse(entry, sky.id);
                 if (data::HasMember(entry, "fog")) sky.fog = ReadMoments<SkyFog>(entry, TheSky(sky.id), "fog", ReadFog);
                 if (data::HasMember(entry, "after_limit")) sky.afterLimit = ReadAfterLimit(data::Member(entry, "after_limit"), sky);
+                if (data::HasMember(entry, "time_up_show")) {
+                    sky.timeUpShow = AssetIdOf(entry, "time_up_show", sky.id);
+                    // How long the show goes on after the limit is the after_limit's to say.
+                    if (!sky.afterLimit) throw std::runtime_error(TheSky(sky.id) + " has a time_up_show without an after_limit");
+                }
                 settings.skies.push_back(std::move(sky));
                 continue;
             }

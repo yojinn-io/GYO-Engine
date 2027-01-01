@@ -99,6 +99,9 @@ struct Sky final {
     std::vector<SkyFog> fog{};
     // None: what comes next is shown at once.
     std::optional<SkyAfterLimit> afterLimit{};
+    // The show of the time limit reached: a timeline's asset id (empty: none). It may begin before the limit, and what it says
+    // goes over what the sky itself does (client/ShowView.hpp).
+    std::string timeUpShow{};
 };
 
 // skies/skies.json (version 1).
@@ -114,7 +117,7 @@ struct SkySettings final {
 // names or count; a fog's density below 0 or a colour outside 0 to 1; an after_limit without positive seconds or a course,
 // whose looks or fogs do not go forward from after 0 up to 1, or whose looks give a number the course does not have (one they
 // leave out stays the course's last), a light or a negative light_scale; a surge without positive seconds, of a number the
-// course does not have or a look after the limit gives. What is wrong in a course or a fog is said with the sky, which entry of the list (from
+// course does not have or a look after the limit gives; a time_up_show that is empty, or without an after_limit. What is wrong in a course or a fog is said with the sky, which entry of the list (from
 // 1) and the member.
 [[nodiscard]] std::optional<SkySettings> ParseSkySettings(const std::string& text, std::string& error);
 

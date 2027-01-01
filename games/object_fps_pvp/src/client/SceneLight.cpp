@@ -1,5 +1,7 @@
 #include "client/SceneLight.hpp"
 
+#include "client/FrameEntities.hpp"
+#include "client/ShowView.hpp"
 #include "client/SkyCourseView.hpp"
 #include "client/SkyView.hpp"
 #include "client/SystemMounts.hpp"
@@ -118,7 +120,7 @@ struct LightMix final {
 struct KnownLight final {
     std::optional<CameraLight> light;
     LightMix mix;
-    // The share of it the cameras have (present::LightScaleAt).
+    // The share of it the cameras have (present::LightScaleAt, and the show's over it).
     float scale = 1.0F;
 };
 
@@ -191,7 +193,7 @@ bool FollowRound(LightMix& mix, const SceneLight& light, const float progress, c
 }
 
 K::SystemResult LightCameras(K::Res<WA::AssetView> view, K::Res<SceneLight> light, K::Res<ClientSky> sky, K::Res<ClientView> sim,
-                             K::Res<TimeUp> timeUp, K::Local<KnownLight> known,
+                             K::Res<TimeUp> timeUp, K::Local<KnownLight> known, K::Query<K::Read<ShowValues>> shows,
                              K::Query<K::Read<LitCamera>> cameras, K::Query<K::Read<R::AmbientLight>> lit,
                              K::CommandsFor<K::Inserts<R::EnvironmentMapLight, R::AmbientLight>, K::Removes<>> commands) {
     if (light->looks.empty()) return {};
@@ -203,7 +205,7 @@ K::SystemResult LightCameras(K::Res<WA::AssetView> view, K::Res<SceneLight> ligh
     }
     const float progress = MomentNow(*sim, *timeUp);
     const present::SkyMoment moment = present::MomentOf(light->looks, sky->afterLimit, progress);
-    const float scale = present::LightScaleAt(moment.looks, moment.place);
+    const float scale = shows.Get<ShowValues>(kShow)->LightOver(present::LightScaleAt(moment.looks, moment.place));
     // After the limit the pictures are the last look's, and only how much of them there is changes: every frame does.
     const bool mixed = changes && known->light->sky && FollowRound(known->mix, *light, std::min(progress, 1.0F), *view, *known->light->sky);
     const bool changed = mixed || scale != known->scale;
@@ -241,7 +243,7 @@ void RegisterSceneLightTypes(GYO::Engine::Orchestration::WorldSetup& setup) {
 }
 
 void BuildSceneLight(GYO::Engine::Orchestration::WorldSetup& setup) {
-    setup.Registrar().AddSystem<&LightCameras>(InUpdate("object_fps_pvp.LightCameras"));
+    setup.Registrar().AddSystem<&LightCameras>(InUpdate("object_fps_pvp.LightCameras", {FollowShowSystem{}}));
 }
 
 bool PrepareSceneLight(K::World& world, const sim::ArenaContent& arena, const present::SkySettings& skies,

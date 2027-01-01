@@ -6,7 +6,7 @@
 // src/client/DepartureView.hpp's.
 //
 // The names: Departure... is the departure as a whole (its state, its phase, its load); Cutscene... is the film played in
-// it (its timeline's bindings and sound track, its skip; its assets, camera and player in DepartureView.hpp).
+// it (its timeline's bindings, its skip; its assets, camera and player in DepartureView.hpp).
 
 #include "object_fps_pvp/client/NamedKey.hpp"
 
@@ -49,9 +49,6 @@ struct DeparturePhase final {
 // The names a departure's timeline binds (TimelineBindings): the cutscene's camera and the gate set off from.
 inline constexpr std::string_view kCutsceneCameraBinding = "cutscene_camera";
 inline constexpr std::string_view kCutsceneGateBinding = "gate";
-// The kind of a timeline's segment tracks that play sounds: each segment's asset is the clip, its payload the volume
-// group (audio/sfx.json's groups) it is sent in. The sound is centred: heard where the camera is.
-inline constexpr std::string_view kCutsceneSoundTrack = "sound";
 
 // The skip's key, and its name as the HUD says it.
 inline constexpr NamedKey kCutsceneSkipKey{GYO::Engine::Input::KeyCode::Space, "Space"};
