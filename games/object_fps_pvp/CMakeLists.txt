@@ -167,6 +167,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/PlayerActions.cpp
     src/world/PortalRooms.cpp
     src/world/PortalScene.cpp
+    src/world/Props.cpp
     src/world/RoundEnd.cpp
     src/world/RouteCheck.cpp
     src/world/RoundReport.cpp
@@ -216,6 +217,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/OwnHurt.cpp
     src/client/OwnStash.cpp
     src/client/PortalRoomsView.cpp
+    src/client/PropView.cpp
     src/client/RemoteView.cpp
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp

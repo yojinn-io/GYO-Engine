@@ -23,6 +23,7 @@
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
 #include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/PortalRooms.hpp"
+#include "object_fps_pvp/world/PropGroup.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 
 #include "engine/animation/Resolve.hpp"
@@ -504,6 +505,8 @@ struct GameRules final {
     std::uint64_t sceneDigest = 0;
     // The rooms its scene's portals lead into (SceneContent::portalRooms).
     PortalRooms portalRooms;
+    // Its props as the colliders they are (SceneContent::propGroups).
+    std::vector<PropGroup> propGroups;
 };
 
 // The kind of character of a number: an entity's kind is looked up through KindOf alone (CharacterTable::Of).

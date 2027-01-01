@@ -14,6 +14,7 @@
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/Props.hpp"
 #include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/LootChests.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
@@ -2672,6 +2673,7 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.arenaDigest = ArenaDigest(content.arenas[arena]);
     rules.sceneDigest = SceneDigest(content.scenes[arena]);
     rules.portalRooms = content.scenes[arena].portalRooms;
+    rules.propGroups = content.scenes[arena].propGroups;
     return rules;
 }
 
@@ -2755,7 +2757,7 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
                 const std::vector<UnreadRecord>& unreadSpawns, GameContent& content) {
     ContentRead& read = reading.Result();
     const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns, content.characters.kinds,
-                             content.brains};
+                             content.brains, PropModelsUnder(reading.Root())};
     std::set<std::string> met;
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent& scene = content.scenes.emplace_back();

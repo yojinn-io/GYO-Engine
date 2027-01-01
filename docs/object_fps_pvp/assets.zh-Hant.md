@@ -105,6 +105,7 @@ assets/object_fps_pvp/
 | 3D 模型 | `<對象>/models/`（骨架＋網格，匯出時關「Baked Animation」） | 交付檔名，大小寫不改 |
 | 片段（一個對象用） | `<對象>/animations/`（骨架＋片段、無網格） | 交付檔名；第一人稱是 `<Weapon>_FPS_<Role>.fbx`，`Role` 和 animset 的鍵一致 |
 | 片段（好幾個對象共用） | `animations/<library>/` | 交付檔名；只有這裡的模型可以被別的資料夾引用 |
+| 擺設（木箱、桌子） | `props/models/<name>.fbx` 與 `props/textures/`；id 是 `object_fps_pvp.model.prop.<name>`。不分資料夾，一個模型一個檔。原點在底面正中央；擋人的形狀由遊戲從模型算，不另外做 | 小寫 snake_case |
 | 專屬貼圖 | `<對象>/textures/` | 交付檔名；轉換過的用轉換後的檔名 |
 | 共用貼圖 | `textures/<group>/` | 第二個對象要用時才建 |
 | UI 文件、HUD 參數 | `ui/` | 小寫 snake_case |
@@ -127,6 +128,7 @@ assets/object_fps_pvp/
 | 資料夾 | type |
 |---|---|
 | `characters/`、`weapons/` | model、image、text |
+| `props/` | model、image |
 | `items/` | text |
 | `animations/` | model |
 | `fonts/` | font |
@@ -136,7 +138,7 @@ assets/object_fps_pvp/
 | `maps/` | text、voxel_map、voxel_region、nav_mesh、nav_tile |
 | `textures/` | image |
 
-在 `characters/`、`weapons/`、`ui/` 裡，貼圖一定放在名為 `textures` 的資料夾。
+在 `characters/`、`weapons/`、`props/`、`ui/` 裡，貼圖一定放在名為 `textures` 的資料夾。
 
 ### 3.0 怪物走的面（v8-product-pvp-monster-path）
 
