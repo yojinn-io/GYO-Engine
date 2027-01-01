@@ -353,6 +353,7 @@ void WriteEvents(Json::Writer& writer, const std::vector<AssetEvent>& events) {
         writer.BeginObject();
         WriteText(writer, "event", event.event);
         WriteTrue(writer, "once", event.once);
+        if (!event.at.empty()) WriteText(writer, "at", event.at);
         WriteWords(writer, "label", event.label);
         if (event.help) WriteWords(writer, "help", *event.help);
         writer.EndObject();

@@ -231,16 +231,16 @@ endif()
 # ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
 # machine and the time each earlier range took on that runner (615 cases, 2026-12-30, by the times of a Linux host and
 # that runner's of #720: at most 115 s, the last 80 s; the eight of a monster in its area are cut out on their own since,
-# 195:208 with the two of its voice, not timed there yet; the three of the lag compensation are in 1:18, one of an item
-# request in 395:400; what was 467: is two since the ambience's cases, 92 and 86 s by the estimate, 2027-01-01). One run
+# 201:214 with the two of its voice, not timed there yet; the three of the lag compensation are in 1:18, one of an item
+# request in 397:402; what was 467: is two since the ambience's cases, 92 and 86 s by the estimate, 2027-01-01). One run
 # of that runner can take about 1.5 times another: a range is to stay under 200 s in such a run too, so under 133 s by
 # the estimate. The order is by file and line; look at it before cutting (doctest -ltc -r=xml): a build that names some
 # files by a relative path has another. The last range is the shorter of its two, for the cases to come; cut them again
 # when one entry takes about twice another (doctest
 # --duration=true gives each case's time).
-gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:18" "19:21" "22:74" "75:102" "103:166" "167:194" "195:208" "209:239" "240:272"
-    "273:282" "283:289" "290:314" "315:334" "335:362" "363:375" "376:389" "390:395" "396:401"
-    "402:417" "418:442" "443:466" "467:506" "507:")
+gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:18" "19:21" "22:80" "81:108" "109:172" "173:200" "201:214" "215:245" "246:279"
+    "280:289" "290:296" "297:321" "322:341" "342:369" "370:382" "383:396" "397:402" "403:408"
+    "409:424" "425:449" "450:473" "474:513" "514:")
 
 # The Client program: the window and the GPU device open, the content loads, 30 frames are drawn and shown, and it
 # closes its window and exits with 0 -- the lobby (main), and the Client with --connect (no Match: it shows that it
@@ -283,6 +283,17 @@ if(EXISTS "${object_fps_pvp_editor_contract}")
     set_tests_properties(object_fps_pvp.main_play_request_wrong PROPERTIES LABELS "cpu" TIMEOUT 60)
 else()
     message(STATUS "object_fps_pvp: no tests/editor/contract, the tests of the editor's examples are not built")
+endif()
+
+# When the editor lets a clip's sounds be heard, against the game's own. Without the tools in the tree the game's other
+# tests stand (AGENTS.md 1.8).
+set(object_fps_pvp_tool_playback "${GYO_REPOSITORY_ROOT}/tools/model_viewer/playback")
+if(EXISTS "${object_fps_pvp_tool_playback}/CMakeLists.txt")
+    add_subdirectory("${object_fps_pvp_tool_playback}" model_viewer_playback)
+    target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE gyo_model_viewer_playback)
+    target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE PVP_HAS_TOOL_PLAYBACK=1)
+else()
+    message(STATUS "object_fps_pvp: no tools/model_viewer/playback, the test of when the editor plays a clip's sounds is not built")
 endif()
 
 # The Match program: it reads the content the tests play, for the expedition it is asked for, listens on a UDP port and
