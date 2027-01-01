@@ -246,6 +246,7 @@ TEST_CASE("a route names fields that are there and can be it; with one of a type
     CHECK(plain.kinds.front().route->most == 4);
     CHECK_FALSE(with(R"("points": "trip.stops")", R"("points": "trip.gone")").has_value());
     CHECK_FALSE(with(R"("points": "trip.stops")", R"("points": "trip.waits")").has_value());
+    CHECK_FALSE(with(R"("name": "where", "type": "position")", R"("name": "where", "type": "boolean")").has_value());
     CHECK_FALSE(with(R"("loop": "trip.turns")", R"("loop": "trip.waits")").has_value());
     CHECK_FALSE(with(R"("loop_value": "round")", R"("loop_value": "sideways")").has_value());
     CHECK_FALSE(with(R"("on": "sails")", R"("on": "boat.rig.sails")").has_value());
