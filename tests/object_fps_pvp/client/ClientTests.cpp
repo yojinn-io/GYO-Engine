@@ -21721,6 +21721,49 @@ TEST_CASE("client: show: a single player's pause holds it and its sound, not the
     CHECK_MESSAGE((OnTimeUp(*setup) && std::abs(ShowOff(*setup)) < 2 * kAFrame), "[show-time-up] goes on: " << ShowOff(*setup));
 }
 
+// A clock of the show's own that missed a pause would be off for all of it, with nothing to see before it begins.
+TEST_CASE("client: show: a pause by the focus lost, before it begins or in it, ends with 続ける and not with the focus; it is in time after") {
+    const TestShow show(ShowText{.tracks = kOneSound});
+    TempDirectory directory;
+    const auto setup = LastRaid(directory, 0, EveryArenaUnder("ending"));
+    const auto left = [&] { return *ViewOf(*setup).limitTick - ViewOf(*setup).tick; };
+    const auto playsOn = [&] {
+        ClickAt(*setup, ElementCentre(*setup, "resume"));
+        REQUIRE(FramesUntil(*setup, [&] { return PageNow(*setup) == PC::GamePage::Playing; }, 100));
+    };
+    SUBCASE("before it begins") {
+        TimeUpIn({&setup->Solo()}, StepsOf(kShowMark + 1.0));
+        OpenPause(*setup);
+        setup->Frames(3);
+        const std::uint64_t held = left();
+        setup->Frames(200);  // longer than all that was left
+        CHECK_MESSAGE((PageNow(*setup) == PC::GamePage::Paused && left() == held), "[show-pause-before] the round's time stands");
+        CHECK_MESSAGE(ShowPlaying(*setup) == nullptr, "[show-pause-before] not begun meanwhile");
+        playsOn();
+        REQUIRE(FramesUntil(*setup, [&] { return ShowPlaying(*setup) != nullptr; }, 100));
+        CHECK_MESSAGE(ShowTime(*setup) < 3 * kAFrame, "[show-pause-before] from its start: " << ShowTime(*setup));
+    }
+    SUBCASE("in it") {
+        TimeUpIn({&setup->Solo()}, StepsOf(1.5));
+        REQUIRE(FramesUntil(*setup, [&] { return ShowPlaying(*setup) != nullptr; }, 10));
+        setup->Frames(10);
+        OpenPause(*setup);
+        setup->Frames(3);
+        const double held = ShowTime(*setup);
+        const std::uint64_t plays = SentOf(*setup).submitted;
+        setup->Frames(40);
+        CHECK_MESSAGE((PageNow(*setup) == PC::GamePage::Paused && ShowTime(*setup) == held), "[show-pause-focus] held with the focus back");
+        CHECK_MESSAGE(SentOf(*setup).submitted == plays, "[show-pause-focus] its sound too");
+        playsOn();
+        REQUIRE(FramesUntil(*setup, [&] { return ShowTime(*setup) > held; }, 100));
+        CHECK_MESSAGE(ShowTime(*setup) < held + 3 * kAFrame, "[show-pause-focus] goes on from there");
+    }
+    CHECK_MESSAGE(std::abs(ShowOff(*setup)) < 3 * kAFrame, "[show-pause] in time: " << ShowOff(*setup));
+    REQUIRE(FramesUntil(*setup, [&] { return OnTimeUp(*setup); }, 300));
+    setup->Frames(3);
+    CHECK_MESSAGE(std::abs(ShowOff(*setup)) < 2 * kAFrame, "[show-pause] at the limit: " << ShowOff(*setup));
+}
+
 TEST_CASE("client: show: a multiplayer game's pause does not hold it") {
     const TestShow show(ShowText{});
     const auto setup = SkyGame(RoundUnder("ending", 100.0));
