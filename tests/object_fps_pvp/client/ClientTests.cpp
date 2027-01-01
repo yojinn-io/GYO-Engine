@@ -22911,6 +22911,7 @@ namespace {
 struct SeenHand final {
     int weapons = 0;  // how often another weapon was in it
     int taken = 0;    // how often a weapon was taken out
+    int putAway = 0;  // how often one was seen put away
     std::uint64_t sounds = 0;
 };
 SeenHand WatchHand(Setup& setup, const int frames, const K::EntityId other = 0) {
@@ -22927,6 +22928,7 @@ SeenHand WatchHand(Setup& setup, const int frames, const K::EntityId other = 0) 
         const PC::HeldView now = hand();
         seen.weapons += now.weapon != was.weapon ? 1 : 0;
         seen.taken += now.change.readyTick != was.change.readyTick ? 1 : 0;
+        seen.putAway += now.change.changing && !was.change.changing ? 1 : 0;
         was = now;
     }
     seen.sounds = SoundsSubmitted(*setup.client) - sounds;
@@ -22958,7 +22960,13 @@ TEST_CASE("client: safehouse carried: a gun out of the stash, into a free slot o
         return seen;
     };
     const SeenHand first = takeOut();
-    CHECK_MESSAGE((first.weapons == 1 && first.taken == 1 && first.sounds == 2), "[pvp-stash-hand-seen] from the fists, put away and the gun drawn: " << first.weapons << " " << first.taken << " " << first.sounds);
+    if (lossy) {
+        // Known late, the change is over its hide as the Client first runs it: the fists are not seen put away, nor heard.
+        CHECK_MESSAGE((first.weapons == 1 && first.taken == 1 && first.putAway <= 1 && first.sounds == 1U + static_cast<std::uint64_t>(first.putAway)),
+                      "[pvp-stash-hand-seen] from the fists, the gun drawn once, and heard: " << first.weapons << " " << first.taken << " " << first.putAway << " " << first.sounds);
+    } else {
+        CHECK_MESSAGE((first.weapons == 1 && first.taken == 1 && first.sounds == 2), "[pvp-stash-hand-seen] from the fists, put away and the gun drawn: " << first.weapons << " " << first.taken << " " << first.sounds);
+    }
     for (int i = 0; i < (lossy ? 8 : 1); ++i) {
         const SeenHand changed = takeOut();
         CHECK_MESSAGE((changed.weapons == 0 && changed.taken == 1 && changed.sounds == 1),
