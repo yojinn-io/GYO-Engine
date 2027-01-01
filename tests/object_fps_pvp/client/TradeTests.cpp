@@ -129,7 +129,7 @@ TEST_CASE("client: trade: what is held to pay with, and why an offer is not to b
     CHECK_MESSAGE(PC::WhyNotTaken(offer, 0, own) == PC::OfferRefusal(PC::CannotPay{1, 60}), "[pvp-merchant-refusal] which part is short, and what is held");
     offer.limit = 2;
     CHECK_MESSAGE(PC::WhyNotTaken(offer, 1, own) == PC::OfferRefusal(PC::CannotPay{1, 60}), "[pvp-merchant-refusal] once more");
-    CHECK_MESSAGE(PC::WhyNotTaken(offer, 2, own) == PC::OfferRefusal(PC::SoldOut{}), "[pvp-merchant-refusal] taken as often as it may be comes first");
+    CHECK_MESSAGE(PC::WhyNotTaken(offer, 2, own) == PC::OfferRefusal(PC::LimitReached{}), "[pvp-merchant-refusal] taken as often as it may be comes first");
 }
 
 TEST_CASE("client: trade: what a price is paid from: the smallest stacks first; of those as large the last place first, the one in hand last") {

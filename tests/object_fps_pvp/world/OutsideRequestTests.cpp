@@ -389,15 +389,16 @@ TEST_CASE("world: outside: a trade takes its parts and gives what it brings, all
         CHECK_MESSAGE((trade.back.empty() && match.Has(player) == full && match.Everything() == all), "[pvp-trade-whole] nothing changed");
     };
     const List rifle = {Entry("patchwood_ak", "", 30, 0)};
+    const List cash = {Entry("cash", "", 0, 1)};  // in a pocket or the pack alone: the other weapon slot is free
     refuses({{nails, 50}, {987654321, 1}}, rifle, ItemRefusal::Gone);
     refuses({{nails, 50}, {match.InSlot(other, kPocket1), 1}}, rifle, ItemRefusal::OutOfReach);
     refuses({{nails, 51}}, rifle, ItemRefusal::BadCount);
     refuses({{nails, 10}, {nails, 10}}, rifle, ItemRefusal::Gone);
-    refuses({{nails, 49}}, rifle, ItemRefusal::SlotTaken);  // one left, and its place with it
+    refuses({{nails, 49}}, cash, ItemRefusal::SlotTaken);  // one left, and its place with it
     refuses({{boxed, 7}}, {Entry("rifle_ammo", "", 0, 60), Entry("rifle_ammo", "", 0, 60)}, ItemRefusal::SlotTaken);
     refuses({{nails, 50}}, {Entry("no_such_item", "", 0, 1)}, ItemRefusal::BadItem);
     refuses({{nails, 50}}, {}, ItemRefusal::BadItem);
-    refuses({}, rifle, ItemRefusal::SlotTaken);
+    refuses({}, cash, ItemRefusal::SlotTaken);
     // Only the place the nails leave takes it.
     PW::ItemRequestResult trade = match.Trade(player, {{nails, 50}}, {Entry("rifle_ammo", "", 0, 33)});
     CHECK_MESSAGE((!trade.refused && trade.back.empty() && match.CountOf(match.InSlot(player, kPocket1)) == 33U), "[pvp-trade-whole] in the place they left");

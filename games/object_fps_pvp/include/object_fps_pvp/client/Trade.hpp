@@ -56,15 +56,15 @@ struct OfferTrade final {
 
 // Why an offer cannot be taken, before whether it fits is asked: it was taken as often as it may be, or a part of its price
 // (its place in the offer's cost) is not held, and how many are.
-struct SoldOut final {
-    friend bool operator==(const SoldOut&, const SoldOut&) = default;
+struct LimitReached final {
+    friend bool operator==(const LimitReached&, const LimitReached&) = default;
 };
 struct CannotPay final {
     std::size_t part = 0;
     std::uint64_t held = 0;
     friend bool operator==(const CannotPay&, const CannotPay&) = default;
 };
-using OfferRefusal = std::variant<SoldOut, CannotPay>;
+using OfferRefusal = std::variant<LimitReached, CannotPay>;
 // taken: how many times the player took it on this trip.
 [[nodiscard]] std::optional<OfferRefusal> WhyNotTaken(const world::MerchantOffer& offer, std::uint32_t taken, const world::ItemTree& own);
 

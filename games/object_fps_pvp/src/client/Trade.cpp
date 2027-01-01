@@ -1,8 +1,8 @@
 #include "object_fps_pvp/client/Trade.hpp"
 
 #include "object_fps_pvp/client/TakeOrder.hpp"
+#include "object_fps_pvp/sim/SplitMix64.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
-#include "world/Random.hpp"
 
 #include "engine/base/Assert.hpp"
 
@@ -30,7 +30,7 @@ bool IsThere(const PW::Merchant& merchant, const PW::MerchantOffer& offer, const
     HashValue(h, merchant.id);
     HashValue(h, offer.id);
     std::uint64_t state = PW::Digest64(h);
-    return PW::NextRandom(state) % kWhole < *offer.chance;
+    return sim::NextRandom(state) % kWhole < *offer.chance;
 }
 
 std::uint32_t RateOf(const PW::MerchantBuys& buys, const std::uint32_t definition) {
@@ -102,7 +102,7 @@ OfferTrade TradeOf(const PW::MerchantOffer& offer, const PW::ItemTree& own, cons
 }
 
 std::optional<OfferRefusal> WhyNotTaken(const PW::MerchantOffer& offer, const std::uint32_t taken, const PW::ItemTree& own) {
-    if (offer.limit && taken >= *offer.limit) return SoldOut{};
+    if (offer.limit && taken >= *offer.limit) return LimitReached{};
     if (!offer.cost) return std::nullopt;
     for (std::size_t part = 0; part < offer.cost->size(); ++part) {
         const std::uint64_t held = HeldOf(own, (*offer.cost)[part].definition);

@@ -180,17 +180,24 @@ std::uint64_t AskGive(OwnStash& own, const ClientView& view, std::vector<PW::Car
 std::variant<std::uint64_t, std::string> AskLimited(OwnStash& own, const ClientView& view, const present::UiLines& lines, std::vector<PW::CarriedItem> items,
                                                     std::vector<PW::ItemPart> parts, const Merchant& merchant, const MerchantOffer& offer) {
     StashAsked asked = GiveAsked(view, std::move(items), std::move(parts));
-    bool unsettled = false;
+    std::optional<UiLine> refused;
     const auto counted = ChangeOwn(own, [&](PlayerSave& save) {
         // A single player's that was not read as the game began is not the player's, and is never written.
-        unsettled = (own.inMemory && !own.read) || Unsettled(save);
-        if (unsettled) return false;
+        if ((own.inMemory && !own.read) || Unsettled(save)) {
+            refused = UiLine::StashUnsettled;
+            return false;
+        }
         asked.take = LimitedTake{merchant.id, offer.id, TripOf(save, view.generation)};
+        // By the save as it is now: what the shop was shown by may be older, or not have been read.
+        if (TimesTaken(save, *asked.take) >= offer.limit) {
+            refused = UiLine::MerchantTaken;
+            return false;
+        }
         CountTake(save, *asked.take);
         return true;
     });
     if (!counted) return SaveText(lines, counted.error());
-    if (unsettled) return present::Tell(lines, UiLine::StashUnsettled);
+    if (refused) return present::Tell(lines, *refused);
     return own.requests->Ask(std::move(asked));
 }
 

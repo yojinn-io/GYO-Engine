@@ -2243,6 +2243,11 @@ std::string RefusedText(const PW::GameRules& rules, const present::UiLines& line
                 {{"item", rules.items[price.definition].name.text}, {"held", std::to_string(pay->held)}, {"count", std::to_string(price.count)}});
 }
 
+// Why the World does not do it, before it is asked and as its answer: for want of room, in the merchant's words.
+std::string NotGivenText(const present::UiLines& lines, const Merchant& merchant, const PW::ItemRefusal why) {
+    return why == PW::ItemRefusal::SlotTaken ? merchant.noRoom.text : ResultText(PW::ItemRequestResult{.refused = why}, lines);
+}
+
 // The offer asked into the World: whether the player may take it, can pay and has room is judged on the last picture (where
 // each item goes is said once it is there), and not asked for otherwise. counts: whether what may be taken only so often is
 // counted here (not where the game takes nothing from the save: what is given there stays there).
@@ -2260,7 +2265,13 @@ void AskOffer(const PW::GameRules& rules, const present::UiLines& lines, const M
     const PW::TradeDecision fits = PW::PlanTrade(held, trade.parts, trade.items);
     const PW::TradePlan* plan = std::get_if<PW::TradePlan>(&fits);
     if (plan == nullptr) {
-        visit.result = merchant.noRoom.text;
+        const PW::ItemRefusal* why = std::get_if<PW::ItemRefusal>(&fits);
+        visit.result = NotGivenText(lines, merchant, why != nullptr ? *why : PW::ItemRefusal::Gone);
+        return;
+    }
+    // More than a request can name: a price of many things that do not stack.
+    if (trade.parts.size() > PW::kMaxItemParts) {
+        visit.result = NotGivenText(lines, merchant, PW::ItemRefusal::BadCount);
         return;
     }
     if (offer.limit && counts) {
@@ -2302,9 +2313,7 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
     for (const StashAnswer& answer : own.Read().answers) {
         if (merchant == nullptr || answer.asked.request.request != visit.Read().asked) continue;
         const std::optional<PW::ItemRefusal>& refused = answer.result.refused;
-        visit->result = !refused                                  ? visit.Read().givenText
-                        : *refused == PW::ItemRefusal::SlotTaken ? merchant->noRoom.text
-                                                                 : ResultText(answer.result, lines->lines);
+        visit->result = refused ? NotGivenText(lines->lines, *merchant, *refused) : visit.Read().givenText;
         changed = true;
     }
     for (const Ui::UiAction* action : actions.Read()) {
