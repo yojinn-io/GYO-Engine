@@ -22690,15 +22690,25 @@ TEST_CASE("client: stash: in a Match, a stack asked out and not sent before the 
     Setup& setup = stage.setup;
     PC::PlayerSave save = ReadBack(stage.directory);
     REQUIRE((save.stash.size() == 2 && save.stash[0] == PC::StashedItem{"nail_ammo", 0, 5}));
-    save.stash.push_back({"nail_ammo", 0, 3});
+    PC::PlayerSave after = save;
+    SUBCASE("all of it") {
+        save.stash.push_back({"nail_ammo", 0, 3});
+        after.stash[0].count = 8;
+    }
+    SUBCASE("what the other has no room for is where it was") {
+        save.stash[0].count = 50;
+        save.stash.push_back({"nail_ammo", 0, 40});
+        save.stash.push_back({"pack_basic", 0, 0});
+        after = save;
+        after.stash[0].count = 60;
+        after.stash[2].count = 30;
+    }
     REQUIRE(PC::WriteSave(PC::SavePath(stage.directory.Utf8()), save).has_value());
     AskOut(setup, 2, "nail_ammo", stage.Own(), kPocket1);
-    REQUIRE_MESSAGE(ReadBack(stage.directory).stash.size() == 2, "the premise: out of the file");
+    REQUIRE_MESSAGE(ReadBack(stage.directory).stash.size() == save.stash.size() - 1, "the premise: out of the file");
     setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
     REQUIRE(PC::ChangeScreen(*setup.client).has_value());
-    save.stash.pop_back();
-    save.stash[0].count = 8;
-    CHECK_MESSAGE(ReadBack(stage.directory) == save, "[pvp-stash-every-way] the Worlds gone " << stage.game.File());
+    CHECK_MESSAGE(ReadBack(stage.directory) == after, "[pvp-stash-every-way] the Worlds gone " << stage.game.File());
 }
 
 TEST_CASE("client: stash: a single player's game goes on, by the gate and by the extraction, only once what was asked is answered") {
