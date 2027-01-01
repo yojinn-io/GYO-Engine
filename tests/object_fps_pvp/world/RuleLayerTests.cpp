@@ -288,11 +288,13 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.container.push_back({"pack_1", "pack"}); }) != base, "[pvp-rules-digest-item-container] count");
     CHECK_MESSAGE(item(4, [](sim::ItemDefinition& i) { i.container.back().name = "pack_9"; }) != base, "[pvp-rules-digest-item-container] a name");
     CHECK_MESSAGE(item(4, [](sim::ItemDefinition& i) { i.container.back().kind = "pouch"; }) != base, "[pvp-rules-digest-item-container] a kind");
-    // What it reads as (focus-card declaration 3.2): the name's line and text, whether it has a description, the
+    // What it reads as (focus-card declaration 3.2): the name's line and text, the counter's, whether it has a description, the
     // description's line and text. (Its colour is the look's, which the definition does not hold: InventoryRulesTests
     // [pvp-item-look-apart].)
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.name.text = "other"; }) != base, "[pvp-rules-digest-item-name] text");
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.name.line = "item.other.name"; }) != base, "[pvp-rules-digest-item-name] line");
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.counter.text = "other"; }) != base, "[pvp-rules-digest-item-counter] text");
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.counter.line = "item.other.counter"; }) != base, "[pvp-rules-digest-item-counter] line");
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.description = sim::ItemLine{"item.d", "d"}; }) != base,
                   "[pvp-rules-digest-item-description] whether it has one");
     {
@@ -313,6 +315,12 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
         CHECK_MESSAGE(PW::ItemDigest(changed) != before.at(0), "[pvp-item-digest] its own change");
         CHECK_MESSAGE(PW::ItemDigest(shipped.items.at(1)) == before.at(1), "[pvp-item-digest] another's stays");
         CHECK_MESSAGE(before.at(0) != before.at(1), "[pvp-item-digest] two items, two digests");
+        const auto worth = [&](const std::optional<std::uint32_t> value) {
+            sim::ItemDefinition item = shipped.items.at(1);
+            item.value = value;
+            return PW::ItemDigest(item);
+        };
+        CHECK_MESSAGE((std::set<std::uint64_t>{worth(std::nullopt), worth(1), worth(2)}.size() == 3U), "[pvp-item-digest] what one is worth, and whether it says it");
         // Every value of how it is taken.
         const auto taken = [&](const auto& change) {
             sim::ItemDefinition item = shipped.items.at(1);

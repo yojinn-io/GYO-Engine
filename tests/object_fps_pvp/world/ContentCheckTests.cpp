@@ -11,6 +11,7 @@
 #include "object_fps_pvp/world/ContentCheck.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
 #include "object_fps_pvp/world/NavSettings.hpp"
+#include "object_fps_pvp/world/Props.hpp"
 
 #include "engine/base/Sha256.hpp"
 #include "engine/json/Document.hpp"
@@ -117,6 +118,14 @@ const std::string kArena = "maps/pvp_arena.json", kTerrain = "maps/pvp_arena/map
 // (A boss fights in one.)
 const std::string kBossArea = ObjectOf(1101, "areas", R"({"at": [5, 0, 4], "yaw": 0, "size": [8, 4, 8]})");
 const std::string kSettings = "maps-src/pvp_arena.nav.json", kBodies = "maps-src/nav_bodies.json";
+
+// (Nothing can be calculated round one yet.)
+const std::string kProp = ObjectOf(1201, PW::kPropsKind, R"({"model": "object_fps_pvp.model.prop.crate", "at": [5, 0, 5], "yaw": 0})");
+void PropModel(const ContentFolder& folder) {
+    const std::string file = "props/models/crate.fbx";
+    std::filesystem::create_directories((folder.root / file).parent_path());
+    std::filesystem::copy_file(std::filesystem::path(PVP_CONTENT_ROOT) / file, folder.root / file);
+}
 
 // The bodies a surface can be calculated for, as they ship.
 void Bodies(const ContentFolder& folder) {
@@ -1100,10 +1109,12 @@ TEST_CASE("world: check: a stretch of a route that cannot be walked is a warning
 TEST_CASE("world: check: a map without a surface is said once, of no object, when a monster that walks comes out on it") {
     const Checked content;
     Minded(content.folder);
+    PropModel(content.folder);
     Bodies(content.folder);
     WithoutSurface(content.folder);
     const auto warnings = [&](const std::string& objects) { return Warned(content.Read({{kScene, SceneOf(objects)}})); };
     CHECK_MESSAGE(warnings(Spirit(701, "") + ", " + Spirit(702, Route({"[5, 0, 8]"}, "back"))) == kNever, "[mp2-no-surface] once");
+    CHECK_MESSAGE(warnings(Spirit(701, "") + ", " + kProp) == kNever, "[mp2-no-surface] beside a prop");
     // Whatever it does of its own, it walks to whom it hunts.
     CHECK_MESSAGE(warnings(Spirit(701, R"(, "patrol": false)")) == kNever, "[mp2-no-surface] none patrols");
     // The boss never walks; nor does one without a brain, whatever its legs can do.
@@ -1120,6 +1131,7 @@ TEST_CASE("world: check: a map without a surface is said once, of no object, whe
 TEST_CASE("world: check: a map whose things that stop a body are not those its surface was calculated with is said to have changed") {
     const Checked content;
     Minded(content.folder);
+    PropModel(content.folder);
     const auto door = [](const std::string& hinge, const std::string& width, const std::string& more) {
         return ObjectOf(1, "doors", R"({"hinge": )" + hinge + R"(, "yaw": 0, "width": )" + width + R"(, "height": 2.1, "thickness": 0.1, "swing": 1.5, )" + more + "}");
     };
@@ -1144,6 +1156,11 @@ TEST_CASE("world: check: a map whose things that stop a body are not those its s
                       .empty(),
                   "[nr-changed] colors, contents, a monster's place");
     CHECK_MESSAGE(said(shut + ", " + box).empty(), "[nr-changed] moved back");
+    CHECK_MESSAGE(said(shut + ", " + box + ", " + kProp) == kChanged, "[nr-changed] a prop");
+    content.folder.Write(kScene, SceneOf(shut + ", " + box + ", " + Spirit(701, "") + ", " + kProp));
+    const auto withProp = PW::AskNavSettings(content.folder.root.string(), PW::SceneKinds(), kArena);
+    CHECK_MESSAGE((withProp && withProp->settings.empty() && withProp->refused && withProp->refused->en.find("1201") != std::string::npos),
+                  "[nr-props-refused] a prop is not left out without a word");
 
     // Only one that never walks: its map has a surface all the same.
     content.folder.Write(kScene, SceneOf(shut + ", " + boss));

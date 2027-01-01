@@ -1,0 +1,4 @@
+{ "version": 7, "id": "cash", "name": { "line": "item.cash.name", "text": "現金" },
+  "counter": { "line": "item.cash.counter", "text": "枚" },
+  "slots": ["pocket", "pack"], "stack": 1000, "value": 1,
+  "ground": { "size": [0.2, 0.06, 0.12] }, "look": { "color": [0.75, 0.78, 0.65] } }

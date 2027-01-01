@@ -30,6 +30,7 @@
 #include "client/OwnHurt.hpp"
 #include "client/OwnStash.hpp"
 #include "client/PortalRoomsView.hpp"
+#include "client/PropView.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/DeveloperMode.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
@@ -381,13 +382,14 @@ struct ClientSound final {
 
 // What the Frame World draws that stands between the own player and another thing (client::Occluders; overhead-ui
 // declaration 4.3, O9 (a)): the walls of the arena the Sim (or Solo) World plays, from its picture (none before they
-// are built), and this frame's boxes of the scene's objects as they are drawn (GatherOccluders). The other things'
+// are built), the scene's props, and this frame's boxes of its other objects as they are drawn (GatherOccluders). The other things'
 // sounds are lowered behind them and the labels over the heads do not show.
 struct ClientOccluders final {
     static constexpr bool kInSummary = false;
     std::optional<GYO::Engine::Physics3d::BoxSet> walls;
     std::vector<OccluderBox> boxes;
-    [[nodiscard]] Occluders View() const { return Occluders{walls ? &*walls : nullptr, boxes}; }
+    std::vector<PW::PropGroup> props;
+    [[nodiscard]] Occluders View() const { return Occluders{walls ? &*walls : nullptr, boxes, props}; }
 };
 
 // The own shots' hits as the labels over the heads see them (the own ShotRecord, by its tick): when the own player last
@@ -1793,7 +1795,7 @@ constexpr std::uint64_t kWarmFramesAtMost = 120;
 
 // The steps of the loading, in order; each waits for the ones before it.
 K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAssets> cutscenes, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<DrawnFrames> drawn,
-                               K::Res<PW::MapLoad> map, K::Res<ReturnedRound> returned, K::Res<HudDocument> hud, K::Res<ClientSky> sky, K::Res<SceneLight> light,
+                               K::Res<PW::MapLoad> map, K::Res<ReturnedRound> returned, K::Res<HudDocument> hud, K::Res<ClientSky> sky, K::Res<SceneLight> light, K::Res<PropsToShow> props,
                                K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots, K::ResMut<GameReadiness> readiness) {
     if (readiness.Read().ready) return {};
     GameReadiness next = readiness.Read();
@@ -1820,6 +1822,7 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
             add(look.diffuse);
             add(look.specular);
         }
+        for (const auto& [id, of] : props->byModel) add(of.model);
         for (const auto& [id, clip] : a.clips) add(clip);
         for (const WA::UntypedHandle& handle : CutsceneHandles(*cutscenes)) add(handle);
         add(returned->document);
@@ -2809,6 +2812,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     RegisterMonsterMarkTypes(setup);
     RegisterMonsterSoundTypes(setup);
     RegisterPortalRoomsViewTypes(setup);
+    RegisterPropViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
     r.Resource<OwnHits>({.name = "object_fps_pvp.OwnHits"});
@@ -2882,6 +2886,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildMonsterMarks(setup);
     BuildMonsterSounds(setup);
     BuildPortalRoomsView(setup);
+    BuildPropView(setup);
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
     r.AddSystem<&ShowOwnHits>(InUpdate(std::string(ShowOwnHitsSystem::kName), {DecideHudSystem{}}));
     r.AddSystem<&ShowHitMarker>(InUpdate("object_fps_pvp.ShowHitMarker", {ShowOwnHitsSystem{}}));
@@ -2954,8 +2959,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
-    BuildOwnStash(setup, exchange->Stash(), SavePath(dataDirectory), change.screen == Screen::SoloGame);
     const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options), StageOf(change, options)).tables;
+    // On a stage that takes nothing a single player's game ends with nothing written, so what is changed there (a quest
+    // accepted; no item goes in or out) is the file's at once, as in a multiplayer game.
+    BuildOwnStash(setup, exchange->Stash(), SavePath(dataDirectory), change.screen == Screen::SoloGame && tables.entry.Takes(), options.content->quests);
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
     const std::uint64_t user = LocalUserOf(change, options);
@@ -3008,7 +3015,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         ClientSound sound;
         sound.submitter = port != nullptr ? &port->submitter : nullptr;
         world.SetResource(std::move(sound));
-        world.SetResource(ClientOccluders{});
+        ClientOccluders occluders;
+        occluders.props = world.Resource<PW::GameRules>()->propGroups;
+        world.SetResource(std::move(occluders));
         world.SetResource(OwnHits{});
         world.SetResource(AimedName{});
         // The world camera.
@@ -3073,6 +3082,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
             LightWholeView([&world](auto component) { world.Insert(kCamera, std::move(component)); });
             for (const K::EntityId camera : {kViewCamera, kCutsceneCamera}) world.Insert(camera, LitCamera{});
         }
+        PrepareProps(world, scene != nullptr ? PW::PropsOf(*scene) : std::vector<PW::PlacedProp>{});
         PreparePortalRooms(world, scene != nullptr ? PW::PortalsOf(*scene) : std::vector<PW::LinkedPortal>{}, sky);
         // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD and the names only (CoverHud).
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();

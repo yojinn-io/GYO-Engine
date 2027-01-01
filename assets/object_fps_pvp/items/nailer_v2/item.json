@@ -1,3 +1,4 @@
-{ "version": 5, "id": "nailer_v2", "name": { "line": "item.nailer_v2.name", "text": "ネイラー" },
-  "slots": ["weapon", "pocket", "pack"], "weapon": "nailer_v2/weapon.json",
+{ "version": 7, "id": "nailer_v2", "name": { "line": "item.nailer_v2.name", "text": "ネイラー" },
+  "counter": { "line": "item.nailer_v2.counter", "text": "丁" },
+  "slots": ["weapon", "pocket", "pack"], "weapon": "nailer_v2/weapon.json", "value": 100,
   "ground": { "size": [0.5, 0.12, 0.2] }, "look": { "color": [0.35, 0.35, 0.4] } }

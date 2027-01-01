@@ -13,6 +13,7 @@
 #include "client/StashRequests.hpp"
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"
+#include "object_fps_pvp/world/Quests.hpp"
 
 #include "engine/base/Result.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -21,6 +22,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -28,9 +30,12 @@
 
 namespace object_fps_pvp::client {
 
-// Frame World. save: as it is now (inMemory: the one that counts, of which only the stash is used; else the file as last
-// read). read: it was. writeAsked: a page was closed that the file is written at (inMemory). answers: what came this
-// frame of what was asked, its items in the stash already. waitingSince: when a change of the screen began to wait for the rest.
+struct GameOrigin;
+
+// Frame World. save: as it is now (inMemory: the one that counts, of which only the stash and the quests are used; else
+// the file as last read). read: it was. writeAsked: a page was closed that the file is written at (inMemory). answers: what
+// came this frame of what was asked, its items in the stash already, or delivered. quests: the installed ones (none: nothing
+// is delivered). waitingSince: when a change of the screen began to wait for the rest.
 struct OwnStash final {
     static constexpr bool kInSummary = false;
     StashRequests* requests = nullptr;
@@ -40,6 +45,7 @@ struct OwnStash final {
     bool read = false;
     bool writeAsked = false;
     std::vector<StashAnswer> answers{};
+    std::shared_ptr<const world::QuestContent> quests{};
     std::optional<GYO::Engine::WorldTime::Nanoseconds> waitingSince{};
 };
 
@@ -64,13 +70,21 @@ struct StashRow final {
 };
 [[nodiscard]] std::vector<StashRow> RowsOf(const OwnStash& own);
 
+// The delivery asked and not over (none: none is). The pieces of the stash it is given are named by where they are, so until
+// then nothing is taken out of the stash; what comes joins its stacks, the rest at its end: none moves, none gets smaller.
+[[nodiscard]] std::optional<AskedDelivery> WaitingDelivery(const OwnStash& own);
+
 // The item at place taken out of the stash and asked into the World: into the slot of the holder (slot 0: into the
 // container). shown: its id in the item table, as the page has it. The player's words for why nothing was taken or asked:
-// another item is there by now, what is carried is not settled (Unsettled), the save does not read or write (empty: asked).
+// another item is there by now, what is carried is not settled (Unsettled), a delivery waits, the save does not read or write
+// (empty: asked).
 [[nodiscard]] std::string AskTakeOut(OwnStash& own, const ClientView& view, const present::UiLines& lines, std::size_t place, std::string_view shown,
                                      GYO::Kernel::EntityId holder, std::uint32_t slot);
 // The player's item in the World, whole, asked into the stash; as AskTakeOut's words.
 [[nodiscard]] std::string AskPutAway(OwnStash& own, const ClientView& view, const present::UiLines& lines, GYO::Kernel::EntityId item);
+// The same of several, or parts of stacks, all or none; delivery: what they are delivered for (StashAsked::delivery).
+[[nodiscard]] std::string AskPutAway(OwnStash& own, const ClientView& view, const present::UiLines& lines, std::vector<world::ItemPart> parts,
+                                     std::optional<AskedDelivery> delivery);
 // The items asked into the World from nowhere (a merchant's), all of them or none; the request's number.
 std::uint64_t AskGive(OwnStash& own, const ClientView& view, std::vector<world::CarriedItem> items);
 
@@ -81,12 +95,16 @@ struct WriteOwnSaveSystem final {
 // The game screen: the resource and its Systems (WriteOwnSave; WaitForStash holds a change of the screen that leaves the
 // connection until what was asked is answered, for reconnect.leave_wait_seconds at most, those of a leave by the menu among
 // them).
-void BuildOwnStash(GYO::Engine::Orchestration::WorldSetup& setup, StashRequests& requests, std::string path, bool inMemory);
+void BuildOwnStash(GYO::Engine::Orchestration::WorldSetup& setup, StashRequests& requests, std::string path, bool inMemory,
+                   std::shared_ptr<const world::QuestContent> quests);
 // The Frame World's in, before the picture is taken: the answer to a request was put after the picture that has it carried
-// out, so a picture taken with no request waiting is one with all of them in it.
+// out, so a picture taken with no request waiting is one with all of them in it. The items of a delivery go to its quest in
+// the same change of the save (StashAnswer::end).
 void TakeStashAnswers(GYO::Kernel::World& world);
 
-// The Worlds of a multiplayer game are gone: what the Match answered, and what was never sent, goes into the file at path.
-void SettleStash(StashRequests& requests, const std::string& path);
+// The Worlds of a multiplayer game are gone: what the Match answered, and what was never sent, goes into the save the game
+// was played from (origin's).
+// The items of a delivery are put away and no more: the quest is as it was, and can be delivered from the stash.
+void SettleStash(StashRequests& requests, const GameOrigin& origin);
 
 } // namespace object_fps_pvp::client

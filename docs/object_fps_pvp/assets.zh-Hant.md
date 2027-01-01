@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2027-01-01（第 3.10 節加 `turned_away_seconds`：認出你之後，轉開身體也還看得到你幾秒：`v8-product-pvp-monster-keeps-noticed`）；2027-01-01（第 3.9 節：浮靈沒有腳步聲；第 3.11 節加浮靈跟丟以後怎麼走：`v8-product-pvp-monster-melee-brains`）；2027-01-01（第 3.6 節加 `facing_degrees`，加兩個大腦 `leaper`、`crusher`：`v8-product-pvp-monster-melee-brains`）；2027-01-01（大腦 version 5，第 3.11 節加「在附近挑地方」`places`、`next` 與條件 `target_beyond`：`v8-product-pvp-monster-melee-brains`）；2027-01-01（第 2、3 節加環境音 `ambience`：`v8-product-pvp-bgm`）；2026-12-31（第 2 節的規則樹 `rules/player_actions_none.json` 換成 `player_actions_safehouse.json`：`v8-product-pvp-save-safehouse-taken`）；2026-12-31（第 2 節加 `maps-src/` 與 `_editor/`：`v8-arch-gyo2-tools-handoff`）；2026-12-31（`character.json` version 18 不再有 `animation_binding`、`hitbox.json` version 3 骨頭上的位置是公尺：`v8-arch-gyo2-asset-real-size`）；2026-12-31（大腦 version 4，加第 3.11 節怪物巡邏與可以關掉的行為：`v8-product-pvp-monster-patrol`）；2026-12-31（大腦 version 3，加第 3.10 節怪物怎麼察覺：`v8-product-pvp-monster-notice`）；2026-12-31（`character.json` version 17、大腦 version 2，加第 3.9 節怪物的樣子 `moods` 與牠的聲音：`v8-product-pvp-monster-voice`）；2026-12-30（`character.json` version 16、`ui/block_bodies.json` version 2，加 `inn_keeper` 與第 3.8 節：`v8-product-pvp-boss-inn`）；2026-12-30（`character.json` version 15，第 3.6 節加招式給的效果 `gives`：`v8-product-pvp-effects-monster`）；2026-12-30（`character.json` version 14，第 3.7 節加屍體的名字 `corpse_name`：`v8-product-pvp-monster-loot`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2 節的規則樹加 `rules/lag_compensation_rules.json`：`v8-product-pvp-lag-compensation`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2027-01-01（`character.json` version 19，第 3.6 節加丟出去的招式 `bolt`：`v8-product-pvp-monster-bolt`）；2027-01-01（第 3.10 節加 `turned_away_seconds`：認出你之後，轉開身體也還看得到你幾秒：`v8-product-pvp-monster-keeps-noticed`）；2027-01-01（第 3.9 節：浮靈沒有腳步聲；第 3.11 節加浮靈跟丟以後怎麼走：`v8-product-pvp-monster-melee-brains`）；2027-01-01（第 3.6 節加 `facing_degrees`，加兩個大腦 `leaper`、`crusher`：`v8-product-pvp-monster-melee-brains`）；2027-01-01（大腦 version 5，第 3.11 節加「在附近挑地方」`places`、`next` 與條件 `target_beyond`：`v8-product-pvp-monster-melee-brains`）；2027-01-01（第 2、3 節加環境音 `ambience`：`v8-product-pvp-bgm`）；2026-12-31（第 2 節的規則樹 `rules/player_actions_none.json` 換成 `player_actions_safehouse.json`：`v8-product-pvp-save-safehouse-taken`）；2026-12-31（第 2 節加 `maps-src/` 與 `_editor/`：`v8-arch-gyo2-tools-handoff`）；2026-12-31（`character.json` version 18 不再有 `animation_binding`、`hitbox.json` version 3 骨頭上的位置是公尺：`v8-arch-gyo2-asset-real-size`）；2026-12-31（大腦 version 4，加第 3.11 節怪物巡邏與可以關掉的行為：`v8-product-pvp-monster-patrol`）；2026-12-31（大腦 version 3，加第 3.10 節怪物怎麼察覺：`v8-product-pvp-monster-notice`）；2026-12-31（`character.json` version 17、大腦 version 2，加第 3.9 節怪物的樣子 `moods` 與牠的聲音：`v8-product-pvp-monster-voice`）；2026-12-30（`character.json` version 16、`ui/block_bodies.json` version 2，加 `inn_keeper` 與第 3.8 節：`v8-product-pvp-boss-inn`）；2026-12-30（`character.json` version 15，第 3.6 節加招式給的效果 `gives`：`v8-product-pvp-effects-monster`）；2026-12-30（`character.json` version 14，第 3.7 節加屍體的名字 `corpse_name`：`v8-product-pvp-monster-loot`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2 節的規則樹加 `rules/lag_compensation_rules.json`：`v8-product-pvp-lag-compensation`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -24,7 +24,7 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json（version 18：身體、移動能力、預設武器 default_weapon、裝備欄、health；3.2、3.3 節）、
+│   ├── player/                             character.json（version 19：身體、移動能力、預設武器 default_weapon、裝備欄、health；3.2、3.3 節）、
 │   │                                       presentation.json（version 3：步態的兩支片段等）、hitbox.json（version 3）、
 │   │                                       animation_profile.json、bone_masks.json（第三人稱的動畫，3.5 節）
 │   │   ├── models/                         Player_V20.fbx
@@ -60,7 +60,7 @@ assets/object_fps_pvp/
 ├── controls/controls.json                  Client 的操作設定（version 2：長按 F 收槍的秒數；長按 E 撿起地上背包的秒數、過多久才畫圈、等 Match 回覆多久、結果顯示多久）
 ├── items/
 │   ├── items.json                          物品定義表：列出每件的 item.json（路徑相對 items/，依路徑載入）
-│   └── <item>/item.json                    一件物品的定義：id、能放的格、武器、堆疊、彈種
+│   └── <item>/item.json                    一件物品的定義：id、名稱、量詞、能放的格、武器、堆疊、價值、彈種
 ├── loot/                                   戰利品表：loot.json 依序列出每張表的檔（表只能引用列在它前面的表）；
 │                                           training_supply.json〔訓練圖的補給〕、crate_common.json〔普通箱〕、crate_weapon.json〔武器箱〕、monster_small.json〔小怪物〕、
 │                                           它們引用的 nailer_kit.json、rifle_kit.json、gun_kit.json〔一把槍和它的子彈〕
@@ -105,6 +105,7 @@ assets/object_fps_pvp/
 | 3D 模型 | `<對象>/models/`（骨架＋網格，匯出時關「Baked Animation」） | 交付檔名，大小寫不改 |
 | 片段（一個對象用） | `<對象>/animations/`（骨架＋片段、無網格） | 交付檔名；第一人稱是 `<Weapon>_FPS_<Role>.fbx`，`Role` 和 animset 的鍵一致 |
 | 片段（好幾個對象共用） | `animations/<library>/` | 交付檔名；只有這裡的模型可以被別的資料夾引用 |
+| 擺設（木箱、桌子） | `props/models/<name>.fbx` 與 `props/textures/`；id 是 `object_fps_pvp.model.prop.<name>`。不分資料夾，一個模型一個檔。原點在底面正中央；擋人的形狀由遊戲從模型算，不另外做 | 小寫 snake_case |
 | 專屬貼圖 | `<對象>/textures/` | 交付檔名；轉換過的用轉換後的檔名 |
 | 共用貼圖 | `textures/<group>/` | 第二個對象要用時才建 |
 | UI 文件、HUD 參數 | `ui/` | 小寫 snake_case |
@@ -127,6 +128,7 @@ assets/object_fps_pvp/
 | 資料夾 | type |
 |---|---|
 | `characters/`、`weapons/` | model、image、text |
+| `props/` | model、image |
 | `items/` | text |
 | `animations/` | model |
 | `fonts/` | font |
@@ -136,7 +138,7 @@ assets/object_fps_pvp/
 | `maps/` | text、voxel_map、voxel_region、nav_mesh、nav_tile |
 | `textures/` | image |
 
-在 `characters/`、`weapons/`、`ui/` 裡，貼圖一定放在名為 `textures` 的資料夾。
+在 `characters/`、`weapons/`、`props/`、`ui/` 裡，貼圖一定放在名為 `textures` 的資料夾。
 
 ### 3.0 怪物走的面（v8-product-pvp-monster-path）
 
@@ -246,10 +248,10 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 | 值 | 意思 | `hooded_spirit` 的 `slam` |
 |---|---|---|
 | `damage` | 傷害，還要乘被打的人那個部位的倍率 | 25 |
-| `shape` | 打哪裡：`arc`（正前方，不寫就是它）、`circle`（落點周圍的圓）、`box`（從腳下往落點的長條） | 不寫 |
-| `reach_metres` | 打得到多遠：兩個身體表面之間的水平距離（`circle`、`box` 見下面） | 1.0 |
+| `shape` | 打哪裡：`arc`（正前方，不寫就是它）、`circle`（落點周圍的圓）、`box`（從腳下往落點的長條）、`bolt`（丟一顆球出去） | 不寫 |
+| `reach_metres` | 打得到多遠：兩個身體表面之間的水平距離（`circle`、`box`、`bolt` 見下面） | 1.0 |
 | `arc_degrees` | 只有 `arc`：正前方多寬（整個角度，最多 360） | 60 |
-| `windup_seconds` | 開始後多久才打出去。這段時間身體變色（`ui/block_bodies.json` 的 `windup`），站著、方向不變，玩家可以躲開 | 0.8 |
+| `windup_seconds` | 開始後多久才打出去。這段時間身體變色（`ui/block_bodies.json` 的 `windup`），站著、方向不變，玩家可以躲開（`bolt` 會轉身，見下面） | 0.8 |
 | `recovery_seconds` | 打完之後還要站多久 | 0.6 |
 | `cooldown_seconds` | 從開始算起，多久之後才能再出這一招 | 2.0 |
 
@@ -266,9 +268,23 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 | `landings` | 最多幾個落點，1～4，一個人一個；大於 1 時 `aim` 要是 `turns`。人不夠時落點變少 | 1 |
 | `moves` | 哪些部位飛到落點，一個部位一項：`part`（部位的名字）、`landing`（第幾個落點，從 1 起）、`offset`（打擊時部位的中心離落點多遠，`z` 是「從腳到落點」的方向）、`above_metres`（預告時停在多高的上方）、`drop_seconds`（預告的最後多久砸下）、`return_seconds`（收招的最後多久回原位） | 部位不動 |
 
-三種 `shape` 都能寫 `exposes`：`{"part": "core", "seconds": 0.5}`，從打擊那一刻起，這個部位打得到這麼久（不能比 `recovery_seconds` 長）。被任何一招這樣寫到的部位，其他時間都是蓋住的，子彈會打到它後面的東西。
+`bolt` 不是用身體打，是丟一顆球：打出去的那一刻球離手，之後自己直直地飛，碰到牆、地面、傳送門或玩家就停；別的怪物擋不住它，會直接穿過去。打不傷玩家的地圖裡，球照樣停在玩家身上，只是不扣體力、不給效果。牠丟出去以後死了，球照樣飛；離手之前（或那一刻）死了，球就不會出來。
 
-三種 `shape` 都能寫 `gives`：打中時給的效果，和物品的 `gives` 寫法相同，例 `[{ "effect": "bleeding", "seconds": 30 }]`。`effect` 是 `effects/effects.json` 裡一種效果的 `id`；`seconds` 大於 0、最多一天，不寫就是治好才停；至少一個，同一種不能兩次。先扣體力，還活著才給；打不傷玩家的地圖不給。`damage` 是 0 的招式也給。細節在[這一批的宣告](../architecture/target/v2/pvp-effects-monster-declaration.zh-Hant.md)第 2、4 節。
+| 值 | 意思 | 不寫 |
+|---|---|---|
+| `reach_metres` | 多近才丟：兩個身體表面之間的水平距離。還要看得到對方；不必先面向他，也不看高度。這不是球飛多遠 | 必填 |
+| `lock_seconds` | 離手前多久定下方向，之後不再改。定下之前牠跟著對方轉，定下之後面向球要去的地方，對方在這段時間改變走法就躲得掉。大於 0、比 `windup_seconds` 短 | 必填 |
+| `lead` | 照對方當時的走法，往前算多少：0 是丟向他現在的位置，1 是丟向他照這樣走、球到的時候會在的地方。0～1。跳起來的上下不算 | 必填 |
+| `flies` 的 `metres` | 球最多飛多遠 | 必填 |
+| `flies` 的 `metres_per_second` | 球每秒飛多遠 | 必填 |
+| `flies` 的 `radius_metres` | 球的半徑 | 必填 |
+| `flies` 的 `from_height_metres` | 球從牠的腳往上多高的地方出去 | 必填 |
+
+`flies` 的四個都要大於 0。例：`"shape": "bolt", "reach_metres": 7, "lock_seconds": 0.3, "lead": 1, "flies": { "metres": 12, "metres_per_second": 10, "radius_metres": 0.2, "from_height_metres": 1.15 }`。身體被矮牆擋住、只看得到頭時，球往頭丟，蹲下就躲得掉。`bolt` 不能寫 `arc_degrees`、`circle` 與 `box` 的那些欄位，也不能寫 `exposes`；別種 `shape` 不能寫 `lock_seconds`、`lead`、`flies`。球現在還看不到、也沒有聲音（下一步才做），所以出貨的角色都還沒有用它。格式的細節在[這一批的宣告](../architecture/target/v2/pvp-monster-bolt-declaration.zh-Hant.md)第 4 節。
+
+`bolt` 以外的三種 `shape` 都能寫 `exposes`：`{"part": "core", "seconds": 0.5}`，從打擊那一刻起，這個部位打得到這麼久（不能比 `recovery_seconds` 長）。被任何一招這樣寫到的部位，其他時間都是蓋住的，子彈會打到它後面的東西。
+
+四種 `shape` 都能寫 `gives`：打中時給的效果，和物品的 `gives` 寫法相同，例 `[{ "effect": "bleeding", "seconds": 30 }]`。`effect` 是 `effects/effects.json` 裡一種效果的 `id`；`seconds` 大於 0、最多一天，不寫就是治好才停；至少一個，同一種不能兩次。先扣體力，還活著才給；打不傷玩家的地圖不給。`damage` 是 0 的招式也給。細節在[這一批的宣告](../architecture/target/v2/pvp-effects-monster-declaration.zh-Hant.md)第 2、4 節。
 
 出貨的例子是 `inn_keeper`；出貨的角色都還沒有用到 `gives`。範圍會畫在地上，從招式開始長到打擊的那一刻填滿（第 3.8 節）。格式的細節在 [Boss 的宣告](../architecture/target/v2/pvp-boss-declaration.zh-Hant.md)第 4 節。
 

@@ -1,4 +1,5 @@
-{ "version": 5, "id": "case_file", "name": { "line": "item.case_file.name", "text": "書類ファイル" },
+{ "version": 7, "id": "case_file", "name": { "line": "item.case_file.name", "text": "書類ファイル" },
+  "counter": { "line": "item.case_file.counter", "text": "冊" },
   "description": { "line": "item.case_file.description", "text": "町の役場の印がある。中は読めない。" },
   "slots": ["pocket", "pack"],
   "ground": { "size": [0.24, 0.04, 0.32] }, "look": { "color": [0.84, 0.71, 0.42] } }
