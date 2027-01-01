@@ -23299,7 +23299,10 @@ K::EntityId InPocket(EffectsGame& game) {
 
 TEST_CASE("client: inventory: the quick slot on the page: an item dragged in and out; 使う uses it, and says why it does not") {
     setupPresentation = [](PC::PresentationContent& presentation) { presentation.itemLooks.push_back({.id = "test_bandage", .icon = kBandagePicture}); };
-    EffectsGame game;
+    // A pack of two pages, for the page's other buttons.
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    std::ranges::find(content->items, "pack_basic", &sim::ItemDefinition::id)->container.push_back({"pack_19", "pack"});
+    EffectsGame game(0, content);
     setupPresentation = nullptr;
     Setup& setup = game.setup;
     const K::EntityId stack = InPocket(game);
@@ -23343,6 +23346,19 @@ TEST_CASE("client: inventory: the quick slot on the page: an item dragged in and
     CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::PlayerCombat>(game.own)->hp == 70'000U; }, 60), "[pvp-invui-use] " << match.Get<PW::PlayerCombat>(game.own)->hp);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return !shown("inv_use_running") && text("inv_use_label") == "使う"; }, 60), "[pvp-invui-use] over");
     CHECK_MESSAGE(text("inv_refused").empty(), "[pvp-invui-use] " << text("inv_refused"));
+    // Another button of the page, the item still selected and of use (the HP is not whole), does not use it.
+    const PW::GameRules& rules = *match.Resource<PW::GameRules>();
+    const K::EntityId pack = 7'400'102;
+    match.Insert(pack, PW::Item{*PW::FindItem(rules, "pack_basic")});
+    match.Insert(pack, PW::ItemIn{game.own, kBackpack});
+    REQUIRE(FramesUntil(setup, [&] { return text("inv_pack_page") == "1 / 2"; }, 120));
+    setup.Frames(60);
+    REQUIRE_MESSAGE((shown("inv_use_shown") && text("inv_detail_name") == "test_bandage ×2"), "[pvp-invui-use-only] " << text("inv_detail_name"));
+    ClickAt(setup, ElementCentre(setup, "inv_pack_next"));
+    REQUIRE(FramesUntil(setup, [&] { return text("inv_pack_page") == "2 / 2"; }, 20));
+    setup.Frames(60);
+    CHECK_MESSAGE((!match.Get<PW::ItemUse>(game.own)->Using() && !shown("inv_use_running") && text("inv_refused").empty()),
+                  "[pvp-invui-use-only] the page turned, not the item used: " << text("inv_refused"));
 }
 
 TEST_CASE("client: inventory: a chest and a corpse opened: the quick slot is there to drag to, 使う is for one's own alone, a refusal beside it") {

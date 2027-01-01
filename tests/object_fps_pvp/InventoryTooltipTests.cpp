@@ -84,6 +84,37 @@ TEST_CASE("inventory tooltip: the item's label and description, the swatch its l
     CHECK_MESSAGE((weapon.swatch == std::array<float, 3>{fallback.color.x, fallback.color.y, fallback.color.z}), "[pvp-i4u-tip-content] no look: the default");
 }
 
+TEST_CASE("inventory tooltip: what using the item does, part by part, and how long it takes; an item that is not used, or no words for it: nothing") {
+    UiLines lines;
+    const auto words = [&](const UiLine line, const char* text) { lines.texts[static_cast<std::size_t>(line)] = text; };
+    words(UiLine::ItemUseHp, "HP +{points}");
+    words(UiLine::ItemUseCures, "cures {effect}");
+    words(UiLine::ItemUseFor, "{effect} ({seconds} s)");
+    words(UiLine::ItemUseAnd, "{before}, {then}");
+    words(UiLine::ItemUseSeconds, "takes {seconds} s");
+    const std::vector<sim::EffectDefinition> effects{{.id = "bleeds", .name = {"effect.bleeds.name", "Bleeding"}, .every = {}, .changes = {}},
+                                                     {.id = "swift", .name = {"effect.swift.name", "Swift"}, .every = {}, .changes = {}}};
+    sim::ItemTake take{.seconds = 1.5, .walk = 500, .hp = 20, .gives = {{{"swift", 1}, 5.0}}, .cures = {{"bleeds", 0}}};
+    CHECK_MESSAGE(UseText(lines, take, effects) == "HP +20, cures Bleeding, Swift (5 s)\ntakes 1.5 s", "[pvp-use-words] " << UseText(lines, take, effects));
+    // An effect the content has none of reads as its id; one that lasts until it is cured says no time.
+    take = {.seconds = 3.0, .walk = 500, .hp = std::nullopt, .gives = {{{"swift", 1}, std::nullopt}}, .cures = {{"not_an_effect", std::nullopt}}};
+    CHECK_MESSAGE(UseText(lines, take, effects) == "cures not_an_effect, Swift\ntakes 3 s", "[pvp-use-words] " << UseText(lines, take, effects));
+    // Nothing but how long, and nothing but what.
+    take = {.seconds = 3.0, .walk = 500, .hp = std::nullopt, .gives = {}, .cures = {}};
+    CHECK_MESSAGE(UseText(lines, take, effects) == "takes 3 s", "[pvp-use-words] " << UseText(lines, take, effects));
+    lines.texts[static_cast<std::size_t>(UiLine::ItemUseSeconds)].reset();
+    take.hp = 20;
+    CHECK_MESSAGE(UseText(lines, take, effects) == "HP +20", "[pvp-use-words] no line of how long: " << UseText(lines, take, effects));
+    // In the tooltip: of an item that is used alone, and no empty line of it.
+    sim::ItemDefinition item;
+    item.id = "bandage";
+    item.name = {"item.bandage.name", "Bandage"};
+    CHECK_MESSAGE(!TooltipOf(lines, item, 0, 1, {}, effects).use.has_value(), "[pvp-use-words] not used");
+    item.take = take;
+    CHECK_MESSAGE(TooltipOf(lines, item, 0, 1, {}, effects).use == std::optional<std::string>{"HP +20"}, "[pvp-use-words]");
+    CHECK_MESSAGE(!TooltipOf(UiLines{}, item, 0, 1, {}, effects).use.has_value(), "[pvp-use-words] no words");
+}
+
 TEST_CASE("inventory settings: ui/inventory.json gives the tooltip's delay, re-arm and offset; without a tooltip none shows; a wrong file is an error") {
     std::string error;
     const auto read = ParseInventorySettings(R"({"version": 6, "double_click_seconds": 0.4, "tooltip": {"delay_seconds": 0.8, "rearm_pixels": 3, "offset_pixels": [10, 12]}})", error);
