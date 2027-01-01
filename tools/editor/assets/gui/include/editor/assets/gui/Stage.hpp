@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/assets/Motion.hpp"
 #include "editor/foundation/gui/CameraPicture.hpp"
 #include "editor/foundation/gui/Shapes.hpp"
 
@@ -8,6 +9,7 @@
 #include "engine/render/RenderCommands.hpp"
 #include "engine/transform/Transform.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <utility>
@@ -27,6 +29,7 @@ struct Standing final {
     bool isLit = false;       // as the game's own light would; or in its colours as they are
     bool isBefore = true;     // seen by the eye on what there is
     bool isAfter = true;      // seen by the eye on what there would be
+    std::optional<std::size_t> pose{}; // one of the poses; none: as it is at rest
 };
 
 // The World's Resource.
@@ -43,10 +46,14 @@ public:
         isNew_ = true;
     }
 
+    // Those of what stands there, each frame.
+    void Move(std::vector<Pose> poses) { poses_ = std::move(poses); }
+
 private:
     friend struct StageSystems;
 
     std::vector<Standing> standing_;
+    std::vector<Pose> poses_;
     bool isNew_ = false;
     std::vector<GYO::Kernel::EntityId> entities_;
     std::optional<GYO::Kernel::EntityId> light_;

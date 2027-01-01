@@ -8,12 +8,12 @@ namespace object_fps_pvp::world {
 
 namespace {
 
-// Whether the path is written this way: {owner} is a whole folder where it is first and the same after, {file} is the rest.
+// Whether the path is written this way: {owner} is a whole folder where it is first and the same after, {file} or {name} is the rest.
 bool IsWrittenAs(std::string_view way, std::string_view path) {
     constexpr std::string_view kOwner = "{owner}";
     std::string_view owner;
     while (!way.empty()) {
-        if (way == "{file}") return !path.empty() && path.find('/') == std::string_view::npos;
+        if (way == "{file}" || way == "{name}") return !path.empty() && path.find('/') == std::string_view::npos;
         const bool isOwner = way.starts_with(kOwner);
         if (isOwner && owner.empty()) owner = path.substr(0, path.find('/'));
         const std::string_view next = isOwner ? owner : way.substr(0, 1);
@@ -57,7 +57,7 @@ const std::vector<AssetKind>& AssetKinds() {
                        .sounds = AssetKind::Sounds{
                            .place = {"weapons/{owner}/viewmodel/viewmodel.event_sounds.json", "object_fps_pvp.event_sounds.{owner}.viewmodel"},
                            .groups = {"effects"},
-                           .events = {{.event = "shoot", .label = {"撃った時", "When it is fired"}, .help = {}, .once = false}},
+                           .events = {{.event = "shoot", .label = {"撃った時", "When it is fired"}, .help = {}, .once = false, .at = "Shoot"}},
                            .from = "weapons/{owner}/viewmodel/{owner}_viewmodel.json",
                            .markersMember = "animation_events_asset_id",
                            .soundsMember = "event_sounds_asset_id"}});
@@ -65,9 +65,18 @@ const std::vector<AssetKind>& AssetKinds() {
         all.push_back({.name = "music", .label = {"BGM", "Music"}, .help = data::Words{"ゲームではまだ流れません", "The game does not play it yet"}, .holds = "sound", .place = {"audio/{file}", "object_fps_pvp.bgm.{name}"}});
         all.push_back({.name = data::kAmbienceKind, .label = {"環境音", "Ambience"}, .holds = "sound",
                        .place = {"audio/{file}", "object_fps_pvp.ambience.{name}"}});
+        // What stands in a map and is only there: no person and no weapon (world/Props.hpp).
+        all.push_back({.name = std::string(kPropModel), .label = {"小道具のモデル", "Prop model"}, .holds = "model",
+                       .place = {"props/models/{file}", "object_fps_pvp.model.prop.{name}"},
+                       .pictures = AssetPlace{"props/textures/{file}", "object_fps_pvp.texture.prop.{name}"}});
         return all;
     }();
     return kinds;
+}
+
+bool IsOfKind(const std::string_view kind, const std::string_view id, const std::string_view path) {
+    const auto found = std::ranges::find(AssetKinds(), kind, &AssetKind::name);
+    return found != AssetKinds().end() && IsWrittenAs(found->place.path, path) && IsWrittenAs(found->place.id, id);
 }
 
 bool IsAssetFile(const std::string_view path) {

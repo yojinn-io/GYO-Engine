@@ -1,7 +1,5 @@
 #include "model_viewer/Sounds.hpp"
 
-#include "model_viewer/Files.hpp"
-
 #include "engine/audio/AudioFormat.hpp"
 
 #include <algorithm>
@@ -25,26 +23,11 @@ double Seconds(const Time::Duration duration) { return std::chrono::duration<dou
 
 } // namespace
 
-std::vector<ScheduledSound> ScheduleSounds(const ModelEvents& events, const ClipEvents& clip, const double durationSeconds,
-                                           const double speed) {
-    std::vector<ScheduledSound> schedule;
-    if (!(speed > 0.0) || !std::isfinite(speed) || !(durationSeconds > 0.0)) return schedule;
+double StartsAfter(const double eventSeconds, const double syncSeconds, const double durationSeconds, const double speed) noexcept {
+    // games/object_fps_pvp ClientWorld: eventAt = start + span * seconds / duration; present::StartOf: the sound starts
+    // its sync seconds before eventAt. The game holds the seconds and the sync seconds as float.
     const double span = durationSeconds / speed; // the clip's wall length
-    for (std::size_t index = 0; index < clip.events.size(); ++index) {
-        const Event& event = clip.events[index];
-        const NamedSound* named = events.FindSound(event.name);
-        if (named == nullptr) continue;
-        // games/object_fps_pvp ClientWorld: eventAt = start + span * seconds / duration; present::StartOf: the sound
-        // starts its sync seconds before eventAt. The game holds the seconds and the sync seconds as float.
-        const double seconds = static_cast<float>(event.seconds);
-        const double sync = static_cast<float>(named->sound.syncSeconds.value_or(0.0));
-        const double offset = span * seconds / durationSeconds - sync;
-        schedule.push_back({.event = index,
-                            .sound = named->sound.sound,
-                            .gain = static_cast<float>(named->sound.gain),
-                            .offsetSeconds = offset});
-    }
-    return schedule;
+    return span * static_cast<double>(static_cast<float>(eventSeconds)) / durationSeconds - static_cast<double>(static_cast<float>(syncSeconds));
 }
 
 SoundStart StartOf(const Time::TimePoint due, const Time::TimePoint now) noexcept {
@@ -134,39 +117,6 @@ Audio::MixerConfig PreviewMixerConfig() noexcept {
     config.queueCapacity = 256;
     config.scheduleDelay = {};
     return config;
-}
-
-PreviewSounds::PreviewSounds(std::optional<Audio::Submitter> submitter) noexcept : submitter_(std::move(submitter)) {}
-
-Result<void> PreviewSounds::Load(const std::string& path) {
-    if (Loaded(path)) return {};
-    auto clip = LoadSound(path);
-    if (!clip) return GYO::Engine::Base::Err(std::move(clip).error());
-    clips_.emplace(path, std::move(clip).value());
-    return {};
-}
-
-bool PreviewSounds::Loaded(const std::string_view path) const { return clips_.find(path) != clips_.end(); }
-
-void PreviewSounds::Clear(const Time::TimePoint now) {
-    StopAll(now);
-    clips_.clear();
-}
-
-void PreviewSounds::Play(const ScheduledSound& sound, const SoundStart start) {
-    if (!submitter_) return;
-    const auto found = clips_.find(sound.sound);
-    if (found == clips_.end()) return;
-    // A full queue drops the play: the preview misses a sound, nothing else.
-    static_cast<void>(submitter_->Play({.clip = found->second,
-                                        .at = start.at,
-                                        .gainLeft = sound.gain,
-                                        .gainRight = sound.gain,
-                                        .clipOffset = start.clipOffset}));
-}
-
-void PreviewSounds::StopAll(const Time::TimePoint now) {
-    if (submitter_) static_cast<void>(submitter_->StopAll(now));
 }
 
 } // namespace model_viewer
