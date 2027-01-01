@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <string>
@@ -371,22 +372,29 @@ TEST_CASE("world: monster models: the check without playing looks for private cl
         return read.problems.size() == 1 ? read.problems[0].path + " " + read.problems[0].what.member : std::to_string(read.problems.size()) + " problems";
     };
 
+    // The notices of private clips: the check has others to give of this content too (its arena is not the one that was baked).
+    const auto notices = [](const PW::ContentRead& read) {
+        std::vector<PW::ContentProblem> found;
+        std::ranges::copy_if(read.warnings, std::back_inserter(found), [](const PW::ContentProblem& one) { return one.what.member == "private"; });
+        return found;
+    };
+
     const PW::ContentRead without = check(hidden.model, false);
     CHECK_MESSAGE(without.problems.empty(), "[mm-pack-none] " << wrongIn(without));
     CHECK_MESSAGE(without.checked == std::vector<std::string>{path}, "[mm-pack-none]");
-    REQUIRE_MESSAGE(without.warnings.size() == 1, "[mm-pack-notice]");
-    CHECK_MESSAGE(without.warnings[0].path + " " + without.warnings[0].what.member == path + " private", "[mm-pack-notice]");
-    CHECK_MESSAGE((!without.warnings[0].what.message->ja.empty() && !without.warnings[0].what.message->en.empty()), "[mm-pack-notice]");
+    REQUIRE_MESSAGE(notices(without).size() == 1, "[mm-pack-notice]");
+    CHECK_MESSAGE(notices(without)[0].path == path, "[mm-pack-notice]");
+    CHECK_MESSAGE((!notices(without)[0].what.message->ja.empty() && !notices(without)[0].what.message->en.empty()), "[mm-pack-notice]");
     REQUIRE(without.content.has_value());
     CHECK_MESSAGE(Walker(*without.content).monster == nullptr, "[mm-pack-none] as it is played there");
     const PW::ContentRead elsewhere = PW::CheckGameContent(folder.root.string(), PW::SceneKinds(), {{path, hidden.model}, {"effects/effects.json", "not a list"}});
     CHECK_MESSAGE(wrongIn(elsewhere) == "effects/effects.json ", "[mm-pack-notice] " << wrongIn(elsewhere));
-    CHECK_MESSAGE(elsewhere.warnings.size() == 1, "[mm-pack-notice] said whatever is wrong in another file");
+    CHECK_MESSAGE(notices(elsewhere).size() == 1, "[mm-pack-notice] said whatever is wrong in another file");
     CHECK_MESSAGE(check(with(R"("clip": "hurt")", R"("clip": "ouch")"), false).problems.empty(), "[mm-pack-none] a clip's name is not known to be wrong");
 
     const PW::ContentRead carried = check(hidden.model, true);
     CHECK_MESSAGE(carried.problems.empty(), "[mm-pack] " << wrongIn(carried));
-    CHECK_MESSAGE(carried.warnings.empty(), "[mm-pack-notice] nothing was left out");
+    CHECK_MESSAGE(notices(carried).empty(), "[mm-pack-notice] nothing was left out");
     REQUIRE(carried.content.has_value());
     CHECK_MESSAGE(Walker(*carried.content).monster != nullptr, "[mm-pack]");
     CHECK_MESSAGE(wrongIn(check(with(R"("clip": "hurt")", R"("clip": "ouch")"), true)) == path + " hurt", "[mm-pack-clip]");
@@ -411,15 +419,15 @@ TEST_CASE("world: monster models: the check without playing looks for private cl
         // One that does not say that its clips are private is as wrong with the pack as without: its clips are not in the content.
         const PW::ContentRead open = check(SmallMonster{}.model, withPack);
         CHECK_MESSAGE(wrongIn(open) == path + " stand", "[mm-pack-unsaid]");
-        CHECK_MESSAGE(open.warnings.empty(), "[mm-pack-notice]");
+        CHECK_MESSAGE(notices(open).empty(), "[mm-pack-notice]");
     }
     // A pack that is gone or does not read is no file's fault: nothing is held back for it, and it is said.
-    const std::string none = without.warnings[0].what.message->ja;
+    const std::string none = notices(without)[0].what.message->ja;
     std::filesystem::rename(pack / "monsters/clips.fbx", pack / "monsters/elsewhere.fbx");
     const PW::ContentRead half = check(hidden.model, true);
     CHECK_MESSAGE(half.problems.empty(), "[mm-pack-half] " << wrongIn(half));
-    REQUIRE_MESSAGE(half.warnings.size() == 1, "[mm-pack-half]");
-    CHECK_MESSAGE(half.warnings[0].what.detail.find("pack/monsters/clips.fbx") != std::string::npos, "[mm-pack-half] " << half.warnings[0].what.detail);
+    REQUIRE_MESSAGE(notices(half).size() == 1, "[mm-pack-half]");
+    CHECK_MESSAGE(notices(half)[0].what.detail.find("pack/monsters/clips.fbx") != std::string::npos, "[mm-pack-half] " << notices(half)[0].what.detail);
     std::filesystem::rename(pack / "monsters/elsewhere.fbx", pack / "monsters/clips.fbx");
     for (const char* const text : {"", "not a catalog"}) {
         CAPTURE(text);
@@ -432,9 +440,9 @@ TEST_CASE("world: monster models: the check without playing looks for private cl
         CHECK_MESSAGE(gone.problems.empty(), "[mm-pack-gone] " << wrongIn(gone));
         CHECK_MESSAGE(gone.unread.empty(), "[mm-pack-gone]");
         CHECK_MESSAGE(gone.checked == std::vector<std::string>{path}, "[mm-pack-gone]");
-        REQUIRE_MESSAGE(gone.warnings.size() == 1, "[mm-pack-gone]");
-        CHECK_MESSAGE(gone.warnings[0].what.message->ja != none, "[mm-pack-gone] another sentence than of a build without them");
-        CHECK_MESSAGE(gone.warnings[0].what.detail.find("pack/asset_catalog.json") != std::string::npos, "[mm-pack-gone] " << gone.warnings[0].what.detail);
+        REQUIRE_MESSAGE(notices(gone).size() == 1, "[mm-pack-gone]");
+        CHECK_MESSAGE(notices(gone)[0].what.message->ja != none, "[mm-pack-gone] another sentence than of a build without them");
+        CHECK_MESSAGE(notices(gone)[0].what.detail.find("pack/asset_catalog.json") != std::string::npos, "[mm-pack-gone] " << notices(gone)[0].what.detail);
     }
     std::filesystem::remove_all(pack);
     std::filesystem::rename(folder.root / "elsewhere", pack);
@@ -443,7 +451,7 @@ TEST_CASE("world: monster models: the check without playing looks for private cl
     folder.Write("monsters/clips.fbx", hidden.clips);
     const PW::ContentRead own = check(SmallMonster{}.model, false);
     CHECK_MESSAGE(own.problems.empty(), "[mm-pack-notice] " << wrongIn(own));
-    CHECK_MESSAGE(own.warnings.empty(), "[mm-pack-notice] of one that is not private");
+    CHECK_MESSAGE(notices(own).empty(), "[mm-pack-notice] of one that is not private");
     // Which of two of one id is meant is not known.
     const PW::ContentRead twice = check(hidden.model, true);
     REQUIRE_MESSAGE(twice.problems.size() == 1, "[mm-pack-twice]");
