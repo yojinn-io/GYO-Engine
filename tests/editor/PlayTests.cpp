@@ -62,6 +62,7 @@ void Answers(const fs::path& given, const std::string& file) { WriteFile(given /
 
 TEST_CASE("the question to play is the contract's, and its answer read") {
     CHECK(WritePlayRequest({"kiriyu_extraction_250m", {128.5, 11.5, 204.0}, 1.57}, "/work/play_answer.json") == ReadFile(kContract / "play_request.json"));
+    CHECK(WritePlayRequest({"kiriyu_extraction_250m", {128.5, 11.5, 204.0}, 1.57, 20.0}, "/work/play_answer.json") == ReadFile(kContract / "play_request_time_left.json"));
     CHECK_FALSE(Need(ParsePlayAnswer(ReadFile(kContract / "play_answer.json"))).moved);
     CHECK(Need(ParsePlayAnswer(ReadFile(kContract / "play_answer_moved.json"))).moved);
     CHECK_FALSE(ParsePlayAnswer(R"({"schema": "gyo.play_answer", "version": 1})").has_value());
