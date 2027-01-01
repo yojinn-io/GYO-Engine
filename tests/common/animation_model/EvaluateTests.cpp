@@ -229,7 +229,7 @@ TEST_CASE("Evaluate while a rule fades into one of another mask: per bone W is 1
     struct Case final {
         const char* oldMask;
         std::vector<Bone> both, onlyOld, onlyNew, neither;
-        std::vector<Bone> edges;  // where one of the two masks begins: mixed in model space
+        std::vector<Bone> edges;  // where one of the two masks begins
     };
     const std::array<Case, 2> cases{{
         {"RightSide", {kHandR}, {kLegR}, {kSpine, kHead, kHandL}, {kRoot, kPelvis, kLegL}, {kSpine, kLegR, kHandR}},
@@ -247,7 +247,8 @@ TEST_CASE("Evaluate while a rule fades into one of another mask: per bone W is 1
         const auto base = Sampled(ThePool().Named("Base"), 0.0F);
         const auto old = Sampled(ThePool().Named("ActOld"), 0.0F);
         const auto next = Sampled(ThePool().Named("ActNew"), 0.0F);
-        // A node's rotation in the space it is mixed in.
+        // An edge is aimed in model space and every other node at its joint's turn. Comparing an edge in model space
+        // holds because this layer leaves the parents of these edges alone, or the edge's own weight is 1.
         const auto turnOf = [&c](const std::vector<M::LocalTransform>& p, const Bone i) {
             return std::find(c.edges.begin(), c.edges.end(), i) == c.edges.end() ? p[i].rotation : InModel(p)[i];
         };
@@ -307,7 +308,8 @@ TEST_CASE("Evaluate while a rule fades into one of another mask with soft edges:
     const auto& pose = rig.Step(input.At(1.0 + 0.1 * alpha));
     const float fromOld = 0.5F * (1.0F - alpha);
     const float total = fromOld + alpha;
-    // Both nodes are edges of the soft mask: mixed in model space.
+    // Both nodes are edges of the soft mask, aimed in model space. The layer leaves the spine's parent alone, and the
+    // head's weight is 1, so both can be worked out there.
     const auto now = InModel(pose), below = InModel(base), from = InModel(old), to = InModel(next);
     const Mth::Quaternion mixed = Mth::Slerp(from[kSpine], to[kSpine], alpha / total);
     CHECK(Near(now[kSpine], Mth::Slerp(below[kSpine], mixed, total)));
@@ -395,7 +397,7 @@ constexpr double kFade = 0.15;
 // A sweep at 240 steps a second across one switch at 1 s, from 0.9 s to 1.4 s: the largest change of a step, the
 // largest step of each side played on its own throughout (the clips' own speed), and the largest distance between the
 // two sides, per node and channel. The rotations of edges are taken in model space, where a layer whose mask begins
-// there mixes them.
+// there aims them: a fair measure while the layer leaves the parents of those edges alone, or their weight is 1.
 struct Swept final {
     PerNode step{}, own{}, apart{};
 };
