@@ -2,7 +2,7 @@
 
 // The look trial of a round hall of stacked tube monitors (v8-product-pvp-boss-hall-trial): where each monitor is. Alone,
 // without the Engine: the picture (hall.hpp) and the map's walls (heap_main.cpp, make_content.py) are made of the same heap.
-// Metres, y up, left-handed; the hall's middle is the origin, its door at z = -kRadius.
+// Metres, y up, left-handed; the hall's middle is the origin, its door at z = -radius.
 
 #include "numbers.hpp"
 
@@ -15,7 +15,7 @@
 namespace BossHall {
 
 using V3 = std::array<float, 3>;
-inline constexpr float kRadius = 17.0F;
+inline constexpr V3 kMiddleInMap{32.0F, 0.0F, 40.0F};
 inline constexpr float kPi = 3.14159265F;
 
 // dead: 0 takes part in everything, 1 dark while the screens show whatever they like, 2 always dark (behind the others).
@@ -24,7 +24,8 @@ struct Monitor final {
     float width = 0, height = 0, depth = 0;  // along right and up
     std::uint32_t seed = 0;
     int dead = 0;
-    bool loose = false;  // on the floor or in the stand before the door: something to walk round
+    bool always = false;  // it is on while the hall is dark
+    bool loose = false;  // on the floor: something to walk round
 };
 
 inline V3 Cross(const V3& a, const V3& b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
@@ -73,10 +74,11 @@ inline Monitor Placed(const V3& at, V3 normal, const float pitch, const float ro
 
 // Monitors of every size thrown on a heap round the hall: each lands on the lowest place there is, askew, and sticks out as
 // far as it likes. back: the layer behind, which only fills what would be a hole.
-inline void Heap(std::vector<Monitor>& all, const std::uint64_t seed, const float radius, const bool back) {
+inline void Heap(std::vector<Monitor>& all, const std::uint64_t seed, const float hall, const bool back) {
     Dice dice(seed);
+    const float radius = back ? hall + 0.75F : hall;
     constexpr float kStep = 0.1F;
-    const int n = static_cast<int>(std::lround(2.0F * kPi * kRadius / kStep));
+    const int n = static_cast<int>(std::lround(2.0F * kPi * hall / kStep));
     std::vector<float> filled(static_cast<std::size_t>(n)), top(static_cast<std::size_t>(n));
     const auto at = [n](const int i) { return static_cast<std::size_t>(((i % n) + n) % n); };
     const auto door = [n](const int i) {
@@ -145,9 +147,9 @@ inline void Heap(std::vector<Monitor>& all, const std::uint64_t seed, const floa
     }
     if (back) return;
     // What rolled down, before the heap.
-    for (int i = 0; i < kNumbers.loose; ++i) {
+    for (int i = 0; i < static_cast<int>(kNumbers.loose * hall); ++i) {
         const float t = 0.42F + dice() * (2 * kPi - 0.84F) - kPi / 2;
-        const float w = 0.4F + dice() * dice() * 1.5F, h = w * 0.8F, r = kRadius - 1.6F - dice() * dice() * 3.4F;
+        const float w = 0.4F + dice() * dice() * 1.5F, h = w * 0.8F, r = hall - 1.6F - dice() * dice() * 3.4F;
         const float yaw = t + (dice() - 0.5F) * 1.7F;
         Monitor m = Placed({std::cos(t) * r, h / 2 + 0.02F, std::sin(t) * r}, {-std::cos(yaw), 0, -std::sin(yaw)}, dice() * 0.3F, (dice() - 0.5F) * 0.4F, w, h, w * 0.8F, false);
         m.seed = dice.Seed();
@@ -155,24 +157,39 @@ inline void Heap(std::vector<Monitor>& all, const std::uint64_t seed, const floa
         m.loose = true;
         all.push_back(m);
     }
-    // The stand inside the door: from the door the middle is not seen.
-    constexpr std::array<V3, 13> kStand{{{-1.55F, 1.15F, 0.62F}, {-0.35F, 1.05F, 0.60F}, {0.75F, 1.25F, 0.62F}, {1.75F, 0.8F, 0.55F}, {-1.5F, 1.0F, 1.72F}, {-0.45F, 1.15F, 1.72F}, {0.7F, 1.1F, 1.72F},
-                                         {1.65F, 0.9F, 1.60F}, {-1.3F, 1.3F, 2.72F}, {0, 1.1F, 2.72F}, {1.15F, 1.2F, 2.72F}, {-0.6F, 1.0F, 3.60F}, {0.5F, 0.9F, 3.55F}}};
-    for (const V3& s : kStand) {
-        for (const float front : {1.0F, -1.0F}) {
-            Monitor m = Placed({s[0], s[2], -12.5F + front * 0.42F + (dice() - 0.5F) * 0.25F}, Unit({(dice() - 0.5F) * 0.3F, 0, front}), 0, (dice() - 0.5F) * 0.18F, s[1], s[1] * 0.86F, 0.34F, false);
-            m.seed = dice.Seed();
-            m.dead = dice() < 0.2F ? 1 : 0;
-            m.loose = true;
-            all.push_back(m);
-        }
+}
+
+// What shuts the way in behind the player: four rows of four, in the order they fall.
+inline std::vector<Monitor> GateMonitors(const float hall) {
+    std::vector<Monitor> all;
+    Dice dice(4711);
+    for (int i = 0; i < 16; ++i) {
+        const float w = 1.08F + dice() * 0.3F, x = (static_cast<float>(i % 4) - 1.5F) * 1.05F + (dice() - 0.5F) * 0.1F;
+        Monitor m = Placed({x, (static_cast<float>(i / 4) + 0.5F) * 0.88F, 0.1F - hall + dice() * 0.5F}, Unit({(dice() - 0.5F) * 0.5F, 0, 1}), 0, (dice() - 0.5F) * 0.3F, w, 0.9F + dice() * 0.14F, 0.6F, false);
+        m.seed = dice.Seed();
+        m.always = true;
+        all.push_back(m);
+    }
+    return all;
+}
+
+// At the corner of the way in, seen from its far end: the only light there.
+inline void Guide(std::vector<Monitor>& all, const float hall) {
+    Dice dice(99);
+    constexpr std::array<std::array<float, 4>, 4> kPlaces{{{0.9F, 0.42F, 7.7F, 0.95F}, {0.75F, 1.15F, 7.75F, 0.75F}, {0.6F, 0.28F, 6.75F, 0.6F}, {0.5F, 1.72F, 7.7F, 0.5F}}};  // width, height of its middle, outwards, depth
+    for (const auto& p : kPlaces) {
+        Monitor m = Placed({-1.35F, p[1], -hall - p[2]}, Unit({1, 0, (dice() - 0.3F) * 0.5F}), 0, (dice() - 0.5F) * 0.12F, p[0], p[0] * 0.84F, p[3] * 0.7F, false);
+        m.seed = dice.Seed();
+        m.always = m.loose = true;
+        all.push_back(m);
     }
 }
 
-inline std::vector<Monitor> AllMonitors() {
+inline std::vector<Monitor> AllMonitors(const float hall) {
     std::vector<Monitor> all;
-    Heap(all, 77, kRadius + 0.75F, true);
-    Heap(all, 20270101, kRadius, false);
+    Heap(all, 77, hall, true);
+    Heap(all, 20270101, hall, false);
+    Guide(all, hall);
     return all;
 }
 

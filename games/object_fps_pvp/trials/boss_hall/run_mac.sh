@@ -1,7 +1,7 @@
 #!/bin/zsh
 # The trial's pictures on this Mac, off screen. Only while this card has the Mac (the main session's queue).
 #   run_mac.sh build      the program and the content it plays; downloads nothing: the sources of another worktree's build
-#   run_mac.sh play       the copy a player walks in, in build/target/trial-boss-hall-1; opens no window
+#   run_mac.sh play <n>   the copy a player walks in, in build/target/trial-boss-hall-<n>; opens no window
 #   run_mac.sh pictures   the trial's pictures, as png
 #   run_mac.sh time       the frames' times; only while nothing else runs
 # WORK: where everything goes that is no source. DEPS: a build directory's _deps. DOLL: the folder of the doll's files.
@@ -21,8 +21,9 @@ build)
   mkdir -p $WORK/out
   python3 -B $D/make.py tests/object_fps_pvp/client/ClientTests.cpp $WORK/shot.cpp
   python3 -B $D/make_play.py games/object_fps_pvp/src/client_main.cpp $WORK/play.cpp
-  c++ -std=c++20 -O2 $D/heap_main.cpp -o $WORK/heap && $WORK/heap > $WORK/boxes.txt
-  python3 -B $D/make_content.py assets/object_fps_pvp $WORK/assets/object_fps_pvp $WORK/boxes.txt $DOLL
+  c++ -std=c++20 -O2 $D/heap_main.cpp -o $WORK/heap
+  for which in 0 1; do $WORK/heap $which > $WORK/boxes_$which.txt; done
+  python3 -B $D/make_content.py assets/object_fps_pvp $WORK/assets/object_fps_pvp $DOLL $WORK/boxes_*.txt
   trap 'git -C '$W' checkout -q -- '$T EXIT
   ls -d $DEPS/*-src > /dev/null  # before the file is changed: zsh leaves without the trap when a pattern finds nothing
   cat >> $T <<C
@@ -54,7 +55,7 @@ C
     --cache $WORK/cache --stage $STAGE --report $WORK/report.json > $WORK/stage.log 2>&1 || { tail -5 $WORK/stage.log; exit 5; }
   echo "staged $(date +%T)" ;;
 play)
-  COPY=$W/build/target/trial-boss-hall-1
+  COPY=$W/build/target/trial-boss-hall-${2:?}
   [[ ! -e $COPY ]] || { echo "$COPY is there already"; exit 2; }
   mkdir -p $COPY/places
   cp $B/tests/object_fps_pvp/gyo_boss_hall_play $COPY/; cp -R $STAGE/bin/assets $COPY/assets
@@ -64,7 +65,7 @@ play)
 pictures)
   rm -rf $WORK/out $WORK/png; mkdir -p $WORK/out
   run "boss hall: walked" walked; grep -oE "WALK .*" $WORK/walked.log
-  run "boss hall: pictures" pictures; grep -oE "boss_hall.*" $WORK/pictures.log | head -4
+  run "boss hall: pictures" pictures; grep -oE "boss_hall.*" $WORK/pictures.log 
   mkdir -p $WORK/png
   for one in $WORK/out/*.ppm; do python3 -B $D/sheet.py $WORK/png/${one:t:r}.png 1 $one & done; wait ;;
 time) run "boss hall: time" time; grep -oE "(TIME|device) .*" $WORK/time.log ;;
