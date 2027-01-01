@@ -109,12 +109,6 @@ SceneProblem CannotWalk(const PatrolOf& of, const std::size_t end) {
     return {.object = of.object, .member = member, .message = std::move(words), .detail = member + " cannot be walked to from the stop before it"};
 }
 
-SceneProblem NoSurface() {
-    return {.message = Words{"この地図には歩ける面がありません。経路はまっすぐ歩き、経路のないモンスターはその場で見回します",
-                             "This map has no surface to walk on: a route is walked straight, and a monster without one looks about where it is"},
-            .detail = "the map has no surface for a monster that patrols"};
-}
-
 } // namespace
 
 std::vector<ContentProblem> RouteWarnings(ContentReading reading, const GameContent& content) {
@@ -131,7 +125,7 @@ std::vector<ContentProblem> RouteWarnings(ContentReading reading, const GameCont
             const bool has = brain && content.brains[*brain].behaviours.test(patrol);
             // One without legs never goes, whatever its brain says it has.
             const bool walks = content.characters.kinds[content.monsterSpawns[one.spawn].character].movementAbility.has_value();
-            return !has || !walks || (!one.habits.route && !one.habits.behaviours.test(patrol));
+            return !has || !walks || !one.habits.route;
         });
         if (patrols.empty()) continue;
         const std::optional<WalkableGround> ground = GroundOf(reading, arena);
@@ -140,19 +134,13 @@ std::vector<ContentProblem> RouteWarnings(ContentReading reading, const GameCont
             std::string said = reading.Root() + "/" + *arena.scene + ": " + what.detail;
             warnings.push_back({.path = *arena.scene, .what = std::move(what), .error = std::move(said)});
         };
-        bool bare = false;
         for (const PatrolOf& one : patrols) {
             const character::CharacterDefinition& kind = content.characters.kinds[content.monsterSpawns[one.spawn].character];
             const float height = sim::BodyHeight(kind.bodySize, false);
             const Nav::NavMesh* const surface = SurfaceFor(*ground, {height, kind.bodySize.radius}, kind.movementAbility->stepHeight);
-            if (surface == nullptr) {
-                bare = bare || one.habits.behaviours.test(patrol);
-            } else if (one.habits.route) {
-                // Off too: it says so before it is turned on.
-                Stretches(*surface, height, one).Check([&](const std::size_t end) { warn(CannotWalk(one, end)); });
-            }
+            // Off too: it says so before it is turned on.
+            if (surface != nullptr) Stretches(*surface, height, one).Check([&](const std::size_t end) { warn(CannotWalk(one, end)); });
         }
-        if (bare) warn(NoSurface());
     }
     return warnings;
 }

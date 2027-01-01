@@ -43,7 +43,7 @@ if(NOT problems EQUAL 1)
 endif()
 
 run(2 FALSE "a file that is not there" "${scene}" "${WORK}/none.json")
-run(2 FALSE "a path of no kind the game checks" "maps/arenas.json" "${candidate}")
+run(2 FALSE "a path of no kind the game checks" "rules/base.json" "${candidate}")
 run(0 TRUE "a list that does not read" "loot/loot.json" "${candidate}")
 run(0 TRUE "a table no list names" "loot/none.json" "${candidate}")
 run(2 FALSE "a path out of the content" "../${scene}" "${candidate}")

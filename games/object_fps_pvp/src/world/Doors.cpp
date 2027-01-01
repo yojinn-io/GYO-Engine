@@ -35,16 +35,25 @@ void HashValue(K::Hasher& h, const DoorShape& v) {
 
 P::Cuboid DoorLeaf(const DoorShape& shape) { return P::Cuboid{{0.5F * shape.width, 0.5F * shape.height, 0.5F * shape.thickness}}; }
 
+namespace {
+
+float DoorYaw(const DoorShape& shape, const float turned) { return shape.yaw + shape.swing * turned; }
+
+// The leaf's middle, from its hinge.
+Math::Vec3 LeafMiddle(const DoorShape& shape) { return {0.5F * shape.width, 0.5F * shape.height, 0.0F}; }
+
+} // namespace
+
 Math::Quaternion DoorTurn(const DoorShape& shape, const float turned) {
     // A turn about +Y by the yaw takes +Z to the facing (sim::ViewDirection) and +X to the body's right
     // (sim::ComputePlanarInput's right axis).
-    return Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, shape.yaw + shape.swing * turned);
+    return Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, DoorYaw(shape, turned));
 }
 
 T::Transform DoorLeafPose(const DoorShape& shape, const float turned) {
     const Math::Quaternion turn = DoorTurn(shape, turned);
     T::Transform pose;
-    pose.translation = shape.hinge + Math::Rotate(turn, Math::Vec3{0.5F * shape.width, 0.5F * shape.height, 0.0F});
+    pose.translation = shape.hinge + Math::Rotate(turn, LeafMiddle(shape));
     pose.rotation = turn;
     return pose;
 }
@@ -150,6 +159,8 @@ SceneData DoorObject(const DoorFields& read) {
     SceneData data;
     data.digest = Digest64(h);
     data.startsOn = read.open;
+    // Shut and open, whichever it starts as: a match turns it.
+    data.solid = SolidBox({{shape.hinge, DoorYaw(shape, 0.0F)}, {shape.hinge, DoorYaw(shape, 1.0F)}}, LeafMiddle(shape), DoorLeaf(shape));
     data.put = [shape, reach](K::World& world, const K::EntityId entity) {
         if (reach) world.Insert(entity, *reach);
         world.Insert(entity, shape);

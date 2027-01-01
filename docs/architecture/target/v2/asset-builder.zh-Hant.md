@@ -1,6 +1,6 @@
 # AssetBuilder（`tools/asset_builder`）
 
-更新：2026-12-17（AB-items 合併前核准 M-IT-1～4＝A：第 3 節 AB-DI6 的補充、AB-DI7 定稿）；2026-12-16（AB-items：清單的 `{id}` 樣板、產生紀錄與拿掉、`gyo.item_db` 轉換器，第 2.2、2.3、2.6、4、5 節）；2026-12-12（新頁，`v8-arch-gyo2-asset-builder` 的 AB-core；同日照第 8 步的設計審查與純淨 Code Review 修正：檔案清單、`check` 的資料、`ReplacesKeptFile`、沒有 `groups` 的聲音設定）。由來：[事前宣告](asset-builder-declaration.zh-Hant.md)修訂 1（使用者 2026-12-12 動工前核准：「AssetBuilder 照推薦，核准 AB-core 動工」，Q-AB-1＝A、Q-AB-2＝A、Q-AB-3＝D）。**Design Invariants 與 Replacement Criteria 的最終文字在合併前核准定**（下面是宣告第 8 節的草稿）。
+更新：2026-12-17（AB-items 合併前核准 M-IT-1～4＝A：第 3 節 AB-DI6 的補充、AB-DI7 定稿）；2026-12-16（AB-items：清單的 `{id}` 樣板、產生紀錄與拿掉、`gyo.item_db` 轉換器，第 2.2、2.3、2.6、4、5 節）；2026-12-12（新頁，`v8-arch-gyo2-asset-builder` 的 AB-core；同日照第 8 步的設計審查與純淨 Code Review 修正：檔案清單、`check` 的資料、`ReplacesKeptFile`、沒有 `groups` 的聲音設定）。由來：事前宣告（冷庫 `docs/architecture/target/v2/asset-builder-declaration.zh-Hant.md`）修訂 1（使用者 2026-12-12 動工前核准：「AssetBuilder 照推薦，核准 AB-core 動工」，Q-AB-1＝A、Q-AB-2＝A、Q-AB-3＝D）。**Design Invariants 與 Replacement Criteria 的最終文字在合併前核准定**（下面是宣告第 8 節的草稿）。
 
 Owner：AssetBuilder 卡（工具）。程式：`tools/asset_builder/`（核心靜態庫 `gyo_asset_builder_core`，執行檔 `gyo_asset_builder`，只有 `cli` 變體；`config/tools.csv` 的 `asset_builder`）。行為測試：`tests/asset_builder/`（ctest `gyo_asset_builder_tests`、`gyo_asset_builder.cli`；選了 `object_fps_pvp` 時另有 `gyo_asset_builder.alignment`）。使用說明：`tools/asset_builder/README.md`。
 
@@ -85,7 +85,7 @@ GYO::Base、GYO::Asset、GYO::Json  ◄── gyo_asset_builder_registration（�
 - 遊戲的規則（`GameRule`，子宣告第 5.3 節的表）：id 1～64 位元組、產生的 line id（`item.<id>.name`、`item.<id>.description`）最多 64 位元組、名稱與說明與槽與口徑的長度、`slots` 至少一個、`stack` 1～2³²−1、彈藥要有 `stack`、武器與容器不能有 `stack`、容器至少一格且格名不重複、`ground_size` 照 float 是有限正數、至少一筆物品、每個槽種類在參數 `character` 的 `equipment_slots` 或某個物品的 `container` 裡。顏色在文件規則 [0, 1]（double）已涵蓋遊戲的 float 檢查。
 - 排版：物品檔一個成員一行（值在同一行）、物品表一個物品一行；`ground.size` 與 `look.color` 的數字照中間文件的原文寫。出貨檔是手排的，判定以遊戲讀出的值為準（對齊測試）。
 
-## 3. Design Invariants（合併前核准定稿；核准頁 [asset-builder-merge-approval.zh-Hant.md](asset-builder-merge-approval.zh-Hant.md) 第 1 節）
+## 3. Design Invariants（合併前核准定稿；核准頁冷庫 `docs/architecture/target/v2/asset-builder-merge-approval.zh-Hant.md` 第 1 節）
 
 - **AB-DI1** 遊戲、它的建置與 CI 不呼叫 AssetBuilder；AssetBuilder 的產物是內容根裡一般的檔與 catalog 項目，手寫的同樣有效（AS-12）。
 - **AB-DI2** AssetBuilder 不連結任何遊戲；遊戲規則的一致由只在選了遊戲時建的對齊測試保證。

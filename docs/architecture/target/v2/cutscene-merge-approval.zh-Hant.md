@@ -1,6 +1,6 @@
 # 合併前核准：過場的 Engine 五批（`v8-arch-gyo2-cutscene`）
 
-更新：2026-12-04（寫入閘照使用者的決定重建，第 4.4 節）。**狀態：等使用者合併前核准。合併要使用者另外說「合併」。** 宣告：[cutscene-declaration.zh-Hant.md](cutscene-declaration.zh-Hant.md)（修訂 2，使用者 2026-12-02 動工前核准「#415 #416 #417 #418 #419 #420 核准」，HANDOFF `v8-arch-gyo2-approve-415-420`）。dev_log：[2026_12_03_gyo2_cutscene.zh-Hant.md](../../../dev_logs/2026_12_03_gyo2_cutscene.zh-Hant.md)。產品批 `product-deploy-shot` 不在本頁：等安全屋 S1。
+更新：2026-12-04（寫入閘照使用者的決定重建，第 4.4 節）。**狀態：等使用者合併前核准。合併要使用者另外說「合併」。** 宣告：冷庫 `docs/architecture/target/v2/cutscene-declaration.zh-Hant.md`（修訂 2，使用者 2026-12-02 動工前核准「#415 #416 #417 #418 #419 #420 核准」，HANDOFF `v8-arch-gyo2-approve-415-420`）。dev_log：[2026_12_03_gyo2_cutscene.zh-Hant.md](../../../dev_logs/2026_12_03_gyo2_cutscene.zh-Hant.md)。產品批 `product-deploy-shot` 不在本頁：等安全屋 S1。
 
 ## 1. 做了什麼
 

@@ -30,7 +30,7 @@
 限制（target/limits LIM-6）：參數是行程級，三個 Runtime 共用同一值，無 per-Runtime 粒度（目前無需求，列為 Replacement Criteria 候選）；參數不是 (c) 資料——不影響模擬結果，只影響會不會查到違規，不進 digest、不進快照。
 - 本稿決定語義與資料佈局，不決定 API 名稱。`Read<T>`、`Commands`、`Link` 等只是說明用的名字。
 - 標「統合者補」的段落：三份提案都沒寫、由統合者依 A～M 的要求補上。標「取捨」的小段：三份提案衝突處與取捨理由。
-- 命名：目標架構的名字照 `docs/architecture/target/naming.zh-Hant.md`（System 動詞片語、資料名詞、Event 過去式、Plugin 後綴、World 前綴、區＝位置、禁止 Manager／Renderer／ViewModel／Host／Shell／Runtime／Controller）；本稿引用現況程式仍用舊名。
+- 命名：目標架構的名字照冷庫 `docs/architecture/target/naming.zh-Hant.md`（System 動詞片語、資料名詞、Event 過去式、Plugin 後綴、World 前綴、區＝位置、禁止 Manager／Renderer／ViewModel／Host／Shell／Runtime／Controller）；本稿引用現況程式仍用舊名。
 - 不變量編號：W（World）、S（System）、R（Registry）、D（Scheduler）、X（Executor）、F（延後佇列／hook／事件）、Z 與 G（決定性）、H（多 World）、I（邊界）。守衛測試編號 J-n（J 節）。
 
 ---

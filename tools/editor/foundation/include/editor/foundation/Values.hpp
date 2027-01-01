@@ -77,6 +77,10 @@ struct Placement final {
 // Whether the field may be in this object, by its when: also when that is not known.
 [[nodiscard]] bool MayBeIn(const Field& field, const GYO::Engine::Json::ObjectView& object, const RecordAt& recordAt = {});
 
+// What is at the end of a way from an object; none where it does not lead there. Of a record's it is there as long as that is.
+[[nodiscard]] std::optional<GYO::Engine::Json::Value> ValueAlong(const std::vector<Step>& way, const GYO::Engine::Json::ObjectView& from,
+                                                                 const RecordAt& recordAt = {});
+
 // What a field of an object has to be, as JSON, once another member of it was changed there: "null" where its when begins at
 // that member and it does not belong any more, and its StartValue where it has to be there now. None: it stays as it is.
 [[nodiscard]] std::optional<std::string> Following(const Field& field, const GYO::Engine::Json::ObjectView& object, std::string_view member,
