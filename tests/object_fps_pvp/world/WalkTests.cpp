@@ -728,8 +728,6 @@ TEST_CASE("world: walk: a player that landed in a portal's room walks out of it 
     float highest = 0.0F;
     for (int i = 0; i < 40; ++i) {
         falls.Fall(0.1F + 0.004F * static_cast<float>(i), 0.0F, 1.0F, 0.0F);
-        // (A body is made standing.)
-        falls.match.World().GetMut<PW::PlayerBody>(falls.id)->grounded = 0;
         falls.match.Run(40);
         REQUIRE_MESSAGE(falls.match.Body(falls.id).grounded == 1, "the premise: it has landed");
         highest = std::max(highest, falls.match.Body(falls.id).feet.y);
