@@ -1,6 +1,6 @@
 # 視窗（`engine/modules/window`）與 `window_camera`
 
-更新：2026-11-25（視窗模式 `v8-arch-gyo2-window-mode-vsync`，[事前宣告](window-mode-vsync-declaration.zh-Hant.md)第 4.1 節：`WindowMode`、`SetWindowMode`、`WindowModeChanged`、`WindowState::mode`、全屏中的 `ResizeWindow`、偏離表第 6 列）；2026-11-23（新頁，SDL 線子批 W `v8-arch-gyo2-sdl-w`）。由來：[SDL 總宣告](sdl-declaration.zh-Hant.md)修訂 21（使用者 2026-11-23 動工前核准）第 3.3、6.2、6.6、10.2 節的 W 列；`window_camera` 是 X1 留給 W 的膠水（[transform-camera 宣告](transform-camera-declaration.zh-Hant.md)第 4.2 節）。**Design Invariants 的最終文字在合併前核准定**。
+更新：2026-11-25（視窗模式 `v8-arch-gyo2-window-mode-vsync`，事前宣告（冷庫 `docs/architecture/target/v2/window-mode-vsync-declaration.zh-Hant.md`）第 4.1 節：`WindowMode`、`SetWindowMode`、`WindowModeChanged`、`WindowState::mode`、全屏中的 `ResizeWindow`、偏離表第 6 列）；2026-11-23（新頁，SDL 線子批 W `v8-arch-gyo2-sdl-w`）。由來：[SDL 總宣告](sdl-declaration.zh-Hant.md)修訂 21（使用者 2026-11-23 動工前核准）第 3.3、6.2、6.6、10.2 節的 W 列；`window_camera` 是 X1 留給 W 的膠水（[transform-camera 宣告](transform-camera-declaration.zh-Hant.md)第 4.2 節）。**Design Invariants 的最終文字在合併前核准定**。
 
 Owner：架構。程式：`engine/modules/window/`（`GYO::Engine::Window`，target `GYO::Window`，登記單位 `WindowModule`）、`engine/modules/window_camera/`（`GYO::Engine::WindowCamera`，target `GYO::WindowCamera`，登記單位 `WindowCameraModule`）。行為測試：`tests/common/input/`（ctest `window.module`）、`plugins/sdl_window/tests/`。
 
