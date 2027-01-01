@@ -655,7 +655,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
              return PW::ParseQuest(text, tables.Named().items, error).has_value();
          }, "' twice"}},
         // What it says it has and what it asks for, and a wander's numbers, are rules between fields (BrainTests).
-        {"brains", {4, {{"think_seconds", "0.1"}, {"hearing", "1"}, {"states", R"([{"name": "a", "do": {"action": "stand"}}])"}}, {}, [](const std::string& text, std::string& error) {
+        {"brains", {5, {{"think_seconds", "0.1"}, {"hearing", "1"}, {"states", R"([{"name": "a", "do": {"action": "stand"}}])"}}, {}, [](const std::string& text, std::string& error) {
              return PS::ParseBrain(text, error).has_value();
          }, ": they do not go together"}},
         {"monster_spawns", {3, {{"character", "\"monster\""}}, {}, [&](const std::string& text, std::string& error) {

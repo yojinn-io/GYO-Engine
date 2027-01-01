@@ -1547,6 +1547,7 @@ TEST_CASE("in a narrow window the name of the game is shortened, and whole under
     context->Style.HoverStationaryDelay = context->Style.HoverDelayShort = 0;
     const std::string title = "Object_FPS_PVP";
     for (const Language language : {Language::Japanese, Language::English}) {
+        CAPTURE(static_cast<int>(language));
         user.Window().Speak(language);
         for (const std::int32_t width : {1600, 880}) {
             CAPTURE(width);
@@ -4666,6 +4667,28 @@ TEST_CASE("the game is played from the middle of the view, the way one looks, wi
     fs::remove(GivenOf(root) / "given_play_wait");
 }
 
+TEST_CASE("the game is played near the end of its time limit with the button beside it, saved before as ever") {
+    const auto root = MakeTown("window-play-near-end");
+    BuildGame(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookAt(user, 12, 12);
+    const auto timeLeft = [&](const Widget& button) -> std::optional<double> {
+        const std::size_t before = Played(root).size();
+        user.Activate(button);
+        user.Until([&] { return Played(root).size() > before && !Says(kStarting); });
+        const auto question = Need(GYO::Engine::Json::Parse(Played(root).back()));
+        const auto left = question.Root().AsObject()->Find("time_left");
+        return left ? std::optional(Need(left->AsDouble())) : std::nullopt;
+    };
+    CHECK_FALSE(timeLeft(kPlay).has_value());
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    CHECK(timeLeft({"bar", "###play_near_end"}) == 20.0);
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"id\": 804,") == std::string::npos);
+    CHECK_FALSE(timeLeft(kPlay).has_value()); // it is of the one game
+}
+
 TEST_CASE("what is said of playing is of the game that is open") {
     const auto root = MakeTown("window-play-other");
     BuildGame(root);
@@ -7256,6 +7279,38 @@ TEST_CASE("of a model's two pictures only the one that is exchanged is seen as t
     on.Press({"properties", kSheet, "###replace"});
     on.Choose("new.png", Png(4, 2, 'b'));
     CHECK(PicturesShown() == std::vector<char>{'a', 'b', 's', 's'});
+}
+
+TEST_CASE("the bar has room in a window of 1280 for all workspaces, the data's arrows and a draft") {
+    const auto root = MakeTownWithAssets("window-bar-room");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Command(KeyCode::S); // the game is not built
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Window().Show(app::EditorWindow::Part::Data);
+    user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{1280, 900}, 1.0F});
+    context->Style.HoverStationaryDelay = context->Style.HoverDelayShort = 0;
+    bool isShortened = false;
+    for (const Language language : {Language::Japanese, Language::English}) {
+        CAPTURE(static_cast<int>(language));
+        user.Window().Speak(language);
+        user.Settle();
+        REQUIRE(user.Map().Document().WhereKept() == KeptIn::Draft);
+        CHECK(Says(language == Language::English ? "No problems" : "問題なし")); // wider than a count of them
+        CHECK(Says(language == Language::English ? "Draft (" : "下書き（"));
+        CHECK(PartOf({"bar"}).ScrollMax.x == 0);
+        const std::string whole = language == Language::English ? "Draft (not in the game yet)" : "下書き（ゲームには未反映）";
+        if (Says(whole)) continue;
+        isShortened = true;
+        // Left of the first button, in the middle of its height.
+        user.MoveOver({"bar", "###window.undo"});
+        static_cast<void>(user.WidthOf(IdOf({"bar", "###window.undo"})));
+        user.MoveBy(-context->Style.ItemSpacing.x - 4, 10);
+        user.Until([&] { return Says(whole); });
+    }
+    CHECK(isShortened);
 }
 
 TEST_CASE("in both languages what is said of assets has its room") {

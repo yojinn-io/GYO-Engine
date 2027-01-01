@@ -30,7 +30,7 @@ std::string FileText(const std::string& path) {
 }
 
 std::string BrainText(const std::string& states, const std::string& more = R"("think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1)") {
-    return R"({"version": 4, "id": "b", )" + more + R"(, "states": [)" + states + "]}";
+    return R"({"version": 5, "id": "b", )" + more + R"(, "states": [)" + states + "]}";
 }
 Brain Read(const std::string& states) {
     std::string error;
@@ -131,11 +131,11 @@ TEST_CASE("PvP brains: each thing a brain may not say is refused, naming the sta
     const auto states = [&](const std::string& text, const std::string& why) { refused(BrainText(text), why); };
     // The brain's own members.
     const std::string sight = R"("sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]})", think = R"("think_seconds": 0.1)", hearing = R"("hearing": 1)";
-    refused(R"({"version": 3})", "unsupported version");
-    refused(R"({"version": 5})", "unsupported version");
-    refused(R"({"version": 4, "id": "b", "mood": "calm"})", "the brain takes no 'mood'");
-    refused(R"({"version": 4, "id": "", )" + think + ", " + sight + ", " + hearing + R"(, "states": [)" + Standing("a") + "]}", "id is not of 1 to 64 bytes");
-    refused(R"({"version": 4, "id": ")" + std::string(65, 'b') + R"("})", "id is not of 1 to 64 bytes");
+    refused(R"({"version": 4})", "unsupported version");
+    refused(R"({"version": 6})", "unsupported version");
+    refused(R"({"version": 5, "id": "b", "mood": "calm"})", "the brain takes no 'mood'");
+    refused(R"({"version": 5, "id": "", )" + think + ", " + sight + ", " + hearing + R"(, "states": [)" + Standing("a") + "]}", "id is not of 1 to 64 bytes");
+    refused(R"({"version": 5, "id": ")" + std::string(65, 'b') + R"("})", "id is not of 1 to 64 bytes");
     refused(BrainText(Standing("a"), sight + ", " + hearing), "missing member think_seconds");
     refused(BrainText(Standing("a"), R"("think_seconds": 0, )" + sight + ", " + hearing), "think_seconds is not a finite positive number");
     const auto seeing = [&](const std::string& text, const std::string& why) {
@@ -571,4 +571,106 @@ TEST_CASE("PvP brains: what a brain may not say of its behaviours, its rest and 
     CHECK_MESSAGE(ParseBrain(Patrolling(R"(, "wander": {"radius_metres": 5, "least_metres": 2, "way_metres": 5})",
                                         R"({"name": "a", "do": {"action": "rest", "degrees": [60], "hold_seconds": 1, "seconds": 2, "to_seconds": 2}})"), error).has_value(),
                   "[mp2-refused] the two the same: " << error);
+}
+
+TEST_CASE("PvP brains: target_beyond holds for whom it sees farther off than that, and for nobody else") {
+    const auto beyond = [](const float distance, const bool sees, const bool has = true) {
+        Mind mind(Standing("a", To("b", Is("target_beyond", R"("metres": 0.5)"))) + ", " + Standing("b"));
+        mind.facts.hasTarget = has;
+        mind.facts.seesTarget = sees;
+        mind.facts.targetDistance = distance;
+        return mind.Think() == "b";
+    };
+    CHECK_MESSAGE(beyond(0.51F, true), "[mb-beyond]");
+    CHECK_MESSAGE(!beyond(0.5F, true), "[mb-beyond] just so far");
+    CHECK_MESSAGE(!beyond(0.49F, true), "[mb-beyond] nearer");
+    CHECK_MESSAGE(!beyond(3.0F, false), "[mb-beyond] it does not see it");
+    CHECK_MESSAGE(!beyond(std::numeric_limits<float>::infinity(), false, false), "[mb-beyond] nobody, who is as far as can be");
+}
+
+namespace {
+std::string Ring(const std::string& name = "nearby", const std::string& numbers = R"("from_metres": 5, "to_metres": 9, "least_metres": 3, "way_metres": 16)",
+                 const std::string& about = "last_known") {
+    return R"({"name": ")" + name + R"(", "about": ")" + about + R"(", )" + numbers + "}";
+}
+std::string Rings(const std::string& all) { return R"(, "places": [)" + all + "]"; }
+std::string Goes(const std::string& name, const std::string& to, const std::string& leads) {
+    return R"({"name": ")" + name + R"(", "do": {"action": "go", "to": ")" + to + R"("}, "to": [)" + leads + "]}";
+}
+std::string Picks(const std::string& name, const std::string& next, const std::string& leads) {
+    return R"({"name": ")" + name + R"(", "do": {"action": "rest", "degrees": [0, -70, 70], "hold_seconds": 0.4, "seconds": 1.5, "to_seconds": 2.5, "next": ")" + next +
+           R"("}, "to": [)" + leads + "]}";
+}
+} // namespace
+
+TEST_CASE("PvP brains: the places it picks about another are read; a name that is none, or is taken, and a ring inside out are refused") {
+    std::string error;
+    const std::string stand = Standing("a"), turns = Goes("a", "nearby", To("b", Is("arrived"))) + ", " + Picks("b", "far_off", To("a", Is("rested")));
+    // Without a wander: it rests at no post.
+    const auto brain = ParseBrain(Patrolling(Rings(Ring() + ", " + Ring("far_off")), turns), error);
+    REQUIRE_MESSAGE(brain.has_value(), error);
+    CHECK_MESSAGE(brain->places.at(0) == (RingPlace{"nearby", RingCentre::LastKnown, 5.0F, 9.0F, 3.0F, 16.0F}), "[mb-read]");
+    CHECK_MESSAGE((brain->states.at(0).action == BrainAction{GoTo{BrainPlace::Picked, 1.0F, 0U}}), "[mb-read]");
+    CHECK_MESSAGE((brain->states.at(1).action == BrainAction{Rest{{{0.0F, -70.0F, 70.0F}, 0.4}, 1.5, 2.5, 1U}}), "[mb-read]");
+    const auto refused = [](const std::string& more, const std::string& states, const std::string& why, const std::string& member) {
+        CAPTURE(more);
+        CAPTURE(states);
+        object_fps_pvp::data::Refusal refusal;
+        CHECK_FALSE_MESSAGE(ParseBrain(Patrolling(more, states), refusal).has_value(), "[mb-refused]");
+        CHECK_MESSAGE(refusal.detail.find(why) != std::string::npos, "[mb-refused] expected '" << why << "', read: " << refusal.detail);
+        CHECK_MESSAGE(refusal.member == member, "[mb-refused] at " << refusal.member);
+    };
+    refused("", turns, "state 'a': to 'nearby' is not known", "states");
+    refused(Rings(Ring("nearly")), turns, "state 'a': to 'nearby' is not known", "states");
+    refused(Rings(Ring()), Picks("a", "nearly", To("a", Is("rested"))), "state 'a': next 'nearly' is not known", "states");
+    refused(Rings(Ring()), Picks("a", "home", To("a", Is("rested"))), "state 'a': next 'home' is not known", "states");
+    refused(Rings(Ring() + ", " + Ring()), stand, "two are named 'nearby'", "places[1].name");
+    for (const std::string taken : {"last_known", "home", "post"}) {
+        refused(Rings(Ring() + ", " + Ring(taken)), stand, "name '" + taken + "' is of a place every brain has", "places[1].name");
+    }
+    const auto numbers = [&](const std::string& from, const std::string& to) {
+        return Rings(Ring("nearby", R"("from_metres": )" + from + R"(, "to_metres": )" + to + R"(, "least_metres": 3, "way_metres": 16)"));
+    };
+    refused(numbers("9", "5"), stand, "to_metres is not over from_metres", "places[0].to_metres");
+    refused(numbers("5", "5"), stand, "to_metres is not over from_metres", "places[0].to_metres");
+    refused(numbers("-1", "5"), stand, "from_metres is below 0", "places[0].from_metres");
+    refused(Rings(Ring("nearby", R"("from_metres": 0, "to_metres": 6, "least_metres": 2, "way_metres": 12)", "home")), stand, "about is not 'last_known'", "places[0].about");
+    CHECK_MESSAGE(ParseBrain(Patrolling(numbers("0", "5"), stand), error).has_value(), "[mb-refused] all of it: " << error);
+}
+
+TEST_CASE("PvP brains: a search that goes from place to place: it looks about, turns to a shot, watches whom it suspects, and is stopped but once on its way") {
+    // The five steps of the declaration's 3.1.
+    const std::string there = Is("arrived"), held = Is("stuck", R"("seconds": 1)"), disturbed = To("turn", Is("hurt")) + ", " + To("watch", Is("suspects")) + ", ";
+    const auto faces = [](const std::string& name, const std::string& seconds) {
+        return R"({"name": ")" + name + R"(", "do": {"action": "face_target"}, "to": [)" + To("go_b", Is("in_state", R"("seconds": )" + seconds)) + "]}";
+    };
+    std::string error;
+    auto read = ParseBrain(Patrolling(Rings(Ring()), R"({"name": "circle", "to": [)" + To("leave", Is("in_state", R"("seconds": 10, "to_seconds": 14)")) + R"(], "steps": [)" +
+                                                         Picks("look", "nearby", disturbed + To("go_a", Is("rested"))) + ", " + faces("turn", "0.6") + ", " + faces("watch", "1.3") + ", " +
+                                                         Goes("go_a", "nearby", disturbed + To("look", there) + ", " + To("look", held)) + ", " +
+                                                         Goes("go_b", "nearby", To("look", there) + ", " + To("look", held)) + "]}, " + Standing("leave")),
+                           error);
+    REQUIRE_MESSAGE(read.has_value(), error);
+    Mind mind(Standing("a"));
+    mind.brain = std::move(*read);
+    REQUIRE(mind.Think() == "look");
+    const std::uint64_t came = mind.facts.tick;
+    mind.facts.rested = true;
+    CHECK_MESSAGE(mind.Think() == "look", "[mb-steps] a post is known, but no place is picked");
+    mind.facts.rested = false;
+    mind.facts.restedAndPicked = true;
+    mind.facts.atLastKnown = mind.facts.atHome = mind.facts.atPost = true;
+    CHECK_MESSAGE(mind.Think() == "go_a", "[mb-steps]");
+    CHECK_MESSAGE(mind.Think() == "go_a", "[mb-steps] it is at every place but that");
+    mind.facts.hurt = mind.facts.suspects = true;
+    CHECK_MESSAGE(mind.Think() == "turn", "[mb-steps]");
+    CHECK_MESSAGE(mind.Think(kSecond) == "go_b", "[mb-steps]");
+    CHECK_MESSAGE(mind.Think() == "go_b", "[mb-steps] struck again it goes on");
+    // Every step of the search has one keeper, which it is in from first to last.
+    CHECK_MESSAGE((KeeperOf(mind.brain, *mind.standing) == 0U && CameTo(mind.brain, *mind.standing, 0) == came), "[mb-keeper]");
+    CHECK_MESSAGE(!CameTo(mind.brain, *mind.standing, 1).has_value(), "[mb-keeper] not in one beside its own");
+    mind.facts.atPicked = true;
+    CHECK_MESSAGE(mind.Think() == "look", "[mb-steps]");
+    REQUIRE(mind.Think(14 * kSecond) == "leave");
+    CHECK_MESSAGE((KeeperOf(mind.brain, *mind.standing) == mind.standing->state && !CameTo(mind.brain, *mind.standing, 0).has_value()), "[mb-keeper] an outermost keeps its own");
 }
