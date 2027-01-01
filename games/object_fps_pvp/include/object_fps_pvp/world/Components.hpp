@@ -23,6 +23,7 @@
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
 #include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/PortalRooms.hpp"
+#include "object_fps_pvp/world/PropGroup.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 
 #include "engine/animation/Resolve.hpp"
@@ -468,6 +469,12 @@ struct PartHealth final {
 };
 void HashValue(K::Hasher& h, const PartHealth& v);
 
+// A kind of thing that flies (world/Flights.hpp): a bolt, an attack of a kind of character.
+struct FlightKind final {
+    std::uint8_t character = 0;
+    std::uint8_t attack = 0;
+};
+
 // The match's arena, the rule tables it plays with (world/Rules.hpp: the common rules, the end's and the team rule's) and
 // the kinds of character, the same at the Match and every Client (a Client World plays only the Match World of its own
 // leg: WorldLeg).
@@ -495,6 +502,8 @@ struct GameRules final {
     // What they think with (brains/brains.json, in its order). A MonsterSpawn names an index into it. The authority's alone
     // uses it: a Client of other brains plays all the same, so they are in no digest.
     std::vector<sim::Brain> brains;
+    // What flies (world::FlightKindsOf: told by the characters, so in no digest). A Flight names an index into it.
+    std::vector<FlightKind> flights;
     // The players' default weapon (GameContent::defaultWeapon, an index into weapons: what ActiveItem 0 holds,
     // FinalWeaponRules).
     std::uint32_t defaultWeapon = 0;
@@ -508,6 +517,8 @@ struct GameRules final {
     std::uint64_t sceneDigest = 0;
     // The rooms its scene's portals lead into (SceneContent::portalRooms).
     PortalRooms portalRooms;
+    // Its props as the colliders they are (SceneContent::propGroups).
+    std::vector<PropGroup> propGroups;
 };
 
 // The kind of character of a number: an entity's kind is looked up through KindOf alone (CharacterTable::Of).
@@ -540,7 +551,8 @@ struct MatchInfo final {
     std::uint64_t arenaDigest = 0;
     std::uint64_t sceneDigest = 0;
     MatchPhase phase = MatchPhase::Waiting;
-    // Playing: the first step of the match (the steps before it wait, also when a Client simulates them again).
+    // Playing: the first step of the match (the steps before it wait, also when a Client simulates them again); before the
+    // World's own first where it was asked to start late (WorldOptions::timeLeft).
     std::uint64_t startTick = 0;
     // The match's id (not 0 at a Match: --match-id, or one drawn at random when it starts).
     std::uint64_t matchId = 0;

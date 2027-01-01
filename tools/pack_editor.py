@@ -60,6 +60,7 @@ README = """GYO Editor  ({commit})
 ・道をふさぐ物（ドア、宝箱、撤離地点など）を動かしたり、地形を変えたり、新しいマップを作ったりすると、
   試したときにモンスターが道を間違えたり、まっすぐ向かってきたりします。壊れたのではありません。
   受け取ったあと、こちらで直します。
+・モンスターのいるマップには、まだ小道具を置かないでください。モンスターは小道具をよけられません。
 
 ■ English
 
@@ -76,6 +77,7 @@ README = """GYO Editor  ({commit})
   Do not copy old assets into it.
 - After you move something that is in the way (a door, a chest, an extraction point), change the terrain or make a new map, monsters take
   wrong ways or come straight at you when you try it. You broke nothing: we put it right once you have sent it back.
+- Do not put props in a map with monsters yet: they do not walk round them.
 """
 
 
