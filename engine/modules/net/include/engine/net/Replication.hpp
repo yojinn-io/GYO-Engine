@@ -1833,6 +1833,9 @@ SystemResult ReceiveInputs(ReplicaWorld world);
 SystemResult SendInputs(ReplicaWorld world);
 SystemResult ReplicateOut(ReplicaWorld world);
 SystemResult ApplyReplication(ReplicaWorld world);
+// K3: writes the values that wait for their entity (waitingDirect, waitingRelationships) once the rollback has decided
+// at a confirmed point that has it.
+SystemResult WriteWaiting(ReplicaWorld world);
 SystemResult NotifyReplica(Kernel::ResMut<NetReplicaState> state, Kernel::MessageWriter<ServerWorldReplaced> replaced,
                            Kernel::MessageWriter<ServerWorldRefused> refused);
 // Client, Main/Last: the server World the author asked for with JoinServerWorld (NetJoin::Manual), asked for at the

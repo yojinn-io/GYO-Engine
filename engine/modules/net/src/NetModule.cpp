@@ -361,6 +361,15 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
             keep.mounts.front().before.push_back(Rollback::RunRollbackSystem{});
             r.AddSystem<&KeepPeerInBeing>(std::move(keep));
             Detail::MarkOneEnd(setup, "KeepPeerInBeing", "the net Module keeps the client's own Peer out of its rollbacks");
+            // The values that wait for an entity a rollback brings back: in the rollback, before the steps run again
+            // (they see the entity whole), and after the decision for a confirmed point that needed no rollback.
+            Kernel::SystemOptions write = Detail::MountedAt("WriteWaiting", k3->decideStage);
+            if (!k3->frameSchedule.empty()) write.mounts.front().schedule = k3->frameSchedule;
+            write.mounts.front().after.push_back(Rollback::RunRollbackSystem{});
+            write.mounts.push_back(Kernel::Mount{.schedule = std::string(Rollback::kRollbackRestoredSchedule),
+                                                 .stage = std::string(Rollback::kRollbackRestoredStage)});
+            r.AddSystem<&Detail::WriteWaiting>(std::move(write));
+            Detail::MarkOneEnd(setup, "WriteWaiting", "the net Module writes the server's values at the client");
         }
     }
 
