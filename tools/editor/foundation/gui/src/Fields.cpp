@@ -95,8 +95,10 @@ double Stepped(const Field& field, const double number, const bool isUp) {
     const double at = number / step;
     double to = isUp ? std::floor(at + kNear) + 1 : std::ceil(at - kNear) - 1;
     // Written from half a turn back to half a turn on, as an angle that is typed mostly is; half a turn is one number.
-    if (GoesRound(field)) to = std::remainder(to, perTurn);
-    if (GoesRound(field) && 2 * to == -perTurn) to = -to;
+    if (GoesRound(field)) {
+        to = std::remainder(to, perTurn);
+        if (2 * to == -perTurn) to = -to;
+    }
     return to * step + 0.0;
 }
 
@@ -470,7 +472,7 @@ private:
         const float each = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
         const float wide = each * static_cast<float>(buttons.size() + (goes || isSound ? 1 : 0));
         // A step's buttons stay where they are when the one that takes them back comes: the next click is where the last was.
-        const float kept = field.step ? std::max(wide, each * (head.canGo ? 2.0F : 1.0F)) : wide;
+        const float kept = field.step ? std::max(wide, each * (head.canGo || head.isRow ? 2.0F : 1.0F)) : wide;
         if (isOpen ? shown_.reveal == path : IsWithin(shown_.reveal, path)) ImGui::SetScrollHereY();
         const auto drawButtons = [&] {
             float at = right - wide + ImGui::GetStyle().ItemInnerSpacing.x;
@@ -1182,14 +1184,17 @@ private:
         const float side = ImGui::GetFrameHeight();
         const float wide = std::max(ImGui::CalcItemWidth(), 2 * side);
         const auto button = [&](const char* id, const bool isUp) {
-            const double to = Stepped(field, number, isUp);
-            ImGui::BeginDisabled((field.min && to < *field.min) || (field.max && to > *field.max) || (field.above && to <= *field.above));
+            // As it is written, which is what a bound is of. What is past a bound can still come back.
+            const std::string text = NumberText(field, Stepped(field, number, isUp));
+            const double to = std::strtod(text.c_str(), nullptr);
+            const bool isPast = isUp ? field.max && to > *field.max : (field.min && to < *field.min) || (field.above && to <= *field.above);
+            ImGui::BeginDisabled(isPast);
             // Held it goes on, also where a message that comes moves it from under the mouse.
             const bool isPressed = ImGui::ButtonEx(id, {side, 0}, ImGuiButtonFlags_PressedOnClick);
             const bool isHeld = ImGui::IsItemActive() && !ImGui::IsItemActivated() && ImGui::IsMouseClicked(ImGuiMouseButton_Left, true);
             Followed();
             ImGui::EndDisabled();
-            if (isPressed || isHeld) Change(path, NumberText(field, to));
+            if ((isPressed || isHeld) && !isPast) Change(path, text);
         };
         const bool isAngle = field.type == FieldType::Angle;
         const std::string unit = isAngle ? "°" : field.unit.empty() ? "" : kKeptTogether + field.unit;

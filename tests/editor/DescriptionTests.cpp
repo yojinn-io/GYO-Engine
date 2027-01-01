@@ -238,9 +238,10 @@ TEST_CASE("a number or an angle can say how far its buttons change it; an angle'
     CHECK(std::ranges::find(Example().FindKind("doors")->fields, "yaw", &Field::name)->step == 0.2617994);
     CHECK_FALSE(stepOf(R"("type": "angle")").has_value());
     CHECK(stepOf(R"("type": "angle", "step": 1.5707963)") == 1.5707963);
+    CHECK(stepOf(R"("type": "angle", "step": 0.0087266)") == 0.0087266); // half a degree
     CHECK(stepOf(R"("type": "number", "step": 0.3)") == 0.3);
     CHECK_FALSE(stepOf(R"("type": "text", "step": "a walk")").has_value()); // no member of a text
-    for (const char* wrong : {R"("type": "number", "step": 0)", R"("type": "number", "step": -1)", R"("type": "number", "step": "far")", R"("type": "angle", "step": 1)",
+    for (const char* wrong : {R"("type": "number", "step": 0)", R"("type": "number", "step": -1)", R"("type": "number", "step": "far")", R"("type": "angle", "step": 1)", R"("type": "angle", "step": 0.26)",
                               R"("type": "angle", "step": 20)"}) {
         CAPTURE(wrong);
         CHECK_FALSE(read(wrong).has_value());
