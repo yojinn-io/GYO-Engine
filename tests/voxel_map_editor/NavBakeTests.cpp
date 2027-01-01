@@ -9,6 +9,8 @@
 #include "TestSupport.hpp"
 
 #include "engine/base/Error.hpp"
+#include "engine/json/Document.hpp"
+#include "engine/json/Writer.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +26,7 @@ using namespace voxel_map_editor::test;
 
 namespace {
 
+namespace Json = GYO::Engine::Json;
 using Math::Aabbd;
 
 std::string SettingsRefusal(const std::string& text) {
@@ -40,7 +43,7 @@ std::string BodiesRefusal(const std::string& text) {
 }
 
 const std::string kSettings =
-    R"({"version": 1, "bodies": ["human"], "voxel": {"size": 0.125, "height": 0.0625}, "solids": [{"min": [0, -1, 0], "max": [8, 0, 8]}]})";
+    R"({"version": 2, "bodies": ["human"], "voxel": {"size": 0.125, "height": 0.0625}, "solids": [{"poses": [{"at": [0, 0, 0], "yaw": 0}], "boxes": [{"min": [0, -1, 0], "max": [8, 0, 8]}]}]})";
 const std::string kBodies = R"({"version": 1, "bodies": [{"name": "human", "radius": 0.25, "height": 1.8, "max_step": 0.5}]})";
 
 std::string Replaced(std::string text, const std::string& what, const std::string& with) {
@@ -231,7 +234,7 @@ TEST_CASE("nav settings: a valid text reads as what it says, and each rule refus
 
     CHECK(SettingsRefusal("{") == "");
     CHECK(SettingsRefusal(Replaced(kSettings, "\"solids\"", "\"walls\"")) == "");
-    CHECK(SettingsRefusal(Replaced(kSettings, "\"version\": 1", "\"version\": 2")) == "version");
+    CHECK(SettingsRefusal(Replaced(kSettings, "\"version\": 2", "\"version\": 1")) == "version");
     CHECK(SettingsRefusal(Replaced(kSettings, "[\"human\"]", "[]")) == "bodies");
     CHECK(SettingsRefusal(Replaced(kSettings, "[\"human\"]", "\"human\"")) == "bodies");
     CHECK(SettingsRefusal(Replaced(kSettings, "[\"human\"]", "[\"a\", \"b\", \"a\"]")) == "bodies[2]");
@@ -239,11 +242,42 @@ TEST_CASE("nav settings: a valid text reads as what it says, and each rule refus
     CHECK(SettingsRefusal(Replaced(kSettings, "\"human\"", "\"A B\"")) == "bodies[0]");
     CHECK(SettingsRefusal(Replaced(kSettings, "0.125", "0")) == "voxel.size");
     CHECK(SettingsRefusal(Replaced(kSettings, "0.0625", "-1")) == "voxel.height");
-    CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[0, -1]")) == "solids[0].min");
-    CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[0, \"a\", 0]")) == "solids[0].min[1]");
-    CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[0, 0, 0]")) == "solids[0]");
-    CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[8, -1, 0]")) == "solids[0]");
+    CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[0, -1]")) == "solids[0].boxes[0].min");
+    CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[0, \"a\", 0]")) == "solids[0].boxes[0].min[1]");
+    CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[0, 0, 0]")) == "solids[0].boxes[0]");
+    CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[8, -1, 0]")) == "solids[0].boxes[0]");
     CHECK(SettingsRefusal(Replaced(kSettings, "[8, 0, 8]", "[65536, 0, 8]")) == "accepted");
+    CHECK(SettingsRefusal(Replaced(kSettings, "\"yaw\": 0", "\"yaw\": \"0\"")) == "solids[0].poses[0].yaw");
+    CHECK(SettingsRefusal(Replaced(kSettings, "[{\"at\": [0, 0, 0], \"yaw\": 0}]", "[]")) == "solids[0].poses");
+    CHECK(SettingsRefusal(Replaced(kSettings, "\"poses\"", "\"object\": 1, \"poses\"")) == "accepted");
+    CHECK(SettingsRefusal(Replaced(kSettings, "\"poses\"", "\"kind\": 1, \"poses\"")) == "solids[0]");
+}
+
+TEST_CASE("nav settings: a solid is its boxes, or a shape's, at each of its poses, turned and out to whole voxels") {
+    const std::string boxes = R"("boxes": [{"min": [0, -1, 0], "max": [8, 0, 8]}])";
+    const std::string named = Replaced(kSettings, boxes, R"("shape": "roof.a")");
+    const auto with = [&](const std::string& shapes) { return Replaced(named, "\"solids\"", "\"shapes\": " + shapes + ", \"solids\""); };
+    CHECK_MESSAGE(SettingsRefusal(named) == "solids[0].shape", "[nr-shape] no shapes");
+    CHECK_MESSAGE(SettingsRefusal(with(R"({"roof.b": [{"min": [0, 0, 0], "max": [1, 1, 1]}]})")) == "solids[0].shape", "[nr-shape] another");
+    CHECK_MESSAGE(SettingsRefusal(with(R"({"A": [{"min": [0, 0, 0], "max": [1, 1, 1]}]})")) == "shapes.A", "[nr-shape] not a name");
+    CHECK_MESSAGE(SettingsRefusal(with(R"({"roof.a": []})")) == "shapes.roof.a", "[nr-shape] of no box");
+    CHECK_MESSAGE(SettingsRefusal(Replaced(kSettings, boxes, boxes + R"(, "shape": "roof.a")")) == "solids[0]", "[nr-shape] both");
+    CHECK_MESSAGE(SettingsRefusal(Replaced(kSettings, ", " + boxes, "")) == "solids[0]", "[nr-shape] neither");
+
+    // A quarter turn takes +Z to +X. Its rounding, and 0.8 mm, are no voxel more; 1.2 mm are one. A sheet is one voxel thick.
+    const std::string shapes = R"({"roof.a": [{"min": [0, 0, 0], "max": [0.5, 1.0008, 1]}, {"min": [0, 0, 0], "max": [0.5, 1.0012, 1]}, {"min": [0, 0.4999, 0], "max": [1, 0.5001, 1]}]})";
+    const auto read = ParseNavSettings(Replaced(with(shapes), R"({"at": [0, 0, 0], "yaw": 0})", R"({"at": [2, 1, 4], "yaw": 1.5707963}, {"at": [2, 1, 4], "yaw": 0})"));
+    REQUIRE(read.has_value());
+    const auto is = [&](const std::size_t solid, const Aabbd& box) {
+        const Aabbd& got = read->solids.at(solid);
+        return got.minimum.x == box.minimum.x && got.minimum.y == box.minimum.y && got.minimum.z == box.minimum.z && got.maximum.x == box.maximum.x &&
+               got.maximum.y == box.maximum.y && got.maximum.z == box.maximum.z;
+    };
+    REQUIRE(read->solids.size() == 6);
+    CHECK_MESSAGE(is(0, {{2, 1, 3.5}, {3, 2, 4}}), "[nr-align] a quarter turn");
+    CHECK_MESSAGE(is(1, {{2, 1, 3.5}, {3, 2.0625, 4}}), "[nr-align] more than the rounding");
+    CHECK_MESSAGE(is(2, {{2, 1.5, 3}, {3, 1.5625, 4}}), "[nr-align] a sheet");
+    CHECK_MESSAGE(is(3, {{2, 1, 4}, {2.5, 2, 5}}), "[nr-align] its other pose");
 }
 
 TEST_CASE("nav bodies: a valid text reads as what it says, and each rule refuses with the path") {
@@ -893,6 +927,40 @@ TEST_CASE("nav files: a tile for each region of the map, and a surface for each 
 }
 
 #if defined(GYO_SHIPPED_MAPS)
+// The game's test reads the same example: these settings are what it writes, and these boxes are where they stand in it.
+TEST_CASE("nav settings: a door and a chest turned 37 degrees are held by the solids read of them, and by no voxel more") {
+    const auto example = Json::Parse(ReadText(GYO_TURNED_SOLIDS));
+    REQUIRE(example.has_value());
+    const auto root = example->Root().AsObject();
+    std::string written;
+    Json::Writer writer(written);
+    Json::WriteValue(writer, *root->Find("settings"));
+    REQUIRE(writer.Finish().has_value());
+    const auto settings = ParseNavSettings(written);
+    REQUIRE(settings.has_value());
+    const auto standing = root->Find("standing")->AsArray();
+    // The floor is first, and stands nowhere in the example.
+    REQUIRE(settings->solids.size() == standing->Size() + 1);
+    std::size_t next = 1;
+    const auto axes = [](const Json::Value& value) {
+        std::vector<double> read;
+        const auto array = value.AsArray();
+        for (const Json::Value axis : *array) read.push_back(axis.AsDouble().value());
+        return read;
+    };
+    const std::vector<double> units{settings->voxel.size, settings->voxel.height, settings->voxel.size};
+    for (const Json::Value item : *standing) {
+        const std::vector<double> low = axes(*item.AsObject()->Find("min")), high = axes(*item.AsObject()->Find("max"));
+        const Aabbd& solid = settings->solids.at(next++);
+        const std::vector<double> from{solid.minimum.x, solid.minimum.y, solid.minimum.z}, to{solid.maximum.x, solid.maximum.y, solid.maximum.z};
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            const double unit = units[axis] + 0.001;
+            CHECK_MESSAGE((from[axis] <= low.at(axis) + 0.001 && to[axis] >= high.at(axis) - 0.001), "[nr-turned] not held: " << next - 1 << ", axis " << axis);
+            CHECK_MESSAGE((from[axis] > low.at(axis) - unit && to[axis] < high.at(axis) + unit), "[nr-turned] too large: " << next - 1 << ", axis " << axis);
+        }
+    }
+}
+
 NavSource Shipped(const std::string& map) {
     auto sources = ReadNavSources({GYO_SHIPPED_MAPS "/" + map, GYO_SHIPPED_MAP_SETTINGS "/" + map + ".nav.json", GYO_SHIPPED_MAP_BODIES});
     REQUIRE_MESSAGE(sources.has_value(), (sources ? std::string() : GYO::Engine::Base::Describe(sources.error())));

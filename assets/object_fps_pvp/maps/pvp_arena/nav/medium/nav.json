@@ -2,7 +2,7 @@
  "schema": "gyo.nav_mesh",
  "version": 3,
  "map_sha256": "8b591359f24d8d7f606794741e07e10894506ca64abe561b1c31ae2ae79270cc",
- "settings_sha256": "bc4e6349a9a1fd559e6d18aaa449575a4e0a113899e69fb5301946cafa62f96d",
+ "settings_sha256": "a2d29f27c59d290bdcf8d8770caf9ef9679058ca8546a5db2737527230767306",
  "build_version": "voxel_map_editor nav 3",
  "body": {
   "name": "medium",

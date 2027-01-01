@@ -49,7 +49,40 @@ std::optional<std::string> ProgramOf(const GameBuild& build, const std::string_v
     return program != build.programs.end() ? std::optional(program->second) : std::nullopt;
 }
 
-// Both lists are there only when the game has something to say in them, and an older game does not know them.
+// What is wrong, or only to be known: both are written alike.
+Result<void> ReadProblems(const Json::ObjectView& root, const std::string& key, const Severity severity, Problems& problems) {
+    const auto all = detail::RequireArray(root, key, "");
+    if (!all) return Base::Err(all.error());
+    for (const Json::Value value : *all) {
+        const auto object = value.AsObject();
+        if (!object) return Base::Err(detail::Invalid("not an object", key));
+        Problem problem{.severity = severity};
+        auto said = detail::RequireString(*object, "detail", key);
+        if (!said) return Base::Err(std::move(said).error());
+        problem.detail = std::move(*said);
+        std::optional<std::string> path;
+        std::optional<std::string> member;
+        if (auto read = detail::Optional(*object, "path", key, path); !read) return Base::Err(std::move(read).error());
+        if (auto read = detail::Optional(*object, "member", key, member); !read) return Base::Err(std::move(read).error());
+        if (auto read = detail::Optional(*object, "object", key, problem.object); !read) return Base::Err(std::move(read).error());
+        // An object's problem without its file, or a file spelled another way, would hold no save back.
+        const bool named = path ? Asset::IsRelativeContentPath(*path) : !problem.object;
+        if (!named) return Base::Err(detail::Invalid("not a content path", key + ".path"));
+        problem.path = path.value_or("");
+        problem.member = member.value_or("");
+        if (const auto message = object->Find("message")) {
+            LocalText sentence = detail::LocalTextOf(*message);
+            if (sentence.Empty()) return Base::Err(detail::Invalid("not a sentence", key + ".message"));
+            problem.message = std::move(sentence);
+        } else {
+            problem.message = Phrase{severity == Severity::Warning ? "check.warns" : problem.object ? "check.game" : "check.file", {}};
+        }
+        problems.push_back(std::move(problem));
+    }
+    return {};
+}
+
+// These lists are there only when the game has something to say in them, and an older game does not know them.
 Result<void> ReadUnread(const Json::ObjectView& root, std::vector<CheckAnswer::Unread>& unread) {
     if (!root.Find("unread")) return {};
     const auto all = detail::RequireArray(root, "unread", "");
@@ -244,39 +277,15 @@ Result<CheckAnswer> ParseCheckAnswer(const std::string_view text) {
     const Json::ObjectView root = *document->Root().AsObject();
     const auto checked = detail::RequireArray(root, "checked", "");
     if (!checked) return Base::Err(checked.error());
-    const auto problems = detail::RequireArray(root, "problems", "");
-    if (!problems) return Base::Err(problems.error());
     CheckAnswer answer;
     for (const Json::Value value : *checked) {
         const auto path = value.AsString();
         if (!path) return Base::Err(detail::Invalid("not a path", "checked"));
         answer.checked.emplace_back(*path);
     }
-    for (const Json::Value value : *problems) {
-        const auto object = value.AsObject();
-        if (!object) return Base::Err(detail::Invalid("not an object", "problems"));
-        Problem problem;
-        auto said = detail::RequireString(*object, "detail", "problems");
-        if (!said) return Base::Err(std::move(said).error());
-        problem.detail = std::move(*said);
-        std::optional<std::string> path;
-        std::optional<std::string> member;
-        if (auto read = detail::Optional(*object, "path", "problems", path); !read) return Base::Err(std::move(read).error());
-        if (auto read = detail::Optional(*object, "member", "problems", member); !read) return Base::Err(std::move(read).error());
-        if (auto read = detail::Optional(*object, "object", "problems", problem.object); !read) return Base::Err(std::move(read).error());
-        // An object's problem without its file, or a file spelled another way, would hold no save back.
-        const bool named = path ? Asset::IsRelativeContentPath(*path) : !problem.object;
-        if (!named) return Base::Err(detail::Invalid("not a content path", "problems.path"));
-        problem.path = path.value_or("");
-        problem.member = member.value_or("");
-        if (const auto message = object->Find("message")) {
-            LocalText sentence = detail::LocalTextOf(*message);
-            if (sentence.Empty()) return Base::Err(detail::Invalid("not a sentence", "problems.message"));
-            problem.message = std::move(sentence);
-        } else {
-            problem.message = Phrase{problem.object ? "check.game" : "check.file", {}};
-        }
-        answer.problems.push_back(std::move(problem));
+    if (auto read = ReadProblems(root, "problems", Severity::Error, answer.problems); !read) return Base::Err(std::move(read).error());
+    if (root.Find("warnings")) {
+        if (auto read = ReadProblems(root, "warnings", Severity::Warning, answer.warnings); !read) return Base::Err(std::move(read).error());
     }
     if (auto read = ReadUnread(root, answer.unread); !read) return Base::Err(std::move(read).error());
     if (auto read = ReadUnlisted(root, answer.unlisted); !read) return Base::Err(std::move(read).error());

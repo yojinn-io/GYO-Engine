@@ -6,12 +6,20 @@
 //   gyo_object_fps_pvp-inspect check ASK ANSWER reads the game's content with the files ASK gives in place of the
 //                                               content's, and writes what does not read to ANSWER (world/ContentCheck.hpp)
 //
+//   gyo_object_fps_pvp-inspect nav-settings CONTENT ARENA ANSWER
+//                                               writes to ANSWER what the terrain of the arena file ARENA
+//                                               ("maps/pvp_arena.json") has to be baked with (world/NavSettings.hpp)
+//   gyo_object_fps_pvp-inspect nav-settings CONTENT ARENA --write SETTINGS
+//                                               writes those settings themselves, for voxel_map_editor bake-nav; nothing
+//                                               when there is nothing to bake
+//
 // Ends with 0 when it did what was asked, 1 when it could not (said on the standard error), 2 when it was not asked
 // rightly. Only who makes the levels runs it: it is in the package for the editor, not for a player.
 
 #include "object_fps_pvp/world/SceneKinds.hpp"
 #include "object_fps_pvp/world/ContentCheck.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
+#include "object_fps_pvp/world/NavSettings.hpp"
 #include "world/ContentText.hpp"
 #include "world/GameDescription.hpp"
 
@@ -36,7 +44,8 @@ namespace PW = object_fps_pvp::world;
 
 int Usage() {
     std::cerr << "usage: gyo_object_fps_pvp-inspect describe FILE\n"
-                 "       gyo_object_fps_pvp-inspect check ASK ANSWER\n";
+                 "       gyo_object_fps_pvp-inspect check ASK ANSWER\n"
+                 "       gyo_object_fps_pvp-inspect nav-settings CONTENT ARENA (ANSWER | --write SETTINGS)\n";
     return 2;
 }
 
@@ -88,6 +97,24 @@ int Check(const std::string& ask, const std::string& answer) {
     return Write(answer, PW::CheckAnswerText(read));
 }
 
+// settings: whether to is the settings file itself, not the editor's answer.
+int NavSettings(const std::string& content, const std::string& arena, const std::string& to, const bool settings) {
+    const auto answer = PW::AskNavSettings(content, PW::SceneKinds(), arena);
+    if (!answer) {
+        std::cerr << arena << ": maps/arenas.json does not list it\n";
+        return 2;
+    }
+    for (const auto& problem : answer->problems) std::cerr << problem.error << '\n';
+    if (answer->refused) std::cerr << arena << ": " << answer->refused->en << '\n';
+    if (answer->notNeeded) std::cerr << arena << ": " << answer->notNeeded->en << '\n';
+    for (const auto& one : answer->leftOut) std::cerr << arena << ": no size fits '" << one.character << "' (object " << one.object << ")\n";
+    // Not done, though it is answered: whoever runs it by hand is not to take the old settings for new ones.
+    const bool failed = answer->refused || !answer->problems.empty();
+    if (settings && answer->settings.empty()) return failed ? 1 : 0;
+    const int written = Write(to, settings ? answer->settings : PW::NavAnswerText(*answer));
+    return written != 0 ? written : (failed ? 1 : 0);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -100,5 +127,9 @@ int main(int argc, char** argv) {
     }
     if (arguments->size() == 3 && (*arguments)[1] == "describe") return Write((*arguments)[2], PW::DescribeGame());
     if (arguments->size() == 4 && (*arguments)[1] == "check") return Check((*arguments)[2], (*arguments)[3]);
+    if (arguments->size() >= 5 && (*arguments)[1] == "nav-settings") {
+        const bool settings = (*arguments)[4] == "--write";
+        if (arguments->size() == (settings ? 6U : 5U)) return NavSettings((*arguments)[2], (*arguments)[3], arguments->back(), settings);
+    }
     return Usage();
 }

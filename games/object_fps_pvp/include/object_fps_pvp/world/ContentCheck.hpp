@@ -6,6 +6,8 @@
 
 #include "object_fps_pvp/world/ContentRead.hpp"
 
+#include "engine/json/Writer.hpp"
+
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,5 +34,8 @@ struct CheckRequest final {
 [[nodiscard]] std::optional<CheckRequest> ParseCheckRequest(std::string_view text, std::string& error);
 
 [[nodiscard]] std::string CheckAnswerText(const ContentRead& read);
+// As every answer to the editor has them, as the member key.
+void WriteWords(GYO::Engine::Json::Writer& writer, std::string_view key, const Words& words);
+void WriteProblems(GYO::Engine::Json::Writer& writer, std::string_view key, const std::vector<ContentProblem>& problems);
 
 } // namespace object_fps_pvp::world

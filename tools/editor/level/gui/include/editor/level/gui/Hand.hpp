@@ -49,13 +49,15 @@ public:
     // They are somewhere, all or none of them.
     [[nodiscard]] bool IsShown() const noexcept { return things_.front().shown != nullptr; }
     [[nodiscard]] bool Fits() const;
+    // How far they are turned about their middle, all together; one alone turns where it stands.
+    [[nodiscard]] double Turned() const noexcept { return turned_; }
     // Its back was put to a wall.
     [[nodiscard]] bool IsAtWall() const noexcept { return atWall_; }
 
 private:
     // Turned about the handle's point, then moved.
     bool Go(const Level& level, const Three& way, double turn);
-    bool Put(const Level& level, const std::vector<Placement>& places);
+    bool Put(const Level& level, const std::vector<Placement>& places, double turn = 0);
 
     Does does_;
     std::vector<Thing> things_;
@@ -63,7 +65,11 @@ private:
     std::optional<editor::gui::Handle> by_;
     Three at_{};
     std::optional<float> from_; // along the handle
+    double turned_ = 0;
     bool atWall_ = false;
 };
+
+// Those of these that can be moved, as they are.
+[[nodiscard]] std::vector<Hand::Thing> ThingsOf(const Level& level, const std::vector<std::uint64_t>& ids);
 
 } // namespace editor::level::gui

@@ -30,6 +30,16 @@ void WriteText(Json::Writer& writer, const std::string_view key, const std::stri
     writer.String(text);
 }
 
+} // namespace
+
+void WriteWords(Json::Writer& writer, const std::string_view key, const Words& words) {
+    writer.Key(key);
+    writer.BeginObject();
+    WriteText(writer, "ja", words.ja);
+    WriteText(writer, "en", words.en);
+    writer.EndObject();
+}
+
 void WriteProblems(Json::Writer& writer, const std::string_view key, const std::vector<ContentProblem>& problems) {
     writer.Key(key);
     writer.BeginArray();
@@ -41,20 +51,12 @@ void WriteProblems(Json::Writer& writer, const std::string_view key, const std::
             writer.Uint(*problem.what.object);
         }
         if (!problem.what.member.empty()) WriteText(writer, "member", problem.what.member);
-        if (problem.what.message) {
-            writer.Key("message");
-            writer.BeginObject();
-            WriteText(writer, "ja", problem.what.message->ja);
-            WriteText(writer, "en", problem.what.message->en);
-            writer.EndObject();
-        }
+        if (problem.what.message) WriteWords(writer, "message", *problem.what.message);
         WriteText(writer, "detail", problem.what.detail);
         writer.EndObject();
     }
     writer.EndArray();
 }
-
-} // namespace
 
 std::optional<CheckRequest> ParseCheckRequest(const std::string_view text, std::string& error) {
     try {
