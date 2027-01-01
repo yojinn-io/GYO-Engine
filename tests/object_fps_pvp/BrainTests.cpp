@@ -70,7 +70,7 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, a patrol of two, wary in
     CHECK(brain->id == "stalker");
     CHECK(brain->thinkSeconds == 0.1);
     CHECK(brain->hearing == 1.0F);
-    CHECK_MESSAGE(brain->sight == (Sight{{{120.0F, 0.0F, 8.0F, 0.4, 2.0}, {220.0F, 0.0F, 4.0F, 0.8, 1.6}, {360.0F, 0.0F, 1.5F, 0.3, 0.3}}, 3.0F, 0.4F, 5.0, 1.0}), "[mn-read]");
+    CHECK_MESSAGE(brain->sight == (Sight{{{120.0F, 0.0F, 8.0F, 0.4, 2.0}, {220.0F, 0.0F, 4.0F, 0.8, 1.6}, {360.0F, 0.0F, 1.5F, 0.3, 0.3}}, 3.0F, 0.4F, 5.0, 1.0, 2.0}), "[mn-read]");
     std::vector<std::string> names;
     for (const BrainState& state : brain->states) names.push_back(state.name);
     REQUIRE(names == (std::vector<std::string>{"calm", "patrol", "stroll", "rest", "wary", "stare", "check", "peer", "leave", "walk_off", "look_back", "circle", "look", "turn", "watch",
