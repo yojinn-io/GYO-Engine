@@ -2,7 +2,7 @@
 
 更新：2026-11-29（`v8-arch-gyo2-kernel-relationship-general`：R-2 前提 8 改成每一種關係的來源與目標側，照[事前宣告](kernel-relationship-general-declaration.zh-Hant.md)第 8.3 節，使用者 2026-11-29 動工前核准；**最終文字在合併前核准定稿**）；2026-11-23（`v8-arch-gyo2-net-module` 第 3 步前半：`Input<T>` 也收元件，R-6 多一種登記；網路宣告第 5 節，使用者已核准；**實作，最終文字在合併前核准定稿**）；2026-11-22（`v8-arch-gyo2-batch4-followups`：R-3 本文改成「不依賴」的寫法（使用者核准）與常設守衛）；2026-11-21（新頁，`v8-arch-gyo2-authority-rollback` 第 4 步）。Owner：架構。程式：`engine/modules/rollback/`（`GYO::Engine::Rollback`，target `GYO::Rollback`，登記單位 `RollbackModule`）。行為測試：`tests/common/rollback/`（ctest `rollback.rollback_registrations`、`rollback.rollback_strategy`、`rollback.rollback_checks`，標籤 `cpu`）；突變清單 [`scripts/rollback_mutations.json`](scripts/rollback_mutations.json)（`rb-`）。
 
-由來：[回滾份](rollback-module-declaration.zh-Hant.md)（修訂 6，已核准）第 5、9 節；[第 4 批宣告](authority-rollback-declaration.zh-Hant.md)第 5、6 節與第 11.3 節（方向使用者 2026-11-20 核准：「DI 文字方向照建議」）。Design Invariants 的最終文字使用者 2026-11-22 核准（[合併前核准](authority-rollback-merge-approval.zh-Hant.md)）；和回滾份字面不同的地方在條末標「實作」。
+由來：回滾份（冷庫 `docs/architecture/target/v2/rollback-module-declaration.zh-Hant.md`）（修訂 6，已核准）第 5、9 節；第 4 批宣告（冷庫 `docs/architecture/target/v2/authority-rollback-declaration.zh-Hant.md`）第 5、6 節與第 11.3 節（方向使用者 2026-11-20 核准：「DI 文字方向照建議」）。Design Invariants 的最終文字使用者 2026-11-22 核准（[合併前核准](authority-rollback-merge-approval.zh-Hant.md)）；和回滾份字面不同的地方在條末標「實作」。
 
 ## 一個例子
 

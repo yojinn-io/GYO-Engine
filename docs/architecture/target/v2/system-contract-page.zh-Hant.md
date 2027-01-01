@@ -288,7 +288,7 @@ SystemResult Spawner(Spawn<Bundle<Arrival>> spawn) { ... spawn.New(Arrival{0, 10
 
 ## 10. 生成被丟掉的時候
 
-更新：2026-11-15（`v8-arch-gyo2-spawn-reject`；使用者 2026-11-15 定的方向與各件，HANDOFF 的 `v8-arch-gyo2-spawn-reject-drop-count-reason` 與之後的轉達；事前宣告 [spawn-reject-declaration.zh-Hant.md](spawn-reject-declaration.zh-Hant.md)）。規則的條文：規格 F-13、kernel DI-KS 9。
+更新：2026-11-15（`v8-arch-gyo2-spawn-reject`；使用者 2026-11-15 定的方向與各件，HANDOFF 的 `v8-arch-gyo2-spawn-reject-drop-count-reason` 與之後的轉達；事前宣告冷庫 `docs/architecture/target/v2/spawn-reject-declaration.zh-Hant.md`）。規則的條文：規格 F-13、kernel DI-KS 9。
 
 用 PvP 的例子：玩家 7 正在玩，網路那頭又送來一筆「玩家 7 加入」，同一幀還有一筆「玩家 8 加入」。負責加入的 System 照收到的編號記了兩筆生成。到了同步點，7 還活著，那一筆被丟掉；8 照常生成。這一幀照常跑完，`Run` 不回報錯誤，程式不終止。
 
@@ -579,7 +579,7 @@ K::SystemResult GenerateMap(K::Spawn<K::Bundle<Tile>> spawn, K::ResMut<MapCursor
 
 ## 17. 讀檔
 
-（`v8-arch-gyo2-restore-impl`；宣告 [restore-entry-declaration.zh-Hant.md](restore-entry-declaration.zh-Hant.md) 修訂 12 第 18、19 節，使用者 2026-11-22 動工前核准。規則全文在 [orchestration](orchestration.zh-Hant.md) 的 O-7、O-8、O-14，Kernel 的 DI-KS 9、15 (7)、18。）
+（`v8-arch-gyo2-restore-impl`；宣告冷庫 `docs/architecture/target/v2/restore-entry-declaration.zh-Hant.md` 修訂 12 第 18、19 節，使用者 2026-11-22 動工前核准。規則全文在 [orchestration](orchestration.zh-Hant.md) 的 O-7、O-8、O-14，Kernel 的 DI-KS 9、15 (7)、18。）
 
 **一個例子。** RPG 玩家在第 3 關存檔：身上有 3 瓶藥水、金幣 120，任務做到第 2 步，正在「關卡中＋暫停」。隔天讀檔（或遊戲中讀另一個存檔）：一個新的 World 建好，從「生成中」開始；作者的程式照第 3 關的資產生成地圖、怪物，讀檔 System 放回物品、金幣、任務進度；生成結束，遊戲回到「關卡中＋暫停」。Engine 不認得任何一種存檔格式：存什麼、怎麼寫、怎麼讀，都是作者的。
 
