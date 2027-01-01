@@ -286,6 +286,22 @@ K::SystemResult HearBells(K::MessageReader<Bell> in, K::ResMut<Bells> bells) {
     for (const Bell* bell : in.Read()) bells->heard.push_back(bell->n);
     return {};
 }
+// The steps (run the first time or again) that saw a crate, and those that saw one without its Tint: every crate the
+// server spawns has one.
+struct StepsSeen {
+    bool on = false;
+    int whole = 0;
+    int bare = 0;
+};
+StepsSeen& Watched() {
+    static StepsSeen seen;
+    return seen;
+}
+K::SystemResult WatchCrates(K::Query<K::With<Body>, K::With<Tint>> whole, K::Query<K::With<Body>, K::Without<Tint>> bare) {
+    Watched().whole += static_cast<int>(whole.Entities().size());
+    for (const K::EntityId id : bare.Entities()) Watched().bare += id != kPlayer ? 1 : 0;
+    return {};
+}
 void RegisterBells(O::WorldSetup& s) {
     auto& r = s.Registrar();
     r.Message<Bell>({.name = "Bell"});
@@ -325,6 +341,7 @@ void RegisterSample(O::WorldSetup& s, const std::int64_t framesPerStep, const st
     net.Input<Push>(PushOptions());
     R::RollbackEntry(s).StepSchedule();
     if (Ringing()) RegisterBells(s);
+    if (Watched().on) r.AddSystem<&WatchCrates>(FixedAt("WatchCrates", "Update", {OrderName<"MoveBodies">{}}, false));
     r.AddSystem<&Steer>(FixedAt("Steer", "Update", {}, false));
     r.AddSystem<&MoveBodies>(FixedAt("MoveBodies", "Update", {OrderName<"Steer">{}}, false));
     r.AddSystem<&SpawnCrates>(FixedAt("SpawnCrates", "PostUpdate", {}, true));
@@ -1040,4 +1057,39 @@ TEST_CASE("k3: R1-K3 the server messages written from PeerReady on reach a clien
     std::vector<std::uint32_t> expected(server.written);
     for (std::uint32_t i = 0; i < server.written; ++i) expected[i] = i + 1;
     CHECK_MESSAGE(client.heard == expected, "[wt-k3-messages] heard " << client.heard.size() << " of " << server.written);
+}
+
+TEST_CASE("k3: a crate new at the client is never seen in part: no step, run the first time or again, nor frame has it without its Tint") {
+    struct Case { std::uint32_t loss; std::uint64_t seed; };
+    for (const Case& one : {Case{0, 1}, Case{1000, 1}, Case{1000, 18}, Case{1000, 24}}) {
+        INFO("loss " << one.loss << " seed " << one.seed);
+        N::MemoryLinkSettings link = Slow();
+        link.aToB.lossPer10000 = one.loss;
+        if (one.loss != 0) {
+            link.aToB.delayPer10000 = 3000;
+            link.aToB.maxDelaySteps = 4;
+        }
+        link.seed = one.seed;
+        Watched() = StepsSeen{.on = true};
+        Sample sample(link, 1);
+        std::set<K::EntityId> seen;
+        int bareFrames = 0;
+        for (int i = 0; i < 260; ++i) {
+            REQUIRE(static_cast<bool>(sample.server->RunFrame()));
+            REQUIRE(static_cast<bool>(sample.client->RunFrame()));
+            sample.links.first.Advance();
+            *sample.clock += Ms(16);
+            K::World& world = sample.ClientWorld();
+            for (const K::EntityId id : Crates(world)) {
+                seen.insert(id);
+                if (world.Get<Tint>(id) == nullptr) ++bareFrames;
+            }
+        }
+        const StepsSeen steps = Watched();
+        Watched() = StepsSeen{};
+        REQUIRE(seen.size() == 7);
+        REQUIRE(steps.whole > 0);
+        CHECK_MESSAGE(steps.bare == 0, "[nt-k3-whole] steps that saw a crate without its Tint: " << steps.bare);
+        CHECK_MESSAGE(bareFrames == 0, "[nt-k3-whole] frames that ended with a crate without its Tint: " << bareFrames);
+    }
 }

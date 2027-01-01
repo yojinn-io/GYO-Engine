@@ -169,6 +169,24 @@ K::SystemResult RunScript(K::ExclusiveWorld<> world) {
     return {};
 }
 
+// The steps the client ran again, and the steps (of either end, run the first time or again) that saw kItem without its
+// relationship. Zeroed by Reset.
+struct StepsSeen {
+    int again = 0;
+    int itemAlone = 0;
+};
+StepsSeen& Steps() {
+    static StepsSeen steps;
+    return steps;
+}
+K::SystemResult WatchSteps(K::ExclusiveWorld<> world) {
+    if (world.Read<W::Resimulation>([](const W::Resimulation& r) { return r.active; })->value_or(0) != 0) ++Steps().again;
+    const auto position = world.Read<Position>(kItem, [](const Position&) {});
+    const auto in = world.Read<TestItemIn>(kItem, [](const TestItemIn&) {});
+    if (position && *position && !(in && *in)) ++Steps().itemAlone;
+    return {};
+}
+
 void Register(O::WorldSetup& s, const Options& options) {
     auto& r = s.Registrar();
     // K3: Position is decision data (the authority registers it, and it rolls back).
@@ -205,6 +223,7 @@ void Register(O::WorldSetup& s, const Options& options) {
     K::SystemOptions script = Fixed("RunScript", true);
     script.mounts.front().stage = "PostUpdate";
     r.AddSystem<&RunScript>(std::move(script));
+    if (options.k3) r.AddSystem<&WatchSteps>(Fixed("WatchSteps", false));
     s.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
         world.SetResource(W::TimeSampling{15'625'000, W::SamplingMode::ManualDelta});
         world.SetResource(HookLog{});
@@ -361,7 +380,10 @@ N::ReplicateOptions FollowOnly() {
 }
 N::ReplicateOptions WithholdComponent() { return N::ReplicateOptions{.whenTargetAbsent = N::WhenTargetAbsent::WithholdComponent}; }
 
-void Reset() { Current() = Scripted{}; }
+void Reset() {
+    Current() = Scripted{};
+    Steps() = StepsSeen{};
+}
 
 } // namespace
 
@@ -1706,6 +1728,104 @@ TEST_CASE("relationship: K3, an item picked up by a holder coming in waits for i
     CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kHolder, 0}), "[nr-k3-direct-waits] written once the holder is there");
     CHECK_MESSAGE(!lost, "[nr-k3-holder-survives-rollback] once written, the relationship stays through the rollbacks");
     CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+}
+
+TEST_CASE("relationship: K3, an item and its holder that come in one tick are never seen apart [nt-k3-whole-relationship]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick != 30) return;
+        Spawn(world, kItem);
+        Spawn(world, kHolder);
+        Put(world, kItem, kHolder);
+    };
+    Rig rig(Options{.k3 = true});
+    int framesAlone = 0;
+    rig.RunTo(120, [&] {
+        if (rig.Client().Alive(kItem) && !ItemOf(rig.Client(), kItem)) ++framesAlone;
+    });
+    REQUIRE((ItemOf(rig.Client(), kItem) == TestItemIn{kHolder, 0}));
+    REQUIRE(Steps().again > 0);
+    CHECK_MESSAGE(Steps().itemAlone == 0, "[nt-k3-whole-relationship] steps that saw the item without its holder: " << Steps().itemAlone);
+    CHECK_MESSAGE(framesAlone == 0, "[nt-k3-whole-relationship] frames that ended with the item without its holder: " << framesAlone);
+}
+
+namespace {
+
+// The item is not seen at tick 40, and back at 41 with a new place, a new private value and a holder.
+void HideItemOnce() {
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kHolder);
+            Spawn(world, kItem);
+            (void)world.Insert(kItem, Secret{1});
+        }
+        if (tick == 41) {
+            (void)world.Insert(kItem, Secret{2});
+            Put(world, kItem, kHolder);
+        }
+    };
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        N::PeerVisibility visibility = tick == 40 ? Showing({kItem}, world) : Showing({}, world);
+        if (tick != 40) visibility.ShowPrivate<Secret>(kItem);
+        return visibility;
+    };
+}
+std::int32_t SecretOf(K::World& world, const K::EntityId id) {
+    const Secret* secret = world.Get<Secret>(id);
+    return secret != nullptr ? secret->value : 0;
+}
+
+} // namespace
+
+TEST_CASE("relationship: K3, what waits for a confirmed point that needs no rollback is written in its frame [nt-k3-whole-no-rollback]") {
+    Reset();
+    HideItemOnce();
+    Rig rig(Options{.k3 = true});
+    rig.RunTo(39);
+    REQUIRE(SecretOf(rig.Client(), kItem) == 1);
+    // Ticks 40 (the item leaves) and 41 (it is back) reach the client in one frame: the confirmed point is 41, where
+    // the client has the item as the server does, so nothing is run again.
+    const std::uint64_t waited = rig.Replica().relationshipsWaiting;
+    const int again = Steps().again;
+    rig.ServerTwiceThenClient();
+    REQUIRE(rig.ServerTick() == 41);
+    REQUIRE(rig.Replica().relationshipsWaiting == waited + 1);
+    REQUIRE(rig.Replica().inboxConfirmed == std::optional<std::uint32_t>(41));
+    REQUIRE(Steps().again == again);
+    CHECK_MESSAGE(SecretOf(rig.Client(), kItem) == 2, "[nt-k3-whole-no-rollback] the value is written in the frame that decided");
+    CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kHolder, 0}), "[nt-k3-whole-no-rollback] the relationship too");
+}
+
+TEST_CASE("relationship: K3, a client behind the confirmed point does not write half of what comes back [nt-k3-whole-ahead]") {
+    Reset();
+    HideItemOnce();
+    const Script moves = Current().script;
+    Current().script = [moves](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        moves(world, tick);
+        if (tick == 41) (void)world.Insert(kItem, Position{9, 0});
+    };
+    Rig rig(Options{.k3 = true});
+    rig.RunTo(39);
+    REQUIRE(SecretOf(rig.Client(), kItem) == 1);
+    // The server runs on alone until its ticks are ahead of the client's: the rollback waits until the client has run
+    // the confirmed step.
+    const std::uint64_t behind = rig.Client().Resource<W::Tick>()->value;
+    while (rig.ServerTick() <= behind + 5) {
+        REQUIRE(static_cast<bool>(rig.server->RunFrame()));
+        *rig.serverAhead += Ms(16);
+    }
+    bool ahead = false;
+    int half = 0;
+    for (int i = 0; i < 60; ++i) {
+        const std::uint64_t tick = rig.Client().Resource<W::Tick>()->value;
+        rig.Frame();
+        ahead |= rig.Replica().inboxConfirmed.value_or(0) > tick && rig.Replica().waitingDirect.count(kItem) != 0;
+        const Position* position = rig.Client().Get<Position>(kItem);
+        if (position != nullptr && (SecretOf(rig.Client(), kItem) == 2) != (*position == Position{9, 0})) ++half;
+    }
+    CHECK_MESSAGE(half == 0, "[nt-k3-whole-ahead] frames with the new private value and the old place, or the reverse: " << half);
+    CHECK_MESSAGE(ahead, "[nt-k3-whole-ahead] the values waited while the confirmed point was ahead of the client");
+    CHECK(SecretOf(rig.Client(), kItem) == 2);
 }
 
 TEST_CASE("relationship: K3, an older value that waits for a holder coming in is dropped when a newer one is written [nr-k3-older-waiting-dropped]") {

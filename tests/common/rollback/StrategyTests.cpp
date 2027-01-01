@@ -653,6 +653,52 @@ TEST_CASE("rollback strategy: R-1: a strategy written from scratch through the s
 }
 
 
+// What a System of RollbackRestored sees, each time the schedule runs.
+struct RestoredNote {
+    std::uint64_t tick = 0;
+    std::int32_t hp = 0;
+    int stepsRun = 0;
+    int resimulating = 0;
+};
+std::vector<RestoredNote>& RestoredNotes() {
+    static std::vector<RestoredNote> notes;
+    return notes;
+}
+K::SystemResult NoteRestored(K::Query<K::Read<Health>> health, K::Res<W::Tick> tick, K::Res<W::Resimulation> resimulation) {
+    RestoredNotes().push_back({tick->value, health.Get<Health>(1)->hp, StepsRun(), resimulation->active});
+    return {};
+}
+template <void (*Base)(O::WorldSetup&)>
+void BuildRestored(O::WorldSetup& s) {
+    Base(s);
+    s.Registrar().AddSystem<&NoteRestored>(
+        In("NoteRestored", std::string(R::kRollbackRestoredSchedule), std::string(R::kRollbackRestoredStage)));
+}
+
+TEST_CASE("rollback strategy: RollbackRestored runs once in a rollback, after the restore and before the steps run again") {
+    std::int32_t at4 = 100;
+    for (std::uint64_t t = 1; t <= 4; ++t) at4 += kScript[t];
+    for (const bool official : {true, false}) {
+        INFO((official ? "the official strategy" : "an author's strategy"));
+        O::OptionBag scratch;
+        scratch.Set(R::RollbackOptions{std::make_shared<ScratchStrategy>()});
+        auto p = official ? Make(WithStrategy({.depth = 20, .mode = R::RollbackMode::Always}), &BuildRestored<&Build>)
+                          : Make(std::move(scratch), &BuildRestored<&BuildScratch>);
+        RestoredNotes().clear();
+        Frames(*p, 9);
+        CHECK_MESSAGE(RestoredNotes().empty(), "[rb-restored-schedule] frames without a rollback do not run it: " << RestoredNotes().size());
+        Inbox(*p).ConfirmedThrough(4);
+        StepsRun() = 0;
+        Frames(*p, 3);
+        REQUIRE_MESSAGE(RestoredNotes().size() == 1, "[rb-restored-schedule] once in the rollback: " << RestoredNotes().size());
+        const RestoredNote note = RestoredNotes().front();
+        CHECK_MESSAGE(note.hp == at4, "[rb-restored-schedule] the data that rolls back is step 4's: " << note.hp << " vs " << at4);
+        CHECK_MESSAGE(note.stepsRun == 0, "[rb-restored-schedule] before any step runs again: " << note.stepsRun);
+        CHECK_MESSAGE(note.tick == 9, "[rb-restored-schedule] the Tick is still the present's: " << note.tick);
+        CHECK_MESSAGE(note.resimulating == 1, "[rb-restored-schedule] resimulating is raised");
+    }
+}
+
 // ---- Review of step 4: rollbacks that read the history earlier rollbacks rewrote, the window's edge, the
 // entry's values before C, removals, the modes, and the inputs.
 
