@@ -3,6 +3,7 @@
 // stalker is the shipped one, on a body of the tests' own that turns and walks as the shipped does.
 #include <doctest/doctest.h>
 
+#include "MonsterBrainTestSupport.hpp"
 #include "MonsterTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
@@ -260,6 +261,56 @@ TEST_CASE("world: noticing: one it hunted and lost it is certain of again sooner
     REQUIRE(again);
     // (A stranger it would want 0.9 s for, for it comes nearer all the while; NoticingTests.cpp has what it keeps.)
     CHECK_MESSAGE((*again >= Ticks(0.45) && *again <= Ticks(0.8)), "[mn-again] " << *again);
+}
+
+// (pvp-monster-keeps-noticed.)
+TEST_CASE("world: noticing: whom it is certain of it has in view behind it too, as far as it sees; of anybody else it learns nothing there") {
+    SUBCASE("certain") {
+        NoticeMatch match;
+        match.Put(match.shooter, From(4.0F, 0.0F));
+        REQUIRE(match.Until([&] { return match.Certain(match.shooter); }, 3.0));
+        const Math::Vec3 behind = From(7.0F, 180.0F);
+        match.Put(match.shooter, behind);
+        CHECK_MESSAGE(match.Still(match.monster) == match.shooter, "[mk-behind]");
+        CHECK_MESSAGE(match.Astray(behind) < 0.01F, "[mk-behind] it knows where");
+        match.Put(match.shooter, From(9.0F, 180.0F));
+        CHECK_MESSAGE(match.Still(match.monster) == 0U, "[mk-behind] farther than it sees");
+    }
+    SUBCASE("a stranger") {
+        NoticeMatch match({}, From(5.0F, 180.0F));
+        match.Run(static_cast<int>(Ticks(3.0)));
+        CHECK_MESSAGE(match.Mind(match.monster).notices.empty(), "[mk-stranger]");
+    }
+    SUBCASE("suspected") {
+        NoticeMatch match;
+        const Math::Vec3 seen = From(6.0F, 0.0F);
+        match.Put(match.shooter, seen);
+        match.Run(static_cast<int>(Ticks(1.0)));
+        REQUIRE((match.Noticed(match.shooter) && !match.Certain(match.shooter)));
+        const float share = match.Noticed(match.shooter)->share;
+        match.Put(match.shooter, From(6.0F, 180.0F));
+        match.Run(static_cast<int>(Ticks(0.1)));
+        REQUIRE(match.Noticed(match.shooter));
+        CHECK_MESSAGE(match.Noticed(match.shooter)->share < share, "[mk-stranger] it grows no surer");
+        CHECK_MESSAGE(match.Astray(seen) < 0.01F, "[mk-stranger]");
+    }
+    SUBCASE("lost behind a high wall") {
+        NoticeMatch match({{{6.0F, 0.0F, 14.0F}, {15.0F, 3.0F, 14.2F}}});
+        const Math::Vec3 seen = From(3.0F, 0.0F);
+        match.Put(match.shooter, seen);
+        REQUIRE(match.Until([&] { return match.Certain(match.shooter); }, 3.0));
+        match.Put(match.shooter, From(5.5F, 0.0F));
+        const sim::Brain& brain = match.BrainOf(match.monster);
+        const std::uint64_t loses = Ticks(brain.sight.loseSeconds), thought = ThoughtOf(brain);
+        const auto lost = match.Until([&] { return !match.Certain(match.shooter); }, brain.sight.loseSeconds + 1.0);
+        REQUIRE_MESSAGE(lost, "[mk-lost]");
+        CHECK_MESSAGE((*lost + thought >= loses && *lost <= loses + thought), "[mk-lost] " << *lost);
+        // Behind it, the wall no more between them: it has to notice him anew.
+        match.Place(kMiddle, 0.0F);
+        match.Put(match.shooter, From(5.0F, 180.0F));
+        CHECK_MESSAGE(match.Still(match.monster) == 0U, "[mk-lost] it does not know that he is there");
+        CHECK_MESSAGE(match.Astray(seen) < 0.01F, "[mk-lost]");
+    }
 }
 
 TEST_CASE("world: noticing: shot after shot it goes on to where the last was, and does not stop to stare") {
