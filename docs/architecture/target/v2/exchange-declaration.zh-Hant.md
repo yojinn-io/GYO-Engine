@@ -27,13 +27,13 @@
 | [批次表](rebuild-batch-plan.zh-Hant.md)第 5、6 組各列（文件分支 `claude/gyo2-time-design`） | 主會話 | 誰等這一批、等什麼（第 3.2 節） |
 | [統合](kernel-app-boundary-declaration.zh-Hant.md)修訂 38：L19（交換函式的登記改在編排層）、第 3 節、9.2 的 O-3、O-4 | 已核准 | 交換點、extract 的時機、執行緒的安排歸編排層 |
 | [編排層](orchestration.zh-Hant.md) O-1～O-11、RC-O1～RC-O10 | 已合併 | 本批改 O-2、O-3、O-5、O-7、O-8，加 O-12、O-13（第 7 節） |
-| [時間設計](rebuild-time-design.zh-Hant.md)第 5.1～5.5、6.4 節 | 已核准（決定 1～7）；**部分過時**：寫在 11-16～17 的分層之前，Kernel 的交換函式登記（第 8 節）、「一個 World 綁一條執行緒」、第 11 節的批次表已被統合 L19、`-thread-binding-by-runner`、批次表取代；本頁只用它的形狀，不用它的歸屬 | 交換點的原形（5.3：進、出、交換函式的登記、七個點名的使用者）、三種組合、跨 World 事件的形狀 |
+| 時間設計（冷庫 `docs/architecture/target/v2/rebuild-time-design.zh-Hant.md`）第 5.1～5.5、6.4 節 | 已核准（決定 1～7）；**部分過時**：寫在 11-16～17 的分層之前，Kernel 的交換函式登記（第 8 節）、「一個 World 綁一條執行緒」、第 11 節的批次表已被統合 L19、`-thread-binding-by-runner`、批次表取代；本頁只用它的形狀，不用它的歸屬 | 交換點的原形（5.3：進、出、交換函式的登記、七個點名的使用者）、三種組合、跨 World 事件的形狀 |
 | [world-time](world-time.zh-Hant.md) 第 3 節、WT-6 | 已合併 | 取樣的過渡（第 5.5 節） |
-| [rebuild-concept](rebuild-concept.zh-Hant.md) M11、D6b（含 2026-11-22 的加註） | 已核准 | 交換點的不變量 |
+| rebuild-concept（冷庫 `docs/architecture/target/v2/rebuild-concept.zh-Hant.md`） M11、D6b（含 2026-11-22 的加註） | 已核准 | 交換點的不變量 |
 | [runtime-composition](../runtime-composition.zh-Hant.md) 第 2 節（Client 三個 World）、第 3b 節（Editor；沒有影像回到文件 World） | **部分過時**（2026-11-13 的頁，用退役的 Runtime、Host、區、「一個 World 一條執行緒」）；本頁只用使用者 11-11 定的部分：（K.3 第 6 項：模擬與渲染的 World 分開、只經 Extract）。第 2 節的「Mailbox 由 Host 擁有、只在 schedule 之間存取」是從規格 H.4.2（`spec.zh-Hant.md:903`）抄進來的細節，不是使用者另外定的（2026-11-22 更正，見第 18 節） | 第 5.1、5.4 節 |
 | [kernel](../kernel.zh-Hant.md) DI-KS 13、15、26；[cross-component-rules](../../../cross-component-rules.md) CCR-5 | 已合併 | Extract 的 Kernel 那一半；單執行緒的前提 |
 | [回滾](rollback.zh-Hant.md)（`RollbackInbox`、R-3）、[權威](authority.zh-Hant.md)（DI-A 7） | 已合併（#259） | 網路寫進 World 的位置 |
-| [日誌宣告](logging-declaration.zh-Hant.md) 5.4 | 已合併（#256） | Kernel 診斷紀錄「runner 在兩次 Run 之間取走」，「交換點在第 5 條才由編排層排；那時這個呼叫可以移到交換點，介面不變」（第 228 行） |
+| 日誌宣告（冷庫 `docs/architecture/target/v2/logging-declaration.zh-Hant.md`） 5.4 | 已合併（#256） | Kernel 診斷紀錄「runner 在兩次 Run 之間取走」，「交換點在第 5 條才由編排層排；那時這個呼叫可以移到交換點，介面不變」（第 228 行） |
 | asset 宣告（分支 `claude/gyo2-asset-585196`，55a14825 動工前核准，1b120a86 紀錄） | **已核准、未合併** | X-1～X-6（5.6）、O-A1～O-A4（5.4）、G-1～G-3（5.13）、第 22 節 |
 | 生成世界的宣告（分支 `claude/gyo2-world-gen-77331d`，修訂 2，2af04db2） | 寫作中（建議「生成期間每幀照跑」；它和「另跑生成清單」之間交使用者） | 交界（第 13 節） |
 
