@@ -150,12 +150,12 @@ struct CharacterDefinition final {
 // The folder of its file, under the content's root ("characters/hooded_spirit/"): what else it has is there.
 [[nodiscard]] std::string FolderOf(const CharacterDefinition& kind);
 
-// Reads a character.json (version 19): all of a CharacterDefinition save its file, its hit shapes and its rig. Its fields are
+// Reads a character.json (version 20): all of a CharacterDefinition save its file, its hit shapes and its rig. Its fields are
 // in one table (sim/CharacterFile.cpp), which says what each may be. player: whether it is the kind the players play.
 // nullopt with refusal: what the table does not take, and besides: some of the members of a model (model_asset_id,
 // animation_profile_asset_id, bone_masks_asset_id) without the others; a part's color with a model, or a
-// part without one and no model; for the players' kind, no model, movement, equipment slots or default weapon, a step height
-// or a turn, attacks, moods, sounds, remains_seconds or a health_bar; for another, no remains_seconds, or a movement without
+// part without one and no model; for the players' kind, no model, movement, equipment slots or default weapon, a turn,
+// attacks, moods, sounds, remains_seconds or a health_bar; for another, no remains_seconds, or a movement without
 // its turn; corpse_slots of a kind with equipment slots (which are its corpse's); no corpse_name for a kind whose corpse has
 // slots, no name for one whose health shows on the screen; an attack that names a part the character has not; a solid_part of
 // a kind that moves or has a model, that is none of its parts, or that an attack moves.

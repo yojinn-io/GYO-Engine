@@ -46,9 +46,10 @@ R::MeshMaterial3d MaterialOf(const Standing& one) {
 
 struct StageSystems final {
     static K::SystemResult ShowStanding(K::ResMut<Stage> resource,
-                                        K::Spawn<K::Bundle<T::Transform, R::Mesh3d, R::MeshMaterial3d, R::RenderLayers, R::NoFrustumCulling>> spawn,
+                                        K::Spawn<K::Bundle<T::Transform, R::Mesh3d, R::MeshMaterial3d, R::RenderLayers, R::NoFrustumCulling, R::SkinPose>> spawn,
                                         K::Spawn<K::Bundle<T::Transform, R::DirectionalLight, R::RenderLayers>> light,
-                                        K::Query<K::Write<T::Transform>, K::With<R::DirectionalLight>> lights, K::Despawn despawn) {
+                                        K::Query<K::Write<T::Transform>, K::With<R::DirectionalLight>> lights,
+                                        K::Query<K::Write<R::SkinPose>> posed, K::Despawn despawn) {
         Stage& stage = resource.Get();
         // It goes with the eye: no side that is looked at is dark.
         const T::Transform from = stage.before.eye ? stage.before.eye->at : T::Transform{};
@@ -59,11 +60,17 @@ struct StageSystems final {
         } else if (stage.before.eye && lights.Contains(*stage.light_)) {
             *lights.GetMut<T::Transform>(*stage.light_) = from;
         }
-        if (!std::exchange(stage.isNew_, false)) return {};
+        const auto poseOf = [&](const Standing& one) { return one.pose && *one.pose < stage.poses_.size() ? stage.poses_[*one.pose] : Pose(); };
+        if (!std::exchange(stage.isNew_, false)) {
+            for (std::size_t at = 0; at < stage.entities_.size(); ++at) {
+                if (stage.standing_[at].pose && posed.Contains(stage.entities_[at])) posed.GetMut<R::SkinPose>(stage.entities_[at])->nodes = poseOf(stage.standing_[at]);
+            }
+            return {};
+        }
         for (const K::EntityId entity : std::exchange(stage.entities_, {})) despawn.Entity(entity);
         for (const Standing& one : stage.standing_) {
             const R::RenderLayers seenBy{(one.isBefore ? kBefore : 0U) | (one.isAfter ? kAfter : 0U)};
-            auto id = spawn.New(one.at, MeshOf(one), MaterialOf(one), seenBy, R::NoFrustumCulling{});
+            auto id = spawn.New(one.at, MeshOf(one), MaterialOf(one), seenBy, R::NoFrustumCulling{}, R::SkinPose{poseOf(one)});
             if (!id) return Base::Err(std::move(id).error());
             stage.entities_.push_back(*id);
         }

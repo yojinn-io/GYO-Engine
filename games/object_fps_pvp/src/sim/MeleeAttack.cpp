@@ -15,12 +15,22 @@ namespace object_fps_pvp::sim {
 
 namespace Math = GYO::Engine::Math;
 
+namespace {
+// The step a bolt's way is chosen in. At the earliest the one after it begins, if it does not strike in that: in the first
+// nobody has moved yet, so nobody would be led. (Two times not a step apart may be the same number of steps, and how long a
+// step is no file knows: so here, not as it is read.)
+std::uint64_t LockOf(const BoltThrow& bolt, const std::uint64_t strike, const std::uint64_t stepNanoseconds) noexcept {
+    return std::max(strike - TicksFor(bolt.lockSeconds, stepNanoseconds), std::min<std::uint64_t>(strike - 1, 1));
+}
+} // namespace
+
 AttackSteps StepsOf(const MeleeAttack& attack, const std::uint64_t stepNanoseconds) noexcept {
     const std::uint64_t strike = TicksFor(attack.windupSeconds, stepNanoseconds);
     return {.strike = strike,
             .over = strike + TicksFor(attack.recoverySeconds, stepNanoseconds),
             .ready = TicksFor(attack.cooldownSeconds, stepNanoseconds),
-            .covers = strike + (attack.exposes ? TicksFor(attack.exposes->seconds, stepNanoseconds) : 0)};
+            .covers = strike + (attack.exposes ? TicksFor(attack.exposes->seconds, stepNanoseconds) : 0),
+            .locks = attack.bolt ? LockOf(*attack.bolt, strike, stepNanoseconds) : strike};
 }
 
 float GapBetween(const UprightBody& a, const UprightBody& b) noexcept {
@@ -32,32 +42,33 @@ namespace {
 bool HeightsMeet(const float bottom, const float height, const UprightBody& body) noexcept {
     return bottom < body.feet.y + body.height && body.feet.y < bottom + height;
 }
+
+// Whether a body is within a whole angle to the striker's front, over the ground. One standing right under or over it is at
+// any side.
+bool ToItsFront(const float degrees, const UprightBody& striker, const float yaw, const UprightBody& struck) noexcept {
+    const std::optional<float> to = YawTo(striker.feet, struck.feet);
+    return !to || std::abs(Math::WrapRadians(*to - yaw)) <= Math::DegreesToRadians(0.5F * degrees);
+}
 } // namespace
 
 bool GoesOutFromBody(const AttackShape shape) noexcept {
     switch (shape) {
         case AttackShape::Arc:
         case AttackShape::Box: return true;
-        case AttackShape::Circle: return false;
+        case AttackShape::Circle:
+        case AttackShape::Bolt: return false;
     }
     GYO_ASSERT(false && "every shape is above");
     return false;
 }
 
 bool Aimed(const MeleeAttack& attack, const UprightBody& striker, const float yaw, const UprightBody& struck) noexcept {
+    if (attack.shape == AttackShape::Arc) return ToItsFront(attack.arcDegrees, striker, yaw, struck) && HeightsMeet(striker.feet.y, striker.height, struck);
+    if (attack.shape == AttackShape::Bolt) return GapBetween(striker, struck) <= attack.reachMetres;
     const bool landingReaches = OverGround(striker.feet, struck.feet) <= striker.radius + attack.reachMetres;
-    switch (attack.shape) {
-        case AttackShape::Arc: {
-            // One standing right under or over it is at any side.
-            const std::optional<float> to = YawTo(striker.feet, struck.feet);
-            if (to && std::abs(Math::WrapRadians(*to - yaw)) > Math::DegreesToRadians(0.5F * attack.arcDegrees)) return false;
-            return HeightsMeet(striker.feet.y, striker.height, struck);
-        }
-        case AttackShape::Circle: return landingReaches;
-        case AttackShape::Box: return landingReaches && HeightsMeet(striker.feet.y, attack.heightMetres, struck);
-    }
-    GYO_ASSERT(false && "every shape is above");
-    return false;
+    const bool faced = !attack.facingDegrees || ToItsFront(*attack.facingDegrees, striker, yaw, struck);
+    // A circle's landing is on the ground he stands on, whatever its height.
+    return landingReaches && faced && (attack.shape == AttackShape::Circle || HeightsMeet(striker.feet.y, attack.heightMetres, struck));
 }
 
 bool Reaches(const MeleeAttack& attack, const UprightBody& striker, const float yaw, const UprightBody& struck) noexcept {
@@ -79,7 +90,8 @@ bool CoveredGround::Holds(const Math::Vec3& place) const noexcept {
 
 std::optional<CoveredGround> GroundCovered(const MeleeAttack& attack, const Math::Vec3& strikerFeet, const Math::Vec3& landing) noexcept {
     switch (attack.shape) {
-        case AttackShape::Arc: return std::nullopt;
+        case AttackShape::Arc:
+        case AttackShape::Bolt: return std::nullopt;
         case AttackShape::Circle: return CoveredGround{.from = landing, .radius = attack.radiusMetres};
         case AttackShape::Box: {
             const float length = OverGround(strikerFeet, landing);

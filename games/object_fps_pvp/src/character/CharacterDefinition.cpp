@@ -117,8 +117,7 @@ void CheckPlayers(const sim::CharacterFile& file, const bool model) {
         }
     };
     must("movement", file.movement.has_value());
-    // How a step feels with the view and the prediction on it is not tried; it turns with the view, at once.
-    others("movement.step_height", file.movement->stepHeight.has_value());
+    // It turns with the view, at once.
     others("movement.turn_degrees_per_second", file.movement->turnDegreesPerSecond.has_value());
     must("equipment_slots", file.equipmentSlots.has_value());
     must("default_weapon", file.defaultWeapon.has_value());

@@ -28,6 +28,10 @@ struct ScheduledSound final {
     double offsetSeconds = 0.0; // after the clip's start, in wall time; negative when the sound leads the clip
 };
 
+// When the sound of an event starts, in wall seconds after its clip's start: the event at its share of the clip's wall
+// length, less the sync seconds. durationSeconds and speed are above 0.
+[[nodiscard]] double StartsAfter(double eventSeconds, double syncSeconds, double durationSeconds, double speed) noexcept;
+
 // When each event's sound starts for a clip of durationSeconds played at speed (clip seconds per wall second): the
 // event at its share of the clip's wall length (wall length * seconds / duration), less the sound's sync seconds,
 // both as the float the game holds them in.

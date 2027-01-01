@@ -164,8 +164,8 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         std::string why;
     };
     const std::vector<Refused> refused{
-        {true, {{"version", "18"}}, "unsupported version"},
-        {true, {{"version", "20"}}, "unsupported version"},
+        {true, {{"version", "19"}}, "unsupported version"},
+        {true, {{"version", "21"}}, "unsupported version"},
         {true, {{"id", ""}}, "missing member id"},
         {true, {{"id", R"("Player 1")"}}, "id 'Player 1' is not only a to z, 0 to 9 and _"},
         {true, {{"hitbox", ""}}, "missing member hitbox"},
@@ -174,7 +174,7 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         {true, {{"movement", ""}}, "missing member movement"},
         {false, {{"movement", "{}"}}, "missing member mode"},
         // What a movement must say depends on whose it is.
-        {true, {{"movement", R"({"mode": "walk", "movement_speed": 3, "step_height": 0.5})"}}, "step_height of the players' character"},
+        {true, {{"movement", R"({"mode": "walk", "movement_speed": 3, "turn_degrees_per_second": 240})"}}, "turn_degrees_per_second of the players' character"},
         {false, {{"movement", R"({"mode": "walk", "movement_speed": 3})"}}, "missing member turn_degrees_per_second"},
         // A misspelt member is not the same as none.
         {false, {{"movment", R"({"mode": "walk"})"}}, "the character takes no 'movment'"},
@@ -186,7 +186,7 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         {true, {{"bone_masks_asset_id", ""}}, "a model without its bone_masks_asset_id"},
         {true, {{"animation_binding", "{}"}}, "the character takes no 'animation_binding'"},
         {true, {{"health", kColored}}, "health.parts[0].color with a model"},
-        // Its colors had a member of their own (version 18).
+        // Its colors had a member of their own (version 19).
         {false, {{"blocks", R"({"body": [1, 1, 1]})"}}, "the character takes no 'blocks'"},
         {true, {{"model_asset_id", ""}, {"animation_profile_asset_id", ""}, {"bone_masks_asset_id", ""}},
          "the players' character without a model"},

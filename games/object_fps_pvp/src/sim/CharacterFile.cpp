@@ -93,7 +93,7 @@ Table<MovementFields> MovementTable() {
              })
         .Help({"歩く速さの何倍か。まだどこにも使われていないので、変えられません", "Times the walking speed. Nothing uses it yet, so it is not changed here"})
         .Number("step_height", &MovementFields::stepHeight, {"上れる段差", "Climbs a step of"}, Above0(0.5, "m"))
-        .Help({"未入力なら、段差を上れません。プレイヤーには使えません", "If empty, it climbs none. Not for the players' character"})
+        .Help({"未入力なら、段差を上れません。段より少し大きくします（0.25 m の階段なら 0.26）", "If empty, it climbs none. A little more than the step: 0.26 for stairs of 0.25 m"})
         .Number("turn_degrees_per_second", &MovementFields::turnDegreesPerSecond, {"向きを変える速さ", "Turning speed"}, Above0(240.0, "°/s"))
         .Help({"動くモンスターには必要です。プレイヤーには使えません", "A monster that moves needs it. Not for the players' character"});
 }
@@ -170,7 +170,7 @@ const Table<CharacterFile>& FileTable() {
                 .Group("falls", &SoundFields::falls, {"倒れたときの声", "As it is dead"}, CueTable())
                 .Help({"未入力なら、鳴りません", "If empty, none"});
         return Table<CharacterFile>()
-            .Version(19)
+            .Version(20)
             .Id("id", &CharacterFile::id, {"ID", "Id"}, kMaxItemIdBytes)
             .Help({"モンスターの設定が、これでキャラクターを指します", "Monsters name the character by it"})
             .Line("name", &CharacterFile::name, {"名前", "Name"}, line("character.{id}.name"))

@@ -13,6 +13,10 @@ data::NumberSpec Seconds(const double initial) {
     return {.range = {.above = 0.0}, .initial = initial, .unit = "s", .refusal = "is not a finite positive number"};
 }
 data::NumberSpec Metres(const double initial) { return {.range = {.above = 0.0}, .initial = initial, .unit = "m"}; }
+// A whole angle over the ground, half of it to either side.
+data::NumberSpec Degrees(const double initial) {
+    return {.range = {.max = 360.0, .above = 0.0}, .initial = initial, .unit = "°", .refusal = "is not above 0 and at most 360"};
+}
 // The name of one of the character's parts.
 data::TextSpec APart() { return {.notEmpty = true, .maxBytes = kMaxPartNameBytes, .initial = "body"}; }
 
@@ -34,6 +38,8 @@ Table<LandingFields> LandingTable() {
     return Table<LandingFields>()
         .Number("height_metres", &LandingFields::heightMetres, {"高さ", "Height"}, Metres(2.0))
         .Help({"これより高い所にいる相手には当たりません", "Who is higher than this is not struck"})
+        .Number("facing_degrees", &LandingFields::facingDegrees, {"狙える角度（正面から）", "Aims only to its front, within"}, Degrees(60.0))
+        .Help({"正面を中心にした、全体の角度。未入力なら、どの向きの相手も狙います", "The whole angle, its front in the middle. If empty, it aims any way round"})
         .Choice("aim", &LandingFields::aim, {"狙い方", "Aim"},
                 {{"target", AttackAim::Target, {"追っている相手", "Whom it is after"}}, {"turns", AttackAim::Turns, {"見える相手を順番に", "Those it sees, in turn"}}})
         .Help({"未入力なら、追っている相手", "If empty, whom it is after"})
@@ -61,6 +67,23 @@ Table<Fields> WithLandings(Table<Fields> table) {
                   return std::nullopt;
               });
     return table;
+}
+
+Table<BoltThrow> BoltTable() {
+    const auto flies = Table<Flies>()
+                           .Number("metres", &Flies::metres, {"飛ぶ距離", "Flies at most"}, Metres(12.0))
+                           .Help({"ここまで飛ぶと消えます。投げ始める距離は「届く距離」です", "It is gone after so far. How near it must be to throw is its reach"})
+                           .Number("metres_per_second", &Flies::metresPerSecond, {"飛ぶ速さ", "Speed"}, {.range = {.above = 0.0}, .initial = 10.0, .unit = "m/s"})
+                           .Number("radius_metres", &Flies::radiusMetres, {"球の半径", "Radius of the ball"}, Metres(0.2))
+                           .Number("from_height_metres", &Flies::fromHeightMetres, {"出る高さ（足元から）", "Sets out above its feet"}, Metres(1.1))
+                           .Help({"低い壁の上から投げられるかが、これで決まります", "Whether it throws over a low wall goes by this"});
+    return Table<BoltThrow>()
+        .Group("flies", &BoltThrow::flies, {"球の飛び方", "How the ball flies"}, flies)
+        .Number("lock_seconds", &BoltThrow::lockSeconds, {"投げる何秒前に狙いを決めるか", "Its way is chosen before it throws"}, Seconds(0.3))
+        .Help({"ここから先は、相手が動いても狙いを変えません。予備動作より短くします", "From then on it does not follow whom it aims at. Shorter than the wind-up"})
+        .Number("lead", &BoltThrow::lead, {"相手の動きの先読み（0～1）", "Leads whom it aims at (0 to 1)"},
+                {.range = {.min = 0.0, .max = 1.0}, .initial = 1.0, .refusal = "is not from 0 to 1"})
+        .Help({"0 は今いる場所、1 はそのまま動いたときに球が届く場所を狙います", "0: where they are now. 1: where they will be when the ball gets there, if they go on"});
 }
 
 HitPart PartOf(const BodyParts& parts, const std::string& name, const std::string& at) {
@@ -95,6 +118,7 @@ void TakeShape(const ArcFields& read, const BodyParts&, const std::string&, Mele
 }
 void TakeLandings(const LandingFields& read, const BodyParts& parts, const std::string& at, MeleeAttack& attack) {
     attack.heightMetres = read.heightMetres;
+    attack.facingDegrees = read.facingDegrees;
     attack.aim = read.aim.value_or(AttackAim::Target);
     attack.landings = static_cast<std::uint8_t>(read.landings.value_or(1));
     if (!read.moves) return;
@@ -111,6 +135,15 @@ void TakeShape(const BoxFields& read, const BodyParts& parts, const std::string&
     attack.shape = AttackShape::Box;
     attack.widthMetres = read.widthMetres;
     TakeLandings(read.landing, parts, at, attack);
+}
+void TakeShape(const BoltThrow& read, const BodyParts&, const std::string& at, MeleeAttack& attack) {
+    // Its way would be chosen before the attack begins.
+    if (read.lockSeconds >= attack.windupSeconds) {
+        throw data::FieldRefused(at + ".lock_seconds", at + ".lock_seconds is not shorter than windup_seconds",
+                                 data::Words{"予備動作より短くしてください", "It is not shorter than the wind-up"});
+    }
+    attack.shape = AttackShape::Bolt;
+    attack.bolt = read;
 }
 
 } // namespace
@@ -130,8 +163,8 @@ data::FieldTable<AttackFields, data::NoTables> AttackTable() {
                      .refusal = "is not a whole number of milli-points from 0 to 2^32 - 1", .decimals = 3})
             .Help({"倍率が 1000 の部位に当たったときの量", "To a part that takes 1000 thousandths"})
             .Number("reach_metres", &AttackFields::reachMetres, {"届く距離", "Reach"}, Metres(1.0))
-            .Help({"体の表面から測ります。扇形は相手の表面まで、円は当たる場所の中心まで、まっすぐは当たる場所の端まで",
-                   "From its surface: an arc's to the other's surface, a circle's to the middle of where it lands, a straight one's to the end of it"})
+            .Help({"体の表面から測ります。扇形と球は相手の表面まで、円は当たる場所の中心まで、まっすぐは当たる場所の端まで",
+                   "From its surface: an arc's and a ball's to the other's surface, a circle's to the middle of where it lands, a straight one's to the end of it"})
             .Number("windup_seconds", &AttackFields::windupSeconds, {"予備動作", "Wind-up"}, Seconds(0.8))
             .Help({"始まってから当たるまで。避ける時間になります", "From its begin to the strike: the time there is to get away"})
             .Number("recovery_seconds", &AttackFields::recoverySeconds, {"攻撃後の硬直", "Recovery"}, Seconds(0.6))
@@ -148,8 +181,7 @@ data::FieldTable<AttackFields, data::NoTables> AttackTable() {
         .Group("covers", &AttackFields::covers, {"弱点が閉じる音", "Sound as the part is covered again"}, CueTable())
         .Help({"弱点を出す攻撃だけ。未入力なら、鳴りません", "For an attack that exposes a part. If empty, none"})
         .Case("arc_degrees", &AttackFields::shape, {"扇形", "Arc"},
-              Table<ArcFields>().Number("arc_degrees", &ArcFields::degrees, {"当たる角度", "Angle"},
-                                        {.range = {.max = 360.0, .above = 0.0}, .initial = 60.0, .unit = "°", .refusal = "is not above 0 and at most 360"})
+              Table<ArcFields>().Number("arc_degrees", &ArcFields::degrees, {"当たる角度", "Angle"}, Degrees(60.0))
                                 .Help({"正面を中心にした、全体の角度", "The whole angle, its front in the middle"}))
         .Case("radius_metres", &AttackFields::shape, {"円", "Circle"},
               WithLandings(Table<CircleFields>().Number("radius_metres", &CircleFields::radiusMetres, {"半径", "Radius"}, Metres(1.5))
@@ -157,6 +189,7 @@ data::FieldTable<AttackFields, data::NoTables> AttackTable() {
         .Case("width_metres", &AttackFields::shape, {"まっすぐ", "Straight"},
               WithLandings(Table<BoxFields>().Number("width_metres", &BoxFields::widthMetres, {"幅", "Width"}, Metres(1.5))
                                              .Help({"足もとから届く距離までの帯の幅", "How wide the strip is, from its feet as far as it reaches"})))
+        .Case("flies", &AttackFields::shape, {"球を投げる", "Bolt"}, BoltTable())
         .Rule("exposes", {"弱点を出す時間は、攻撃後の硬直より長くできません", "The part is out for longer than the recovery"},
               [](const AttackFields& read, const data::NoTables&) {
                   return read.exposes && read.exposes->seconds > read.recoverySeconds
@@ -181,6 +214,11 @@ std::vector<MeleeAttack> MeleeAttacksOf(const std::vector<AttackFields>& read, c
                            .recoverySeconds = each.recoverySeconds,
                            .cooldownSeconds = each.cooldownSeconds};
         std::visit([&](const auto& shape) { TakeShape(shape, parts, at, attack); }, each.shape);
+        // (No rule of the table's: those are of what every shape has, read before its own.)
+        if (each.exposes && attack.bolt) {
+            throw data::FieldRefused(at + ".exposes", at + ".exposes goes with arc_degrees, radius_metres and width_metres, not with flies",
+                                     data::Words{"球を投げる攻撃では、弱点を出せません", "One that throws a ball exposes no part"});
+        }
         if (each.exposes) attack.exposes = Exposure{PartOf(parts, each.exposes->part, at + ".exposes.part"), each.exposes->seconds};
         attack.gives = GivenOf(each.gives);
         attacks.push_back(std::move(attack));
