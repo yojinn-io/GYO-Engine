@@ -438,8 +438,13 @@ TEST_CASE("world: monster models: the check without playing looks for private cl
     }
     std::filesystem::remove_all(pack);
     std::filesystem::rename(folder.root / "elsewhere", pack);
-    // Which of two of one id is meant is not known.
+    // One whose clips are in the content is read whole without a pack: there is nothing to say of it.
     folder.Write("asset_catalog.json", both);
+    folder.Write("monsters/clips.fbx", hidden.clips);
+    const PW::ContentRead own = check(SmallMonster{}.model, false);
+    CHECK_MESSAGE(own.problems.empty(), "[mm-pack-notice] " << wrongIn(own));
+    CHECK_MESSAGE(own.warnings.empty(), "[mm-pack-notice] of one that is not private");
+    // Which of two of one id is meant is not known.
     const PW::ContentRead twice = check(hidden.model, true);
     REQUIRE_MESSAGE(twice.problems.size() == 1, "[mm-pack-twice]");
     CHECK_MESSAGE(twice.problems[0].path == "asset_catalog.json", "[mm-pack-twice] " << twice.problems[0].path);
