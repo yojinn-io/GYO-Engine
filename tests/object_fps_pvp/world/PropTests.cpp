@@ -4,7 +4,9 @@
 
 #include "PropSupport.hpp"
 
+#include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Quaternion.hpp"
+#include "engine/model/ModelData.hpp"
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/physics_3d/Queries.hpp"
 #include "engine/transform/Transform.hpp"
@@ -123,6 +125,8 @@ TEST_CASE("world: props: what stops a body is where the model is drawn, whicheve
     }
     const PW::SceneContent scene = Linked(objects, Boxed({{"hook", hook}}));
     CHECK_MESSAGE(scene.propGroups.size() == 3, "[pvp-prop-groups] square, 37 degrees and -37: " << scene.propGroups.size());
+    // Square to the map, its boxes are the collider's to the last bit: nothing is left for its pose to turn.
+    CHECK_MESSAGE(scene.propGroups.front().pose.rotation.y == 0.0F, "[pvp-prop-square] " << scene.propGroups.front().pose.rotation.y);
     std::vector<Math::Vec3> solid;
     for (const PW::PropGroup& group : scene.propGroups) {
         for (const Math::Aabb& box : group.boxes.Boxes()) {
@@ -142,6 +146,25 @@ TEST_CASE("world: props: what stops a body is where the model is drawn, whicheve
             }
         }
     }
+
+    // One with bones is drawn where they hold it at rest, which is neither where its vertices are written nor at its node.
+    namespace Model = GYO::Engine::Model;
+    Model::ModelData boned;
+    boned.nodes = {{.name = "mesh", .rest = {.translation = {8.0F, 0.0F, 0.0F}}},
+                   {.name = "low", .rest = {.translation = {1.0F, 0.0F, 0.0F}}},
+                   {.name = "high", .parent = 1, .rest = {.translation = {0.0F, 2.0F, 0.0F}}}};
+    const auto moved = [](const Math::Vec3& by) { return Model::ToMatrix({.translation = by}); };
+    boned.skins = {{.joints = {1, 2}, .inverseBindMatrices = {moved({0.0F, 0.0F, 0.5F}), moved({0.0F, -1.0F, 0.5F})}}};
+    Model::Mesh& mesh = boned.meshes.emplace_back();
+    mesh.skin = 0;
+    for (const Math::Vec3& corner : CornersOf({{0.0F, 0.0F, 0.0F}, {0.5F, 1.0F, 0.25F}}, {}, {})) mesh.positions.push_back(corner);
+    mesh.indices = {0, 1, 3, 0, 3, 2, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 3, 7, 1, 7, 5};
+    mesh.vertexJoints.assign(mesh.positions.size(), {0, 1, 0, 0});
+    mesh.vertexWeights.assign(mesh.positions.size(), {0.75F, 0.25F, 0.0F, 0.0F});
+    const std::vector<Math::Aabb> held = PW::PropModelOf(boned).boxes;
+    REQUIRE_MESSAGE(held.size() == 1, "[pvp-prop-boned] " << held.size());
+    CHECK_MESSAGE(Math::Distance(held.front().minimum, {1.0F, 0.25F, 0.5F}) < 1e-3F, "[pvp-prop-boned] from " << held.front().minimum.y);
+    CHECK_MESSAGE(Math::Distance(held.front().maximum, {1.5F, 1.25F, 0.75F}) < 1e-3F, "[pvp-prop-boned] to " << held.front().maximum.y);
 }
 
 TEST_CASE("world: props: hundreds that stand square to one another are one collider, which answers as each of them would") {
