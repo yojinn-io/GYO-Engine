@@ -487,6 +487,7 @@ Engine 機制
 | 網路不好時，空手從倉庫拿槍會少一聲收拳聲（來回 50 ms 就會發生；遊戲的規則造成，不是網路層） | 手閃根因的量測，2027-01-01 | 改換武器的聲音或規則時 |
 | rollback 沒有對外說「決定到哪一點」，net 自己推算；官方策略下沒有問題，要改會多一個公開介面 | 手閃根因的審查，2027-01-01 | 有第二種 rollback 策略，或改 net 的等待規則時 |
 | 平滑地面（弱）的正式做法：先寫一份含遊戲與編輯器的計畫，再給使用者核准 | `v8-product-pvp-smooth-ground-later`、`-weak`；試作 `claude/pvp-smooth-ground-trial-058034`；衝突清單在共用筆記夾 `tools-design-pending.zh-Hant.md` | 地圖、Boss、怪物調整完，編輯器也做完之後，使用者說要做時 |
+| `run_mutations.py` 的 `related_cases` 遇到 `first_cases: null` 會中止，後面的自動突變整段沒跑，而外層接著跑下一份清單，看起來像正常 | `v8-product-pvp-effects-inventory`，2027-01-01 19:38，`gyo-mut-pvp-effects-inventory-3-0`；`tests/common/mutation/run_mutations.py:228` | 和選擇工具、70 條上限一起修的那張規則類 PR |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
