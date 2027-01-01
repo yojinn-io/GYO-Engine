@@ -15,7 +15,10 @@
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/MonsterPatrol.hpp"
+#include "object_fps_pvp/world/MonsterRoute.hpp"
 #include "object_fps_pvp/world/WalkableGround.hpp"
+
+#include "engine/math/scalar/Angle.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -94,15 +97,22 @@ struct TrainingMatch : Stalks<ThinkingMatch> {
     }
 };
 
-// On a floor with nothing on it, from its middle.
+// On a floor with nothing on it but the test's own boxes, from its middle.
 constexpr Math::Vec3 kMiddle{10.0F, 0.0F, 10.0F};
+// Its surface goes no farther than a body does, 0.5 m to 19.5 m: to a place beyond that it would walk until it gives up as
+// stuck. In squares of 1.5 m, drawn to 19.5 m but from 0 m, for a square's edge is rounded to the nearest: these two, which
+// do not stand there, keep the first row on either side out of it.
+const std::vector<Math::Aabb> kDrawnEdges{{{0.0F, 0.0F, 0.0F}, {0.3F, 1.0F, 20.0F}}, {{0.0F, 0.0F, 0.0F}, {20.0F, 1.0F, 0.3F}}};
 struct FloorMatch : Stalks<MindMatch> {
-    explicit FloorMatch(const std::string& more = kOnGuard, const Math::Vec3& at = kMiddle)
-        : Stalks(Furnished(*ContentAsShipped(), Point(701, kShipped, at, 0.0F, more)), std::vector<Math::Aabb>{}) {
+    // square: of the surface. In 144 of 1.5 m a look for a place, which looks at 256 at most, comes to the far side; the way
+    // round a box wants finer ones.
+    explicit FloorMatch(const std::string& more = kOnGuard, const Math::Vec3& at = kMiddle, const std::vector<Math::Aabb>& boxes = {}, const float square = 1.5F)
+        : Stalks(Furnished(*ContentAsShipped(), Point(701, kShipped, at, 0.0F, more)), boxes) {
         Disarm(monster);
-        // In 100 squares: a look for a place, which looks at 256 at most, comes to the far side.
+        std::vector<Math::Aabb> drawn = boxes;
+        drawn.insert(drawn.end(), kDrawnEdges.begin(), kDrawnEdges.end());
         World().ResourceMut<PW::WalkableGround>()->surfaces.clear();
-        World().ResourceMut<PW::WalkableGround>()->surfaces.push_back(DrawnOver({}, 1.9F, BodyOf(Kind())));
+        World().ResourceMut<PW::WalkableGround>()->surfaces.push_back(DrawnOver(drawn, square, BodyOf(Kind())));
         World().ResourceMut<PW::GameRules>()->arena.nav = sim::ArenaNav{};
     }
     // Struck from there it looks about, and next goes where the test says.
@@ -240,6 +250,30 @@ TEST_CASE("world: circling: it chases round the training arena's block, door and
         CHECK_MESSAGE(meter.walked > 40.0F, "[mb-circle-stuck] it walked " << meter.walked << " m");
         CHECK_MESSAGE(OverGround(match.Feet(), kTrainingRound.back()) < 2.0F, "[mb-circle-stuck] it is at him: " << OverGround(match.Feet(), kTrainingRound.back()));
     }
+}
+
+// (pvp-monster-keeps-noticed. Without its turned_away_seconds it would turn to its way, see him no more, turn back to him, and so on
+// where it is.)
+TEST_CASE("world: circling: round a low wall it sees him over it comes to him, though its way leads aside of him") {
+    const Math::Vec3 stands{11.0F, 0.0F, 8.0F}, prey{10.5F, 0.0F, 12.3F};
+    FloorMatch match(kOnGuard, stands, {{{5.0F, 0.0F, 9.0F}, {15.0F, 0.8F, 9.5F}}}, 0.5F);
+    match.Hunts(prey);
+    // From where it stands, by the wall's end, to him.
+    REQUIRE(match.Until([&] { return match.World().Get<PW::MonsterRoute>(match.monster)->corners.size() > 2U; }, kSpare));
+    const std::vector<Math::Vec3> corners = match.World().Get<PW::MonsterRoute>(match.monster)->corners;
+    const float aside = std::abs(Math::WrapRadians(sim::YawTo(corners[0], corners[1]).value() - sim::YawTo(corners[0], prey).value()));
+    const sim::BodySize &itself = match.Kind().bodySize, &him = match.World().Resource<PW::GameRules>()->characters.Player().bodySize;
+    const float metres = Math::Distance(corners[0] + Math::Vec3{0.0F, itself.eyeHeight, 0.0F}, prey + Math::Vec3{0.0F, him.eyeHeight, 0.0F});
+    REQUIRE_MESSAGE(!sim::SecondsToNotice(match.Brain().sight, metres, aside, false), "the premise: turned to its way it has him in no zone: " << aside / kDegree);
+    float way = 0.0F;
+    for (std::size_t i = 1; i < corners.size(); ++i) way += OverGround(corners[i - 1], corners[i]);
+    // As near as its brain has it come.
+    const std::vector<sim::BrainCondition>& faces = match.Named("face").when;
+    const auto within = std::ranges::find(faces, sim::BrainConditionKind::TargetWithin, &sim::BrainCondition::is);
+    REQUIRE(within != faces.end());
+    const float there = itself.radius + him.radius + static_cast<float>(within->value) + 0.05F;
+    CHECK_MESSAGE(match.Until([&] { return OverGround(match.Feet(), prey) < there; }, match.Walks("chase", way) + kSpare),
+                  "[mk-low-wall] it is " << OverGround(match.Feet(), prey) << " m from him and does '" << match.Does() << "'");
 }
 
 TEST_CASE("world: circling: home right behind the training arena's block it walks round it and is stuck nowhere") {

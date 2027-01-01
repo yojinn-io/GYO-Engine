@@ -142,7 +142,7 @@ K::SystemResult AimBolts(Aimers aimers, SeenPlayers players, Areas areas, Sightl
         BoltAim aim = passed == 0 ? BoltAim{.target = mind.target} : *aimers.Get<BoltAim>(id);
         if (const PlayerCombat* combat = players.Get<PlayerCombat>(aim.target); combat == nullptr || combat->life != sim::LifeState::Alive) {
             // Dead or gone. Nobody else in view: to where it last saw that one.
-            auto other = NearestSeen(walls, *rules, areas, players, mind, kind.bodySize, body);
+            auto other = NearestSeen(walls, *rules, areas, players, mind, kind.bodySize, body, {.tick = now, .stepNanos = nanos});
             if (!other) return PhysicsFailed(other.error());
             aim.target = *other;
             aim.feet.reset();

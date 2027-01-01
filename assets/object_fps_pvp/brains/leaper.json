@@ -15,7 +15,7 @@
       { "degrees": 220, "from_metres": 0, "to_metres": 4,   "near_seconds": 0.8, "far_seconds": 1.6 },
       { "degrees": 360, "from_metres": 0, "to_metres": 1.5, "near_seconds": 0.3, "far_seconds": 0.3 }
     ],
-    "crouch_scale": 3, "wary_at": 0.4, "forget_seconds": 5, "lose_seconds": 1
+    "crouch_scale": 3, "wary_at": 0.4, "forget_seconds": 5, "lose_seconds": 1, "turned_away_seconds": 2
   },
   "states": [
     { "name": "calm", "mood": "calm", "do": { "action": "go", "to": "home", "speed_scale": 0.6 },

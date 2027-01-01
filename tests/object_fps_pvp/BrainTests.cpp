@@ -70,7 +70,7 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, a patrol of two, wary in
     CHECK(brain->id == "stalker");
     CHECK(brain->thinkSeconds == 0.1);
     CHECK(brain->hearing == 1.0F);
-    CHECK_MESSAGE(brain->sight == (Sight{{{120.0F, 0.0F, 8.0F, 0.4, 2.0}, {220.0F, 0.0F, 4.0F, 0.8, 1.6}, {360.0F, 0.0F, 1.5F, 0.3, 0.3}}, 3.0F, 0.4F, 5.0, 1.0}), "[mn-read]");
+    CHECK_MESSAGE(brain->sight == (Sight{{{120.0F, 0.0F, 8.0F, 0.4, 2.0}, {220.0F, 0.0F, 4.0F, 0.8, 1.6}, {360.0F, 0.0F, 1.5F, 0.3, 0.3}}, 3.0F, 0.4F, 5.0, 1.0, 2.0}), "[mn-read]");
     std::vector<std::string> names;
     for (const BrainState& state : brain->states) names.push_back(state.name);
     REQUIRE(names == (std::vector<std::string>{"calm", "patrol", "stroll", "rest", "wary", "stare", "check", "peer", "leave", "walk_off", "look_back", "circle", "look", "turn", "watch",
@@ -116,6 +116,7 @@ TEST_CASE("PvP brains: the shipped stalker reads: calm, a patrol of two, wary in
                                  error);
     REQUIRE_MESSAGE(ends.has_value(), "[mn-read-ends] " << error);
     CHECK_MESSAGE((ends->sight.crouchScale == 1.0F && ends->sight.waryAt == 1.0F), "[mn-read-ends]");
+    CHECK_MESSAGE(ends->sight.turnedAwaySeconds == 0.0, "[mk-read] it may be left out");
     const Brain rooted = Read(R"({"name": "a", "do": {"action": "attack", "attack": "bite"}, "to": [)" + To("b", Is("attack_ready", R"("attack": "spit")")) +
                               "]}, " + Standing("b"));
     CHECK_MESSAGE(!Moves(rooted), "[ms-brain-legs] an attack takes none");
@@ -165,6 +166,8 @@ TEST_CASE("PvP brains: each thing a brain may not say is refused, naming the sta
     tuned(R"(, "crouch_scale": 3, "wary_at": 1.1, "forget_seconds": 5, "lose_seconds": 1)", "sight.wary_at is over 1");
     tuned(R"(, "crouch_scale": 3, "wary_at": 0.4, "lose_seconds": 1)", "missing member forget_seconds");
     tuned(R"(, "crouch_scale": 3, "wary_at": 0.4, "forget_seconds": 5)", "missing member lose_seconds");
+    tuned(R"(, "crouch_scale": 3, "wary_at": 0.4, "forget_seconds": 5, "lose_seconds": 1, "turned_away_seconds": 0)", "sight.turned_away_seconds is not a finite positive number");
+    seeing(R"({"zones": [)" + plain + R"(], "turned_away_seconds": 2})", "a sight none of whose zones takes time takes no 'turned_away_seconds'");
     refused(BrainText(Standing("a"), think + ", " + sight), "missing member hearing");
     refused(BrainText(Standing("a"), think + ", " + sight + R"(, "hearing": -0.5)"), "hearing is below 0");
     refused(BrainText(""), "states is empty");

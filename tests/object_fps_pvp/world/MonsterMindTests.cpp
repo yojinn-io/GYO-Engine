@@ -359,7 +359,7 @@ TEST_CASE("world: minds: the stalker stares to where it heard a shot, then goes 
     CHECK_MESSAGE(match.Deeds(monster, 4, 14.0) == (Names{"calm", "stare", "check", "peer"}), "[mm-stuck]");
     const Math::Vec3 held = match.Stood(monster).feet;
     CHECK_MESSAGE((held.z > 7.4F && held.z < 7.51F), "[mm-stuck] at the block: " << held.z);
-    CHECK_MESSAGE(match.Deeds(monster, 4, 12.0) == (Names{"peer", "walk_off", "look_back", "calm"}), "[mm-stuck]");
+    CHECK_MESSAGE(match.Deeds(monster, 4, 14.0) == (Names{"peer", "walk_off", "look_back", "calm"}), "[mm-stuck]");
     match.Run(static_cast<int>(Ticks(5.0)));
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) <= 0.26F, "[mm-stuck] home");
     CHECK_MESSAGE(std::abs(std::abs(match.Stood(monster).yaw) - kHalfTurn) < 0.01F, "[mm-stuck] and turned as it was");

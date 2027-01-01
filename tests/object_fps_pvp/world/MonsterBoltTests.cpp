@@ -59,9 +59,15 @@ const PW::GameContent& Throwers() {
                 R"("}], "do": {"action": "attack", "attack": ")" + attack + R"("}}, {"name": "wait", "score": 0, "do": {"action": "stand"}}]}]})");
             folder.Write("spawns/" + attack + ".json", R"({"version": 3, "id": ")" + attack + R"(", "character": "thrower", "brain": ")" + attack + "\"}");
         }
+        // One that takes a second to notice somebody, before it alone, and keeps them in view for two once it turns away.
+        folder.Write("brains/slow.json", R"({"version": 5, "id": "slow", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 12,
+            "near_seconds": 1, "far_seconds": 1}], "crouch_scale": 1, "wary_at": 0.5, "forget_seconds": 5, "lose_seconds": 1, "turned_away_seconds": 2},
+            "hearing": 0, "states": [{"name": "guard", "choices": [{"name": "throw", "score": 1, "when": [{"is": "attack_ready", "attack": "hex"}], "do": {"action": "attack", "attack": "hex"}},
+                {"name": "wait", "score": 0, "do": {"action": "stand"}}]}]})");
+        folder.Write("spawns/slow.json", R"({"version": 3, "id": "slow", "character": "thrower", "brain": "slow"})");
         folder.Write("spawns/idle.json", R"({"version": 3, "id": "idle", "character": "thrower"})");
-        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["hex.json", "slack.json", "dart.json"]})");
-        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["hex.json", "slack.json", "dart.json", "idle.json"]})");
+        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["hex.json", "slack.json", "dart.json", "slow.json"]})");
+        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["hex.json", "slack.json", "dart.json", "slow.json", "idle.json"]})");
         folder.BareArena();
         std::string error;
         auto loaded = PW::LoadGameContent(folder.root.string(), error);
@@ -294,6 +300,25 @@ TEST_CASE("world: bolts: one who hides is thrown at where he was last seen, whoe
     const auto [died, struck] = thrown(true);
     CHECK_MESSAGE(Between(died, *sim::YawTo(kHome, {3.0F, 0.0F, 7.0F})) < 0.1F, "[pbolt-dies] " << died / kDegree);
     CHECK_MESSAGE(struck == kDamage, "[pbolt-dies]");
+}
+
+// As its brain has them in view: one it turned away from within its two seconds too, and one it is not certain of not.
+TEST_CASE("world: bolts: when he it aims at dies it is at another it knows of, be they behind it, not at one it has only just in view") {
+    for (const bool known : {true, false}) {
+        CAPTURE(known);
+        BoltMatch match("slow");
+        const Math::Vec3 behind = Around(3.0F, 180.0F), aside = Around(4.0F, 40.0F);
+        const K::EntityId prey = match.AddPlayer(Around(3.5F, 0.0F)), other = match.AddPlayer(known ? aside : behind);
+        match.Begin();
+        REQUIRE_MESSAGE(match.Mind(match.monster).target == prey, "the premise");
+        match.Run(5);
+        match.Put(other, known ? behind : aside);
+        match.Kill(prey);
+        const Thrown ball = match.Lock();
+        CHECK_MESSAGE(Between(WayOf(ball.flight), known ? kHalfTurn : 0.0F) < 0.1F, "[pbolt-known] " << WayOf(ball.flight) / kDegree);
+        match.End(ball);
+        CHECK_MESSAGE(match.Lost(other) == (known ? kDamage : 0U), "[pbolt-known]");
+    }
 }
 
 TEST_CASE("world: bolts: where nobody is left it throws at where he who died was last seen") {
