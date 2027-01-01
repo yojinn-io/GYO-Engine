@@ -122,7 +122,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `pictures` | 選填：模型的貼圖，`path` 與 `id` |
 | `moves` | 選填，`clips` 用：播在哪幾種模型上，全部一起播 |
 | `markers` | 選填，`clips` 用：片段的記號（`gyo.anim_events`），一套一個檔。`path`、`id`、`events` |
-| `sounds` | 選填，要先有 `markers`：哪一刻放哪個聲音（`gyo.event_sounds`），一套一個檔。`path`、`id`；`groups` 是音量的組；`events` 是不在片段上的時刻，例：開槍；`from` 見下 |
+| `sounds` | 選填，要先有 `markers`：哪一刻放哪個聲音（`gyo.event_sounds`），一套一個檔。`path`、`id`；`groups` 是音量的組；`events` 是不在片段上的時刻，例：開槍；`from` 見下。能選的聲音，是 `kinds` 裡第一個 `holds` 是 `sound` 的種類：音樂、環境音這些別的種類寫在它後面 |
 
 - 樣板裡：`{owner}` 是那一套的名字，在路徑裡第一次出現時是一整個資料夾名，之後都要相同；`{file}` 是檔名，在路徑的最後；`{name}` 是代號裡分辨同一種的那一段。有 `owner` 的，每個路徑都要有 `{owner}`；沒有的，路徑和代號都不能有。一套一個檔的（`markers`、`sounds`），代號只能用 `{owner}`。
 - 一個現有的檔，路徑與代號都合樣板才算那一種。貼圖（`pictures`）只看路徑，代號的樣板只用在新的圖。`.json` 是資料，在同一個資料夾裡也不算模型、動作、貼圖或聲音。`{file}` 與 `{name}` 各自比，不必對應。
