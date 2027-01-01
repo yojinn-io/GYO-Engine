@@ -23712,7 +23712,7 @@ TEST_CASE("client: inventory: the quick slot on the page: an item dragged in and
     const PW::GameRules& rules = *match.Resource<PW::GameRules>();
     const K::EntityId pack = 7'400'102;
     match.Insert(pack, PW::Item{*PW::FindItem(rules, "pack_basic")});
-    match.Insert(pack, PW::ItemIn{game.own, kBackpack});
+    match.Insert(pack, PW::ItemIn{game.own, kBackpackSlot});
     REQUIRE(FramesUntil(setup, [&] { return text("inv_pack_page") == "1 / 2"; }, 120));
     setup.Frames(60);
     REQUIRE_MESSAGE((shown("inv_use_shown") && text("inv_detail_name") == "test_bandage ×2"), "[pvp-invui-use-only] " << text("inv_detail_name"));
