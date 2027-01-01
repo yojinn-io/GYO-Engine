@@ -1761,8 +1761,8 @@
     "quest-core declaration 5.1 C5"
    ],
    "file": "games/object_fps_pvp/src/client/Quests.cpp",
-   "find": "if (item.item != id || !item.contents.empty()) return 0;",
-   "replace": "if (item.item != id) return 0;",
+   "find": "    if (judged.holds) return 0;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: quests: a container with something in it does not count*",
    "expect": "qc\\-full\\-container"
@@ -1812,12 +1812,12 @@
    "guards": [
     "quest-core declaration 5.1 C12"
    ],
-   "file": "games/object_fps_pvp/src/client/Quests.cpp",
-   "find": "    if (Unsettled(save)) return QuestRefusal::Unsettled;\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/client/OwnQuests.cpp",
+   "find": "if (!own.read || Unsettled(own.save))",
+   "replace": "if (!own.read)",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: quests: done to the save*",
-   "expect": "qc\\-unsettled\\-deliver"
+   "cases": "client: own quests: a save that does not read*",
+   "expect": "qb\\-unsettled"
   },
   {
    "id": "pvp-mark-solo-not-given-up",
