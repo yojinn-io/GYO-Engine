@@ -1,6 +1,7 @@
 #include "audio_preview/PreviewPlayer.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <utility>
 
 namespace audio_preview {
@@ -10,9 +11,9 @@ namespace Time = GYO::Engine::Time;
 
 Audio::MixerConfig PreviewMixerConfig() noexcept {
     Audio::MixerConfig config;
-    config.maxVoices = 2;
+    config.maxVoices = 16; // the sounds of a clip are heard together
     config.maxSubmitters = 1;
-    config.queueCapacity = 64;
+    config.queueCapacity = 256;
     config.scheduleDelay = {};
     return config;
 }
@@ -42,6 +43,17 @@ void PreviewPlayer::Play(Audio::Clip clip, const float gain, const Time::TimePoi
     problem_.reset();
 }
 
+Audio::SoundHandle PreviewPlayer::PlayBeside(Audio::Clip clip, const float gain, const Time::TimePoint at, const std::uint32_t from) {
+    if (!submitter_) return {};
+    const Audio::SoundHandle sound = submitter_->Play({.clip = std::move(clip), .at = at, .gainLeft = gain, .gainRight = gain, .clipOffset = from});
+    hasBeside_ |= sound.Valid();
+    return sound;
+}
+
+bool PreviewPlayer::SetGain(const Audio::SoundHandle sound, const float gain, const Time::TimePoint at) {
+    return !submitter_ || submitter_->SetGain(sound, gain, gain, at, std::chrono::milliseconds(10)); // at once it would click
+}
+
 void PreviewPlayer::Stop(const Time::TimePoint at) { stopPending_ = !Release(at); }
 
 void PreviewPlayer::Update(const Time::TimePoint at) {
@@ -57,9 +69,10 @@ Audio::Playhead PreviewPlayer::Position() const noexcept {
 }
 
 bool PreviewPlayer::Release(const Time::TimePoint at) {
-    if (!sound_.Valid() || !submitter_) return true;
-    if (!submitter_->Stop(sound_, at)) return false;
+    if ((!sound_.Valid() && !hasBeside_) || !submitter_) return true;
+    if (!(hasBeside_ ? submitter_->StopAll(at) : submitter_->Stop(sound_, at))) return false;
     sound_ = {};
+    hasBeside_ = false;
     return true;
 }
 

@@ -42,6 +42,7 @@ add_library(gyo_editor_level STATIC
     level/src/Operations.cpp
     level/src/Picking.cpp
     level/src/Placing.cpp
+    level/src/Routes.cpp
     level/src/Scene.cpp
 )
 target_include_directories(gyo_editor_level
@@ -67,7 +68,7 @@ gyo_embed_text(gyo_editor_data FILE data/words.json NAMESPACE editor::detail
     FUNCTION DataWordsText HEADER DataWordsText.hpp)
 
 # The raw material: sounds, models and their pictures, by the kinds its description says.
-add_library(gyo_editor_assets STATIC assets/src/Assets.cpp assets/src/Checks.cpp assets/src/Credits.cpp assets/src/Operations.cpp assets/src/Shown.cpp)
+add_library(gyo_editor_assets STATIC assets/src/Assets.cpp assets/src/Checks.cpp assets/src/Credits.cpp assets/src/Motion.cpp assets/src/Operations.cpp assets/src/Shown.cpp assets/src/Soundings.cpp)
 target_include_directories(gyo_editor_assets
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/assets/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/assets/src")
@@ -96,10 +97,14 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     add_library(gyo_editor_level_gui STATIC
         level/gui/src/Hand.cpp
         level/gui/src/LevelWindow.cpp
+        level/gui/src/Lines.cpp
         level/gui/src/LinkPanels.cpp
         level/gui/src/MapView.cpp
         level/gui/src/Models.cpp
+        level/gui/src/Mouse.cpp
         level/gui/src/Picture.cpp
+        level/gui/src/Route.cpp
+        level/gui/src/RoutePanel.cpp
         level/gui/src/Wires.cpp)
     target_include_directories(gyo_editor_level_gui
         PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/gui/include"
@@ -113,11 +118,13 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     target_include_directories(gyo_editor_data_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/data/gui/include")
     target_link_libraries(gyo_editor_data_gui PUBLIC gyo_editor_data gyo_editor_foundation_gui)
 
-    # What an asset looks and sounds like, alone and beside another in its place.
-    add_library(gyo_editor_assets_gui STATIC assets/gui/src/AssetsWindow.cpp assets/gui/src/Pictures.cpp assets/gui/src/Preview.cpp assets/gui/src/Stage.cpp)
+    # What an asset looks and sounds like, alone and beside another in its place. A clip and its sounds play as in the
+    # model viewer: that tool may not be in this build itself.
+    add_subdirectory(../model_viewer/playback model_viewer_playback)
+    add_library(gyo_editor_assets_gui STATIC assets/gui/src/AssetsWindow.cpp assets/gui/src/Pictures.cpp assets/gui/src/Preview.cpp assets/gui/src/Stage.cpp assets/gui/src/Timeline.cpp)
     target_include_directories(gyo_editor_assets_gui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/assets/gui/include")
     target_link_libraries(gyo_editor_assets_gui
-        PUBLIC gyo_audio_preview gyo_editor_assets gyo_editor_foundation_gui GYO::Audio GYO::Kernel GYO::Orchestration GYO::Render GYO::Transform
+        PUBLIC gyo_audio_preview gyo_model_viewer_playback gyo_editor_assets gyo_editor_foundation_gui GYO::Audio GYO::Kernel GYO::Orchestration GYO::Render GYO::Transform
         PRIVATE GYO::Camera GYO::Time)
 
     add_library(gyo_editor_window STATIC app/gui/EditorWindow.cpp)

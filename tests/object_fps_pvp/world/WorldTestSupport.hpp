@@ -147,8 +147,8 @@ inline void Generate(O::Product& product, const std::string_view world = "Game")
     REQUIRE_MESSAGE(!product.Generating(world), (load != nullptr ? load->failure : std::string("no MapLoad")));
 }
 
-// The content the tests play: the shipped one, with the tests' own weapons, items and loot tables (data/content) in place
-// of the shipped ones of the same names. A test may count on their values.
+// The content the tests play: the shipped one, with the tests' own weapons, items, loot tables and expeditions
+// (data/content) in place of the shipped ones of the same names. A test may count on their values.
 inline std::shared_ptr<const PW::GameContent> ShippedContent() {
     static const std::shared_ptr<const PW::GameContent> content = [] {
         std::string error;
@@ -157,9 +157,9 @@ inline std::shared_ptr<const PW::GameContent> ShippedContent() {
             // The shipped data alone reads: it is not wrong, the tests' own has fallen behind it.
             std::string shippedError;
             const bool behind = PW::LoadGameContent(PVP_SHIPPED_ROOT, shippedError).has_value();
-            REQUIRE_MESSAGE(false, error << (behind ? std::string("\n  The shipped content reads; with the tests' own weapons, items and loot tables it does not: they have fallen "
+            REQUIRE_MESSAGE(false, error << (behind ? std::string("\n  The shipped content reads; with the tests' own weapons, items, loot tables and expeditions it does not: they have fallen "
                                                                  "behind. Change them in tests/object_fps_pvp/data/content (its README.md). It may be a member the readers now "
-                                                                 "want, or a shipped scene that gives more than their magazine or stack holds.")
+                                                                 "want, a shipped scene that gives more than their magazine or stack holds, or a map or a stage an expedition names that is gone.")
                                                    : std::string()));
         }
         return std::make_shared<const PW::GameContent>(std::move(*loaded));

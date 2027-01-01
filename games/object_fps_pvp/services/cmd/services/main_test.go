@@ -7,7 +7,8 @@ import (
 	"testing"
 )
 
-// The shipped content: the rooms offer its team rules (team_rules/team_rules.json, in order) and its expeditions.
+// The shipped content: the rooms offer its team rules (team_rules/team_rules.json, in order) and its expeditions,
+// which are their author's to change: there are some.
 func TestTheRoomsOfferTheShippedTeamRulesAndExpeditions(t *testing.T) {
 	content := filepath.Join("..", "..", "..", "..", "..", "assets", "object_fps_pvp")
 	teamRules, err := teamRulesOf("", content)
@@ -21,7 +22,7 @@ func TestTheRoomsOfferTheShippedTeamRulesAndExpeditions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(maps) == 0 || maps[0] != "safehouse_team" {
+	if len(maps) == 0 {
 		t.Fatalf("the shipped expeditions are %v", maps)
 	}
 	// --team-rules wins over the content; without either, any team rule.

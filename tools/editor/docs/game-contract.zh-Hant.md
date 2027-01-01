@@ -43,15 +43,16 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `lists` | 欄位能指到的東西，名字 → 清單（第 2.1 節）；沒有 `reference` 時是 `{}` |
 | `placeable` | 能擺進地圖的每一種（第 2.2 節），名字不能重複 |
 | `assets` | 選填：有哪幾種原始素材（第 2.4 節）。沒有時，工具不能匯入素材 |
+| `new_map` | 選填：一張新地圖要寫哪些檔（第 2.5 節）。沒有時，工具不能開新地圖 |
 
-`maps` 那個檔有一個陣列 `arenas`，每一筆是一個檔名（相對於 `maps` 所在的資料夾）。那個檔是一張圖，工具讀它的 `id`、`map`（catalog 裡 `voxel_map` 的 id）、`width` 與 `depth`（公尺）、`spawns`（出生點，每一筆有 `position` 與 `yaw`），還有選填的 `scene`（場景檔的 `path`）、`floor`（地面的高度；沒有時，地面是地圖自己的方塊）。這是遊戲本來的內容格式，工具只讀不寫。
+`maps` 那個檔有一個陣列 `arenas`，每一筆是一個檔名（相對於 `maps` 所在的資料夾）。那個檔是一張圖，工具讀它的 `id`、`map`（catalog 裡 `voxel_map` 的 id）、`width` 與 `depth`（公尺）、`spawns`（出生點，每一筆有 `position` 與 `yaw`），還有選填的 `scene`（場景檔的 `path`）、`floor`（地面的高度；沒有時，地面是地圖自己的方塊）。這是遊戲本來的內容格式。工具只寫說明檔列出來的成員：地圖是一種資料時（`records` 裡 `files.index` 就是 `maps` 那個檔的那一種，見 [data-contract.zh-Hant.md](data-contract.zh-Hant.md) 第 1 節），作者改得了它的 `fields`；其他成員照原樣留著。沒有那一種時，工具只讀不寫。
 
 ### 2.1 清單
 
 每一張都有 `label`。東西從哪裡來，二選一，不能兩個都寫：
 
 - **一份清單檔**：`index` 是檔，`member` 是裡面的陣列，陣列的每一筆是一個檔名（相對於 `index` 所在的資料夾），那個檔的 `id` 成員是代號。
-- **catalog 的一種**：`catalog_type`，catalog 裡這個 `type` 的每一筆的 `id`。
+- **catalog 的一種**：`catalog_type`，catalog 裡這個 `type` 的每一筆的 `id`。選填的 `asset_kind` 再縮小：一個以上原始素材的種類（第 2.4 節的 `name`），只列路徑與 `id` 都照其中一種寫的。它是附加的條件，單獨寫、沒有 `catalog_type` 是錯；名字不在 `assets.kinds` 裡，或那一種放的（`holds`）登記起來不是這個 `type`（`sound` 是 `sound`，`model` 與 `clips` 是 `model`），也是錯。不認得 `asset_kind` 的舊工具會略過它，列出全部。
 
 ### 2.2 能擺的一種
 
@@ -126,7 +127,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 - 樣板裡：`{owner}` 是那一套的名字，在路徑裡第一次出現時是一整個資料夾名，之後都要相同；`{file}` 是檔名，在路徑的最後；`{name}` 是代號裡分辨同一種的那一段。有 `owner` 的，每個路徑都要有 `{owner}`；沒有的，路徑和代號都不能有。一套一個檔的（`markers`、`sounds`），代號只能用 `{owner}`。
 - 一個現有的檔，路徑與代號都合樣板才算那一種。貼圖（`pictures`）只看路徑，代號的樣板只用在新的圖。`.json` 是資料，在同一個資料夾裡也不算模型、動作、貼圖或聲音。`{file}` 與 `{name}` 各自比，不必對應。
 - `moves`、`markers`、`sounds` 只有 `clips` 能寫。
-- `events` 的一筆：`event`（檔裡寫的字，不能重複）、`label`、選填的 `help`，和選填的 `once`（一個片段裡最多一次）。
+- `events` 的一筆：`event`（檔裡寫的字，不能重複）、`label`、選填的 `help`，和選填的 `once`（一個片段裡最多一次）。`sounds` 的 `events` 另有選填的 `at`：遊戲的檔在哪個成員底下寫到某段動作，那個時刻就列在那段動作上，例 `"Shoot"`；沒寫就每一段都列。
 - `from`：遊戲從哪個檔找到記號與配的聲音。`path` 是那個檔，`markers`、`sounds` 是它的哪兩個成員寫著代號。三個檔要一起寫進遊戲（`data-contract` 第 4 節）。
 - 登記的 `type`：模型與動作 `model`，貼圖 `image`，聲音 `sound`，記號與配的聲音 `text`。`type` 不對的不算那一種。
 
@@ -145,6 +146,24 @@ gyo_<product>-inspect describe <寫到哪個檔>
 
 - `id` 是素材的代號，照代號排，不能重複；`made_by` 一定要寫。
 - `license`（授權）與 `from`（網址）要嘛都寫，要嘛都不寫。都不寫：`made_by` 那個人自己做的。
+
+### 2.5 一張新地圖：`new_map`
+
+```json
+"new_map": {
+  "files": [
+    { "path": "maps/{id}.json", "register": {"type": "text", "id": "example.arena.{id}"},
+      "index": {"file": "maps/arenas.json", "member": "arenas"},
+      "content": {"version": 5, "id": "{id}", "width": "{width}", "depth": "{depth}", "map": "example.map.{id}", "spawns": "{spawns}"} }
+  ],
+  "terrain": { "map": "example.map.{id}", "region": "example.map.{id}.{file}", "folder": "maps/{id}", "source": "maps-src/{id}", "cell": 0.5 }
+}
+```
+
+- `files`：要寫的檔，照寫的順序，被指到的在前。`register` 是它在 catalog 的登記。`index` 選填：它的檔名加在哪張清單的最後面；`path` 要在那張清單的資料夾裡。**其中一個 `index` 就是 `maps` 那個檔**：不在那裡面的，工具當作還沒有這張地圖。
+- `content` 是檔的內容。字串裡的 `{id}`、`{name}` 換成代號與名字，換進去的字不再換。整個字串就是 `"{width}"`、`"{depth}"`、`"{spawns}"` 時，換成數字（公尺）與一串出生點 `{"position": [x, y, z], "yaw"}`。
+- `terrain`：`map` 是烘好的地形的登記 id；`region` 是其中一塊的，`{file}` 是那一塊的檔名（不含 `.json`，帶內容的 hash），換了內容就是另一個 id。`folder` 放烘好的，`source` 放烘之前的，`cell` 是一格幾公尺。
+- 路徑與登記 id 都要有 `{id}`，`region` 還要有 `{file}`。少了就整份說明檔不收：第二張地圖會蓋掉第一張。
 
 ## 3. 只檢查
 

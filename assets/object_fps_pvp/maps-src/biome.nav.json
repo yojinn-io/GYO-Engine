@@ -1,8 +1,13 @@
 {
-  "version": 1,
-  "bodies": ["human"],
-  "voxel": { "size": 0.125, "height": 0.0625 },
+  "version": 2,
+  "bodies": [
+    "human"
+  ],
+  "voxel": {
+    "size": 0.125,
+    "height": 0.0625
+  },
   "solids": [
-    { "min": [0, -1, 0], "max": [63, 0, 63] }
+    {"poses": [{"at": [0, 0, 0], "yaw": 0}], "boxes": [{"min": [0, -1, 0], "max": [63, 0, 63]}]}
   ]
 }

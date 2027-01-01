@@ -1,5 +1,7 @@
 #include "world/AssetKinds.hpp"
 
+#include "data/AmbienceFields.hpp"
+
 #include <algorithm>
 
 namespace object_fps_pvp::world {
@@ -55,12 +57,14 @@ const std::vector<AssetKind>& AssetKinds() {
                        .sounds = AssetKind::Sounds{
                            .place = {"weapons/{owner}/viewmodel/viewmodel.event_sounds.json", "object_fps_pvp.event_sounds.{owner}.viewmodel"},
                            .groups = {"effects"},
-                           .events = {{.event = "shoot", .label = {"撃った時", "When it is fired"}, .help = {}, .once = false}},
+                           .events = {{.event = "shoot", .label = {"撃った時", "When it is fired"}, .help = {}, .once = false, .at = "Shoot"}},
                            .from = "weapons/{owner}/viewmodel/{owner}_viewmodel.json",
                            .markersMember = "animation_events_asset_id",
                            .soundsMember = "event_sounds_asset_id"}});
         all.push_back({.name = "sound", .label = {"音", "Sound"}, .holds = "sound", .place = {"audio/{file}", "object_fps_pvp.audio.{name}"}});
         all.push_back({.name = "music", .label = {"BGM", "Music"}, .help = data::Words{"ゲームではまだ流れません", "The game does not play it yet"}, .holds = "sound", .place = {"audio/{file}", "object_fps_pvp.bgm.{name}"}});
+        all.push_back({.name = data::kAmbienceKind, .label = {"環境音", "Ambience"}, .holds = "sound",
+                       .place = {"audio/{file}", "object_fps_pvp.ambience.{name}"}});
         return all;
     }();
     return kinds;

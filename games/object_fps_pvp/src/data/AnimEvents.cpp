@@ -8,11 +8,10 @@ namespace object_fps_pvp::data {
 
 std::vector<float> EventSeconds(const std::string_view text, const std::string& what, const std::string_view model, const std::string_view clip,
                                 const std::string_view event) {
-    constexpr int kVersion = 2;
     try {
         const auto document = ParseDocument(text);
         const auto file = AsObject(document.Root(), "the animation events");
-        if (Integer(Member(file, "version"), "version") != kVersion) throw std::runtime_error("unsupported version");
+        if (Integer(Member(file, "version"), "version") != kAnimEventsVersion) throw std::runtime_error("unsupported version");
         const auto clips = Member(file, "clips").AsArray();
         if (!clips) throw std::runtime_error("clips is not an array");
         std::vector<float> seconds;
