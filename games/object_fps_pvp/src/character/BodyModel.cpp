@@ -77,23 +77,36 @@ std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model) {
     return nodes;
 }
 
+std::vector<std::vector<Math::Vec3>> PositionsIn(const Model::ModelData& model, const std::vector<Math::Matrix4>& nodes) {
+    std::vector<std::vector<Math::Vec3>> meshes;
+    for (const Model::Mesh& mesh : model.meshes) {
+        std::vector<Math::Vec3>& placed = meshes.emplace_back();
+        for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
+            if (mesh.skin == Model::kNoSkin) {
+                placed.push_back(Math::TransformPoint(nodes[mesh.node], mesh.positions[v]));
+                continue;
+            }
+            const Model::Skin& skin = model.skins[mesh.skin];
+            Math::Vec3 p{};
+            for (std::size_t w = 0; w < 4; ++w) {
+                const float weight = mesh.vertexWeights[v][w];
+                if (weight == 0.0F) continue;
+                const std::uint16_t joint = mesh.vertexJoints[v][w];
+                const Math::Matrix4 m = Math::Multiply(nodes[skin.joints[joint]], skin.inverseBindMatrices[joint]);
+                p = p + Math::TransformPoint(m, mesh.positions[v]) * weight;
+            }
+            placed.push_back(p);
+        }
+    }
+    return meshes;
+}
+
+std::vector<std::vector<Math::Vec3>> RestPositions(const Model::ModelData& model) { return PositionsIn(model, RestNodes(model)); }
+
 Upright UprightOf(const Model::ModelData& model, const std::vector<Math::Matrix4>& nodes) {
     float minimum = std::numeric_limits<float>::max(), maximum = -minimum;
-    for (const Model::Mesh& mesh : model.meshes) {
-        for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
-            Math::Vec3 p{};
-            if (mesh.skin != Model::kNoSkin) {
-                const Model::Skin& skin = model.skins[mesh.skin];
-                for (std::size_t w = 0; w < 4; ++w) {
-                    const float weight = mesh.vertexWeights[v][w];
-                    if (weight == 0.0F) continue;
-                    const std::uint16_t joint = mesh.vertexJoints[v][w];
-                    const Math::Matrix4 m = Math::Multiply(nodes[skin.joints[joint]], skin.inverseBindMatrices[joint]);
-                    p = p + Math::TransformPoint(m, mesh.positions[v]) * weight;
-                }
-            } else {
-                p = Math::TransformPoint(nodes[mesh.node], mesh.positions[v]);
-            }
+    for (const std::vector<Math::Vec3>& mesh : PositionsIn(model, nodes)) {
+        for (const Math::Vec3& p : mesh) {
             minimum = std::min(minimum, p.y);
             maximum = std::max(maximum, p.y);
         }

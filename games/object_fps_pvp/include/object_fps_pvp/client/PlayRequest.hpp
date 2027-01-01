@@ -17,6 +17,10 @@
 #include <string>
 #include <string_view>
 
+namespace object_fps_pvp::world {
+struct GameContent;
+}
+
 namespace object_fps_pvp::client {
 
 struct PlayRequest final {
@@ -27,10 +31,12 @@ struct PlayRequest final {
     float yaw = 0.0F;
     // The file the answer is written to.
     std::string answer;
+    // The seconds left of the round's time limit as it begins (none: all of them).
+    std::optional<double> timeLeft{};
 };
 
 // Reads a request (gyo.play_request, version 1); a member it does not know is passed over, as the format says. nullopt
-// with error: not JSON, another schema or version, or a member missing or of the wrong kind.
+// with error: not JSON, another schema or version, a member missing or of the wrong kind, or no time left.
 [[nodiscard]] std::optional<PlayRequest> ParsePlayRequest(std::string_view text, std::string& error);
 
 // ... from the file at path (UTF-8); nullopt too when it is not there or not read.
@@ -58,6 +64,10 @@ struct PlayedLeg final {
 // installed order. nullopt: no expedition plays it (or no arena has the id).
 [[nodiscard]] std::optional<PlayedLeg> LegToPlay(std::span<const world::ExpeditionContent> expeditions,
                                                  std::span<const sim::ArenaContent> arenas, std::string_view map);
+
+// The stage that leg is played on for the request: its own; asked for with time left when its own has no time limit, the
+// first installed one that has, with all its rules. nullopt: none has.
+[[nodiscard]] std::optional<std::size_t> StageToPlay(const world::GameContent& game, std::size_t stage, const std::optional<double>& timeLeft);
 
 // The profile such a game is played with, so what is lost or found in it is never the player's own.
 inline constexpr std::string_view kToolPlayProfile = "tool_play";

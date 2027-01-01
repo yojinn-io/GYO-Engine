@@ -1,7 +1,7 @@
 #pragma once
 
-// Reading what a kind of character is posed by, for the readers of a rig and of a monster's model: the content's catalog,
-// its models and texts by their ids, and the clips put onto a body.
+// Reading the content's catalog, its models and texts by their ids, for the readers of a rig, of a monster's model and of a
+// prop's; and the clips put onto a body.
 
 #include "object_fps_pvp/character/BodyModel.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
@@ -29,6 +29,8 @@ public:
     // Refuses one that is scaled (ScaleRefusal). Without its textures: a Client draws the store's copy, which has them.
     [[nodiscard]] Model::ModelData Fbx(const std::string& id);
     [[nodiscard]] const std::string& PathOf(const std::string& id) const { return EntryOf(id).path; }
+    // nullptr: the catalog has none of this id.
+    [[nodiscard]] const std::string* FindPath(const std::string& id) const;
 
 private:
     struct Entry final {
