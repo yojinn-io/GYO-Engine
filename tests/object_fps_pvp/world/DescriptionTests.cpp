@@ -579,7 +579,8 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         std::map<std::string, std::string> raw;
         std::set<std::string> others;
         std::function<bool(const std::string&, std::string&)> read;
-        // What the refusal of a rule between fields, or between the elements of one list, says, which no range tells.
+        // How the refusal of a rule between fields, or between the elements of one list, ends, but for a name it ends with:
+        // no range tells of it.
         std::vector<std::string> rules = {};
     };
     const OwnTables tables = ListedTables();
@@ -627,11 +628,12 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         {"characters", {19, {{"hitbox", R"("a/hitbox.json")"}, {"remains_seconds", ""}, {"color", ""}, {"corpse_name", ""}, {"turn_degrees_per_second", ""},
                              {"crouch_height", ""}, {"crouch_eye_height", ""}, {"part", R"("e0")"}},
                         {}, [](const std::string& text, std::string& error) { return object_fps_pvp::character::ParseCharacter(text, false, error).has_value(); },
-                        {"an eye is above the top of its body", "a body is shorter than its two caps", "the crouched body is not shorter", "missing member crouch_",
-                         "missing member color", "missing member remains_seconds", "missing member turn_degrees_per_second", "missing member corpse_name",
-                         "missing member name", "lethal without a maximum_hp", "to_seconds is under its seconds", "exposes a part for longer", "covers is of an attack",
-                         "several landings at one target", "for a landing it does not have", "is longer than windup_seconds", "is longer than recovery_seconds",
-                         "the character has no part '", "' twice"}}},
+                        {"an eye is above the top of its body", "a body is shorter than its two caps", "the crouched body is not shorter than the standing one",
+                         "missing member crouch_height", "missing member crouch_eye_height", ", of a character without a model", "missing member remains_seconds",
+                         "missing member turn_degrees_per_second in movement", "missing member corpse_name", "missing member name", "lethal without a maximum_hp of its own",
+                         "to_seconds is under its seconds", "exposes a part for longer than recovery_seconds", "covers is of an attack that exposes nothing",
+                         "several landings at one target (aim turns has one for each)", "for a landing it does not have", "is longer than windup_seconds",
+                         "is longer than recovery_seconds", "the character has no part '"}}},
         {"sound_settings", {7, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseSoundSettings(text, error).has_value(); }}},
         // The ring of a hold comes before the hold ends.
         {"controls", {2, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseControlsSettings(text, error).has_value(); },
@@ -641,13 +643,17 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         const std::string name = Text(record, "name");
         const auto file = files.find(name);
         REQUIRE_MESSAGE(file != files.end(), "the test has no reader of " << name);
-        for (const Tried& tried : GroupsOf(Fields(record), file->second.raw, name)) {
+        const std::vector<Tried> all = GroupsOf(Fields(record), file->second.raw, name);
+        for (const Tried& tried : all) {
             const bool other = tried.unlistedIn && file->second.others.contains(*tried.unlistedIn);
             std::string text = tried.value;
             if (text.front() == '{') text.insert(1, "\"version\": " + std::to_string(file->second.version) + (text.starts_with("{}") ? "" : ", "));
             std::string error;
             const bool taken = file->second.read(text, error);
-            const auto said = [&error](const std::string& rule) { return error.find(rule) != std::string::npos; };
+            // What each of the others changes one thing of: were a rule to refuse it, it would refuse them all.
+            if (&tried == &all.at(1)) REQUIRE_MESSAGE(taken, "[pvp-description-range] " << name << " " << text << ": a new one is refused: " << error);
+            const std::string unnamed = error.ends_with('\'') ? error.substr(0, error.rfind('\'', error.size() - 2) + 1) : error;
+            const auto said = [&](const std::string& rule) { return error.ends_with(rule) || unnamed.ends_with(rule); };
             if (!taken && tried.taken && std::ranges::any_of(file->second.rules, said)) continue;
             CHECK_MESSAGE(taken == (tried.taken || other), "[pvp-description-range] " << name << " " << text << ": the description says "
                                                                           << std::string(tried.taken || other ? "taken" : "refused") << "; the game: " << (taken ? std::string("taken") : error));

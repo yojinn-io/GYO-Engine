@@ -5395,6 +5395,12 @@ TEST_CASE("the rows of what has some are put away and brought back, and change n
     CHECK_FALSE(Says("ネイラー一式")); // each is as it was left
     CHECK(on.Text() == before);
     CHECK_FALSE(DataOf(on.user).CanUndo());
+    on.Press({"offers", "0", "###field.remove"});
+    CHECK(Says("バックパック")); // the one that is first now is as it was, too
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK_FALSE(Says("ネイラー一式"));
+    CHECK(on.Text() == before);
 
     // A number, where there is no name.
     on.Go("weapons/nailer/weapon.json");

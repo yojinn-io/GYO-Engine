@@ -587,9 +587,16 @@ TEST_CASE("world: check: a character not saved yet is read, and one that is wron
     says(with(R"("default_weapon": "none/weapon.json")"), "default_weapon", "武器の一覧");
     says(with(R"("default_weapon": "patchwood_ak/weapon.json")"), "default_weapon", "弾を込める");
     // Its parts and its hit shapes, which are not changed here yet.
-    says(guard(body + ", " + parts("", "trunk") + ", " + stays), "health.parts", "当たり判定の変更も必要");
+    says(guard(body + ", " + parts("", "trunk") + ", " + stays), "health.parts[0].name", "当たり判定の変更も必要"); // another name
+    says(guard(body + ", " + whole, "hand.json"), "health.parts", "当たり判定の変更も必要");                              // one taken out
     says(guard(body + ", " + parts(hand) + ", " + stays), "health.parts[1].name", "当たり判定の変更も必要");
     says(guard(body + ", " + whole, "ball.json"), "health.parts[0].name", "箱だけ");
+    // One the editor copied from one with a model has its own file alone.
+    std::string twin = content.With("characters/player/character.json", R"("movement": {)", R"("movement": {"turn_degrees_per_second": 240, )").text;
+    twin.insert(twin.find('{') + 1, R"("remains_seconds": 1, )");
+    const std::string id = R"("id": "player")";
+    twin.replace(twin.find(id), id.size(), R"("id": "guard")");
+    says({good.path, twin}, "model_asset_id", "モデルと一緒に使うファイル");
     // The part that stands in the way.
     says(with(R"("solid_part": "body", "movement": {"mode": "walk", "movement_speed": 2, "turn_degrees_per_second": 240})"), "solid_part", "移動する");
     says(with(R"("solid_part": "head")"), "solid_part", "この名前の部位");

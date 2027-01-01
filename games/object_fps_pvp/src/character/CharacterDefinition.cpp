@@ -99,7 +99,7 @@ bool NamesModel(const sim::CharacterFile& file) {
     const auto missing = std::find_if_not(members.begin(), members.end(), written);
     if (missing != members.end()) {
         Refuse(missing->first, "a model without its " + std::string(missing->first),
-               {"モデルの四つの設定は、全部書くか、全部書かないかです", "The four settings of a model go together: all of them, or none"});
+               {"モデルの三つの設定は、全部書くか、全部書かないかです", "The three settings of a model go together: all of them, or none"});
     }
     return true;
 }
@@ -248,7 +248,23 @@ HitShapes ReadHitShapes(const std::string_view text, const sim::BodyParts& parts
     const auto list = data::Member(json, "shapes").AsArray();
     if (!list) throw std::runtime_error("shapes is not an array");
     HitShapes hits;
-    for (const auto item : list.value()) hits.shapes.push_back(ReadHitShape(item, parts, node));
+    const auto isNamed = [&list](const std::string& name) {
+        for (const auto item : list.value()) {
+            if (data::String(data::Member(data::AsObject(item, "a hit shape"), "part"), "part") == name) return true;
+        }
+        return false;
+    };
+    for (const auto item : list.value()) {
+        try {
+            hits.shapes.push_back(ReadHitShape(item, parts, node));
+        } catch (const PartsDiffer& differ) {
+            // A part under another name than its shapes': that one is to be looked at, and not all of them.
+            for (std::size_t i = 0; i < parts.list.size(); ++i) {
+                if (!isNamed(parts.list[i].name)) throw PartsDiffer(NameOfPart(i), differ.what());
+            }
+            throw;
+        }
+    }
     // The first shape of a part.
     const auto first = [&hits](const sim::HitPart part) -> std::optional<std::size_t> {
         for (std::size_t i = 0; i < hits.shapes.size(); ++i) {
@@ -313,10 +329,13 @@ CharacterDefinition LoadCharacter(const std::string& root, const ListedCharacter
     kind.file = listed.path;
     const bool model = kind.blocks.empty();
     if (model) {
-        // Which of the folder's files is wrong is not told, save of a weapon's.
-        refusal.path = FolderOf(kind);
-        refusal.path.pop_back();
         auto rig = LoadCharacterRig(root, kind, listed.text, weapons, refusal);
+        if (!rig && refusal.path == "characters/" + listed.path) {
+            // One of the files beside it, which have no page: a character copied from this one has none of them.
+            Refuse("model_asset_id", refusal.what.detail,
+                   {"モデルと一緒に使うファイルが、このキャラクターのフォルダーにないか、読めません",
+                    "A file that goes with the model is not in this character's folder, or does not read"});
+        }
         if (!rig) throw data::FieldRefused(refusal.what.member, refusal.what.detail, refusal.what.message);
         kind.rig = std::make_shared<const CharacterRig>(std::move(*rig));
     }

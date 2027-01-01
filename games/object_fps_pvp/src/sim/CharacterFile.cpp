@@ -41,9 +41,9 @@ Table<BodyFields> BodyTable() {
         .Number("eye_height", &BodyFields::eyeHeight, {"目の高さ", "Eye height"}, Above0(1.6, "m"))
         .Help({"ここから相手を見ます", "It sees from here"})
         .Number("crouch_height", &BodyFields::crouchHeight, {"しゃがんだ高さ", "Height crouched"}, Above0(1.2, "m"))
-        .Help({"しゃがむキャラクターだけ。目の高さも書いてください", "For one that crouches, with its eye height"})
+        .Help({"しゃがむのは、いまはプレイヤーだけです。目の高さも書いてください", "Only the players' character crouches so far; with its eye height"})
         .Number("crouch_eye_height", &BodyFields::crouchEyeHeight, {"しゃがんだ目の高さ", "Eye height crouched"}, Above0(1.0, "m"))
-        .Help({"しゃがむキャラクターだけ", "For one that crouches"})
+        .Help({"しゃがむのは、いまはプレイヤーだけです", "Only the players' character crouches so far"})
         // It would crouch with the eyes of one who stands, or the other way about.
         .Rule("crouch_eye_height", {"しゃがんだ高さを書くなら、目の高さも必要です", "With a height crouched it needs an eye height crouched"},
               [](const BodyFields& read, const data::NoTables&) {
@@ -83,12 +83,15 @@ Table<MovementFields> MovementTable() {
         .Help({"行動が「倍」で速めたり遅くしたりします", "Its behaviour goes at so many times this"})
         .Number("crouch_speed_scale", &MovementFields::crouchSpeedScale, {"しゃがみの速さ", "Speed crouched"},
                 {.range = {.max = 1.0, .above = 0.0}, .initial = 0.5, .unit = "×", .refusal = "is not above 0 and at most 1"})
-        .Help({"歩く速さの何倍か。未入力なら、しゃがみません", "Times the walking speed. If empty, it does not crouch"})
+        .Help({"歩く速さの何倍か。しゃがむのは、いまはプレイヤーだけです", "Times the walking speed. Only the players' character crouches so far"})
         .Number("jump_speed", &MovementFields::jumpSpeed, {"ジャンプの速さ", "Jump speed"}, Above0(4.6, "m/s"))
-        .Help({"跳び上がるときの速さ。未入力なら、跳びません", "How fast it leaves the ground. If empty, it does not jump"})
-        .Number("sprint_speed_scale", &MovementFields::sprintSpeedScale, {"ダッシュの速さ", "Sprinting speed"},
-                {.range = {.max = 3.0, .above = 0.0}, .initial = 1.0, .unit = "×", .refusal = "is not above 0 and at most 3"})
-        .Help({"歩く速さの何倍か。まだどこにも使われていません", "Times the walking speed. Nothing uses it yet"})
+        .Help({"跳び上がるときの速さ。跳ぶのは、いまはプレイヤーだけです", "How fast it leaves the ground. Only the players' character jumps so far"})
+        // Only shown: nothing would come of changing it.
+        .Raw("sprint_speed_scale", &MovementFields::sprintSpeedScale, {"ダッシュの速さ", "Sprinting speed"},
+             [](const Json::Value& value, const std::string& at, const data::NoTables&) {
+                 return data::ReadFloatField({.max = 3.0, .above = 0.0}, "is not above 0 and at most 3", value, at);
+             })
+        .Help({"歩く速さの何倍か。まだどこにも使われていないので、変えられません", "Times the walking speed. Nothing uses it yet, so it is not changed here"})
         .Number("step_height", &MovementFields::stepHeight, {"上れる段差", "Climbs a step of"}, Above0(0.5, "m"))
         .Help({"未入力なら、段差を上れません。プレイヤーには使えません", "If empty, it climbs none. Not for the players' character"})
         .Number("turn_degrees_per_second", &MovementFields::turnDegreesPerSecond, {"向きを変える速さ", "Turning speed"}, Above0(240.0, "°/s"))
@@ -187,7 +190,7 @@ const Table<CharacterFile>& FileTable() {
             .Group("health", &CharacterFile::health, {"体力", "Health"}, HealthTable())
             .Help({"体力と、撃たれる部位です", "Its HP, and the parts a shot meets"})
             .FileReference("default_weapon", &CharacterFile::defaultWeapon, {"素手の武器", "Weapon of an empty hand"}, WeaponFiles())
-            .Help({"手に何も持っていないときの武器。プレイヤーには必要です", "What it fights with when its hand is empty. The players' character needs one"})
+            .Help({"プレイヤーが手に何も持っていないときの武器。プレイヤーには必要です。モンスターは使いません", "What the players' character fights with when its hand is empty; it needs one. A monster does not use it"})
             .Raw("equipment_slots", &CharacterFile::equipmentSlots, {"身につける枠", "Equipment slots"}, slots)
             .Help({"まだここでは変えられません", "Not changed here yet"})
             .List("attacks", &CharacterFile::attacks, {"攻撃", "Attacks"}, data::GroupElement({"攻撃", "Attack"}, AttackTable()),

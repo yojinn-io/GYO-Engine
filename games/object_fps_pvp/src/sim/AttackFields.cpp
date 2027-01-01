@@ -24,9 +24,9 @@ Table<LandingFields> LandingTable() {
                           .Help({"1 から数えます。その回がないとき、部位は動きません", "From 1. When there is no such landing, the part stays"})
                           .Position("offset", &MoveFields::offset, {"当たる場所からのずれ", "From where it lands"})
                           .Help({"当たる瞬間の、部位の中心の位置", "Where the middle of the part is as it strikes"})
-                          .Number("above_metres", &MoveFields::aboveMetres, {"待つ高さ", "Waits above"},
+                          .Number("above_metres", &MoveFields::aboveMetres, {"降り始める高さ", "Comes down from"},
                                   {.range = {.min = 0.0}, .initial = 1.0, .unit = "m", .refusal = "is below 0"})
-                          .Help({"予備動作のあいだ、当たる場所のこれだけ上で待ちます", "So far over the place it waits during the wind-up"})
+                          .Help({"予備動作のあいだに、当たる場所のこれだけ上まで動き、そこから降ります", "During the wind-up it goes to so far over the place, and comes down from there"})
                           .Number("drop_seconds", &MoveFields::dropSeconds, {"降りる時間", "Comes down in"}, Seconds(0.2))
                           .Help({"予備動作の最後に、この時間で降ります。予備動作より長くはできません", "The last of the wind-up; not longer than it"})
                           .Number("return_seconds", &MoveFields::returnSeconds, {"戻る時間", "Goes back in"}, Seconds(0.3))
@@ -130,8 +130,8 @@ data::FieldTable<AttackFields, data::NoTables> AttackTable() {
                      .refusal = "is not a whole number of milli-points from 0 to 2^32 - 1", .decimals = 3})
             .Help({"倍率が 1000 の部位に当たったときの量", "To a part that takes 1000 thousandths"})
             .Number("reach_metres", &AttackFields::reachMetres, {"届く距離", "Reach"}, Metres(1.0))
-            .Help({"扇形は、体の表面から相手の表面まで。ほかは、体の表面から当たる場所の中心まで",
-                   "An arc's: from its surface to the other's. The others': from its surface to the middle of where it lands"})
+            .Help({"体の表面から測ります。扇形は相手の表面まで、円は当たる場所の中心まで、まっすぐは当たる場所の端まで",
+                   "From its surface: an arc's to the other's surface, a circle's to the middle of where it lands, a straight one's to the end of it"})
             .Number("windup_seconds", &AttackFields::windupSeconds, {"予備動作", "Wind-up"}, Seconds(0.8))
             .Help({"始まってから当たるまで。避ける時間になります", "From its begin to the strike: the time there is to get away"})
             .Number("recovery_seconds", &AttackFields::recoverySeconds, {"攻撃後の硬直", "Recovery"}, Seconds(0.6))

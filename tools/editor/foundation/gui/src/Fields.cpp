@@ -92,6 +92,9 @@ void Embolden(const std::string& text) {
     ImGui::RenderTextClippedEx(ImGui::GetWindowDrawList(), {low.x + kAside, low.y}, {high.x + kAside, high.y}, text.c_str(), nullptr, nullptr, {0.5F, 0.5F});
 }
 
+// As it is written behind its number.
+std::string Behind(const std::string_view unit) { return unit.empty() ? std::string() : (unit == "°" ? "" : kKeptTogether) + std::string(unit); }
+
 // The number between what is said before and after it, for Dear ImGui's format.
 std::string Format(const std::string_view before, const char* number, const std::string_view after) {
     std::string text;
@@ -100,7 +103,7 @@ std::string Format(const std::string_view before, const char* number, const std:
     };
     if (!before.empty()) add(std::string(before) + kKeptTogether);
     text += number;
-    if (!after.empty()) add((after == "°" ? "" : kKeptTogether) + std::string(after));
+    add(Behind(after));
     return text;
 }
 
@@ -513,7 +516,7 @@ private:
     bool Unfolded(const std::string& path) {
         const auto isInside = [&](const std::string& member) { return member != path && IsWithin(member, path); };
         const bool isNeeded = isInside(shown_.reveal) || std::ranges::any_of(shown_.problems, isInside, &Problem::member);
-        bool& isFolded = *ImGui::GetStateStorage()->GetBoolRef(ImGui::GetID("folded"), false);
+        bool& isFolded = *ImGui::GetStateStorage()->GetBoolRef(ImHashStr(Named(path).c_str(), 0, folds_), false);
         isFolded &= !isNeeded;
         const ImVec2 at = ImGui::GetCursorScreenPos();
         if (ImGui::InvisibleButton("###field.fold", {ImGui::GetFontSize(), ImGui::GetFrameHeight()})) isFolded = !isFolded && !isNeeded;
@@ -523,6 +526,9 @@ private:
         ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
         return !isFolded;
     }
+
+    // A place by the names of the rows it is in, where no two have one: it stays when another row goes.
+    [[nodiscard]] std::string Named(const std::string& path) const { return row_.named + path.substr(row_.place.size()); }
 
     // What is said of a value whose rows are put away: its first name or what it first names, or else its first two numbers;
     // which case it is; of a list, that of each of the first.
@@ -552,7 +558,7 @@ private:
             if (!said.empty()) break;
             const bool isNumber = one->type == FieldType::Number || one->type == FieldType::Integer || one->type == FieldType::Angle;
             if (!isNumber || count++ >= kNumbers) continue;
-            numbers += (numbers.empty() ? "" : ", ") + Format({}, Short(*its->AsDouble() * ScaleOf(*one)).c_str(), one->type == FieldType::Angle ? "°" : one->unit);
+            numbers += (numbers.empty() ? "" : ", ") + Short(*its->AsDouble() * ScaleOf(*one)) + Behind(one->type == FieldType::Angle ? "°" : one->unit);
         }
         if (said.empty()) said = numbers;
         if (is != nullptr) say(speech_(is->label), " \xC2\xB7 ");
@@ -569,10 +575,14 @@ private:
             const bool isInFile = one.isInFile && IsInPlace(field, one.now, one.saved);
             for (std::size_t i = 0; i < size; ++i) rows[i].push_back({now[i], isInFile ? Value(saved[i]) : std::nullopt, isInFile});
         }
+        const std::vector<std::string> names = field.unique.empty() ? std::vector<std::string>{} : NamesOf(field, cells.front().now);
         for (std::size_t i = 0; i < size; ++i) {
+            const std::string place = detail::JoinPlace(path, i);
+            const RowIn outside = std::exchange(row_, RowIn{place, names.empty() ? Named(place) : Named(path) + "[" + names[i] + "]"});
             ImGui::PushID(std::to_string(i).c_str());
-            Row(of, rows[i], detail::JoinPlace(path, i), {.label = speech_(of.label) + " " + std::to_string(i + 1), .isRow = true});
+            Row(of, rows[i], place, {.label = speech_(of.label) + " " + std::to_string(i + 1), .isRow = true});
             ImGui::PopID();
+            row_ = outside;
         }
         const auto start = StartRow(field, cells.front().now, StartOf(of));
         ImGui::BeginDisabled(!start);
@@ -1368,6 +1378,13 @@ private:
     const std::string several_;
     const float valuesAt_;
     bool mixed_ = false; // the row's, or the number's
+    // The row of a list that is drawn, and its place as Named has it.
+    struct RowIn final {
+        std::string place;
+        std::string named;
+    };
+    RowIn row_{};
+    const ImGuiID folds_ = ImGui::GetID("folds");
     std::vector<bool> isSaid_; // each problem
     static inline std::string part_; // typed to find one among many; one is open at a time
 };

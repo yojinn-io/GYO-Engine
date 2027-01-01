@@ -515,6 +515,45 @@ TEST_CASE("a monster of the shipped game is copied, changed and removed, and the
     CHECK(open.All().Of("monster_spawns")->size() == count);
     CHECK_FALSE(open.Find("monster_spawns", "copied_one").has_value());
 }
+
+TEST_CASE("a character of the shipped game is copied, changed and removed: its lines are its own, and the players' stays theirs") {
+    const auto folder = fs::path(GYO_EDITOR_GAME_DESCRIPTION).parent_path().parent_path();
+    Session session = Need(OpenSession(Utf8(folder), Utf8(WorkFolder("documents-character")), &PlanSave));
+    Documents& open = session.documents;
+    const std::string index = "characters/characters.json";
+    const std::string played = R"("player":"player")"; // but for the spaces
+    const std::size_t count = open.All().Of("characters")->size();
+    const std::string path = Copied(session, "characters", "player", "copied_one");
+    CHECK(path == "characters/copied_one/character.json");
+    const std::string text = Need(open.Find("characters", "copied_one")).content->Text();
+    CHECK(text.find("character.copied_one.corpse_name") != std::string::npos);
+    CHECK(text.find("character.player.") == std::string::npos);
+    const RecordKind& kind = *Need(open.Find("characters", "copied_one")).kind;
+    CHECK(WithId(kind.registerId, "copied_one") == "object_fps_pvp.copied_one.character");
+    const auto listed = [&] {
+        const std::vector<Candidate> changed = open.Changed();
+        const auto its = std::ranges::find(changed, index, &Candidate::path);
+        std::string said = its != changed.end() ? its->text : std::string();
+        std::erase(said, ' ');
+        return said;
+    };
+    CHECK(listed().find(played) != std::string::npos);
+    CHECK(listed().find("copied_one/character.json") != std::string::npos);
+    const auto wrong = [&] {
+        const Problems all = open.Check();
+        return std::ranges::count_if(all, [&](const Problem& one) { return one.path == path; });
+    };
+    REQUIRE(open.Set(path, "health.maximum_hp", "250").has_value());
+    REQUIRE(open.Set(path, "movement.movement_speed", "3.5").has_value());
+    CHECK(wrong() == 0);
+    REQUIRE(open.Set(path, "health.maximum_hp", "0").has_value());
+    CHECK(wrong() == 1);
+    REQUIRE(open.Undo(path));
+    CHECK_FALSE(open.Set(path, "hitbox", "\"player/hitbox.json\"").has_value()); // only shown
+    REQUIRE(open.Remove(Need(open.Find("characters", "copied_one"))).has_value());
+    CHECK(open.All().Of("characters")->size() == count);
+    CHECK(listed().find("copied_one") == std::string::npos);
+}
 #endif
 
 TEST_CASE("a copy has its own id and lines, and is refused where there is one") {
