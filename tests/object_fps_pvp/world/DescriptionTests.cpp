@@ -184,6 +184,7 @@ std::vector<std::string> ReadList(const std::string& name, const bool files = fa
         REQUIRE(assets.has_value());
         const auto isListed = [&](const Json::ObjectView& asset) {
             if (Text(asset, "type") != Text(list, "catalog_type")) return false;
+            if (list.Find("folder") && !Text(asset, "path").starts_with(Text(list, "folder") + "/")) return false;
             const auto only = list.Find("asset_kind");
             if (!only) return true;
             std::set<std::string> names;
@@ -791,6 +792,20 @@ TEST_CASE("world: description: the sounds heard once and the ambience are apart,
     const auto settings = object_fps_pvp::present::ParseSoundSettings(ContentFolder::ReadText(Content() / "audio/sfx.json"), error);
     REQUIRE_MESSAGE(settings.has_value(), error);
     if (settings->ambience) isThere("the title screen", settings->ambience->menu);
+}
+
+TEST_CASE("world: description: a gate is not offered a sky's show for its cutscene") {
+    const std::vector<std::string> cutscenes = ReadList("timelines");
+    CHECK(!cutscenes.empty());
+    const auto skies = Json::Parse(ContentFolder::ReadText(Content() / "skies/skies.json"));
+    REQUIRE(skies.has_value());
+    std::size_t shows = 0;
+    for (const Json::ObjectView& sky : Objects(The(Object(skies.value().Root()), "skies"))) {
+        if (!sky.Find("time_up_show")) continue;
+        ++shows;
+        CHECK_MESSAGE(std::ranges::find(cutscenes, Text(sky, "time_up_show")) == cutscenes.end(), "[pvp-show-list] " << Text(sky, "time_up_show"));
+    }
+    CHECK(shows > 0);
 }
 
 TEST_CASE("world: description: sounds and music can be added, a weapon's files not, and every kind of clips moves a model") {

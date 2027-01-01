@@ -17,6 +17,9 @@ using data::ListedFiles;
 [[nodiscard]] inline ContentList QuestList() { return {"quests", {"依頼", "Quests"}, ListedFiles{"quests/quests.json", "quests"}}; }
 [[nodiscard]] inline ContentList LootTableList() { return {"loot_tables", {"ドロップ表", "Loot tables"}, ListedFiles{"loot/loot.json", "tables"}}; }
 [[nodiscard]] inline ContentList MonsterSpawnList() { return {"monster_spawns", {"モンスター", "Monsters"}, ListedFiles{"spawns/spawns.json", "spawns"}}; }
-[[nodiscard]] inline ContentList TimelineList() { return {"timelines", {"カットシーン", "Cutscenes"}, CatalogAssets{"timeline"}}; }
+// Not the shows (shows/), which are timelines too: what they show is the sky and the screen, not things of a map.
+[[nodiscard]] inline ContentList TimelineList() {
+    return {"timelines", {"カットシーン", "Cutscenes"}, CatalogAssets{.type = "timeline", .folder = "timelines"}};
+}
 
 } // namespace object_fps_pvp::world

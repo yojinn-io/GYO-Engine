@@ -235,6 +235,7 @@ void WriteLists(Json::Writer& writer) {
                               [&](const CatalogAssets& assets) {
                                   WriteText(writer, "catalog_type", assets.type);
                                   if (!assets.kinds.empty()) WriteNames(writer, "asset_kind", assets.kinds);
+                                  if (!assets.folder.empty()) WriteText(writer, "folder", assets.folder);
                               }},
                    list.source);
         writer.EndObject();

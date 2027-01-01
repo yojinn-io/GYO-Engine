@@ -61,6 +61,7 @@ Result<std::vector<std::string>> IndexedFiles(Reading& content, const std::strin
 std::vector<std::string> IdsOfCatalogs(const Asset::Content& catalogs, const ListSource& list, const std::vector<AssetKind>& kinds) {
     const auto isListed = [&](const Asset::CatalogEntry& entry) {
         if (entry.type != list.catalogType) return false;
+        if (!list.folder.empty() && !entry.path.starts_with(list.folder + "/")) return false;
         return list.assetKinds.empty() || std::ranges::any_of(kinds, [&](const AssetKind& kind) {
                    return std::ranges::find(list.assetKinds, kind.name) != list.assetKinds.end() && OwnerIn(kind.place, entry.path, entry.id.Text());
                });

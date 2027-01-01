@@ -60,7 +60,8 @@
         "ja": "カットシーン",
         "en": "Cutscenes"
       },
-      "catalog_type": "timeline"
+      "catalog_type": "timeline",
+      "folder": "timelines"
     }
   },
   "placeable": [

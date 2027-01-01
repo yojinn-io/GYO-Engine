@@ -55,7 +55,7 @@
 | `present/SkyCourse.*` | 擺動的式子抽出來，兩邊用同一份 |
 | `client/SkyCourseView.cpp`、`SceneLight.cpp` | 混進演出的值 |
 | `client/ClientWorld.cpp` | 登記、載入時等它、鏡頭加上震動 |
-| 資料 | 新 `timelines/black_hole_end.json`、`asset_catalog.json` 一筆、`skies.json` 一格 |
+| 資料 | 新 `shows/black_hole_end.json`、`asset_catalog.json` 一筆、`skies.json` 一格 |
 
 為什麼不用 Engine 的 `RegisterTimelineKind`：它在第一個點之前也寫（寫第一個點的值），S-4 不能這樣。`AddTrackWriter` 就是給自己寫的 System 用的。
 
@@ -82,7 +82,12 @@
 
 ## 6. 主會話裁定的一題
 
-**裁定（主會話 2027-01-01）**：先照 A 寫，但不留到 3a。環境音卡先合併；它的 `ContentList.hpp`、`Description.cpp` 併進來之後，在這個 PR 裡把過場與演出的清單分開。理由：工具 1 月上旬就會給別人用，下拉裡不該有選了沒用的東西。**這一段還沒寫**（等環境音卡合併）。
+**裁定（主會話 2027-01-01）**：先照 A 寫，但不留到 3a。環境音卡先合併；它的 `ContentList.hpp`、`Description.cpp` 併進來之後，在這個 PR 裡把過場與演出的清單分開。理由：工具 1 月上旬就會給別人用，下拉裡不該有選了沒用的東西。已照做（2027-01-01，環境音卡 #781 合併後）：
+
+- 演出放在 `shows/`，代號 `object_fps_pvp.show.…`；過場留在 `timelines/`。
+- 說明檔的清單多一個選填的 `folder`：只列檔案在那個資料夾裡的素材（`game-contract.zh-Hant.md` 第 2.1 節）。過場的清單寫 `"folder": "timelines"`。演出的清單等 PR 3a 有欄位用到時再加。
+- 不用 `asset_kind`：它指的是素材頁上的種類，只有模型、動作、聲音；時間軸不在那一頁匯入，硬加一種，編輯器會略過它，清單變成空的。
+- 舊的編輯器略過 `folder`，照舊列出全部。沒有改到既有的斷言。
 
 Q1：這個 PR 把演出登記進素材目錄後，編輯器「出発のカットシーン」的下拉會多出 `black_hole_end`，因為那份清單列出所有 `timeline`。選了它不會壞，只是過場 22 秒沒有鏡頭。
 
