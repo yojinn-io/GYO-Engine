@@ -166,6 +166,7 @@ std::optional<BL::BootLogoOptions> setupBootLogo;
 std::function<PC::ClientContent::Loaded()> setupLoad;
 // A test's change to the presentation the Setup loads (none: as shipped).
 std::function<void(PC::PresentationContent&)> setupPresentation;
+bool setupIsSilent = false;  // no mixer, as on a machine that can sound nothing
 // Where the Setup's assets are read from (none: the shipped content root).
 std::optional<std::string> setupContentRoot;
 // Where the Setup's asset jobs run (none: on its asset threads).
@@ -567,9 +568,11 @@ struct Setup final {
         description.worlds.push_back(std::move(game));
         description.worlds.push_back(std::move(render));
         description.configure = [](O::ProductSetup& setup) {
-            auto mixer = GYO::Engine::Audio::Mixer::Create({});
-            REQUIRE(static_cast<bool>(mixer));
-            setup.Buffer().Create<GYO::Engine::Audio::Mixer>(std::move(mixer).value());
+            if (!setupIsSilent) {
+                auto mixer = GYO::Engine::Audio::Mixer::Create({});
+                REQUIRE(static_cast<bool>(mixer));
+                setup.Buffer().Create<GYO::Engine::Audio::Mixer>(std::move(mixer).value());
+            }
             PC::ConfigureClient(setup);
             if (setupConfigure) setupConfigure(setup);
         };
@@ -12264,6 +12267,15 @@ TEST_CASE("client: the sounds of a first-person clip are heard while the player 
             for (PC::ViewmodelClip& clip : idle->second) clip.sounds = {{0.0F, {.clip = "object_fps_pvp.audio.gun_reload"}}};
         }
     };
+    {
+        // Where nothing can sound the clip is played all the same.
+        setupIsSilent = true;
+        Setup silent;
+        setupIsSilent = false;
+        silent.Shown();
+        silent.Frames(240);
+        CHECK(PW::OwnPlayer(silent.Sim()) != 0);
+    }
     Setup setup;
     setupPresentation = nullptr;
     setup.Shown();
