@@ -23565,7 +23565,9 @@ TEST_CASE("client: monster models: every bone is drawn where the Match judges it
     };
     setup.Shown();
     const K::EntityId id = MonsterOf(match);
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !ModelsOf(client).empty(); }), "[mm-drawn]");
+    // Until the Client shows the time of its first state of the monster, it has none of before to draw it by: it waits in that.
+    const auto shows = [&] { return ShownAt(client) >= static_cast<double>(client.Resource<PC::RemoteView>()->monsters.at(id).samples.front().tick); };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !ModelsOf(client).empty() && shows(); }), "[mm-drawn]");
     const CH::CharacterDefinition& kind = WalkerOf(client);
     float apart = 0.0F;
     int around = 0, striking = 0, struck = 0;
