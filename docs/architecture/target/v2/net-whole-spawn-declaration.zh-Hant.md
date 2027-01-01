@@ -145,7 +145,8 @@ wire 格式、協議版本、伺服器端的 net 都不動。拿掉遊戲的 `ar
 突變清單：
 
 - `net_mutations.json` 三條的 `find` 在搬走的段落，要改：`nt-k3-waiting-not-written`、`nt-k3-whole-not-taken-off`、`nt-k3-spawn-written-before-decided`。守的性質都不變。`nr-k3-older-waiting-kept` 的 `find` 不變，要重跑確認還抓得到。
-- 新增：放回後不跑那張 schedule；`WriteWaiting` 少掛第 2 處；不看「確認點不超過現在的 tick」；`TakeOffWire` 不清等待值；`WriteWaiting` 少掛 `RollbackRestored`；確認點在決定之後才交出。
+- 新增：放回後不跑那張 schedule；`WriteWaiting` 少掛第 2 處；不看「確認點不超過現在的 tick」；`TakeOffWire` 不清等待值；`WriteWaiting` 少掛 `RollbackRestored`；確認點在決定之後才交出。六條都跑過、都抓到（2027-01-02）。留在清單的只有「`WriteWaiting` 少掛第 2 處」（`nt-k3-waiting-only-in-rollback`）：壞了 Client 會一直缺值，那一行也沒有自動產生的突變。其他五條照「突變預設不留」跑完就拿掉：四條壞了之後會在下一次決定時自己補正，`TakeOffWire` 那條同一行能自動產生等效的。守著的測試都留著。
+- 自動產生的存活補了一條：回來的實體不再帶的元件要拿掉，即使它同時帶著別的等待值（`[nt-k3-whole-no-rollback]` 加一個關係）。
 - 遊戲端繞開的七條手寫突變（`hand-judged-empty`、`hand-change-given-up`、`hand-judged-empty-seen`、`hand-waits-for-players`、`hand-own-flashes`、`hand-other-flashes`、`hand-kept-dead`）只在存檔卡的暫存清單，不在 repo 的清單，隨程式一起作廢。
 
 ### 7.3 文件
@@ -214,4 +215,4 @@ wire 格式、協議版本、伺服器端的 net 都不動。拿掉遊戲的 `ar
 - 已改：`heldComing` 的註解；W5 第三個情境改成讓消息落在兩步之間（設計審查讀程式推論「聯機的自己也靠畫面那處」，量過沒有重現，見第 6.3 節）；決定階段設在 `First` 的測試與突變；條文補例外、先後與守衛。
 - 不在這個 PR 改，另記後續：rollback 沒有對外說「決定到哪一點、在哪裡決定」，net 用自己交出的確認點與 `Tick` 推算，掛載的 schedule 也各解一次。現在的前提寫在條文裡；要改就是多一個公開介面。
 
-第 7.2 節的檢證（Opus／high，2027-01-02，對照 Linux 的實跑紀錄並自己重跑）：表裡五條與 L11 都成立，沒有放寬後沒人守的性質，表外沒有既有斷言被放寬。L11 丟包情境重跑 15 次全過。沒有證到的：突變還沒跑；「換手途中、要換去的那一格被對調」沒有遊戲層的測試，靠 W1、W2。
+第 7.2 節的檢證（Opus／high，2027-01-02，對照 Linux 的實跑紀錄並自己重跑）：表裡五條與 L11 都成立，沒有放寬後沒人守的性質，表外沒有既有斷言被放寬。L11 丟包情境重跑 15 次全過。突變 70 條的結果在 PR 說明。沒有證到的：「換手途中、要換去的那一格被對調」沒有遊戲層的測試，靠 W1、W2。

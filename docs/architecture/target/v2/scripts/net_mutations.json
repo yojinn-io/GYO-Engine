@@ -1518,60 +1518,6 @@
    "target": "gyo_net_tests",
    "cases": "relationship: K3\\, what waits for a confirmed point*",
    "expect": "\\[nt\\-k3\\-whole\\-no\\-rollback\\]"
-  },
-  {
-   "id": "nt-k3-written-before-the-step-ran",
-   "what": "A confirmed point ahead of the client's step counts as decided: the values are written on the entity of before while what rolls back waits. Only it catches the comparison with the Tick",
-   "guards": [
-    "net 13",
-    "net-whole-spawn-declaration 6.2"
-   ],
-   "file": "engine/modules/net/src/Replication.cpp",
-   "find": " && *state.inboxConfirmed <= now;",
-   "replace": " && (*state.inboxConfirmed <= now || true);",
-   "target": "gyo_net_tests",
-   "cases": "relationship: K3\\, a client behind*",
-   "expect": "\\[nt\\-k3\\-whole\\-ahead\\]"
-  },
-  {
-   "id": "nt-k3-taken-off-still-waits",
-   "what": "A non-rolling component taken off before its entity is in the World keeps its waiting value, written after all. Only it catches the taking off of a waiting value",
-   "guards": [
-    "net 13 (S1 a of PR-2's review)"
-   ],
-   "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                std::erase_if(waiting->second.values, [wire](const auto& value) { return value.first == wire; });\n",
-   "replace": "",
-   "target": "gyo_net_tests",
-   "cases": "k3:*",
-   "expect": "S1\\ a\\:"
-  },
-  {
-   "id": "nt-k3-waiting-not-in-rollback",
-   "what": "The waiting values are written only after the rollback has run the steps again, which see the entity in part. Only it catches the System's place in RollbackRestored",
-   "guards": [
-    "net 13",
-    "net-whole-spawn-declaration 6.2"
-   ],
-   "file": "engine/modules/net/src/NetModule.cpp",
-   "find": "            write.mounts.push_back(Kernel::Mount{",
-   "replace": "            (void)(Kernel::Mount{",
-   "target": "gyo_net_tests",
-   "cases": "k3: a crate new at the client*",
-   "expect": "\\[nt\\-k3\\-whole\\]"
-  },
-  {
-   "id": "nt-k3-confirmed-after-decision",
-   "what": "The confirmed point is handed over after a rollback that decides in First has decided, and counts as decided",
-   "guards": [
-    "net 13"
-   ],
-   "file": "engine/modules/net/src/NetModule.cpp",
-   "find": "        apply.mounts.front().before.push_back(Rollback::RunRollbackSystem{});\n",
-   "replace": "",
-   "target": "gyo_net_tests",
-   "cases": "relationship: K3\\, a rollback that decides in First*",
-   "expect": "\\[nt\\-k3\\-whole\\-first\\]"
   }
  ]
 }
