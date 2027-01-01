@@ -1,7 +1,7 @@
 #include "object_fps_pvp/world/Expeditions.hpp"
 
 #include "data/JsonFields.hpp"
-#include "world/ContentText.hpp"
+#include "world/ContentReading.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -99,37 +99,31 @@ std::optional<std::size_t> LegAfter(const ExpeditionContent& expedition, const s
     return std::nullopt;
 }
 
-std::optional<std::vector<ExpeditionContent>> LoadExpeditions(const std::string& root, const std::vector<sim::ArenaContent>& arenas,
-                                                              const std::vector<StageContent>& stages, std::string& error) {
-    error.clear();
-    GYO::Engine::IO::FS::NativeFileSystem fs;
-    const std::string folder = root + "/expeditions/";
-    auto listText = ReadContentText(fs, folder + "expeditions.json", error);
-    if (!listText) return std::nullopt;
-    auto list = ParseExpeditionList(*listText, error);
-    if (!list) {
-        error = folder + "expeditions.json: " + error;
-        return std::nullopt;
-    }
-    std::vector<ExpeditionContent> expeditions;
-    for (const std::string& name : *list) {
-        const std::string path = folder + name;
-        const auto fail = [&](const std::string& why) {
-            error = path + ": " + why;
-            return std::nullopt;
-        };
-        auto text = ReadContentText(fs, path, error);
-        if (!text) return std::nullopt;
-        auto file = ParseExpedition(*text, error);
-        if (!file) return fail(error);
-        auto expedition = ResolveExpedition(*file, arenas, stages, error);
-        if (!expedition) return fail(error);
-        if (std::any_of(expeditions.begin(), expeditions.end(), [&](const ExpeditionContent& e) { return e.id == expedition->id; })) {
-            return fail("another installed expedition has the id '" + expedition->id + "'");
+data::ContentList ExpeditionFiles() { return {"expeditions", {"遠征", "Expeditions"}, data::ListedFiles{"expeditions/expeditions.json", "expeditions"}}; }
+
+bool ReadExpeditions(ContentReading& reading, const std::vector<sim::ArenaContent>& arenas, const std::vector<StageContent>& stages,
+                     std::vector<ExpeditionContent>& expeditions) {
+    const auto files = reading.List(ExpeditionFiles(), ParseExpeditionList);
+    // A scene may be wrong by now, which stops nothing.
+    if (!files || std::ranges::any_of(*files, [](const ContentReading::File& file) { return !file.text; })) return reading.Stop();
+    for (const ContentReading::File& file : *files) {
+        data::Refusal refusal;
+        const auto read = ParseExpedition(*file.text, refusal.detail);
+        auto expedition = read ? ResolveExpedition(*read, arenas, stages, refusal.detail) : std::nullopt;
+        if (expedition && std::ranges::find(expeditions, expedition->id, &ExpeditionContent::id) != expeditions.end()) {
+            refusal = {.member = "id",
+                       .message = data::Words{"同じIDの遠征があります", "Another expedition has this id"},
+                       .detail = "another installed expedition has the id '" + expedition->id + "'"};
+            expedition.reset();
+        }
+        if (!expedition) {
+            reading.Refuse(file.path, std::move(refusal));
+            return reading.Stop();
         }
         expeditions.push_back(std::move(*expedition));
+        reading.Read(file.path);
     }
-    return expeditions;
+    return true;
 }
 
 } // namespace object_fps_pvp::world

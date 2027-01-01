@@ -7,6 +7,9 @@
 #include "object_fps_pvp/data/ArenaMap.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 
+#include "engine/json/Document.hpp"
+
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -31,12 +34,33 @@ std::string ReadFile(const std::string& path) {
 
 const std::string kMaps = std::string(PVP_CONTENT_ROOT) + "/maps/";
 
-std::optional<data::ArenaMap> Shipped(const std::string& name, std::string& error) {
-    const std::string dir = kMaps + name + "/";
+std::vector<std::string> ShippedArenas() {
+    std::string error;
+    auto list = sim::ParseArenaList(ReadFile(kMaps + "arenas.json"), error);
+    REQUIRE_MESSAGE(list.has_value(), error);
+    return *list;
+}
+
+// Where a registered file is, under the content root.
+std::string RegisteredAt(const std::string& id) {
+    static const auto catalog = GYO::Engine::Json::Parse(ReadFile(std::string(PVP_CONTENT_ROOT) + "/asset_catalog.json"));
+    REQUIRE(catalog.has_value());
+    const auto assets = catalog->Root().AsObject()->Find("assets")->AsArray().value();
+    for (const auto asset : assets) {
+        const auto registration = asset.AsObject().value();
+        if (*registration.Find("id")->AsString() == id) return std::string(*registration.Find("path")->AsString());
+    }
+    FAIL("not registered: " << id);
+    return {};
+}
+
+std::optional<data::ArenaMap> MapAt(const std::string& path, std::string& error) {
+    const std::string dir = std::string(PVP_CONTENT_ROOT) + "/" + path.substr(0, path.rfind('/') + 1);
     return data::ReadArenaMap(
         ReadFile(dir + "map.json"),
         [&dir](const std::string& file, std::string&) -> std::optional<std::string> { return ReadFile(dir + file); }, error);
 }
+std::optional<data::ArenaMap> Shipped(const std::string& name, std::string& error) { return MapAt("maps/" + name + "/map.json", error); }
 
 // The whole cells the boxes cover (every box here is in whole cells).
 std::set<std::tuple<int, int, int>> Cells(const std::vector<Math::Aabb>& boxes) {
@@ -67,11 +91,13 @@ TEST_CASE("PvP map: pvp_arena's walls occupy the cells of the five v1 boxes it w
 }
 
 TEST_CASE("PvP map: every shipped arena's map reads, with pictures for its regions") {
-    for (const std::string name : {"pvp_arena", "pvp_corners", "biome", "kiriyu_extraction_250m", "kiriyu_town_graybox",
-                                   "kiriyu_incident_250m"}) {
+    for (const std::string& name : ShippedArenas()) {
         CAPTURE(name);
         std::string error;
-        const auto map = Shipped(name, error);
+        const auto arena = sim::ParseArena(ReadFile(kMaps + name), error);
+        REQUIRE_MESSAGE(arena.has_value(), error);
+        // Two arenas may be of one map, so it is not the arena's name that says where it is.
+        const auto map = MapAt(RegisteredAt(arena->map), error);
         REQUIRE_MESSAGE(map.has_value(), error);
         CHECK(!data::MapColliders(*map).empty());
         const auto pictures = data::RegionPictures(*map);
@@ -140,13 +166,15 @@ TEST_CASE("PvP map: a region that cannot be read or is not the index's is refuse
 
 TEST_CASE("PvP arena: the shipped arenas read with their spawns and map") {
     std::string error;
-    const auto list = sim::ParseArenaList(ReadFile(kMaps + "arenas.json"), error);
-    REQUIRE_MESSAGE(list.has_value(), error);
-    REQUIRE(list->size() == 8);
-    CHECK(list->front() == "pvp_arena.json");
-    CHECK((*list)[5] == "kiriyu_incident_250m.json");
-    CHECK(list->back() == "safehouse_team.json");
-    for (const std::string& name : *list) {
+    const std::vector<std::string> list = ShippedArenas();
+    // The tests play the first two by their place; an author adds others after these.
+    REQUIRE(list.size() >= 2);
+    CHECK(list[0] == "pvp_arena.json");
+    CHECK(list[1] == "pvp_corners.json");
+    for (const std::string name : {"biome", "kiriyu_extraction_250m", "kiriyu_town_graybox", "kiriyu_incident_250m", "portal_trial", "safehouse_team"}) {
+        CHECK_MESSAGE(std::ranges::find(list, name + ".json") != list.end(), name);
+    }
+    for (const std::string& name : list) {
         CAPTURE(name);
         const auto arena = sim::ParseArena(ReadFile(kMaps + name), error);
         REQUIRE_MESSAGE(arena.has_value(), error);
@@ -223,6 +251,17 @@ TEST_CASE("PvP arena: what an arena file says and what it refuses") {
     CHECK_MESSAGE(!sim::ParseArena(arena(twoSpawns), error)->sky.has_value(), "[pvp-sky-arena] not written: none");
     CHECK_FALSE_MESSAGE(sim::ParseArena(arena(R"("sky": "", )" + twoSpawns), error).has_value(), "[pvp-sky-arena] an empty name");
     CHECK_FALSE_MESSAGE(sim::ParseArena(arena(R"("sky": 1, )" + twoSpawns), error).has_value(), "[pvp-sky-arena] not a string");
+    // The ambience: a sound and how loud it is there, or none (not written: silent).
+    const auto sounding = sim::ParseArena(arena(R"("ambience": {"clip": "forest", "volume": 0.5}, )" + twoSpawns), error);
+    REQUIRE_MESSAGE(sounding.has_value(), "[pvp-ambience-arena] " << error);
+    CHECK_MESSAGE((sounding->ambience == object_fps_pvp::data::Ambience{"forest", 0.5F}), "[pvp-ambience-arena] what it writes");
+    CHECK_MESSAGE(!sim::ParseArena(arena(twoSpawns), error)->ambience.has_value(), "[pvp-ambience-arena] not written: none");
+    for (const std::string bad : {R"({"clip": "", "volume": 0.5})", R"({"clip": "forest"})", R"({"volume": 0.5})", R"({"clip": "forest", "volume": -0.1})",
+                                  R"({"clip": "forest", "volume": 4.1})", R"({"clip": "forest", "volume": 0.5, "loop": true})", R"("forest")"}) {
+        CAPTURE(bad);
+        CHECK_FALSE_MESSAGE(sim::ParseArena(arena(R"("ambience": )" + bad + ", " + twoSpawns), error).has_value(), "[pvp-ambience-arena]");
+        CHECK_MESSAGE(error.find("ambience") != std::string::npos, "[pvp-ambience-arena] it says where: " << error);
+    }
     // The members version 4 had for the rules and the body are not read: they change nothing an arena says.
     const auto bare = sim::ParseArena(arena(twoSpawns), error);
     REQUIRE_MESSAGE(bare.has_value(), error);

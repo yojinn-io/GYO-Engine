@@ -126,7 +126,7 @@ Problems Documents::Check() const {
 
 Result<Entry> Documents::Find(const std::string_view kind, const std::string_view record) const {
     const RecordKind* const known = project_->description.FindRecord(kind);
-    if (known == nullptr) return Base::Err(UnknownOne("the game has no such kind of data", std::string(kind)));
+    if (known == nullptr || !known->hasPage) return Base::Err(UnknownOne("the game has no such kind of data to open", std::string(kind)));
     const Entry* entry = known->id.empty() ? nullptr : all_->Find(kind, record, false);
     if (entry == nullptr) entry = all_->Find(kind, record, true);
     if (entry == nullptr) return Base::Err(UnknownOne("there is no such record", std::string(record)));

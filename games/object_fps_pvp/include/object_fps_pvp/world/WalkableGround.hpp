@@ -8,6 +8,9 @@
 
 #include "engine/navigation/NavMesh.hpp"
 
+#include <cstddef>
+#include <optional>
+#include <span>
 #include <vector>
 
 namespace object_fps_pvp::world {
@@ -25,6 +28,10 @@ struct WalkableGround final {
 // its head a step higher while it is still over the lower floor, and with no more room than exactly that it stops
 // (WalkBody; monster-brain declaration 3.3).
 [[nodiscard]] const GYO::Engine::Navigation::NavMesh* SurfaceFor(const WalkableGround& ground, const WalkShape& body, float stepHeight);
+
+// The one of these bodies whose surface it would find its way on, by the same rule (its place among them); nullopt when it
+// fits none.
+[[nodiscard]] std::optional<std::size_t> BodyFor(std::span<const GYO::Engine::Navigation::NavBody> bodies, const WalkShape& body, float stepHeight);
 
 // How far up or down a place is still on the same floor: a player's jump, a step half climbed.
 inline constexpr float kSameFloor = 0.625F;

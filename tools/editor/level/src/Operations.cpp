@@ -300,6 +300,7 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
         if (!*session->answer) return Failed(err, session->answer->error(), 5);
         const CheckAnswer& answer = **session->answer;
         Print(out, answer.problems);
+        Print(out, answer.warnings);
         const std::string& path = *session->level.Map().scene;
         if (!answer.Checked(path)) out << "the game did not get to " << path << '\n';
         return answer.Checked(path) && !HasErrorIn(own, path) && !HasErrorIn(answer.problems, path) ? 0 : 5;
@@ -308,7 +309,10 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
         if (!*session->saved) return Failed(err, session->saved->error(), 4);
         const SaveOutcome& saved = **session->saved;
         Print(out, session->level.Check());
-        if (saved.answer && *saved.answer) Print(out, (*saved.answer)->problems);
+        if (saved.answer && *saved.answer) {
+            Print(out, (*saved.answer)->problems);
+            Print(out, (*saved.answer)->warnings);
+        }
         for (const auto& [path, other] : session->all) {
             if (path == *session->level.Map().scene) continue;
             out << path << ": " << (other ? AllWords().Text(other->why, Language::English) : Base::Describe(other.error())) << '\n';

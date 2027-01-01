@@ -1,5 +1,6 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 
+#include "client/Ambience.hpp"
 #include "client/ModelDraw.hpp"
 #include "client/ClientExchange.hpp"
 #include "client/ControlsState.hpp"
@@ -3682,11 +3683,13 @@ void ConfigureClient(O::ProductSetup& setup) {
     AU::Mixer* mixer = setup.Buffer().Find<AU::Mixer>();
     if (mixer == nullptr) return;  // no sdl_audio: silent
     auto submitter = mixer->CreateSubmitter();
-    if (!submitter) {
-        setup.Report("NoSubmitter", "the mixer gave no submitter: " + Base::Describe(submitter.error()));
+    auto ambience = mixer->CreateSubmitter();
+    if (!submitter || !ambience) {
+        setup.Report("NoSubmitter", "the mixer gave no submitter: " + Base::Describe(submitter ? ambience.error() : submitter.error()));
         return;
     }
     setup.Buffer().Create<SoundPort>(std::move(submitter).value());
+    setup.Buffer().Create<Ambience>(std::move(ambience).value());
 }
 
 GYO::Engine::PerformanceOverlay::PerformanceOverlayOptions PerformanceOverlayFor(const ClientSettings& settings) {
@@ -3781,6 +3784,8 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
         const std::string& directory = start->dataDirectory;
         const auto& content = options.content->game;  // (not in the start screen: it is loaded there)
+        const bool plays = SoloPlays(screen.screen) || SimPlays(screen.screen);
+        if (presentation) BuildAmbience(setup, screen, presentation->sound, plays ? &content->arenas[ArenaOf(screen, options)] : nullptr);
         switch (screen.screen) {
         case Screen::Menu: BuildMenu(setup, screen, content->characters.Player(), lines); break;
         case Screen::Splash: BuildSplash(setup, options.content, start->afterSplash, directory, options.jobs); break;
