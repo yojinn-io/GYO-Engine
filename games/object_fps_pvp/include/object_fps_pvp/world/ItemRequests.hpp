@@ -34,17 +34,12 @@ namespace object_fps_pvp::world {
 
 namespace K = GYO::Kernel;
 
-// What a PutAway names: an item of the player's own tree, and how many of a stack (0: the item whole, with what is in it).
-struct ItemPart final {
-    K::EntityId item = 0;
-    std::uint32_t count = 0;
-    friend bool operator==(const ItemPart&, const ItemPart&) = default;
-};
+// How many parts one request names.
 inline constexpr std::size_t kMaxItemParts = 255;
 
 // Client -> Match: the Client's number for the request (its own: unique for the user, in no order) and the operation.
 // world: the Match World it was first sent to (net's generation; a Local World's own: 0) -- the ids in it are of that
-// World's items, so one sent again keeps it. parts: a PutAway's; brought: what a TakeOut (one item) or a Give brings in.
+// World's items, so one sent again keeps it. parts: what a PutAway or a Give takes; brought: what a TakeOut (one item) or a Give brings in.
 struct ItemRequest final {
     // This and the messages below: not decision data, not in the World summary (nor is net's FromPeer<M> of them).
     static constexpr bool kInSummary = false;
@@ -58,7 +53,7 @@ struct ItemRequest final {
 
 // Match -> the Client that asked (peer, not on the wire: 0 at a Local World and at the Client). refused: none, it was
 // done; left: what of a stack stayed where it was (it went onto a stack that took only part of it). back: what is outside
-// the World now by this request, whole: what a PutAway put away; of a TakeOut the item whose place was taken, what of the
+// the World now by this request, whole, and its asker's: what a PutAway put away (not what a Give took: that is paid); of a TakeOut the item whose place was taken, what of the
 // stack did not go in, and refused, what it brought. Whoever asked keeps that, and need not know what it asked.
 struct ItemRequestResult final {
     static constexpr bool kInSummary = false;

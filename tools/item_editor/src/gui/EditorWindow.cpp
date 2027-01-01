@@ -423,7 +423,7 @@ private:
         return done;
     }
 
-    // A string field (name, description, caliber): applied when it lets go.
+    // A string field (name, counter, description, caliber): applied when it lets go.
     void TextField(const ItemFields& item, const Field field, std::string ItemFields::*text, const bool multiline = false) {
         const std::string label = item.id + "." + std::string(Fields()[static_cast<std::size_t>(field)].name);
         Draft draft = DraftFor(label, item.*text);
@@ -485,6 +485,8 @@ private:
         ImGui::SeparatorText("Text");
         ImGui::TextUnformatted("Name");
         TextField(item, Field::Name, &ItemFields::name);
+        ImGui::TextUnformatted("Counter");
+        OptionalTextField(item, Field::Counter, &ItemFields::counter);
         ImGui::TextUnformatted("Description");
         OptionalTextField(item, Field::Description, &ItemFields::description, true);
 

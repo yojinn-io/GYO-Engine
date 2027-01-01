@@ -1,6 +1,7 @@
 #include "object_fps_pvp/client/Save.hpp"
 
 #include "object_fps_pvp/client/LocalFiles.hpp"
+#include "object_fps_pvp/world/ItemPlans.hpp"
 
 #include "data/JsonFields.hpp"
 #include "gyo/GameConfig.hpp"
@@ -70,9 +71,11 @@ J::ArrayView List(const J::ObjectView& object, const std::string_view key) {
 constexpr std::uint32_t kContainersSince = 2;
 // ... the one that brought quests,
 constexpr std::uint32_t kQuestsSince = 3;
-// ... and the one that brought the entry's leg.
+// ... the one that brought the entry's leg,
 constexpr std::uint32_t kLegSince = 4;
-static_assert(kLegSince <= kSaveVersion.Current(), "a save with a leg is written as a version this build reads");
+// ... and the one that brought the merchants' offers taken.
+constexpr std::uint32_t kMerchantsSince = 5;
+static_assert(kMerchantsSince <= kSaveVersion.Current(), "a save with all of it is written as a version this build reads");
 
 SaveEntry ReadEntry(const J::ObjectView& json, const std::uint64_t version) {
     SaveEntry entry;
@@ -138,6 +141,25 @@ std::vector<SaveQuest> ReadQuests(const J::ObjectView& root, const std::uint64_t
     return quests;
 }
 
+SaveMerchants ReadMerchants(const J::ObjectView& root, const std::uint64_t version) {
+    SaveMerchants merchants;
+    if (!data::HasMember(root, "merchants")) return merchants;
+    if (version < kMerchantsSince) {
+        throw std::runtime_error("merchants in a version " + std::to_string(version) + " save: they came with version " + std::to_string(kMerchantsSince));
+    }
+    const J::ObjectView json = data::AsObject(data::Member(root, "merchants"), "merchants");
+    merchants.games = data::Unsigned(data::Member(json, "games"), "merchants.games");
+    for (const auto value : List(json, "taken")) {
+        const J::ObjectView item = data::AsObject(value, "an item of merchants.taken");
+        TakenOffer taken{data::String(data::Member(item, "merchant"), "taken's merchant"), data::String(data::Member(item, "offer"), "taken's offer"), Count(item, "count")};
+        if (taken.count == 0) throw std::runtime_error("merchants.taken has '" + taken.offer + "' taken 0 times");
+        const bool twice = std::ranges::any_of(merchants.taken, [&](const TakenOffer& other) { return other.merchant == taken.merchant && other.offer == taken.offer; });
+        if (twice) throw std::runtime_error("merchants.taken has '" + taken.offer + "' of '" + taken.merchant + "' twice");
+        merchants.taken.push_back(std::move(taken));
+    }
+    return merchants;
+}
+
 PlayerSave DecodeSave(const std::string_view text) {
     const J::Document document = data::ParseDocument(text);
     const J::ObjectView root = data::AsObject(document.Root(), "the save");
@@ -159,6 +181,7 @@ PlayerSave DecodeSave(const std::string_view text) {
     save.record.deaths = data::Unsigned(data::Member(record, "deaths"), "record.deaths");
     if (data::HasMember(root, "entry")) save.body.match = ReadEntry(data::AsObject(data::Member(root, "entry"), "entry"), version);
     save.quests = ReadQuests(root, version);
+    save.merchants = ReadMerchants(root, version);
     return save;
 }
 
@@ -197,6 +220,7 @@ void WriteCarried(J::Writer& writer, const world::CarriedItem& item) {
 
 // The oldest version that has what is in the save.
 std::uint32_t VersionOf(const PlayerSave& save) {
+    if (!save.merchants.taken.empty()) return kMerchantsSince;
     if (save.body.match && save.body.match->leg) return kLegSince;
     return save.quests.empty() ? kContainersSince : kQuestsSince;
 }
@@ -282,6 +306,26 @@ J::JsonResult<std::string> EncodeSave(const PlayerSave& save) {
         }
         writer.EndArray();
     }
+    if (!save.merchants.taken.empty()) {
+        writer.Key("merchants");
+        writer.BeginObject();
+        writer.Key("games");
+        writer.Uint(save.merchants.games);
+        writer.Key("taken");
+        writer.BeginArray();
+        for (const TakenOffer& taken : save.merchants.taken) {
+            writer.BeginObject();
+            writer.Key("merchant");
+            writer.String(taken.merchant);
+            writer.Key("offer");
+            writer.String(taken.offer);
+            writer.Key("count");
+            writer.Uint(taken.count);
+            writer.EndObject();
+        }
+        writer.EndArray();
+        writer.EndObject();
+    }
     writer.EndObject();
     if (auto finished = writer.Finish(); !finished) return Base::Err(std::move(finished).error());
     return out;
@@ -329,8 +373,33 @@ Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path, const
 
 bool Unsettled(const PlayerSave& save) noexcept { return save.body.match && !save.body.match->received; }
 
-void AddToStash(PlayerSave& save, const world::CarriedItem& item) {
-    save.stash.push_back(StashedItem{item.item, item.rounds, item.count, item.contents});
+namespace {
+
+// What the item is a stack of; null: not one that joins another (AddToStash).
+const sim::ItemDefinition* StackKind(const world::ItemTables& tables, const StashedItem& item) {
+    const std::optional<std::uint32_t> definition = world::FindItem(tables, item.item);
+    std::string reason;
+    if (!definition || !tables.items[*definition].stack || !item.contents.empty() ||
+        !world::PlanInstance(tables, *definition, item.rounds, item.count, reason)) {
+        return nullptr;
+    }
+    return &tables.items[*definition];
+}
+
+} // namespace
+
+void AddToStash(PlayerSave& save, const world::ItemTables& tables, const world::CarriedItem& item) {
+    StashedItem added{item.item, item.rounds, item.count, item.contents};
+    if (const sim::ItemDefinition* kind = StackKind(tables, added)) {
+        for (StashedItem& there : save.stash) {
+            if (StackKind(tables, there) != kind) continue;
+            const std::uint32_t joins = world::StackTakes(*kind, there.count, added.count);
+            there.count += joins;
+            added.count -= joins;
+        }
+        if (added.count == 0) return;
+    }
+    save.stash.push_back(std::move(added));
 }
 
 namespace {
@@ -380,8 +449,8 @@ SplitItems SplitRefused(const std::span<const world::CarriedItem> entered, const
     return split;
 }
 
-void StashAll(PlayerSave& save, const std::span<const world::CarriedItem> items) {
-    for (const world::CarriedItem& item : items) AddToStash(save, item);
+void StashAll(PlayerSave& save, const world::ItemTables& tables, const std::span<const world::CarriedItem> items) {
+    for (const world::CarriedItem& item : items) AddToStash(save, tables, item);
 }
 
 void AddToRecord(PlayerSave& save, const PlayerRecord& game) {
@@ -391,11 +460,12 @@ void AddToRecord(PlayerSave& save, const PlayerRecord& game) {
 
 } // namespace
 
-void StashRefused(PlayerSave& save, const std::span<const world::CarriedItem> entered, const std::span<const world::CarriedRefusal> refused) {
+void StashRefused(PlayerSave& save, const world::ItemTables& tables, const std::span<const world::CarriedItem> entered,
+                  const std::span<const world::CarriedRefusal> refused) {
     const std::vector<bool> isRefused = RefusedOf(entered, refused);
     if (std::find(isRefused.begin(), isRefused.end(), true) == isRefused.end()) return;
     SplitItems split = SplitRefused(entered, isRefused);
-    StashAll(save, split.refused);
+    StashAll(save, tables, split.refused);
     save.body.items = std::move(split.kept);
 }
 
@@ -406,9 +476,9 @@ void SettleSoloGame(PlayerSave& save, const std::span<const world::CarriedItem> 
 
 void FailSoloGame(PlayerSave& save, const PlayerRecord& game) { AddToRecord(save, game); }
 
-void TakeReceipt(PlayerSave& save, const std::uint64_t request, const std::span<const world::CarriedItem> entered,
+void TakeReceipt(PlayerSave& save, const world::ItemTables& tables, const std::uint64_t request, const std::span<const world::CarriedItem> entered,
                  const std::span<const world::RefusedEntry> refused, const EntryLeg& leg) {
-    StashAll(save, SplitRefused(entered, RefusedOf(entered, refused)).refused);
+    StashAll(save, tables, SplitRefused(entered, RefusedOf(entered, refused)).refused);
     save.body.items.clear();
     ReachLeg(save, request, leg);
     if (save.body.match && save.body.match->request == request) save.body.match->received = true;
@@ -422,12 +492,12 @@ void ReachLeg(PlayerSave& save, const std::uint64_t request, const EntryLeg& leg
     if (leg.counted) ++save.record.games;
 }
 
-void SettleMultiGame(PlayerSave& save, const bool receiptTaken, const std::span<const world::CarriedItem> entered,
+void SettleMultiGame(PlayerSave& save, const world::ItemTables& tables, const bool receiptTaken, const std::span<const world::CarriedItem> entered,
                      const world::CarriedOut& out, const std::uint64_t deaths) {
     if (!receiptTaken) {
-        StashAll(save, SplitRefused(entered, RefusedOf(entered, std::span(out.refused))).refused);
+        StashAll(save, tables, SplitRefused(entered, RefusedOf(entered, std::span(out.refused))).refused);
     } else {
-        StashAll(save, save.body.items);
+        StashAll(save, tables, save.body.items);
     }
     ReachLeg(save, out.request, EntryLeg{out.world, out.counted});
     save.body.items = out.items;

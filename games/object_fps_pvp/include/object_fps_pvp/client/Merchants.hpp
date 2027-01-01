@@ -1,14 +1,17 @@
 #pragma once
 
 // What a merchant's giving (merchant declaration 4.3; what each has is world/Merchants.hpp's) would make of what the player
-// carries: it takes all of an offer or none of it. The shop judges and says it by this before the World is asked.
+// carries: it takes all of an offer or none of it. And how often the player took the offers that may be taken only so often
+// (pvp-merchant-rules declaration 3.4).
 
+#include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -48,5 +51,23 @@ struct GiveResult final {
 // character's) and takes no stack; one whose slot the character does not have takes none. The list's entries stay as
 // they are but for the stacks added to.
 [[nodiscard]] GiveResult GiveOffer(const world::GameRules& rules, std::span<const world::CarriedItem> carried, const MerchantOffer& offer);
+
+// The trip the player is on: how many games its record has, without the one on the leg it stands on (world: the Match
+// World's generation; none: a single player's). A Match counts a leg as it is reached, a single player's as it ends: a
+// merchant out there has the same trip in both. What was taken is of its trip; on another trip nothing was taken yet.
+[[nodiscard]] std::uint64_t TripOf(const PlayerSave& save, std::optional<std::uint32_t> world);
+
+// An offer, of those that may be taken only so often, taken on a trip.
+struct LimitedTake final {
+    std::string merchant;
+    std::string offer;
+    std::uint64_t trip = 0;
+};
+// How often it was taken on that trip.
+[[nodiscard]] std::uint32_t TimesTaken(const PlayerSave& save, const LimitedTake& take);
+// Taken once more: written before the World is asked, so that a game that stops between has taken it for nothing, not twice.
+void CountTake(PlayerSave& save, const LimitedTake& take);
+// It was not given after all: once less, when what the save says is still of that trip.
+void UncountTake(PlayerSave& save, const LimitedTake& take);
 
 } // namespace object_fps_pvp::client

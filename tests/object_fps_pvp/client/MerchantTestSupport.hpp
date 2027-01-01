@@ -5,8 +5,11 @@
 
 #include <doctest/doctest.h>
 
+#include "../world/WorldTestSupport.hpp"
+
 #include "object_fps_pvp/client/Merchants.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Quests.hpp"
 
 #include <memory>
 #include <string>
@@ -27,6 +30,20 @@ inline client::MerchantContent OwnMerchants(const world::ItemTables& tables) {
 }
 inline std::shared_ptr<const client::MerchantContent> OwnMerchantsOf(const world::GameContent& game) {
     return std::make_shared<const client::MerchantContent>(OwnMerchants(world::ItemTables{game.weapons, game.items}));
+}
+
+// The quests as the Client loads them: their items are ids, so any game's content will do.
+inline std::shared_ptr<const world::QuestContent> ShippedQuests() {
+    static const auto quests = [] {
+        std::string error;
+        const auto game = ShippedContent();
+        const auto merchants = world::LoadMerchants(PVP_CONTENT_ROOT, *game, error);
+        REQUIRE_MESSAGE(merchants.has_value(), error);
+        auto loaded = world::LoadQuests(PVP_CONTENT_ROOT, *game, *merchants, error);
+        REQUIRE_MESSAGE(loaded.has_value(), error);
+        return std::make_shared<const world::QuestContent>(std::move(*loaded));
+    }();
+    return quests;
 }
 
 } // namespace object_fps_pvp::test

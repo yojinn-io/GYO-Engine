@@ -56,7 +56,7 @@ K::SystemResult UseFocus(K::ResMut<ClientControls> controls, K::Res<FocusCard> c
                                   opened->things = {searched.container};
                               },
                               [&](const OpensTalk& talk) {
-                                  visit.Get() = MerchantVisit{talk.merchant, 0, std::nullopt, {}};
+                                  visit.Get() = MerchantVisit{.merchant = talk.merchant};
                                   page->Request(GamePage::Talk);
                               },
                               [&](const OpensStash&) { page->Request(GamePage::Stash); },

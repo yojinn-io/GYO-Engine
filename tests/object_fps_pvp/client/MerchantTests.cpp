@@ -213,6 +213,83 @@ TEST_CASE("client: merchants: a file that may not be read is not, its error nami
     }
 }
 
+TEST_CASE("client: merchants: what an offer asks and how often it is there, and what the merchant buys: read as written; what may not be is refused") {
+    const PW::ItemTables tables = ShippedTables();
+    const auto item = [&](const std::string& id) { return PW::FindItem(tables, id).value(); };
+    std::string error;
+    const auto offered = [](const std::string& has) {
+        return MerchantText("outfitter", R"({"line": "a.greeting", "text": "hello"})", R"({"line": "a.no_room", "text": "no room"})",
+                            R"([{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}])" + has + "}]");
+    };
+    const auto buying = [](const std::string& has) {
+        return MerchantText("outfitter", R"({"line": "a.greeting", "text": "hello"})", R"({"line": "a.no_room", "text": "no room"})",
+                            R"([{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}]}])", has);
+    };
+    const std::string line = R"("line": {"line": "a.buys", "text": "sell"})";
+
+    const auto plain = PW::ParseMerchant(MerchantText(), tables, error);
+    REQUIRE_MESSAGE(plain.has_value(), error);
+    const PC::MerchantOffer& free = plain->offers.front();
+    CHECK_MESSAGE((!free.chance && !free.limit && !free.cost && !plain->buys), "[pvp-merchant-fields] a file as it was says none of them");
+
+    // More of an item than a stack of it holds, and of one that does not stack.
+    const auto asked = PW::ParseMerchant(offered(R"(, "chance": 30, "limit": 2, "cost": [{"item": "nail_ammo", "count": 4294967295}, {"item": "patchwood_ak", "count": 2}])"), tables, error);
+    REQUIRE_MESSAGE(asked.has_value(), error);
+    const PC::MerchantOffer& kit = asked->offers.front();
+    CHECK_MESSAGE((kit.chance == 30U && kit.limit == 2U), "[pvp-merchant-fields]");
+    CHECK_MESSAGE((kit.cost == std::vector<PW::ItemPrice>{{item("nail_ammo"), 4294967295U}, {item("patchwood_ak"), 2}}), "[pvp-merchant-fields] the price, in its order");
+
+    const auto buys = PW::ParseMerchant(buying(R"(, "buys": {"rate": 50, "gives": "cash", )" + line + R"(, "other": [{"item": "nailer_v2", "rate": 20}, {"item": "pack_basic", "rate": 0}, {"item": "patchwood_ak", "rate": 100}]})"), tables, error);
+    REQUIRE_MESSAGE(buys.has_value(), error);
+    CHECK_MESSAGE((buys->buys == PW::MerchantBuys{50, item("cash"), {"a.buys", "sell"}, std::vector<PW::ItemRate>{{item("nailer_v2"), 20}, {item("pack_basic"), 0}, {item("patchwood_ak"), 100}}}), "[pvp-merchant-fields] what it buys for");
+
+    // Of the shipped items: one that stacks and has no value, whatever theirs are.
+    PW::ItemTables worthless = tables;
+    std::vector<object_fps_pvp::sim::ItemDefinition> without(tables.items.begin(), tables.items.end());
+    without[item("cash")].value.reset();
+    worthless.items = without;
+    CHECK_MESSAGE(!PW::ParseMerchant(buying(R"(, "buys": {"rate": 50, "gives": "cash", )" + line + "}"), worthless, error).has_value(), "[pvp-merchant-fields-refused] no value");
+    CHECK_MESSAGE(error.find("gives 'cash', which does not stack or has no value") != std::string::npos, "[pvp-merchant-fields-refused] " << error);
+
+    const std::string rate = R"(, "buys": {"rate": 50, "gives": "cash", )";
+    const std::vector<std::pair<std::string, std::string>> refused = {
+        {offered(R"(, "chance": 0)"), "offers[0].chance"},
+        {offered(R"(, "chance": 101)"), "offers[0].chance"},
+        {offered(R"(, "chance": 30.5)"), "offers[0].chance"},
+        {offered(R"(, "limit": 0)"), "offers[0].limit"},
+        {offered(R"(, "limit": 1.5)"), "offers[0].limit"},
+        {offered(R"(, "cost": [])"), "offers[0].cost"},
+        {offered(R"(, "cost": [{"item": "nail_ammo", "count": 0}])"), "offers[0].cost[0].count"},
+        {offered(R"(, "cost": [{"item": "nail_ammo", "count": 1.5}])"), "offers[0].cost[0].count"},
+        {offered(R"(, "cost": [{"item": "nail_ammo", "count": 4294967296}])"), "offers[0].cost[0].count"},
+        {offered(R"(, "cost": [{"item": "patchwood_ak"}])"), "count"},
+        {offered(R"(, "cost": [{"item": "no_such", "count": 1}])"), "offers[0].cost[0].item 'no_such'"},
+        {offered(R"(, "cost": [{"item": "nail_ammo", "count": 1}, {"item": "nail_ammo", "count": 2}])"), "cost names 'nail_ammo' twice"},
+        {buying(R"(, "buys": {"rate": 50, "gives": "no_such", )" + line + "}"), "buys.gives 'no_such'"},
+        {buying(R"(, "buys": {"rate": 50, )" + line + "}"), "gives"},
+        {buying(R"(, "buys": {"rate": 50, "gives": "nailer_v2", )" + line + "}"), "gives 'nailer_v2', which does not stack or has no value"},
+        {buying(R"(, "buys": {"rate": 0, "gives": "cash", )" + line + "}"), "buys.rate"},
+        {buying(R"(, "buys": {"rate": 101, "gives": "cash", )" + line + "}"), "buys.rate"},
+        {buying(R"(, "buys": {"rate": 50.5, "gives": "cash", )" + line + "}"), "buys.rate"},
+        {buying(R"(, "buys": {"gives": "cash", )" + line + "}"), "rate"},
+        {buying(R"(, "buys": {"rate": 50, "gives": "cash"})"), "line"},
+        {buying(rate + line + R"(, "other": [{"item": "nailer_v2", "rate": 101}]})"), "buys.other[0].rate"},
+        {buying(rate + line + R"(, "other": [{"item": "nailer_v2", "rate": -1}]})"), "buys.other[0].rate"},
+        {buying(rate + line + R"(, "other": [{"item": "nailer_v2", "rate": 20.5}]})"), "buys.other[0].rate"},
+        {buying(rate + line + R"(, "other": [{"item": "nailer_v2", "rate": 1}, {"item": "nailer_v2", "rate": 2}]})"), "other names 'nailer_v2' twice"},
+        {buying(rate + R"("line": {"line": "a.no_room", "text": "no room"}})"), "buys.line has the line id"},
+    };
+    for (const auto& [text, what] : refused) {
+        CHECK_MESSAGE(!PW::ParseMerchant(text, tables, error).has_value(), "[pvp-merchant-fields-refused] " << text);
+        CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-merchant-fields-refused] " << what << ": " << error);
+    }
+
+    MerchantFolder folder;
+    folder.Write("merchants.json", R"({"version": 1, "merchants": ["a/merchant.json"]})");
+    folder.Write("a/merchant.json", buying(rate + R"("line": {"line": "item.nail_ammo.name", "text": "sell"}})"));
+    folder.Load("a/merchant.json: the line 'item.nail_ammo.name' has another text");
+}
+
 TEST_CASE("client: merchants: every merchant a shipped scene stands is a shipped merchant") {
     namespace Json = GYO::Engine::Json;
     const PC::MerchantContent merchants = ShippedMerchantContent();
@@ -430,4 +507,45 @@ TEST_CASE("client: merchants: the backpack given is worn when none is, else it g
     CHECK_MESSAGE(first.carried == std::vector<PW::CarriedItem>{Carried("pack_basic", "backpack")}, "[pvp-pack-worn-first] worn");
     const PC::GiveResult second = PC::GiveOffer(ShippedRules(), first.carried, *offer);
     CHECK_MESSAGE((second.carried == std::vector<PW::CarriedItem>{Carried("pack_basic", "backpack"), Carried("pack_basic", "pocket_1")}), "[pvp-pack-worn-first] one worn");
+}
+
+TEST_CASE("client: merchant: how often an offer was taken is of one trip; the trip is another once a game of the record was played, at a Match as for a single player") {
+    PC::PlayerSave save;
+    save.record = {4, 0};
+    const auto kit = [&](const std::uint64_t trip) { return PC::LimitedTake{"outfitter", "kit", trip}; };
+    const PC::LimitedTake now = kit(PC::TripOf(save, std::nullopt));
+    CHECK_MESSAGE((now.trip == 4 && PC::TimesTaken(save, now) == 0), "[pvp-merchant-limit]");
+    PC::CountTake(save, now);
+    PC::CountTake(save, now);
+    PC::CountTake(save, {"outfitter", "other", now.trip});
+    PC::CountTake(save, {"another", "kit", now.trip});
+    CHECK_MESSAGE((save.merchants == PC::SaveMerchants{4, {{"outfitter", "kit", 2}, {"outfitter", "other", 1}, {"another", "kit", 1}}}), "[pvp-merchant-limit] each its own");
+    CHECK_MESSAGE((PC::TimesTaken(save, now) == 2 && PC::TimesTaken(save, kit(5)) == 0), "[pvp-merchant-limit] another trip: none yet");
+    PC::UncountTake(save, now);
+    CHECK_MESSAGE(PC::TimesTaken(save, now) == 1, "[pvp-merchant-limit] not given: once less");
+
+    // The first one taken on the next trip is all the save says then; what comes back late of the one before changes nothing.
+    PC::PlayerSave next = save;
+    next.record.games = 5;
+    PC::CountTake(next, kit(PC::TripOf(next, std::nullopt)));
+    CHECK_MESSAGE((next.merchants == PC::SaveMerchants{5, {{"outfitter", "kit", 1}}}), "[pvp-merchant-limit] the next trip");
+    PC::UncountTake(next, now);
+    CHECK_MESSAGE(PC::TimesTaken(next, kit(5)) == 1, "[pvp-merchant-limit] late, of the trip before");
+    PC::UncountTake(next, {"outfitter", "never", 5});
+    CHECK(PC::TimesTaken(next, kit(5)) == 1);
+    PC::UncountTake(next, kit(5));
+    CHECK_MESSAGE(next.merchants == PC::SaveMerchants{}, "[pvp-merchant-limit] none left: as if none had been taken");
+
+    // A Match counts the raid as it is reached: out there the trip is still the one that began at home, as a single player's.
+    PC::PlayerSave match;
+    match.record = {4, 0};
+    match.body.match = PC::SaveEntry{7, 8, 1, PC::EntryRoom{}, std::nullopt, true, std::nullopt};
+    PC::ReachLeg(match, 7, {1, false});
+    CHECK_MESSAGE(PC::TripOf(match, 1) == 4, "[pvp-merchant-limit] the safehouse");
+    CHECK_MESSAGE(PC::TripOf(match, 2) == 4, "[pvp-merchant-limit] on the way");
+    PC::ReachLeg(match, 7, {2, true});
+    CHECK_MESSAGE((match.record.games == 5 && PC::TripOf(match, 2) == 4), "[pvp-merchant-limit] the raid");
+    CHECK_MESSAGE(PC::TripOf(match, 3) == 5, "[pvp-merchant-limit] home again, before its receipt");
+    PC::ReachLeg(match, 7, {3, false});
+    CHECK_MESSAGE(PC::TripOf(match, 3) == 5, "[pvp-merchant-limit] home again");
 }

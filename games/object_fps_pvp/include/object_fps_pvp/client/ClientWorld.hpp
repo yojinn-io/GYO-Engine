@@ -132,8 +132,10 @@
 #include "object_fps_pvp/present/SoundCues.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
+#include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/OnOff.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Quests.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 
 #include "object_fps_pvp/client/Settings.hpp"
@@ -343,21 +345,23 @@ struct PresentationContent final {
 // (PresentationContent::leftOut). The controls are not presentation: controls/controls.json not there is an error.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
-// The game's content, the presentation's and the merchants' (Merchants.hpp: the Client's alone), shared by every
+// The game's content, the presentation's, the merchants' and the quests' (Merchants.hpp, Quests.hpp: the Client's alone), shared by every
 // World's build (boot-logo declaration 4.6): given at once, or loaded by the start screen behind the boot logo (load
 // runs once, on another thread).
 struct ClientContent final {
     std::shared_ptr<const world::GameContent> game;
     std::shared_ptr<const PresentationContent> presentation;
     std::shared_ptr<const MerchantContent> merchants;
-    // What load gives: all three, or the text of why they did not load (error not empty).
+    std::shared_ptr<const world::QuestContent> quests;
+    // What load gives: all of them, or the text of why they did not load (error not empty).
     struct Loaded final {
         std::shared_ptr<const world::GameContent> game;
         std::shared_ptr<const PresentationContent> presentation;
         std::shared_ptr<const MerchantContent> merchants;
+        std::shared_ptr<const world::QuestContent> quests;
         std::string error;
     };
-    // None: game, presentation and merchants are given.
+    // None: game, presentation, merchants and quests are given.
     std::function<Loaded()> load;
 };
 
@@ -436,6 +440,7 @@ struct ClientView final {
     std::uint64_t startTick = 0;                    // the step the match began on this leg (world::MatchInfo::startTick)
     std::optional<std::uint64_t> limitTick;         // the first step after the leg's time limit (world::LimitTick; none: no limit)
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
+    std::vector<world::HeldEntry> held;             // ... by the ids a request names them by, as world::ItemTree::OfPlayer reads them
     std::vector<world::CarriedRefusal> refused;     // this user's entries the World's entry refused (world::CarriedAtEntry)
     std::uint64_t matchId = 0;                      // the Match's id (world::MatchInfo::matchId; 0: not known yet)
     std::optional<std::uint32_t> generation;        // the Match World this one mirrors (net's NetReplicaState; none: not known yet)

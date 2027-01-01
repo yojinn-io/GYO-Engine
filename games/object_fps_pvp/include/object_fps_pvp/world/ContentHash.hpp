@@ -50,8 +50,8 @@ void HashValue(GYO::Kernel::Hasher& h, const ArenaContent& v);
 // magazine's. Not its files (the picture, not the play).
 void HashValue(GYO::Kernel::Hasher& h, const WeaponRules& v);
 // An item's definition, whole (each optional part with a byte saying whether it is there): its id, name and description,
-// slot kinds, weapon's index in the table, stack, ammunition, container, how it is taken and box on the ground. Its look
-// is another type (ItemLook), the picture's: not hashed.
+// value, slot kinds, weapon's index in the table, stack, ammunition, container, how it is taken and box on the ground. Its
+// look is another type (ItemLook), the picture's: not hashed.
 void HashValue(GYO::Kernel::Hasher& h, const ItemLine& v);
 void HashValue(GYO::Kernel::Hasher& h, const ItemTake& v);
 void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v);

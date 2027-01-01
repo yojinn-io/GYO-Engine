@@ -57,6 +57,12 @@ PC::PlayerSave Sample() {
     return save;
 }
 
+// The items the tests play: nails and rifle rounds stack to 60, the Nailer holds 12.
+PW::ItemTables Tables() {
+    const auto& content = *object_fps_pvp::test::ShippedContent();
+    return {content.weapons, content.items};
+}
+
 constexpr const char* kRecord = R"("record": {"games": 0, "deaths": 0})";
 
 } // namespace
@@ -103,8 +109,8 @@ TEST_CASE("client: save: no file is the empty save; another version, broken JSON
         CHECK_MESSAGE(read.error().detail.find(why) != std::string::npos, "[sv-bad-save] " << read.error().detail);
         CHECK_MESSAGE(PC::SaveText(lines, read.error()).find(why) != std::string::npos, "[sv-bad-save-text] " << PC::SaveText(lines, read.error()));
     };
-    refused(std::string(R"({"version": 5, "carried": [], "stash": [], )") + kRecord + "}", "version is 5 (save-version-too-new; taken: 1 to 4)");
-    refused(std::string(R"({"version": 0, "carried": [], "stash": [], )") + kRecord + "}", "version is 0 (save-version-too-old; taken: 1 to 4)");
+    refused(std::string(R"({"version": 6, "carried": [], "stash": [], )") + kRecord + "}", "version is 6 (save-version-too-new; taken: 1 to 5)");
+    refused(std::string(R"({"version": 0, "carried": [], "stash": [], )") + kRecord + "}", "version is 0 (save-version-too-old; taken: 1 to 5)");
     refused(R"({"version": 1, "carried": [)", "not JSON");
     refused(std::string(R"({"version": 1, "carried": [{"item": "nailer_v2"}], "stash": [], )") + kRecord + "}", "slot");
     refused(std::string(R"({"version": 1, "carried": [{"slot": "primary"}], "stash": [], )") + kRecord + "}", "item");
@@ -208,10 +214,10 @@ TEST_CASE("client: save: the single player's refused entries go to the stash onc
     save.record = {2, 1};
     // Nothing refused: the save is as it was.
     PC::PlayerSave same = save;
-    PC::StashRefused(same, entered, {});
+    PC::StashRefused(same, Tables(), entered, {});
     CHECK(same == save);
     const std::vector<PW::CarriedRefusal> refused = {{9, "ghost", "secondary", "no item has this id", 1}};
-    PC::StashRefused(save, entered, refused);
+    PC::StashRefused(save, Tables(), entered, refused);
     CHECK_MESSAGE(save.body.items == (std::vector<PW::CarriedItem>{entered[0], entered[2]}), "[sv-refused-carried]");
     CHECK_MESSAGE(save.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}), "[sv-refused-stashed]");
     const std::vector<PW::CarriedItem> now = {{"nailer_v2", "primary", 3, 0}};
@@ -241,13 +247,13 @@ TEST_CASE("client: save: a single player's refusal outside the entered list name
     save.body.items = entered;
     save.stash = {{"nail_ammo", 0, 5}};
     const PC::PlayerSave before = save;
-    PC::StashRefused(save, entered, std::vector<PW::CarriedRefusal>{{9, "ghost", "secondary", "no item has this id", 2},
+    PC::StashRefused(save, Tables(), entered, std::vector<PW::CarriedRefusal>{{9, "ghost", "secondary", "no item has this id", 2},
                                                                     {9, "ghost", "secondary", "no item has this id", 70}});
     CHECK_MESSAGE(save == before, "[sv-refused-outside-entered] only indexes outside the list: the save is as it was");
-    PC::StashRefused(save, entered, std::vector<PW::CarriedRefusal>{{9, "ghost", "secondary", "no item has this id", 5},
+    PC::StashRefused(save, Tables(), entered, std::vector<PW::CarriedRefusal>{{9, "ghost", "secondary", "no item has this id", 5},
                                                                     {9, "nail_ammo", "pocket_1", "count above the stack", 1}});
     CHECK_MESSAGE(save.body.items == (std::vector<PW::CarriedItem>{entered[0]}), "[sv-refused-outside-entered] the entry inside moves, alone");
-    CHECK(save.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"nail_ammo", 0, 60}}));
+    CHECK_MESSAGE(save.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 60}, {"nail_ammo", 0, 5}}), "[sv-refused-outside-entered] [pvp-stash-every-way]");
 }
 
 // ---- Multiplayer (save-loadout declaration 6.3 point 4, 6.5, 6.7)
@@ -279,7 +285,7 @@ PW::CarriedOut Settled(std::vector<PW::RefusedEntry> refused, std::vector<PW::Ca
 
 TEST_CASE("client: save: the receipt empties the carried list, stashes the refused entries, counts a game and marks the entry") {
     PC::PlayerSave save = EnteredSave();
-    PC::TakeReceipt(save, 7, Entered(), std::vector<PW::RefusedEntry>{{2, "the item does not go in a slot of kind 'secondary'"}, {9, "none"}}, kRaid);
+    PC::TakeReceipt(save, Tables(), 7, Entered(), std::vector<PW::RefusedEntry>{{2, "the item does not go in a slot of kind 'secondary'"}, {9, "none"}}, kRaid);
     CHECK_MESSAGE(save.body.items.empty(), "[sv-receipt-empties]");
     const std::vector<PC::StashedItem> stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 12, 0}};
     CHECK_MESSAGE(save.stash == stash, "[sv-receipt-refused-stashed] the refused entry, once; an index outside the list is none");
@@ -287,16 +293,16 @@ TEST_CASE("client: save: the receipt empties the carried list, stashes the refus
     REQUIRE(save.body.match);
     CHECK_MESSAGE(save.body.match->received, "[sv-receipt-entry]");
     PC::PlayerSave other = EnteredSave();
-    PC::TakeReceipt(other, 8, Entered(), {}, kRaid);
+    PC::TakeReceipt(other, Tables(), 8, Entered(), {}, kRaid);
     CHECK_MESSAGE(!other.body.match->received, "another request's receipt does not mark the entry");
 }
 
 TEST_CASE("client: save: a settled game written back: the carried list is what came out, the deaths added, the entry cleared") {
     PC::PlayerSave save = EnteredSave();
     const std::vector<PW::RefusedEntry> refused{{2, "no"}};
-    PC::TakeReceipt(save, 7, Entered(), refused, kRaid);
+    PC::TakeReceipt(save, Tables(), 7, Entered(), refused, kRaid);
     const std::vector<PW::CarriedItem> out = {{"nailer_v2", "primary", 3, 0}};
-    PC::SettleMultiGame(save, true, Entered(), Settled(refused, out), 2);
+    PC::SettleMultiGame(save, Tables(), true, Entered(), Settled(refused, out), 2);
     CHECK_MESSAGE(save.body.items == out, "[sv-settle-write-back]");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{3, 3}), "[sv-settle-deaths] the game counted at the receipt, the deaths now");
     CHECK_MESSAGE(!save.body.match, "[sv-settle-entry-cleared]");
@@ -307,12 +313,71 @@ TEST_CASE("client: save: a settlement whose receipt was not taken takes its step
     PC::PlayerSave save = EnteredSave();
     const std::vector<PW::RefusedEntry> refused{{2, "no"}};
     const std::vector<PW::CarriedItem> out = {{"nail_ammo", "pocket_1", 0, 12}};
-    PC::SettleMultiGame(save, false, Entered(), Settled(refused, out), 1);
+    PC::SettleMultiGame(save, Tables(), false, Entered(), Settled(refused, out), 1);
     CHECK_MESSAGE(save.body.items == out, "[sv-settle-without-receipt] the result, not the entered list");
     const std::vector<PC::StashedItem> stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 12, 0}};
     CHECK_MESSAGE(save.stash == stash, "[sv-settle-without-receipt] only the refused entry joins the stash");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{3, 2}), "[sv-settle-without-receipt] the game counted with the deaths");
     CHECK(!save.body.match);
+}
+
+// (pvp-currency declaration 3.3, 7.)
+TEST_CASE("client: save: what stacks fills the stash's stacks of it, in the stash's order; what is left goes to the end, and nothing there changes its place") {
+    using Stash = std::vector<PC::StashedItem>;
+    const auto put = [](Stash stash, const PW::CarriedItem& item) {
+        PC::PlayerSave save;
+        save.stash = std::move(stash);
+        PC::AddToStash(save, Tables(), item);
+        return save.stash;
+    };
+    const PW::CarriedItem nails{"nail_ammo", "pocket_1", 0, 40};
+    CHECK_MESSAGE(put({}, nails) == (Stash{{"nail_ammo", 0, 40}}), "[pvp-stash-stacks] the first");
+    CHECK_MESSAGE(put({{"nail_ammo", 0, 5}}, nails) == (Stash{{"nail_ammo", 0, 45}}), "[pvp-stash-stacks]");
+    CHECK_MESSAGE(put({{"nail_ammo", 0, 50}}, nails) == (Stash{{"nail_ammo", 0, 60}, {"nail_ammo", 0, 30}}), "[pvp-stash-stacks] what is left");
+    CHECK_MESSAGE(put({{"nail_ammo", 0, 20}}, nails) == (Stash{{"nail_ammo", 0, 60}}), "[pvp-stash-stacks] just full: no empty one more");
+    CHECK_MESSAGE(put({{"rifle_ammo", 0, 9}, {"nail_ammo", 0, 50}, {"nailer_v2", 3, 0}, {"nail_ammo", 0, 25}, {"pack_basic", 0, 0}}, nails) ==
+                      (Stash{{"rifle_ammo", 0, 9}, {"nail_ammo", 0, 60}, {"nailer_v2", 3, 0}, {"nail_ammo", 0, 55}, {"pack_basic", 0, 0}}),
+                  "[pvp-stash-stacks] in order, each at its place");
+    // Two there already are not put together.
+    CHECK_MESSAGE(put({{"nail_ammo", 0, 50}, {"nail_ammo", 0, 25}}, {"rifle_ammo", "pocket_1", 0, 7}) == (Stash{{"nail_ammo", 0, 50}, {"nail_ammo", 0, 25}, {"rifle_ammo", 0, 7}}),
+                  "[pvp-stash-stacks]");
+}
+
+TEST_CASE("client: save: what does not stack, what the game does not know, and a state it does not make go to the stash's end as they are, and take nothing in") {
+    const std::vector<PW::CarriedItem> held{{"nail_ammo", "pack_1", 0, 5}};
+    const auto apart = [](const std::string& what, const PC::StashedItem& there, const PC::StashedItem& added) {
+        PC::PlayerSave save;
+        save.stash = {there};
+        PC::AddToStash(save, Tables(), {added.item, "pocket_1", added.rounds, added.count, added.contents});
+        CHECK_MESSAGE(save.stash == (std::vector<PC::StashedItem>{there, added}), "[pvp-stash-apart] " << what);
+    };
+    const PC::StashedItem nails{"nail_ammo", 0, 40};
+    apart("guns with the same rounds", {"nailer_v2", 12, 0}, {"nailer_v2", 12, 0});
+    apart("guns with others", {"nailer_v2", 12, 0}, {"nailer_v2", 3, 0});
+    apart("empty packs", {"pack_basic", 0, 0}, {"pack_basic", 0, 0});
+    apart("packs with something in them", {"pack_basic", 0, 0, held}, {"pack_basic", 0, 0, held});
+    apart("nails and those in a pack", {"pack_basic", 0, 0, held}, nails);
+    apart("an item the game does not know", {"ghost", 0, 3}, {"ghost", 0, 4});
+    const std::vector<std::pair<std::string, PC::StashedItem>> wrong{{"none", {"nail_ammo", 0, 0}}, {"more than a stack", {"nail_ammo", 0, 61}}, {"nails with something in them", {"nail_ammo", 0, 9, held}}};
+    for (const auto& [what, item] : wrong) {
+        apart(what + ", put in", nails, item);
+        apart(what + ", there", item, nails);
+    }
+}
+
+// Each way into the stash but those of a request (ClientTests) and a quest's reward (QuestTests).
+TEST_CASE("client: save: a refused stack joins the stash's, at a single player's entry, at the receipt and at a settlement without it") {
+    const std::vector<PW::CarriedItem> entered{{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 20}};
+    const auto joins = [&](const std::string& what, const auto& way) {
+        PC::PlayerSave save = EnteredSave();
+        save.body.items = entered;
+        way(save);
+        CHECK_MESSAGE(save.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 50}}), "[pvp-stash-every-way] " << what);
+    };
+    const std::vector<PW::RefusedEntry> refused{{1, "no"}};
+    joins("a single player's entry", [&](PC::PlayerSave& save) { PC::StashRefused(save, Tables(), entered, std::vector<PW::CarriedRefusal>{{9, "nail_ammo", "pocket_1", "no", 1}}); });
+    joins("the receipt", [&](PC::PlayerSave& save) { PC::TakeReceipt(save, Tables(), 7, entered, refused, kRaid); });
+    joins("a settlement without its receipt", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, Tables(), false, entered, Settled(refused, {}), 0); });
 }
 
 TEST_CASE("client: save: a game that is not in the record adds no game and no death; the items are written the same") {
@@ -337,11 +402,11 @@ TEST_CASE("client: save: a game that is not in the record adds no game and no de
         as(what, [&](PC::PlayerSave& save) { act(save, none); }, [&](PC::PlayerSave& save) { act(save, PC::PlayerRecord{1, 2}); });
     };
     const auto leg = [](const PC::PlayerRecord& game) { return PC::EntryLeg{2, game.games == 1}; };
-    both("a receipt", [&](PC::PlayerSave& save, const PC::PlayerRecord& game) { PC::TakeReceipt(save, 7, Entered(), refused, leg(game)); });
+    both("a receipt", [&](PC::PlayerSave& save, const PC::PlayerRecord& game) { PC::TakeReceipt(save, Tables(), 7, Entered(), refused, leg(game)); });
     both("a settlement without its receipt",
-         [&](PC::PlayerSave& save, const PC::PlayerRecord& game) { PC::SettleMultiGame(save, false, Entered(), Settled(refused, out, leg(game)), game.deaths); });
+         [&](PC::PlayerSave& save, const PC::PlayerRecord& game) { PC::SettleMultiGame(save, Tables(), false, Entered(), Settled(refused, out, leg(game)), game.deaths); });
     both("given up once received", [&](PC::PlayerSave& save, const PC::PlayerRecord& game) {
-        PC::TakeReceipt(save, 7, Entered(), refused, leg(game));
+        PC::TakeReceipt(save, Tables(), 7, Entered(), refused, leg(game));
         PC::AbandonEntry(save, 7, game.deaths);
     });
     both("a single player's", [&](PC::PlayerSave& save, const PC::PlayerRecord& game) { PC::SettleSoloGame(save, out, game); });
@@ -353,7 +418,7 @@ TEST_CASE("client: save: each leg of a game in the record is a game more, once: 
     PC::PlayerSave save = EnteredSave();
     const PC::PlayerRecord before = save.record;
     const PC::EntryLeg home{1, false};
-    PC::TakeReceipt(save, 7, Entered(), {}, home);
+    PC::TakeReceipt(save, Tables(), 7, Entered(), {}, home);
     CHECK_MESSAGE((save.record == before && save.body.match->leg == home), "[pvp-next-record] the first leg is not in the record");
     PC::PlayerSave expected = save;
     PC::ReachLeg(save, 7, kRaid);
@@ -366,13 +431,13 @@ TEST_CASE("client: save: each leg of a game in the record is a game more, once: 
         CHECK_MESSAGE(save == expected, "[pvp-next-record] once");
     }
     SUBCASE("settled there") {
-        PC::SettleMultiGame(save, true, Entered(), Settled({}, {}), 0);
+        PC::SettleMultiGame(save, Tables(), true, Entered(), Settled({}, {}), 0);
         CHECK_MESSAGE(save.record == expected.record, "[pvp-next-record] its receipt was written");
     }
     SUBCASE("settled on a later leg whose receipt did not come") {
         for (const bool counted : {true, false}) {
             PC::PlayerSave settled = save;
-            PC::SettleMultiGame(settled, true, Entered(), Settled({}, {}, PC::EntryLeg{3, counted}), 0);
+            PC::SettleMultiGame(settled, Tables(), true, Entered(), Settled({}, {}, PC::EntryLeg{3, counted}), 0);
             CHECK_MESSAGE(settled.record.games == expected.record.games + (counted ? 1 : 0), "[pvp-next-record] at the settlement");
         }
     }
@@ -389,12 +454,11 @@ TEST_CASE("client: save: each leg of a game in the record is a game more, once: 
 
 TEST_CASE("client: save: a settlement after the receipt finds a carried list (two Clients on one directory): it goes to the stash, not lost") {
     PC::PlayerSave save = EnteredSave();
-    PC::TakeReceipt(save, 7, Entered(), {}, kRaid);
+    PC::TakeReceipt(save, Tables(), 7, Entered(), {}, kRaid);
     save.body.items = {{"nail_ammo", "pocket_2", 0, 5}};
-    PC::SettleMultiGame(save, true, Entered(), Settled({}, std::vector<PW::CarriedItem>{}), 0);
+    PC::SettleMultiGame(save, Tables(), true, Entered(), Settled({}, std::vector<PW::CarriedItem>{}), 0);
     CHECK(save.body.items.empty());
-    REQUIRE(!save.stash.empty());
-    CHECK_MESSAGE(save.stash.back() == (PC::StashedItem{"nail_ammo", 0, 5}), "[sv-settle-keeps-carried]");
+    CHECK_MESSAGE(save.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 35}}), "[sv-settle-keeps-carried] [pvp-stash-every-way]");
 }
 
 // ---- What a player carries is a tree (inventory-i4-data declaration 4.9)
@@ -515,19 +579,58 @@ TEST_CASE("client: save: quests are kept, and the version is 3 only with them; a
     refused("3", R"([{"id": "a", "done": true}, {"id": "b", "done": true}, {"id": "a", "done": false}])", "'a' twice");
 }
 
-TEST_CASE("client: save: what games, their receipts and settlements, and giving up do to a save leaves its quests as they were") {
+TEST_CASE("client: save: the offers taken are kept, and the version is 5 only with them") {
+    SaveDirectory directory;
+    PC::PlayerSave save = Sample();
+    save.quests = {{"lost_papers", true}};
+    REQUIRE(PC::WriteSave(directory.Save(), save).has_value());
+    CHECK_MESSAGE(directory.Text().find("\"version\":3") != std::string::npos, "[pvp-save-merchants] none: " << directory.Text());
+    CHECK_MESSAGE(directory.Text().find("merchants") == std::string::npos, "[pvp-save-merchants] none: not written");
+    // A merchant and an offer the game does not have are the save's all the same; one id at two merchants is two offers.
+    save.merchants = {12, {{"outfitter", "nailer_kit", 1}, {"gone", "nailer_kit", 4'294'967'295U}}};
+    REQUIRE(PC::WriteSave(directory.Save(), save).has_value());
+    CHECK_MESSAGE(directory.Text().find("\"version\":5") != std::string::npos, "[pvp-save-merchants] some: " << directory.Text());
+    CHECK_MESSAGE(directory.Text().ends_with(
+                      R"("merchants":{"games":12,"taken":[{"merchant":"outfitter","offer":"nailer_kit","count":1},{"merchant":"gone","offer":"nailer_kit","count":4294967295}]}})"),
+                  "[pvp-save-merchants] " << directory.Text());
+    const auto read = PC::ReadSave(directory.Save());
+    REQUIRE_MESSAGE(read.has_value(), "[pvp-save-merchants] " << (read ? std::string() : read.error().detail));
+    CHECK_MESSAGE(*read == save, "[pvp-save-merchants] as it was");
+
+    const auto refused = [&](const std::string& version, const std::string& merchants, const std::string& why) {
+        const std::string text = R"({"version": )" + version + R"(, "carried": [], "stash": [], )" + kRecord + R"(, "merchants": )" + merchants + "}";
+        CAPTURE(text);
+        directory.Write(text);
+        const auto bad = PC::ReadSave(directory.Save());
+        REQUIRE_FALSE_MESSAGE(bad.has_value(), "[pvp-save-merchants] " << why);
+        CHECK_MESSAGE(bad.error().detail.find(why) != std::string::npos, "[pvp-save-merchants] " << bad.error().detail);
+    };
+    const std::string one = R"({"merchant": "a", "offer": "b", "count": 1})";
+    refused("4", R"({"games": 1, "taken": [)" + one + "]}", "merchants in a version 4 save");
+    refused("5", "[]", "merchants");
+    refused("5", R"({"taken": []})", "games");
+    refused("5", R"({"games": 1})", "taken");
+    refused("5", R"({"games": 1, "taken": [)" + one + ", " + one + "]}", "'b' of 'a' twice");
+    refused("5", R"({"games": 1, "taken": [{"merchant": "a", "offer": "b"}]})", "'b' taken 0 times");
+    refused("5", R"({"games": 1, "taken": [{"merchant": "a", "count": 1}]})", "offer");
+    refused("5", R"({"games": 1, "taken": [{"offer": "b", "count": 1}]})", "merchant");
+}
+
+TEST_CASE("client: save: what games, their receipts and settlements, and giving up do to a save leaves its quests and the offers taken as they were") {
     const std::vector<PC::SaveQuest> quests{{"lost_papers", true}, {"another", false}};
     const std::vector<PW::CarriedItem> out{{"nailer_v2", "primary", 3, 0}};
     const std::vector<PW::RefusedEntry> refused{{2, "no"}};
     const auto kept = [&](const std::string& what, const auto& change) {
         PC::PlayerSave save = EnteredSave();
         save.quests = quests;
+        save.merchants = {3, {{"outfitter", "nailer_kit", 2}}};
         change(save);
         CHECK_MESSAGE(save.quests == quests, "[qc-save-quests-kept] " << what);
+        CHECK_MESSAGE((save.merchants == PC::SaveMerchants{3, {{"outfitter", "nailer_kit", 2}}}), "[pvp-save-merchants] " << what);
     };
-    kept("a receipt", [&](PC::PlayerSave& save) { PC::TakeReceipt(save, 7, Entered(), refused, kRaid); });
-    kept("a settlement", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, true, Entered(), Settled(refused, out), 1); });
-    kept("a settlement without its receipt", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, false, Entered(), Settled(refused, out), 1); });
+    kept("a receipt", [&](PC::PlayerSave& save) { PC::TakeReceipt(save, Tables(), 7, Entered(), refused, kRaid); });
+    kept("a settlement", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, Tables(), true, Entered(), Settled(refused, out), 1); });
+    kept("a settlement without its receipt", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, Tables(), false, Entered(), Settled(refused, out), 1); });
     kept("given up", [&](PC::PlayerSave& save) { PC::AbandonEntry(save, 7, 1); });
     kept("a single player's game", [&](PC::PlayerSave& save) { PC::SettleSoloGame(save, out, {1, 1}); });
     kept("a failed one", [&](PC::PlayerSave& save) { PC::FailSoloGame(save, {1, 1}); });
@@ -537,14 +640,14 @@ TEST_CASE("client: save: a refused item goes to the stash whole by its pre-order
     // The backpack refused (0): it goes whole, with all inside it; the Nailer stays.
     PC::PlayerSave save;
     save.body.items = PackedEntered();
-    PC::StashRefused(save, PackedEntered(), std::vector<PW::CarriedRefusal>{{9, "pack_basic", "backpack", "no", 0}});
+    PC::StashRefused(save, Tables(), PackedEntered(), std::vector<PW::CarriedRefusal>{{9, "pack_basic", "backpack", "no", 0}});
     CHECK_MESSAGE(save.body.items == (std::vector<PW::CarriedItem>{Entry("nailer_v2", "primary", 12, 0)}), "[pvp-i4d-refused-parent]");
     REQUIRE(save.stash.size() == 1);
     CHECK_MESSAGE(save.stash[0] == (PC::StashedItem{"pack_basic", 0, 0, PackedEntered()[0].contents}), "[pvp-i4d-refused-parent] whole, not split");
     // The nails in the pouch refused (3): they go to the stash's top; the backpack and the pouch stay, without them.
     PC::PlayerSave inner;
     inner.body.items = PackedEntered();
-    PC::StashRefused(inner, PackedEntered(), std::vector<PW::CarriedRefusal>{{9, "nail_ammo", "pouch_1", "no", 3}});
+    PC::StashRefused(inner, Tables(), PackedEntered(), std::vector<PW::CarriedRefusal>{{9, "nail_ammo", "pouch_1", "no", 3}});
     const std::vector<PW::CarriedItem> kept = {
         Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 60), Entry("pouch", "pack_2", 0, 0)}), Entry("nailer_v2", "primary", 12, 0)};
     CHECK_MESSAGE(inner.body.items == kept, "[pvp-i4d-refused-child]");
@@ -552,20 +655,20 @@ TEST_CASE("client: save: a refused item goes to the stash whole by its pre-order
     // The Nailer (4) by its pre-order number, not its place at the top (1).
     PC::PlayerSave last;
     last.body.items = PackedEntered();
-    PC::StashRefused(last, PackedEntered(), std::vector<PW::CarriedRefusal>{{9, "nailer_v2", "primary", "no", 4}});
+    PC::StashRefused(last, Tables(), PackedEntered(), std::vector<PW::CarriedRefusal>{{9, "nailer_v2", "primary", "no", 4}});
     CHECK_MESSAGE(last.body.items == (std::vector<PW::CarriedItem>{PackedEntered()[0]}), "[pvp-i4d-refused-index-flat]");
     CHECK(last.stash == (std::vector<PC::StashedItem>{{"nailer_v2", 12, 0}}));
     // The Match's receipt and settlement read the numbers the same way.
     PC::PlayerSave multi;
     multi.body.items = PackedEntered();
-    PC::TakeReceipt(multi, 7, PackedEntered(), std::vector<PW::RefusedEntry>{{3, "no"}}, kRaid);
+    PC::TakeReceipt(multi, Tables(), 7, PackedEntered(), std::vector<PW::RefusedEntry>{{3, "no"}}, kRaid);
     CHECK(multi.body.items.empty());
     CHECK_MESSAGE(multi.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}}), "[pvp-i4d-refused-index-flat] the receipt");
     // A settlement whose receipt was lost: the refused content goes to the stash by the same number; the carried list
     // is the tree carried out.
     PC::PlayerSave settled;
     settled.body.items = PackedEntered();
-    PC::SettleMultiGame(settled, false, PackedEntered(), Settled(std::vector<PW::RefusedEntry>{{3, "no"}}, kept), 0);
+    PC::SettleMultiGame(settled, Tables(), false, PackedEntered(), Settled(std::vector<PW::RefusedEntry>{{3, "no"}}, kept), 0);
     CHECK_MESSAGE(settled.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}}), "[pvp-i4d-refused-index-flat] the settlement");
     CHECK(settled.body.items == kept);
     // A single player's game keeps the tree as it came out.
@@ -577,14 +680,14 @@ TEST_CASE("client: save: a refused item goes to the stash whole by its pre-order
 TEST_CASE("client: save: a death, a game given up and a new game begun leave the stash as it was") {
     PC::PlayerSave start = EnteredSave();
     start.stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 5, 0}};
-    PC::TakeReceipt(start, 7, Entered(), {}, kRaid);
+    PC::TakeReceipt(start, Tables(), 7, Entered(), {}, kRaid);
     const auto kept = [&](const std::string& what, const auto& change) {
         PC::PlayerSave save = start;
         change(save);
         CHECK_MESSAGE(save.stash == start.stash, "[pvp-mark-stash-untouched] " << what);
         CHECK_MESSAGE(save.record.deaths == start.record.deaths + 1, "[pvp-mark-stash-untouched] one more death: " << what);
     };
-    kept("a multiplayer game's death", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, true, Entered(), Settled({}, std::vector<PW::CarriedItem>{}), 1); });
+    kept("a multiplayer game's death", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, Tables(), true, Entered(), Settled({}, std::vector<PW::CarriedItem>{}), 1); });
     kept("a single player's", [&](PC::PlayerSave& save) { PC::FailSoloGame(save, {1, 1}); });
     kept("given up", [&](PC::PlayerSave& save) { PC::AbandonEntry(save, 7, 0); });
     kept("a new game begun", [&](PC::PlayerSave& save) { PC::AbandonLastMatch(save); });
@@ -703,7 +806,7 @@ TEST_CASE("client: save: a save of the slots there were before reads, and each i
     PC::PlayerSave nested;
     nested.body.items = {Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 10), Entry("pack_basic", "pack_4", 0, 0, {Entry("nail_ammo", "pack_2", 0, 20)})})};
     const std::vector<PW::CarriedItem> entered = nested.body.items;
-    PC::StashRefused(nested, entered, PW::PlanCarried(rules, 1, entered).refused);
+    PC::StashRefused(nested, Tables(), entered, PW::PlanCarried(rules, 1, entered).refused);
     CHECK_MESSAGE(nested.body.items == (std::vector<PW::CarriedItem>{Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 10)})}), "[pvp-pack-nested-old] the rest entered with");
     CHECK_MESSAGE(nested.stash == (std::vector<PC::StashedItem>{{"pack_basic", 0, 0, {Entry("nail_ammo", "pack_2", 0, 20)}}}), "[pvp-pack-nested-old] in the stash");
     const std::vector<PC::StashedItem> stash = nested.stash;

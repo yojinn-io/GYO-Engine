@@ -8,8 +8,15 @@
 //   merchants/outfitter/merchant.json  { "version": 1, "id": "outfitter", "name": "商人",
 //                                        "greeting": { "line": "outfitter.greeting", "text": "..." },
 //                                        "no_room":  { "line": "outfitter.no_room", "text": "..." },
-//                                        "offers": [ { "id": "nailer_kit", "name": "...",
-//                                                      "items": [ { "item": "nailer_v2", "rounds": 12 }, ... ] } ] }
+//                                        "offers": [ { "id": "nailer_kit", "name": "...", "chance": 30, "limit": 1,
+//                                                      "items": [ { "item": "nailer_v2", "rounds": 12 }, ... ],
+//                                                      "cost": [ { "item": "cash", "count": 500 } ] } ],
+//                                        "buys": { "rate": 50, "gives": "cash",
+//                                                  "line": { "line": "outfitter.buys", "text": "..." },
+//                                                  "other": [ { "item": "nailer_v2", "rate": 20 } ] } }
+//
+// chance, limit, cost and buys may each be left out (pvp-merchant-rules declaration 3.1): the offer is always there,
+// taken any number of times, free; the merchant buys nothing.
 //
 // A line's id is the dialogue's (ink's line:<id> tag): a script that later says the line keeps it. An offered item is
 // written as a pickup point's content: one instance each, its state checked by PlanInstance.
@@ -18,6 +25,7 @@
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,23 +35,60 @@ namespace object_fps_pvp::world {
 
 struct GameContent;
 
+// So many of one item, as a price says it: any number, whatever a stack of it holds (a weapon's: how many).
+struct ItemPrice final {
+    std::uint32_t definition = 0;
+    std::uint32_t count = 0;
+    friend bool operator==(const ItemPrice&, const ItemPrice&) = default;
+};
+
 // What a merchant gives at once: its id (one per merchant), the words of its row and the items, in the order they go
 // to the player.
 struct MerchantOffer final {
     std::string id;
     std::string name;
     std::vector<PickupContent> items;
+    // The chance in a hundred that it is there in a game (none: always).
+    std::optional<std::uint32_t> chance{};
+    // How many times one player may take it until it plays a game (none: any number).
+    std::optional<std::uint32_t> limit{};
+    // What the player hands over for it, all of them (none: it is free); no item twice.
+    std::optional<std::vector<ItemPrice>> cost{};
     friend bool operator==(const MerchantOffer&, const MerchantOffer&) = default;
 };
 
+// All of a hundred: a chance that always comes, a rate of the whole value.
+inline constexpr std::uint32_t kWholePercent = 100;
+
+// What a merchant pays for one kind of item: so many hundredths of its value (0: it does not buy it).
+struct ItemRate final {
+    std::uint32_t definition = 0;
+    std::uint32_t rate = 0;
+    friend bool operator==(const ItemRate&, const ItemRate&) = default;
+};
+
+// What a merchant buys for: so many hundredths of an item's value (sim::ItemDefinition::value), other for the items it
+// pays another rate for (no item twice); and what it says there.
+struct MerchantBuys final {
+    std::uint32_t rate = 0;
+    // The item it gives for them, one that stacks and has a value: as many as come to what it pays. That it is what players
+    // call money is nothing the game knows: a trade is items for items.
+    std::uint32_t gives = 0;
+    sim::ItemLine line;
+    std::optional<std::vector<ItemRate>> other{};
+    friend bool operator==(const MerchantBuys&, const MerchantBuys&) = default;
+};
+
 // A merchant: its id (a scene's merchant names it), its name (who speaks), what it says on meeting and when what it
-// gives does not fit, and its offers. No price: an offer costs nothing and is given again each time it is asked.
+// gives does not fit, and its offers.
 struct Merchant final {
     std::string id;
     std::string name;
     sim::ItemLine greeting;
     sim::ItemLine noRoom;
     std::vector<MerchantOffer> offers;
+    // None: it buys nothing.
+    std::optional<MerchantBuys> buys{};
     friend bool operator==(const Merchant&, const Merchant&) = default;
 };
 

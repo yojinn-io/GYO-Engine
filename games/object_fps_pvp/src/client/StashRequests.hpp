@@ -12,28 +12,50 @@
 //              became of it is not known, so its items are not given back
 //   Answered   what came of it waits for the Frame World, which takes it once
 
+#include "object_fps_pvp/client/Merchants.hpp"
+#include "object_fps_pvp/client/Quests.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <random>
+#include <string>
 #include <utility>
 #include <vector>
 
 namespace object_fps_pvp::client {
 
+// The quest; how many of each it asks for there were as it was asked (QuestStatus::have), which the board shows until it is
+// over, whatever closed the page meanwhile; and the pieces of the stash given with what is asked out of the World.
+struct AskedDelivery final {
+    std::string quest;
+    std::vector<QuestCount> have;
+    std::vector<QuestPiece> stashed;
+};
 // A request as the Frame World asks it: its number is given by StashRequests::Ask; the World and the match are those of the
-// picture its ids are from. place: of a TakeOut, where in the stash its item was.
+// picture its ids are from. place: of a TakeOut, where in the stash its item was. delivery: of a PutAway, what its items are
+// delivered for (none: put away and no more). take: of a Give, the offer counted as taken before it was asked (none: one that
+// is not counted). The authority knows of neither.
 struct StashAsked final {
     world::ItemRequest request;
     std::uint64_t match = 0;
     std::size_t place = 0;
+    std::optional<AskedDelivery> delivery{};
+    std::optional<LimitedTake> take{};
+};
+// What became of a delivery whose items came back out of the World (TakeStashAnswers).
+enum class DeliveryEnd : std::uint8_t {
+    Delivered = 1,
+    PutAway,     // it could not be delivered any more: the items are in the stash
+    NotWritten,  // the save did not take the change
 };
 struct StashAnswer final {
     StashAsked asked;
     world::ItemRequestResult result;
+    std::optional<DeliveryEnd> end{};
 };
 
 // The first number of one who asks, drawn at random: a Client run again does not reuse its numbers, nor any World those of

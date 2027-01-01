@@ -60,7 +60,7 @@ K::SystemResult TakeOwnStash(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
         LogSaveFailure("the stash", save.error());
         return {};
     }
-    StashRefused(*save, entry.Read().entered, sim->refused);
+    StashRefused(*save, ItemTablesOf(*origin), entry.Read().entered, sim->refused);
     own->save = std::move(*save);
     own->read = true;
     return {};
@@ -520,7 +520,7 @@ K::SystemResult WriteReceipt(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
         if (entered.receipt) {
             ReachLeg(save, entered.request, leg);
         } else {
-            TakeReceipt(save, entered.request, entered.items, sim->receipt->refused, leg);
+            TakeReceipt(save, ItemTablesOf(*origin), entered.request, entered.items, sim->receipt->refused, leg);
         }
     });
     if (!written) {
@@ -567,7 +567,7 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     const EntryCarried& entered = entry.Read();
     if (out.request != entered.request) return {};
     const auto written = RewriteSave(origin->savePath, [&](PlayerSave& save) {
-        SettleMultiGame(save, entered.receipt, entered.items, out, deaths->Recorded());
+        SettleMultiGame(save, ItemTablesOf(*origin), entered.receipt, entered.items, out, deaths->Recorded());
     });
     HandInState& now = state.Get();
     now.settled = true;

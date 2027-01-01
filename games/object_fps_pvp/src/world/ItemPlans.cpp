@@ -5,8 +5,10 @@
 #include "engine/base/Assert.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <span>
 #include <string>
+#include <utility>
 #include <variant>
 
 namespace object_fps_pvp::world {
@@ -276,6 +278,84 @@ std::variant<ItemRefusal, BringPlan> PlanBring(const ItemTree& tree, const Placi
     }
     plan.place = ItemIn{op.holder, op.slot};
     return plan;
+}
+
+std::optional<Brought> CheckBrought(const GameRules& rules, const CarriedItem& item) {
+    std::optional<CarriedPlan> plan = PlanBrought(rules, item);
+    if (!plan) return std::nullopt;
+    const PlannedItem& top = plan->items.front();
+    const Placing what{top.item, std::nullopt, static_cast<std::uint32_t>(CarriedHeight(std::span(&item, 1)))};
+    const std::optional<std::uint32_t> count = top.stack ? std::optional(top.stack->count) : std::nullopt;
+    return Brought{std::move(*plan), what, count};
+}
+
+CarriedPlan Placed(const Brought& brought, const BringPlan& bring) {
+    CarriedPlan plan = brought.plan;
+    PlannedItem& top = plan.items.front();
+    top.slot = bring.place->slot;
+    for (const HolderTakes::Onto& onto : bring.onto) top.stack->count -= onto.count;
+    return plan;
+}
+
+std::vector<HeldEntry> EntriesOf(const CarriedPlan& plan, const std::span<const K::EntityId> ids, const K::EntityId holder) {
+    std::vector<HeldEntry> entries;
+    entries.reserve(plan.items.size());
+    for (std::size_t i = 0; i < plan.items.size(); ++i) {
+        const PlannedItem& item = plan.items[i];
+        entries.push_back(HeldEntry{ids[i], item.slot, item.item, item.stack ? std::optional(item.stack->count) : std::nullopt, item.parent ? ids[*item.parent] : holder});
+    }
+    return entries;
+}
+
+std::optional<PartsRefused> JudgeParts(const ItemTree& own, const std::span<const ItemPart> parts) {
+    for (auto part = parts.begin(); part != parts.end(); ++part) {
+        const HeldEntry* entry = own.Find(part->item);
+        if (entry == nullptr) return NotHeld{};
+        // Named before, by itself or in what holds it: it is gone by then.
+        if (std::any_of(parts.begin(), part, [&](const ItemPart& before) { return before.item == part->item || own.Within(before.item, part->item) || own.Within(part->item, before.item); })) {
+            return ItemRefusal::Gone;
+        }
+        if (part->count != 0 && (!entry->count || part->count > *entry->count)) return ItemRefusal::BadCount;
+        if (!CanPutAway(own.Rules(), *own.DefinitionOf(entry->item), own.HeightOf(part->item) == 1)) return ItemRefusal::NotEmpty;
+    }
+    return std::nullopt;
+}
+
+std::optional<std::uint32_t> SomeOf(const HeldEntry& entry, const ItemPart& part) {
+    return part.count != 0 && part.count < *entry.count ? std::optional(part.count) : std::nullopt;
+}
+
+TradeDecision PlanTrade(const ItemTree& own, const std::span<const ItemPart> parts, const std::span<const CarriedItem> brought) {
+    if (brought.empty()) return ItemRefusal::BadItem;
+    if (const std::optional<PartsRefused> refused = JudgeParts(own, parts)) return std::visit([](const auto why) { return TradeDecision{why}; }, *refused);
+    TradePlan trade{{}, own, {}};
+    ItemTree& trial = trade.after;
+    for (const ItemPart& part : parts) {
+        const HeldEntry& entry = *trial.Find(part.item);
+        if (const auto some = SomeOf(entry, part)) {
+            trial.SetCount(part.item, *entry.count - *some);
+        } else {
+            trial.Take(part.item);
+        }
+    }
+    K::EntityId id = std::numeric_limits<K::EntityId>::max();  // those no item has
+    for (const CarriedItem& item : brought) {
+        std::optional<Brought> checked = CheckBrought(own.Rules(), item);
+        if (!checked) return ItemRefusal::BadItem;
+        std::variant<ItemRefusal, BringPlan> decision = PlanBring(trial, checked->what, checked->count, {});
+        if (const ItemRefusal* refused = std::get_if<ItemRefusal>(&decision)) return *refused;
+        BringPlan& plan = std::get<BringPlan>(decision);
+        if (plan.left != 0) return ItemRefusal::SlotTaken;
+        for (const HolderTakes::Onto& onto : plan.onto) trial.SetCount(onto.stack, *trial.Find(onto.stack)->count + onto.count);
+        if (plan.place) {
+            std::vector<K::EntityId> ids(checked->plan.items.size());
+            for (K::EntityId& each : ids) each = id--;
+            trial.Graft(EntriesOf(Placed(*checked, plan), ids, plan.place->holder), plan.place->holder, plan.place->slot);
+        }
+        trade.brought.push_back(std::move(*checked));
+        trade.places.push_back(std::move(plan));
+    }
+    return trade;
 }
 
 } // namespace object_fps_pvp::world

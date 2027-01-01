@@ -87,6 +87,7 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemTake& v) {
 void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
     HashValue(h, v.id);
     HashValue(h, v.name);
+    HashValue(h, v.counter);
     HashValue(h, static_cast<std::uint8_t>(v.description.has_value() ? 1 : 0));
     if (v.description) HashValue(h, *v.description);
     HashValue(h, static_cast<std::uint64_t>(v.slots.size()));
@@ -94,6 +95,7 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
     HashValue(h, static_cast<std::uint8_t>(v.weapon.has_value() ? 1 : 0));
     HashValue(h, v.weapon.value_or(0));
     HashValue(h, v.stack.value_or(0));
+    HashValue(h, v.value.value_or(0));  // one that says any is worth 1 or more
     HashValue(h, static_cast<std::uint8_t>(v.ammoCaliber.has_value() ? 1 : 0));
     HashValue(h, v.ammoCaliber.value_or(std::string()));
     HashValue(h, static_cast<std::uint64_t>(v.container.size()));

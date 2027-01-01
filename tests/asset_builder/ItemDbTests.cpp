@@ -37,7 +37,7 @@ constexpr std::string_view kManifest = R"({
       "source": "items/items.item_db.json",
       "outputs": {
         "list": { "id": "game.items", "path": "items/items.json", "format": "object_fps_pvp.items", "version": 1 },
-        "item": { "id": "game.item.{id}", "path": "items/{id}/item.json", "format": "object_fps_pvp.item", "version": 5 }
+        "item": { "id": "game.item.{id}", "path": "items/{id}/item.json", "format": "object_fps_pvp.item", "version": 7 }
       },
       "params": { "weapons": "weapons/weapons.json", "character": "characters/player/character.json" }
     }
@@ -50,10 +50,10 @@ constexpr std::string_view kDocument = R"({
   "schema": "gyo.item_db",
   "version": 1,
   "items": [
-    { "id": "gun", "name": "Gun", "description": "A gun.", "slots": ["primary", "pack"], "weapon": "../weapons/gun/weapon.json",
+    { "id": "gun", "name": "Gun", "counter": "pcs", "description": "A gun.", "slots": ["primary", "pack"], "weapon": "../weapons/gun/weapon.json",
       "ground_size": [0.5, 0.12, 0.20], "color": [0.35, 0.35, 0.4] },
-    { "id": "ammo", "name": "Ammo", "slots": ["pocket", "pack"], "stack": 60, "caliber": "nail", "ground_size": [0.2, 0.12, 0.15] },
-    { "id": "bag", "name": "Bag", "slots": ["backpack"], "container": [{ "name": "pack_1", "kind": "pack" }, { "name": "pocket_1", "kind": "pocket" }],
+    { "id": "ammo", "name": "Ammo", "counter": "rds", "slots": ["pocket", "pack"], "stack": 60, "caliber": "nail", "ground_size": [0.2, 0.12, 0.15] },
+    { "id": "bag", "name": "Bag", "counter": "bags", "slots": ["backpack"], "container": [{ "name": "pack_1", "kind": "pack" }, { "name": "pocket_1", "kind": "pocket" }],
       "ground_size": [0.4, 0.5, 0.25], "color": [0.3, 0.35, 0.25] }
   ]
 }
@@ -63,19 +63,22 @@ constexpr std::string_view kExpectedList =
     "{\n  \"version\": 1,\n  \"items\": [\n    \"gun/item.json\",\n    \"ammo/item.json\",\n    \"bag/item.json\"\n  ]\n}\n";
 
 constexpr std::string_view kExpectedGun =
-    "{\n  \"version\": 5,\n  \"id\": \"gun\",\n"
+    "{\n  \"version\": 7,\n  \"id\": \"gun\",\n"
     "  \"name\": {\"line\": \"item.gun.name\", \"text\": \"Gun\"},\n"
+    "  \"counter\": {\"line\": \"item.gun.counter\", \"text\": \"pcs\"},\n"
     "  \"description\": {\"line\": \"item.gun.description\", \"text\": \"A gun.\"},\n"
     "  \"slots\": [\"primary\", \"pack\"],\n  \"weapon\": \"gun/weapon.json\",\n"
     "  \"ground\": {\"size\": [0.5, 0.12, 0.20]},\n  \"look\": {\"color\": [0.35, 0.35, 0.4]}\n}\n";
 
 constexpr std::string_view kExpectedAmmo =
-    "{\n  \"version\": 5,\n  \"id\": \"ammo\",\n  \"name\": {\"line\": \"item.ammo.name\", \"text\": \"Ammo\"},\n"
+    "{\n  \"version\": 7,\n  \"id\": \"ammo\",\n  \"name\": {\"line\": \"item.ammo.name\", \"text\": \"Ammo\"},\n"
+    "  \"counter\": {\"line\": \"item.ammo.counter\", \"text\": \"rds\"},\n"
     "  \"slots\": [\"pocket\", \"pack\"],\n  \"stack\": 60,\n  \"ammo\": {\"caliber\": \"nail\"},\n"
     "  \"ground\": {\"size\": [0.2, 0.12, 0.15]}\n}\n";
 
 constexpr std::string_view kExpectedBag =
-    "{\n  \"version\": 5,\n  \"id\": \"bag\",\n  \"name\": {\"line\": \"item.bag.name\", \"text\": \"Bag\"},\n"
+    "{\n  \"version\": 7,\n  \"id\": \"bag\",\n  \"name\": {\"line\": \"item.bag.name\", \"text\": \"Bag\"},\n"
+    "  \"counter\": {\"line\": \"item.bag.counter\", \"text\": \"bags\"},\n"
     "  \"slots\": [\"backpack\"],\n"
     "  \"container\": [{\"name\": \"pack_1\", \"kind\": \"pack\"}, {\"name\": \"pocket_1\", \"kind\": \"pocket\"}],\n"
     "  \"ground\": {\"size\": [0.4, 0.5, 0.25]},\n  \"look\": {\"color\": [0.3, 0.35, 0.25]}\n}\n";
@@ -152,14 +155,14 @@ const std::vector<RecordedOutput> kRecorded{{"game.items", "items/items.json"},
                                             {"game.item.bag", "items/bag/item.json"}};
 
 constexpr std::string_view kSpareDocument =
-    R"({ "schema": "gyo.item_db", "version": 1, "items": [{ "id": "kit", "name": "Kit", "slots": ["backpack"], "ground_size": [1, 1, 1] }] })";
+    R"({ "schema": "gyo.item_db", "version": 1, "items": [{ "id": "kit", "name": "Kit", "counter": "kits", "slots": ["backpack"], "ground_size": [1, 1, 1] }] })";
 
 constexpr std::string_view kSpareBuild = R"(
     {
       "source": "spare/spare.item_db.json",
       "outputs": {
         "list": { "id": "game.spare", "path": "spare/items.json", "format": "object_fps_pvp.items", "version": 1 },
-        "item": { "id": "game.spare.{id}", "path": "spare/{id}/item.json", "format": "object_fps_pvp.item", "version": 5 }
+        "item": { "id": "game.spare.{id}", "path": "spare/{id}/item.json", "format": "object_fps_pvp.item", "version": 7 }
       },
       "params": { "weapons": "weapons/weapons.json", "character": "characters/player/character.json" }
     })";
@@ -248,6 +251,9 @@ TEST_CASE("AB-items: every value the game does not take is refused, naming the r
         {"id", "\"id\": \"ammo\"", "\"id\": \"" + std::string(65, 'a') + "\"", "items[1] (" + std::string(65, 'a') + ").id"},
         {"name-empty", "\"name\": \"Ammo\"", "\"name\": \"\"", "items[1] (ammo).name"},
         {"name-long", "\"name\": \"Ammo\"", "\"name\": \"" + std::string(129, 'n') + "\"", "items[1] (ammo).name"},
+        {"counter-missing", "\"counter\": \"rds\",", "", "items[1] (ammo).counter"},
+        {"counter-empty", "\"counter\": \"rds\"", "\"counter\": \"\"", "items[1] (ammo).counter"},
+        {"counter-long", "\"counter\": \"rds\"", "\"counter\": \"" + std::string(33, 'c') + "\"", "items[1] (ammo).counter"},
         {"description-empty", "\"description\": \"A gun.\"", "\"description\": \"\"", "items[0] (gun).description"},
         {"description-long", "\"description\": \"A gun.\"", "\"description\": \"" + std::string(1025, 'd') + "\"",
          "items[0] (gun).description"},
@@ -347,7 +353,7 @@ TEST_CASE("AB-items: a record taken out of the database is taken out of the cata
     const Fixture fixture("remove");
     REQUIRE(Build(fixture.Request()).has_value());
     fixture.Edit(kDocumentPath, R"(
-    { "id": "ammo", "name": "Ammo", "slots": ["pocket", "pack"], "stack": 60, "caliber": "nail", "ground_size": [0.2, 0.12, 0.15] },)", "");
+    { "id": "ammo", "name": "Ammo", "counter": "rds", "slots": ["pocket", "pack"], "stack": 60, "caliber": "nail", "ground_size": [0.2, 0.12, 0.15] },)", "");
 
     const auto checked = Check(fixture.Request());
     REQUIRE(checked.has_value());

@@ -5,14 +5,15 @@
 // keeps outside (the stash), its record, and the game it entered that may still hold its items (the entry).
 //
 //   {
-//     "version": 4,
+//     "version": 5,
 //     "carried": [ { "item": "nailer_v2", "slot": "primary", "rounds": 12 }, { "item": "nail_ammo", "slot": "pocket_1", "count": 120 },
 //                  { "item": "pack_basic", "slot": "backpack", "contents": [ { "item": "nail_ammo", "slot": "pack_1", "count": 60 } ] } ],
 //     "stash":   [ { "item": "nail_ammo", "count": 30 }, { "item": "pack_basic", "contents": [ ... ] } ],
 //     "record":  { "games": 3, "deaths": 5 },
 //     "entry":   { "request": "<hex>", "match": "<hex>", "user": "<hex>", "where": { "room": 7, "gateway": "<address>" },
 //                  "hold_seconds": 3, "received": true, "leg": { "world": 2, "counted": true } },
-//     "quests":  [ { "id": "lost_papers", "done": false } ]
+//     "quests":  [ { "id": "lost_papers", "done": false } ],
+//     "merchants": { "games": 3, "taken": [ { "merchant": "outfitter", "offer": "nailer_kit", "count": 1 } ] }
 //   }
 //
 // carried: entries of the entry's kind (world::CarriedItem; their order means nothing, the slot places each), a tree:
@@ -27,10 +28,14 @@
 // it was given.
 // quests: the quests accepted, in that order, and whether each is done; written, and the version then at least 3, only when there
 // are any (an earlier version with quests is not one). An id the game has no quest of is kept as it is.
+// merchants: how often the player took each offer that may be taken only so often, on the trip its games say
+// (client/Merchants.hpp TripOf); written, and the version then 5, only when there are any. An offer the game does not have is
+// kept until another trip's are written.
 
 #include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
+#include "object_fps_pvp/world/ItemTables.hpp"
 
 #include "engine/base/Result.hpp"
 #include "engine/save_version/SaveVersion.hpp"
@@ -46,10 +51,10 @@
 
 namespace object_fps_pvp::client {
 
-// The newest version (4) and the oldest read (1). A save is written as the oldest version that has what is in it: 4 with
-// an entry's leg, else 3 with quests, else 2. Every build of the game on a computer shares the player's directory, and an
+// The newest version (5) and the oldest read (1). A save is written as the oldest version that has what is in it: 5 with
+// offers taken, else 4 with an entry's leg, else 3 with quests, else 2. Every build of the game on a computer shares the player's directory, and an
 // earlier one goes on reading a save without what it does not know.
-inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{4, 1};
+inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{5, 1};
 
 // Why the save could not be read or written, or was read and is not to be used for what was asked.
 enum class SaveFailureCode : std::uint8_t {
@@ -124,6 +129,20 @@ struct SaveQuest final {
     friend bool operator==(const SaveQuest&, const SaveQuest&) = default;
 };
 
+// The offers of the merchants that may be taken only so often, as the player took them on one trip (games: the trip's
+// number), each once and at least 1 time. None taken: no trip's (games 0).
+struct TakenOffer final {
+    std::string merchant;
+    std::string offer;
+    std::uint32_t count = 0;
+    friend bool operator==(const TakenOffer&, const TakenOffer&) = default;
+};
+struct SaveMerchants final {
+    std::uint64_t games = 0;
+    std::vector<TakenOffer> taken;
+    friend bool operator==(const SaveMerchants&, const SaveMerchants&) = default;
+};
+
 // What the player carries, and whose it is (the file's carried and entry). With no match it is at home, the save's to change.
 // With one whose receipt is not here yet (Unsettled), the whole of it is given to that multiplayer game; once received, it
 // is only what the player took up since.
@@ -138,6 +157,7 @@ struct PlayerSave final {
     std::vector<StashedItem> stash;
     PlayerRecord record;
     std::vector<SaveQuest> quests;
+    SaveMerchants merchants;
     friend bool operator==(const PlayerSave&, const PlayerSave&) = default;
 };
 
@@ -164,11 +184,14 @@ struct PlayerSave final {
 // is inside them: the carried list becomes entered without them (a container whose entry was refused goes whole; one
 // whose content was refused stays, without it). None refused: the save is as it was. The refusals are the player's own (the World keeps every user's:
 // the caller gives this user's).
-void StashRefused(PlayerSave& save, std::span<const world::CarriedItem> entered, std::span<const world::CarriedRefusal> refused);
+void StashRefused(PlayerSave& save, const world::ItemTables& tables, std::span<const world::CarriedItem> entered, std::span<const world::CarriedRefusal> refused);
 
-// A carried item added to the end of the stash, its state and what is inside it with it (the stash's top has no slot
-// and no stack); the carried list is the caller's to change.
-void AddToStash(PlayerSave& save, const world::CarriedItem& item);
+// A carried item put in the stash, its state and what is inside it with it: the one way in (pvp-currency declaration 3.3).
+// What stacks fills the stacks of it that are there first, in the stash's order, and what is left goes to the end; no
+// other item changes its place, and what is there already is not put together. Joins none and is joined by none: an item
+// that does not stack, one the game does not know, a state it does not make (PlanInstance), one with something inside.
+// The carried list is the caller's to change. tables: the items the game reads, the same of all that take them here.
+void AddToStash(PlayerSave& save, const world::ItemTables& tables, const world::CarriedItem& item);
 
 // A single player's game settled (save-loadout declaration 6.2, 6.7): the game added to the record, and the carried
 // list is what the player has now. Only a game that took the carried items is settled (sim::EntryRules).
@@ -183,7 +206,7 @@ void FailSoloGame(PlayerSave& save, const PlayerRecord& game);
 // in the Match now (empty here), the entries of entered it refused (RefusedEntry::index, in pre-order as StashRefused;
 // one outside entered is no entry) go to the stash with their state and what is inside them, and, when the save's entry is
 // this request's, the receipt is written and the leg reached (ReachLeg).
-void TakeReceipt(PlayerSave& save, std::uint64_t request, std::span<const world::CarriedItem> entered,
+void TakeReceipt(PlayerSave& save, const world::ItemTables& tables, std::uint64_t request, std::span<const world::CarriedItem> entered,
                  std::span<const world::RefusedEntry> refused, const EntryLeg& leg);
 
 // The entry of this request is on leg: another than the one it names is a game more, if that leg is in the record (its
@@ -196,8 +219,8 @@ void ReachLeg(PlayerSave& save, std::uint64_t request, const EntryLeg& leg);
 // Clients on one directory) goes to the stash, not lost. The leg it was settled on is reached (ReachLeg: its receipt may
 // not have come). Then the carried list is what the player carried out; deaths, those in the record, are added; the entry
 // is cleared.
-void SettleMultiGame(PlayerSave& save, bool receiptTaken, std::span<const world::CarriedItem> entered, const world::CarriedOut& out,
-                     std::uint64_t deaths);
+void SettleMultiGame(PlayerSave& save, const world::ItemTables& tables, bool receiptTaken, std::span<const world::CarriedItem> entered,
+                     const world::CarriedOut& out, std::uint64_t deaths);
 
 // A multiplayer game given up for good (the menu's leave, or ResumeMatch judging the game ended or the player cancelling
 // it; disconnect-keep-seat declaration 4.7, 4.11), in one write. When the save's entry is this request's it is cleared,
