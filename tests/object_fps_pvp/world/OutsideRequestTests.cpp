@@ -11,8 +11,10 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <random>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using namespace object_fps_pvp::test;
@@ -56,6 +58,9 @@ struct OutsideMatch final : ItemMatch {
     }
     PW::ItemRequestResult Give(const K::EntityId actor, List items) {
         return Outside({Asked(actor, ++number, {.kind = PW::ItemOpKind::Give}, {}, std::move(items))}).front();
+    }
+    PW::ItemRequestResult Trade(const K::EntityId actor, std::vector<PW::ItemPart> parts, List items) {
+        return Outside({Asked(actor, ++number, {.kind = PW::ItemOpKind::Give}, std::move(parts), std::move(items))}).front();
     }
     // Full stacks of rifle rounds, wherever a pickup puts them, until there is no place left.
     void Fill(const K::EntityId actor) {
@@ -364,6 +369,113 @@ TEST_CASE("world: outside: what a merchant gives goes on whole or not at all, ea
     REQUIRE_MESSAGE(places > fresh.InSlot(whole, kBackpack), "the premise: more things than the pack's id is high");
     CHECK_MESSAGE(!fresh.Give(whole, List(places, Entry("rifle_ammo", "", 0, 60))).refused, "[pvp-give-whole] every place at once");
     CHECK_MESSAGE(fresh.Has(whole) == fresh.Has(apart), "[pvp-give-whole] every place at once");
+}
+
+TEST_CASE("world: outside: a trade takes its parts and gives what it brings, all of it or nothing; the places the parts leave are free; what was paid comes back to no one") {
+    OutsideMatch match;
+    AddBox(match.World());
+    const K::EntityId player = match.Carrying({Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 50), Entry("box", "pocket_2", 0, 0, {Entry("nail_ammo", "b1", 0, 7)})});
+    const K::EntityId gun = match.InSlot(player, kPrimary);
+    const K::EntityId nails = match.InSlot(player, kPocket1);
+    const K::EntityId boxed = match.InSlot(match.InSlot(player, kPocket1 + 1), 1);
+    match.Fill(player);
+    const K::EntityId other = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 50)});
+    const List full = match.Has(player);
+    const std::size_t all = match.Everything();
+    const auto refuses = [&](const std::vector<PW::ItemPart>& parts, const List& items, const ItemRefusal why) {
+        CAPTURE(static_cast<int>(why));
+        const PW::ItemRequestResult trade = match.Trade(player, parts, items);
+        CHECK_MESSAGE(trade.refused == why, "[pvp-trade-whole] " << (trade.refused ? static_cast<int>(*trade.refused) : -1));
+        CHECK_MESSAGE((trade.back.empty() && match.Has(player) == full && match.Everything() == all), "[pvp-trade-whole] nothing changed");
+    };
+    const List rifle = {Entry("patchwood_ak", "", 30, 0)};
+    refuses({{nails, 50}, {987654321, 1}}, rifle, ItemRefusal::Gone);
+    refuses({{nails, 50}, {match.InSlot(other, kPocket1), 1}}, rifle, ItemRefusal::OutOfReach);
+    refuses({{nails, 51}}, rifle, ItemRefusal::BadCount);
+    refuses({{nails, 10}, {nails, 10}}, rifle, ItemRefusal::Gone);
+    refuses({{nails, 49}}, rifle, ItemRefusal::SlotTaken);  // one left, and its place with it
+    refuses({{boxed, 7}}, {Entry("rifle_ammo", "", 0, 60), Entry("rifle_ammo", "", 0, 60)}, ItemRefusal::SlotTaken);
+    refuses({{nails, 50}}, {Entry("no_such_item", "", 0, 1)}, ItemRefusal::BadItem);
+    refuses({{nails, 50}}, {}, ItemRefusal::BadItem);
+    refuses({}, rifle, ItemRefusal::SlotTaken);
+    // Only the place the nails leave takes it.
+    PW::ItemRequestResult trade = match.Trade(player, {{nails, 50}}, {Entry("rifle_ammo", "", 0, 33)});
+    CHECK_MESSAGE((!trade.refused && trade.back.empty() && match.CountOf(match.InSlot(player, kPocket1)) == 33U), "[pvp-trade-whole] in the place they left");
+    CHECK_MESSAGE((CountIn(match.Has(player), "nail_ammo") == 7U && match.Everything() == all), "[pvp-trade-whole] and they are gone");
+    // Some of a stack, and a whole one, onto the stack that is left of it.
+    const K::EntityId rounds = match.InSlot(player, kPocket1);
+    trade = match.Trade(player, {{rounds, 13}, {boxed, 0}}, {Entry("rifle_ammo", "", 0, 40)});
+    CHECK_MESSAGE((!trade.refused && trade.back.empty() && match.CountOf(rounds) == 60U && CountIn(match.Has(player), "nail_ammo") == 0U), "[pvp-trade-whole] some of a stack");
+    // The gun in hand sold: the hand is empty of it, and what it is paid with goes where there is a place.
+    *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
+    match.Run(1);
+    trade = match.Trade(player, {{gun}}, {Entry("nail_ammo", "", 0, 30)});
+    match.Run(static_cast<int>(sim::TicksFor(2.0, static_cast<std::uint64_t>(kStep))));
+    CHECK_MESSAGE((!trade.refused && trade.back.empty() && match.InSlot(player, kPrimary) == 0U), "[pvp-trade-whole] the gun in hand");
+    CHECK_MESSAGE((match.World().Get<PW::ActiveItem>(player)->slot == 0U && !match.World().Get<PW::ActiveItem>(player)->Changing()), "[pvp-trade-whole] the hand follows");
+    CHECK_MESSAGE((CountIn(match.Has(player), "nailer_v2") == 0U && CountIn(match.Has(player), "nail_ammo") == 30U), "[pvp-trade-whole] paid");
+}
+
+TEST_CASE("world: outside: a trade asked again under its number is carried out once") {
+    OutsideMatch match;
+    const K::EntityId player = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 50)});
+    const PW::ItemAsked ask = match.Asked(player, 51, {.kind = PW::ItemOpKind::Give}, {{match.InSlot(player, kPocket1), 20}}, {Entry("rifle_ammo", "", 0, 10)});
+    const std::vector<PW::ItemRequestResult> both = match.Outside({ask, ask});
+    CHECK_MESSAGE((!both[0].refused && both[0] == both[1]), "[pvp-trade-once] at once");
+    CHECK_MESSAGE(match.Outside({ask}).front() == both[0], "[pvp-trade-once] and later");
+    CHECK_MESSAGE((CountIn(match.Has(player), "nail_ammo") == 30U && CountIn(match.Has(player), "rifle_ammo") == 10U), "[pvp-trade-once] taken once, given once");
+}
+
+TEST_CASE("world: outside: what a trade shows before it is asked is what the Match then does") {
+    OutsideMatch match;
+    const K::EntityId player = match.Carrying({});
+    const List wares = {Entry("nail_ammo", "", 0, 60), Entry("nail_ammo", "", 0, 7),        Entry("rifle_ammo", "", 0, 25),
+                        Entry("nailer_v2", "", 3, 0),  Entry("patchwood_ak", "", 30, 0),    Entry("pack_basic", "", 0, 0),
+                        Entry("medkit", "", 0, 1),     Entry("no_such_item", "", 0, 1)};
+    std::mt19937 random(20270101);
+    const auto upTo = [&](const std::size_t most) { return static_cast<std::size_t>(random() % (most + 1)); };
+    const auto counts = [&](const List& list) {
+        std::vector<std::uint32_t> each;
+        for (const PW::CarriedItem& ware : wares) each.push_back(CountIn(list, ware.item));
+        return each;
+    };
+    int done = 0;
+    int refused = 0;
+    for (int round = 0; round < 200; ++round) {
+        CAPTURE(round);
+        const PW::ItemTree own = PW::ItemTree::OfPlayer(*match.World().Resource<PW::GameRules>(), match.World(), match.World(), match.World(), player);
+        std::vector<PW::ItemPart> parts;
+        for (std::size_t left = own.Entries().empty() ? 0 : upTo(3); left != 0; --left) {
+            const PW::HeldEntry& entry = own.Entries()[upTo(own.Entries().size() - 1)];
+            // Now and then one more than there is.
+            parts.push_back({entry.id, entry.count ? static_cast<std::uint32_t>(upTo(*entry.count + (upTo(9) == 0 ? 1U : 0U))) : 0U});
+        }
+        List brought;
+        for (std::size_t left = 1 + upTo(2); left != 0; --left) brought.push_back(wares[upTo(wares.size() - (upTo(9) == 0 ? 1 : 2))]);
+        const PW::TradeDecision shown = PW::PlanTrade(own, parts, brought);
+        const List before = match.Has(player);
+        const PW::ItemRequestResult result = match.Trade(player, parts, brought);
+        if (std::holds_alternative<std::vector<PW::Brought>>(shown)) {
+            ++done;
+            CHECK_MESSAGE(!result.refused, "[pvp-trade-preview] shown as done: " << (result.refused ? static_cast<int>(*result.refused) : -1));
+            std::vector<std::uint32_t> due = counts(before);
+            const std::vector<std::uint32_t> more = counts(brought);
+            for (std::size_t i = 0; i < wares.size(); ++i) {
+                due[i] += more[i];
+                for (const PW::ItemPart& part : parts) {
+                    const PW::HeldEntry& entry = *own.Find(part.item);
+                    if (own.DefinitionOf(entry.item)->id == wares[i].item) due[i] -= part.count != 0 ? part.count : entry.count.value_or(1);
+                }
+            }
+            CHECK_MESSAGE(counts(match.Has(player)) == due, "[pvp-trade-preview] what it took is gone, what it gave is there");
+        } else {
+            ++refused;
+            REQUIRE_MESSAGE(std::holds_alternative<ItemRefusal>(shown), "every part is the player's own");
+            CHECK_MESSAGE(result.refused == std::get<ItemRefusal>(shown), "[pvp-trade-preview] shown as refused");
+            CHECK_MESSAGE(match.Has(player) == before, "[pvp-trade-preview] nothing changed");
+        }
+    }
+    CHECK_MESSAGE((done >= 40 && refused >= 40), "the premise: both happen, " << done << " done, " << refused << " refused");
 }
 
 TEST_CASE("world: outside: the hand follows: the gun in hand put away, the default weapon; one put in a weapon slot is taken out as one picked up is") {

@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -167,5 +168,31 @@ struct BringPlan final {
 };
 // op: a TakeOut's holder and slot (both 0: where a pickup puts it, PlanPickup); what's id: none.
 [[nodiscard]] std::variant<ItemRefusal, BringPlan> PlanBring(const ItemTree& tree, const Placing& what, std::optional<std::uint32_t> count, const ItemOp& op);
+
+// An item brought from outside the World, checked (PlanBrought): what it makes, and how it is judged where it goes.
+struct Brought final {
+    CarriedPlan plan;
+    Placing what;
+    std::optional<std::uint32_t> count;
+};
+// nullopt: BadItem.
+[[nodiscard]] std::optional<Brought> CheckBrought(const GameRules& rules, const CarriedItem& item);
+// What it makes once it is known where it goes: its first item in its place, and of a stack what the stacks there did not take.
+[[nodiscard]] CarriedPlan Placed(const Brought& brought, const BringPlan& bring);
+// Those items as a tree has them, once each has its id (ids: in the plan's order).
+[[nodiscard]] std::vector<HeldEntry> EntriesOf(const CarriedPlan& plan, std::span<const K::EntityId> ids, K::EntityId holder);
+
+// Why parts of the tree do not leave the World, of the first that does not (none: all of them do).
+using PartsRefused = std::variant<NotHeld, ItemRefusal>;
+[[nodiscard]] std::optional<PartsRefused> JudgeParts(const ItemTree& own, std::span<const ItemPart> parts);
+// How many of the entry a part of it takes when more are left (none: it goes whole).
+[[nodiscard]] std::optional<std::uint32_t> SomeOf(const HeldEntry& entry, const ItemPart& part);
+
+// A Give decided: the parts leave first, so that the places they leave are free for what is brought, each item where a
+// pickup puts it with those before it there already. Tried on a copy of the tree, whole or not at all: refused, for the
+// first part or item that does not go; or what is brought, checked, in its order. Who asks for it shows by this, and the
+// authority carries out what it decides.
+using TradeDecision = std::variant<NotHeld, ItemRefusal, std::vector<Brought>>;
+[[nodiscard]] TradeDecision PlanTrade(const ItemTree& own, std::span<const ItemPart> parts, std::span<const CarriedItem> brought);
 
 } // namespace object_fps_pvp::world

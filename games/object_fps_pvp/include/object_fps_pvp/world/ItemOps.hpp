@@ -27,7 +27,8 @@ namespace K = GYO::Kernel;
 //   TakeOut  the item the request brings into the holder's slot, onto the stack of the same item there or in the place of
 //            the item there, which leaves the World; slot 0: into the container holder as a Stow; holder 0 too: where a
 //            pickup puts it. What of a stack does not go in goes back;
-//   Give     the items the request brings, each where a pickup puts it, all of them whole or none.
+//   Give     a trade: the request's parts leave the World for good (nothing of them goes back), then the items it brings go
+//            each where a pickup puts it, all of it or none. No parts: what it brings is free.
 enum class ItemOpKind : std::uint8_t { Move = 0, Split = 1, Drop = 2, Stow = 3, Use = 4, PutAway = 5, TakeOut = 6, Give = 7 };
 inline constexpr std::uint8_t kItemOpKinds = static_cast<std::uint8_t>(ItemOpKind::Give) + 1;
 // Whether an operation moves items between the World and outside it.
@@ -42,6 +43,14 @@ struct ItemOp final {
     std::uint32_t slot = 0;   // Move, Split, TakeOut
     std::uint32_t count = 0;  // Split, Stow
     friend bool operator==(const ItemOp&, const ItemOp&) = default;
+};
+
+// What a PutAway or a Give names: an item of the player's own tree, and how many of a stack (0: the item whole, with what is
+// in it).
+struct ItemPart final {
+    K::EntityId item = 0;
+    std::uint32_t count = 0;
+    friend bool operator==(const ItemPart&, const ItemPart&) = default;
 };
 
 // Why a request did nothing (what happened, not what to do about it), checked in this order:

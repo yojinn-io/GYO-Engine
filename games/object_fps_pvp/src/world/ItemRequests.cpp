@@ -105,10 +105,11 @@ N::Codec<ItemRequest> ItemRequestCodec() {
                 WriteCarried(w, v.brought);
             },
             // 2: Stow. 3: Use. 4: what crosses the World's edge, and the World it was asked in.
+            // 5: the same bytes, but a Give takes its parts first; an end of 4 would give for nothing.
             [](N::NetReader& r, ItemRequest& v) {
                 return r.Value(v.request) && ReadOp(r, v.op) && r.Value(v.world) && ReadParts(r, v.parts) && ReadCarried(r, v.brought);
             },
-            4};
+            5};
 }
 
 // The Peer is not on the wire (the recipient's); a Client reads 0. A refusal is a byte: 0 for none, else the refusal

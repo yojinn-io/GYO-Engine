@@ -24,7 +24,6 @@
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
-#include <limits>
 #include <map>
 #include <optional>
 #include <span>
@@ -218,29 +217,22 @@ CarriedItem AsCarried(const ItemReads& reads, const ItemTree& tree, const HeldEn
     return item;
 }
 
-// Why a PutAway is not carried out, of its first part that does not go (none: all of them go).
-std::optional<ItemRefusal> JudgePutAway(const MoveStep& step, const ItemTree& own, const std::vector<ItemPart>& parts) {
-    if (parts.empty()) return ItemRefusal::BadCount;
-    for (auto part = parts.begin(); part != parts.end(); ++part) {
-        const HeldEntry* entry = own.Find(part->item);
-        if (entry == nullptr) return step.itemStep.Exists(part->item) ? ItemRefusal::OutOfReach : ItemRefusal::Gone;
-        // Named before, by itself or in what holds it: it is gone by then.
-        if (std::any_of(parts.begin(), part, [&](const ItemPart& before) { return before.item == part->item || own.Within(before.item, part->item) || own.Within(part->item, before.item); })) {
-            return ItemRefusal::Gone;
-        }
-        if (part->count != 0 && (!entry->count || part->count > *entry->count)) return ItemRefusal::BadCount;
-        if (!CanPutAway(step.rules, *own.DefinitionOf(entry->item), own.HeightOf(part->item) == 1)) return ItemRefusal::NotEmpty;
-    }
-    return std::nullopt;
+// Why the parts of a request do not leave the World (JudgeParts), one in no tree of the actor's told apart: held by another,
+// or on the ground: out of reach; never there or gone in this step: gone.
+ItemRefusal RefusalOf(const MoveStep& step, const ItemTree& own, const std::vector<ItemPart>& parts, const PartsRefused& refused) {
+    if (const ItemRefusal* why = std::get_if<ItemRefusal>(&refused)) return *why;
+    const auto missing = std::ranges::find_if(parts, [&](const ItemPart& part) { return own.Find(part.item) == nullptr; });
+    return step.itemStep.Exists(missing->item) ? ItemRefusal::OutOfReach : ItemRefusal::Gone;
 }
 
 // The parts of a PutAway leave the World, all or none. The hand follows as after a drop (HandFollows).
 MoveOutcome PutAway(MoveStep& step, const ItemReads& reads, const ItemTree& own, const std::vector<ItemPart>& parts) {
-    MoveOutcome outcome{JudgePutAway(step, own, parts)};
-    if (outcome.refused) return outcome;
+    if (parts.empty()) return MoveOutcome{ItemRefusal::BadCount};
+    if (const auto refused = JudgeParts(own, parts)) return MoveOutcome{RefusalOf(step, own, parts, *refused)};
+    MoveOutcome outcome;
     for (const ItemPart& part : parts) {
         const HeldEntry& entry = *own.Find(part.item);
-        const std::optional<std::uint32_t> some = part.count != 0 && part.count < *entry.count ? std::optional(part.count) : std::nullopt;
+        const std::optional<std::uint32_t> some = SomeOf(entry, part);
         CarriedItem& gone = outcome.back.emplace_back(AsCarried(reads, own, entry));
         if (some) gone.count = *some;
         step.itemStep.Remove(part.item, some);
@@ -248,46 +240,12 @@ MoveOutcome PutAway(MoveStep& step, const ItemReads& reads, const ItemTree& own,
     return outcome;
 }
 
-// An item brought in, checked: what it makes, and how it is judged where it goes.
-struct Brought final {
-    CarriedPlan plan;
-    Placing what;
-    std::optional<std::uint32_t> count;
-};
-std::optional<Brought> CheckBrought(const GameRules& rules, const CarriedItem& item) {
-    std::optional<CarriedPlan> plan = PlanBrought(rules, item);
-    if (!plan) return std::nullopt;
-    const PlannedItem& top = plan->items.front();
-    const Placing what{top.item, std::nullopt, static_cast<std::uint32_t>(CarriedHeight(std::span(&item, 1)))};
-    const std::optional<std::uint32_t> count = top.stack ? std::optional(top.stack->count) : std::nullopt;
-    return Brought{std::move(*plan), what, count};
-}
-
-// The items of a plan as a tree has them, once each has its id (ids: in the plan's order).
-std::vector<HeldEntry> EntriesOf(const CarriedPlan& plan, const std::span<const K::EntityId> ids, const K::EntityId holder) {
-    std::vector<HeldEntry> entries;
-    entries.reserve(plan.items.size());
-    for (std::size_t i = 0; i < plan.items.size(); ++i) {
-        const PlannedItem& item = plan.items[i];
-        entries.push_back(HeldEntry{ids[i], item.slot, item.item, item.stack ? std::optional(item.stack->count) : std::nullopt, item.parent ? ids[*item.parent] : holder});
-    }
-    return entries;
-}
-
-// The plan with its first item where it goes, and of a stack what the stacks there did not take.
-CarriedPlan Placed(CarriedPlan plan, const BringPlan& bring) {
-    PlannedItem& top = plan.items.front();
-    top.slot = bring.place->slot;
-    for (const HolderTakes::Onto& onto : bring.onto) top.stack->count -= onto.count;
-    return plan;
-}
-
 // A brought item goes where its plan says: onto the stacks there, and what is left as an entity of its own, made with
 // all it has. A weapon is taken as one picked up is.
 Base::Result<void, K::KernelError> BringIn(MoveStep& step, const Brought& brought, const BringPlan& bring) {
     for (const HolderTakes::Onto& onto : bring.onto) step.itemStep.BringOnto(onto.stack, onto.count);
     if (!bring.place) return {};
-    const CarriedPlan plan = Placed(brought.plan, bring);
+    const CarriedPlan plan = Placed(brought, bring);
     std::vector<K::EntityId> ids;
     auto made = MakeCarried(
         plan, bring.place->holder,
@@ -326,31 +284,16 @@ Base::Result<MoveOutcome, K::KernelError> TakeOut(MoveStep& step, const ItemRead
     return outcome;
 }
 
-// A Give: each item where a pickup puts it, those before it there already; all of them whole, or none. Tried first on a
-// copy of the tree, with ids no item has.
+// A Give, as PlanTrade decides it: its parts are gone, and no answer tells of them (what an answer brings back is its
+// asker's again, and these are paid); then what it brings. The hand follows as after a PutAway.
 Base::Result<MoveOutcome, K::KernelError> Give(MoveStep& step, const ItemTree& own, const ItemAsked& request) {
-    if (request.brought.empty()) return MoveOutcome{ItemRefusal::BadItem};
-    std::vector<Brought> all;
-    ItemTree trial = own;
-    K::EntityId id = std::numeric_limits<K::EntityId>::max();
-    for (const CarriedItem& item : request.brought) {
-        std::optional<Brought> brought = CheckBrought(step.rules, item);
-        if (!brought) return MoveOutcome{ItemRefusal::BadItem};
-        const std::variant<ItemRefusal, BringPlan> decision = PlanBring(trial, brought->what, brought->count, {});
-        const BringPlan* plan = std::get_if<BringPlan>(&decision);
-        if (plan == nullptr) return MoveOutcome{std::get<ItemRefusal>(decision)};
-        if (plan->left != 0) return MoveOutcome{ItemRefusal::SlotTaken};
-        for (const HolderTakes::Onto& onto : plan->onto) trial.SetCount(onto.stack, *trial.Find(onto.stack)->count + onto.count);
-        if (plan->place) {
-            std::vector<K::EntityId> ids(brought->plan.items.size());
-            for (K::EntityId& each : ids) each = id--;
-            trial.Graft(EntriesOf(Placed(brought->plan, *plan), ids, plan->place->holder), plan->place->holder, plan->place->slot);
-        }
-        all.push_back(std::move(*brought));
-    }
-    for (const Brought& brought : all) {
-        const auto decision = PlanBring(own, brought.what, brought.count, {});
-        const BringPlan* plan = std::get_if<BringPlan>(&decision);
+    const TradeDecision decision = PlanTrade(own, request.parts, request.brought);
+    if (const ItemRefusal* refused = std::get_if<ItemRefusal>(&decision)) return MoveOutcome{*refused};
+    if (std::holds_alternative<NotHeld>(decision)) return MoveOutcome{RefusalOf(step, own, request.parts, NotHeld{})};
+    for (const ItemPart& part : request.parts) step.itemStep.Remove(part.item, SomeOf(*own.Find(part.item), part));
+    for (const Brought& brought : std::get<std::vector<Brought>>(decision)) {
+        const auto placing = PlanBring(own, brought.what, brought.count, {});
+        const BringPlan* plan = std::get_if<BringPlan>(&placing);
         GYO_ASSERT(plan != nullptr && plan->left == 0);  // as on the copy: where an item goes does not depend on ids
         if (auto in = BringIn(step, brought, *plan); !in) return Base::Err(std::move(in).error());
     }

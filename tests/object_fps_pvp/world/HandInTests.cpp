@@ -2308,7 +2308,7 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     const PW::ItemRequest use{13, PW::ItemOp{PW::ItemOpKind::Use, 41, 0, 0, 0}};
     CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), use, back) && back == use), "[pvp-use-wire] a use");
     // An end without Use is told so as it connects (the version is in the registration's hash: [nc-hash], [nc-mismatch]).
-    CHECK_MESSAGE((PW::ItemRequestCodec().version == 4 && PW::ItemRequestResultCodec().version == 2), "[pvp-stash-wire] other versions than before what crosses the World's edge");
+    CHECK_MESSAGE((PW::ItemRequestCodec().version == 5 && PW::ItemRequestResultCodec().version == 2), "[pvp-stash-wire] other versions than before what crosses the World's edge");
     const std::vector<PW::CarriedItem> packed = {Entry("pack_basic", "backpack", 0, 0, {Entry("nailer_v2", "pack_2", 7, 0), Entry("nail_ammo", "pack_3", 0, 60)}), Entry("nail_ammo", "", 0, 1)};
     const PW::ItemRequest away{14, {.kind = PW::ItemOpKind::PutAway}, 0x80000001U, {{41, 0}, {0xFEDCBA9876543210ULL, 0xFFFFFFFFU}}, {}};
     CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), away, back) && back == away), "[pvp-stash-wire] the parts put away, and the World");
@@ -2316,6 +2316,8 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
         const PW::ItemRequest brings{15, {.kind = kind, .holder = 42, .slot = 3}, 2, {}, packed};
         CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), brings, back) && back == brings), "[pvp-stash-wire] what is brought, with what is in it");
     }
+    const PW::ItemRequest trade{15, {.kind = PW::ItemOpKind::Give}, 2, {{41, 0}, {42, 120}}, packed};
+    CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), trade, back) && back == trade), "[pvp-stash-wire] a trade: what it takes and what it brings");
     const PW::ItemRequestResult returns{0, 16, PW::ItemRefusal::BadItem, 0, packed};
     PW::ItemRequestResult returned;
     CHECK_MESSAGE((RoundTrip(PW::ItemRequestResultCodec(), returns, returned) && returned == returns), "[pvp-stash-wire] what goes back");
