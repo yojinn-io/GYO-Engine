@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <iterator>
 #include <optional>
+#include <regex>
 #include <span>
 #include <string>
 #include <vector>
@@ -370,7 +371,13 @@ TEST_CASE("world: check: a map is checked as the data is, once the players' size
     const Checked content;
     constexpr const char* kMap = "maps/pvp_arena.json";
     const auto map = [&](const std::string& from, const std::string& to) { return content.With(kMap, from, to); };
-    const auto sounding = [&](const std::string& ambience) { return map("\"version\": 5,", R"("version": 5, "ambience": )" + ambience + ","); };
+    // The shipped map's own ambience, if its author gave it one, is taken out first: a member cannot be there twice.
+    const auto sounding = [&](const std::string& ambience) {
+        PW::ReplacedFile file = map("\"version\": 5", "\"version\": 5");
+        file.text = std::regex_replace(file.text, std::regex(R"re(,\s*"ambience":\s*\{[^}]*\})re"), "");
+        file.text.insert(file.text.find("\"version\": 5") + std::string_view("\"version\": 5").size(), R"(, "ambience": )" + ambience);
+        return file;
+    };
 
     const PW::ContentRead good = content.Read({sounding(R"({"clip": "wind", "volume": 0.5})")});
     Same(Problems(good), {}, "a map that sounds");
@@ -439,6 +446,13 @@ TEST_CASE("world: check: an expedition is checked after all it names; two of one
     twice("maps/arenas.json", "maps/pvp_arena.json", "maps/inn.json");
     Same(Problems(content.Read({content.With(kTrips, "\"pvp_training_v1.json\"", "\"pvp_training_v1.json\", \"gone.json\"")})),
          {std::string(kTrips) + " expeditions[1]"}, "one that is not there");
+
+    // The reading stops at the first that is wrong: what comes after it is not right, it waits.
+    const PW::ContentRead after = content.Read({content.With(kTrips, "\"pvp_training_v1.json\"", "\"pvp_training_v1.json\", \"inn.json\""),
+                                                content.With(kTrip, "\"training\"", "\"no_stage\""),
+                                                {"expeditions/inn.json", ContentFolder::ReadText(content.folder.root / kTrip)}});
+    Same(Problems(after), {std::string(kTrip) + " "}, "after one that is wrong");
+    Same(Unread(after), {std::string("expeditions/inn.json < ") + kTrip}, "after one that is wrong");
 
     // The rules are read before it, and are not all of one file.
     constexpr const char* kStage = "stages/training.json";
