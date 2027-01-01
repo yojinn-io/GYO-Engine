@@ -92,7 +92,7 @@
 
 **已核准**：使用者 2026-11-13 一次核准（遷移計畫 §7 U13；kernel HANDOFF `v8-arch-target-di-approved`）。各頁的 `Design Invariants` 與 Replacement Criteria 都是正式條文（Replacement Criteria 由使用者同日另一句「照建議」核准），變更要使用者同意。
 
-全文條數 **42**＝kernel 頁 23（DI-KS 1～28，拿掉的 6、7、8、22、23 不計；下面第一層的表只列 DI-KS 1～15，16～28 看 kernel 頁）＋各部件頁特有 13＋資料契約 3＋產品的 target 檔 3（`docs/object_fps_pvp/target/entity-model.zh-Hant.md`）。2026-11-22 照 `v8-arch-gyo2-authority-rollback` 之後的 kernel 頁重算（原為 34＝kernel 頁 15＋13＋3＋3）（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准）。2026-11-23 加 DI-KS 28（`v8-arch-gyo2-kernel-res-changed`，使用者 2026-11-23 合併前核准）。部件頁裡「受 kernel DI-KS n 約束」的條保留標題、內容連到 kernel 頁的那一條：整條都是連結的 15 條不計入；determinism 的 DI 2、DI 3 各拆成兩半（Kernel 的半條是連結，產品與 Host 的半條是本頁特有），算在第二層。「對 legacy」欄：**新**＝legacy 沒有這一條；**相容**＝與仍生效的 legacy 條文同向；**相容（措辭更新）**＝同一性質、措辭或機制換了；**取代**＝該部件遷移完成後 legacy 的那一條不再成立。逐條重標的依據在 `plans/kernel/a6-revision-report.zh-Hant.md`。
+〔2027-01-01 加註：naming、assets、entity-model 三頁已退役，下面的條數是退役前的算法，沒有重算。〕全文條數 **42**＝kernel 頁 23（DI-KS 1～28，拿掉的 6、7、8、22、23 不計；下面第一層的表只列 DI-KS 1～15，16～28 看 kernel 頁）＋各部件頁特有 13＋資料契約 3＋產品的 target 檔 3（`docs/object_fps_pvp/target/entity-model.zh-Hant.md`）。2026-11-22 照 `v8-arch-gyo2-authority-rollback` 之後的 kernel 頁重算（原為 34＝kernel 頁 15＋13＋3＋3）（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准）。2026-11-23 加 DI-KS 28（`v8-arch-gyo2-kernel-res-changed`，使用者 2026-11-23 合併前核准）。部件頁裡「受 kernel DI-KS n 約束」的條保留標題、內容連到 kernel 頁的那一條：整條都是連結的 15 條不計入；determinism 的 DI 2、DI 3 各拆成兩半（Kernel 的半條是連結，產品與 Host 的半條是本頁特有），算在第二層。「對 legacy」欄：**新**＝legacy 沒有這一條；**相容**＝與仍生效的 legacy 條文同向；**相容（措辭更新）**＝同一性質、措辭或機制換了；**取代**＝該部件遷移完成後 legacy 的那一條不再成立。逐條重標的依據在 `plans/kernel/a6-revision-report.zh-Hant.md`。
 
 ### 第一層：跨部件，先讀——[kernel.zh-Hant.md](kernel.zh-Hant.md)
 
@@ -126,10 +126,10 @@
 | determinism | DI 3（產品的半條） | (c) 的亂數是每實體、可回滾、進 digest 的狀態 | 相容：entity-model E-10 |
 | runtime-composition | DI 2 | 一個 Runtime 一個 runner；Engine 不含入 plugin；plugin 的選擇是資料 | 新；framework 的 DI 隨 framework 刪除，其中 DI 6 的性質由這一條承接，DI 1、DI 3 的性質由 plugins 層的 DI（`docs/plugins/`，plugins-foundation 建）承接 |
 | runtime-composition | DI 3 | 世界內容只經 Loading 進來（〔2026-12-23 加註〕這一半已被 [O-14](v2/orchestration.zh-Hant.md) 取代，`v8-arch-gyo2-world-gen`）；Player 與 Peer 是不同實體 | 新；entity-model §5.2 已加修訂註 |
-| naming | DI 1～3 | namespace 與目錄對應；詞性；禁止舊角色後綴 | 新 |
-| naming | DI 4 | 名字是概念的 tag；Engine 的名字只指 Engine 的概念（分層由 runtime-composition §4 引用） | 相容並加嚴：承接 `docs/architecture.md`〈Layers〉check 1；「名字乾淨不等於概念乾淨」一句是新增（使用者 2026-11-13） |
-| assets | DI 1～3 | 沒有資產總管物件；載入是外部服務、依請求序套用；內容身分是 (c)（〔2026-12-23 加註〕已由 [asset](v2/asset.zh-Hant.md) 的條文取代，`v8-arch-gyo2-asset`） | 取代 `docs/architecture.md` 的 `AssetManager` 一句 |
-| 產品 `docs/object_fps_pvp/target/entity-model.zh-Hant.md` | E-3、E-7、E-12 | 配發策略；沒有孤兒元件；Tick 內不改成員 | 相容（措辭更新）：entity-model 同號條 |
+| naming | DI 1～3 | namespace 與目錄對應；詞性；禁止舊角色後綴〔2027-01-01 加註：這一頁已退役，現行的命名規則在 [rebuild-naming](v2/rebuild-naming.zh-Hant.md)〕 | 新 |
+| naming | DI 4 | 名字是概念的 tag；Engine 的名字只指 Engine 的概念（分層由 runtime-composition §4 引用）〔2027-01-01 加註：這一頁已退役，現行條文是 [rebuild-naming](v2/rebuild-naming.zh-Hant.md) 的 N5、N6〕 | 相容並加嚴：承接 `docs/architecture.md`〈Layers〉check 1；「名字乾淨不等於概念乾淨」一句是新增（使用者 2026-11-13） |
+| assets | DI 1～3 | 沒有資產總管物件；載入是外部服務、依請求序套用；內容身分是 (c)（〔2026-12-23 加註〕已由 [asset](v2/asset.zh-Hant.md) 的條文取代，`v8-arch-gyo2-asset`）〔2027-01-01 加註：這一頁已退役，原文在冷庫〕 | 取代 `docs/architecture.md` 的 `AssetManager` 一句 |
+| 產品 `docs/object_fps_pvp/target/entity-model.zh-Hant.md` | E-3、E-7、E-12 | 配發策略；沒有孤兒元件；Tick 內不改成員〔2027-01-01 加註：這一頁已退役，原文在冷庫〕 | 相容（措辭更新）：entity-model 同號條 |
 
 ### 資料契約（不屬於任何部件；已實作，位於 `docs/architecture/`）
 

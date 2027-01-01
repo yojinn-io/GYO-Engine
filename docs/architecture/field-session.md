@@ -1,6 +1,6 @@
 # Field sessions: the common data every real-machine session collects
 
-Owner: Architecture (this page); each product owns the items it adds. Record: big-map HANDOFF（冷庫 `docs/architecture/plans/big-map/HANDOFF.md`）
+Owner: Architecture (this page); each product owns the items it adds. Record: big-map HANDOFF (cold store: `docs/architecture/plans/big-map/HANDOFF.md`)
 (decision `v8-arch-field-session-common`, 2026-11-08). First use: the `object_fps_pvp` lag-l2 + K8 session of 2026-11-09
 ([session manual](../object_fps_pvp/plans/v8/v8-product-hitbox-lag-l2-session.md)).
 
@@ -18,7 +18,7 @@ sizes at real density) arrive from every session as a by-product, with the same 
 ## The common items (every session, every product)
 
 Collected per machine and per process; one line per second for the periodic ones (per tick or per frame is too much
-for an hour), in the product's JSONL or log-line families (log contract（冷庫 `docs/object_fps_pvp/log-contract.zh-Hant.md`） for
+for an hour), in the product's JSONL or log-line families (log contract (cold store: `docs/object_fps_pvp/log-contract.zh-Hant.md`) for
 `object_fps_pvp`), ending with the family's `trace_end` line so dropped lines are counted.
 
 | # | Item | What exactly | Why architecture needs it |

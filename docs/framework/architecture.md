@@ -26,7 +26,7 @@ It has two parts. Only the first exists so far:
     Ui's text input; `v8-input-ui-adapter`), and the composition format
     `gyo.event_sounds` as structure (`EventSounds`: which sound plays at an
     animation event and from where in it, its rules, its binding to Engine's
-    event set and the one schedule offset; contract（冷庫 `docs/framework/event-sounds.md`）,
+    event set and the one schedule offset; contract (cold store: `docs/framework/event-sounds.md`),
     `v8-arch-event-sounds-contract`). File access on user
     paths is Engine's (`engine/io`), and so are the system path dialogs
     (`docs/architecture/platform-sdl.md`).
@@ -35,7 +35,7 @@ It has two parts. Only the first exists so far:
     target only.
   - `GYO::ToolFrameworkPreview`, built where Engine's SDL GPU backend and SDL
     renderer are: the offscreen 3D preview a tool shows in its window
-    (`OffscreenPreview`, `UploadFrame`, `OrbitCamera`; contract（冷庫 `docs/framework/preview.md`）,
+    (`OffscreenPreview`, `UploadFrame`, `OrbitCamera`; contract (cold store: `docs/framework/preview.md`),
     `v8-framework-preview-component`), through those neutral Engine targets
     only. The client creates and holds it.
   - The ImGui binding `GYO::ToolFrameworkImGui` (`framework/bindings/imgui/`),
@@ -222,7 +222,7 @@ repair or rebuild the component.
   `BeginFrame(width, height, camera, clearColor)` hands it Engine's
   `RenderQueue` to submit its meshes to, `EndFrame` draws and reads the frame
   back, and `UploadFrame` puts it into a texture of the binding's renderer,
-  shown with `ImGuiTextureId` (contract（冷庫 `docs/framework/preview.md`）). `OrbitCamera` gives a
+  shown with `ImGuiTextureId` (contract (cold store: `docs/framework/preview.md`)). `OrbitCamera` gives a
   camera turning about a point; a client may give its own
   `PerspectiveCamera3D` instead.
 - A tool registers a catalog entry with the JSON binding's
@@ -256,7 +256,7 @@ repair or rebuild the component.
   it with the core's `BindEventSounds` to the `AnimationEventSet` Engine parsed
   and to the lengths of the clips it loaded, looks each event up with
   `BoundEventSounds::Find` and schedules it with `EventSoundOffsetSeconds`
-  (contract（冷庫 `docs/framework/event-sounds.md`）).
+  (contract (cold store: `docs/framework/event-sounds.md`)).
 - `AbsolutePath(path)` gives the absolute, lexically normal form of a path
   through `engine/os` and never throws; a tool remembers paths in that form.
 - System path dialogs are Engine's (`ShowPathDialog` and

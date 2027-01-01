@@ -2,7 +2,7 @@
 
 A design tool that shows a model of a mounted product (its nodes, meshes, materials and clips) and edits the
 moments of its `gyo.anim_events` file ([contract](../architecture/animation-events.md)). It is one tool of the
-asset toolchain (plan（冷庫 `docs/tools/plans/v8/assets.md`）; batches and judgments in
+asset toolchain (plan (cold store: `docs/tools/plans/v8/assets.md`); batches and judgments in
 [model-viewer.md](../tools/plans/v8/model-viewer.md)): the tool edits the events, the catalog registers them, and
 the runtime only loads them.
 
@@ -88,7 +88,7 @@ model list, Engine's description of the model (`DescribeModel`), clip playback a
   those seconds, or `MakeDefaultPose` for a model without clips (Design Invariant 5).
 - `PreviewRenderer` (`gyo_model_viewer_preview`): Engine's `ModelRenderer` submitting into a frame of the framework's
   offscreen preview (`OffscreenPreview`: the offscreen GPU device, Engine's `Renderer` and the readback,
-  contract（冷庫 `docs/framework/preview.md`）, `v8-framework-preview-component`), at the size the panel wants; every
+  contract (cold store: `docs/framework/preview.md`), `v8-framework-preview-component`), at the size the panel wants; every
   material's base colour is its tint (no textures: which texture a material gets is the product's); the bones as thin
   boxes on the `WorldOverlay` layer. The framework's `OrbitCamera` and the viewer's `FrameModel` place the camera;
   drawing is Engine's.

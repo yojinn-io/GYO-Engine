@@ -203,7 +203,7 @@ blocks, shapes and orientations (`v8-tool-voxel-window-goxel`, `v8-tool-voxel-wi
   camera as Engine's `Renderer` does), walked through the cells (DDA); a cell of any shape counts as whole.
 - **Preview** (`MapPreview`): the chunks `BakeMap` and `RebakeChunks` keep, expanded by Engine's `ExpandVoxelChunk`
   with the palette image of `ExpandVoxelPalette`, drawn on the framework's offscreen preview
-  (冷庫 `docs/framework/preview.md`) with Engine's unlit shader, one mesh per chunk, as the game draws them. An
+  (cold store: `docs/framework/preview.md`) with Engine's unlit shader, one mesh per chunk, as the game draws them. An
   edit rebakes and uploads only the chunks it touched. The edit plane's grid, the outlines and the markers are lines
   of ImGui's draw list, projected by the same `ViewProjection`.
 - **Geometry only**: the window edits the map's geometry; markers and whatever else stands on the map are placed by
