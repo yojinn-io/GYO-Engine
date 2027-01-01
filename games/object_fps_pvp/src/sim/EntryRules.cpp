@@ -11,8 +11,7 @@ namespace {
 CarriedEntry CarriedOf(const std::string& name) {
     if (name == "none") return CarriedEntry::None;
     if (name == "taken") return CarriedEntry::Taken;
-    if (name == "worn") return CarriedEntry::Worn;
-    throw std::runtime_error("carried '" + name + "' is none of none, taken, worn");
+    throw std::runtime_error("carried '" + name + "' is neither none nor taken");
 }
 
 } // namespace

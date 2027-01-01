@@ -1,7 +1,7 @@
 <!-- spec -->
 # 尋路（`navigation` Module、`gyo.nav_mesh`、工具的烘焙、Recast Plugin）
 
-Owner：Engine。由來：[第 1 批的宣告](navigation-declaration.zh-Hant.md)（`v8-arch-gyo2-navigation`，使用者 2026-12-23 動工前核准）與[第 2 批的宣告](navigation-2-declaration.zh-Hant.md)（`v8-arch-gyo2-navigation-2`，2026-12-24 核准）。做法的比較（Godot、DOOM 3）與出處的行號在第 1 批宣告的第 6 節，這裡不重抄。
+Owner：Engine。由來：[第 1 批的宣告](navigation-declaration.zh-Hant.md)（`v8-arch-gyo2-navigation`，使用者 2026-12-23 動工前核准）與第 2 批的宣告（冷庫 `docs/architecture/target/v2/navigation-2-declaration.zh-Hant.md`）（`v8-arch-gyo2-navigation-2`，2026-12-24 核准）。做法的比較（Godot、DOOM 3）與出處的行號在第 1 批宣告的第 6 節，這裡不重抄。
 **狀態：第 2 批。一張圖依地圖的 region 分塊，塊與塊用接縫相連；可以有好幾種身體；還沒有連接。** 可開關的連接（第 3 批）延後，條件寫在[它的宣告](navigation-3-declaration.zh-Hant.md)。
 
 ## 1. 它是什麼
@@ -116,18 +116,22 @@ const auto path = Navigation::FindPath(mesh, search, feet, goal, {0.5F, 0.6F});
 
 ## 4. 工具
 
-### 4.1 作者寫的
+### 4.1 輸入
 
-身體表，一個遊戲一份：`{"version": 1, "bodies": [{"name", "radius", "height", "max_step"}]}`。每張圖的設定：
+身體表，作者寫，一個遊戲一份：`{"version": 1, "bodies": [{"name", "radius", "height", "max_step"}]}`。每張圖的設定（第 2 版），由遊戲從場景整理出來（Object_PvP 是 `inspect nav-settings`），不手寫：
 
 | 欄位 | 內容 |
 |---|---|
-| `version` | 1 |
+| `version` | 2 |
 | `bodies` | 身體表裡的名字，至少一個、不重複；每一種烘一份，各一個資料夾 |
 | `voxel` | 格的水平大小 `size` 與垂直大小 `height`（公尺） |
-| `solids` | 地圖以外的實心盒 `{"min", "max"}`（公尺，世界座標），例如遊戲自己畫的地面 |
+| `solids` | 地圖以外擋住身體的東西，一個一筆：`poses`（會站的每個位置 `{"at", "yaw"}`，公尺與弧度，繞 +Y、+Z 往 +X 轉；門有關與開兩個），加上 `boxes` 或 `shape` 恰好一個。`object` 選填，是場景裡的編號，給人看，烘焙不用 |
+| `boxes` | 沒轉過的盒子 `{"min", "max"}`（公尺，東西自己的座標），至少一個 |
+| `shape`、`shapes` | `shapes` 選填：名字 → 盒子的清單。同一個模型的盒子只寫一次，`solids` 用名字指到它；指到沒有的名字就回錯 |
 
-**每個實心盒的六個面都要對齊格線**（地圖的和 `solids` 都是）。沒有對齊時烘焙回錯，寫出是哪個盒子；作者移動盒子，或換 `voxel` 的大小。不幫作者取整，因為取整後的盒頂不是遊戲裡的盒頂：可能放行比 `max_step` 高的台階，或把盒子只蓋到一部分的格當成整格盒頂。region 的邊界也要對齊 `voxel.size`，否則回錯。
+**`solids` 由工具對齊格線**：每個盒子轉好、放好後，先往內收 1 公釐（轉動的捨入不會多佔一格），再往外擴到整格。所以盒頂可能比遊戲裡的高，最多一個 `voxel.height`：旁邊有更高的東西時，怪物可能以為跨得上去。轉斜的盒子，四角也會多佔一點。
+
+**地圖的方塊要自己對齊格線**，工具不幫作者取整，因為取整後的盒頂不是遊戲裡的盒頂：可能放行比 `max_step` 高的台階，或把盒子只蓋到一部分的格當成整格盒頂。沒有對齊時烘焙回錯，寫出是哪個盒子；作者移動盒子，或換 `voxel` 的大小。region 的邊界也要對齊 `voxel.size`，否則回錯。
 
 ```text
 voxel_map_editor bake-nav   <地圖目錄> <設定> <身體表> <nav 目錄>

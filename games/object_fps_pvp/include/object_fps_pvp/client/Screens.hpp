@@ -252,7 +252,7 @@ struct ExpeditionChoice final {
     sim::EntryRules soloEntry{};
     std::optional<std::uint32_t> timeLimitSeconds{};
     bool hasExtraction = false;
-    // Some leg of it has the player with what the save carries (its entry takes it or wears it).
+    // Some leg of it has the player with what the save carries (its entry takes it).
     bool bringsCarried = false;
 };
 

@@ -439,9 +439,8 @@ inline std::size_t Field() {
     return *stage;
 }
 
-// The shipped content with its safehouse taking the save's items another way than the shipped one does, and nothing done
-// there with what one has, as before it took them (pvp-save-safehouse-taken declaration 6): Worn, a copy of them; None,
-// nothing of them.
+// The shipped content with its safehouse taking the save's items another way than the shipped one does (None: nothing of
+// them), and nothing done there with what one has.
 inline std::shared_ptr<PW::GameContent> SafehouseEntering(const object_fps_pvp::sim::CarriedEntry entry,
                                                           const std::shared_ptr<const PW::GameContent>& content = ShippedContent()) {
     auto other = std::make_shared<PW::GameContent>(*content);
@@ -1110,7 +1109,7 @@ inline void AddHideout(const std::filesystem::path& root, const std::string& act
     write("scenes/hideout.json", replaced(ContentFolder::ReadText(shipped / "scenes/safehouse_team.json"), "\"id\": \"safehouse_team\"", "\"id\": \"hideout\""));
     write("rules/hideout_actions.json", actions);
     write("stages/hideout.json", R"({"version": 1, "id": "hideout", "rules": {"death": "rules/death_safehouse.json", "record": "rules/record_none.json", "harm": "rules/harm_none.json",)"
-                                 R"( "entry": "rules/entry_worn.json", "player_actions": "rules/hideout_actions.json"}})");
+                                 R"( "entry": "rules/entry_carried.json", "player_actions": "rules/hideout_actions.json"}})");
     write("expeditions/hideout.json", R"({"version": 5, "id": "hideout", "name": "隠れ家", "legs": [{"arena": "hideout", "stage": "hideout"}, {"arena": ")" +
                                           raidArena + R"(", "stage": "raid"}], "after_last": "first", "after_failure": {"leg": 1}})");
 }
