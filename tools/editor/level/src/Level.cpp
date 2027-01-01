@@ -24,15 +24,31 @@ namespace Json = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
 using Object = std::shared_ptr<const SceneObject>;
 
+// How large one who starts is shown where the game does not say: it is to be seen and taken hold of.
+constexpr PlayerSize kSomeone{.height = 1.8, .radius = 0.3};
+constexpr Three kStartColor{0.16, 0.62, 0.68};
+constexpr std::string_view kStartKind = "map.spawns"; // no name a game's kind can have
+
 // Of a route's point, for what is said about it: how large it is that goes there only the game knows.
 constexpr Math::Vec3 kPointHalf{0.05F, 0.25F, 0.05F};
 
-std::string TextOfAngle(const double angle) {
-    std::string text;
-    Json::Writer writer(text);
-    writer.Double(angle);
-    GYO_ASSERT(writer.Finish().has_value());
-    return text;
+Kind KindOfStartsFor(const std::optional<PlayerSize>& player) {
+    const auto [height, radius] = player.value_or(kSomeone);
+    Kind kind;
+    kind.kind = kStartKind;
+    for (const auto& [language, into] : {std::pair{Language::Japanese, &kind.label.ja}, {Language::English, &kind.label.en}}) *into = AllWords().Text("spawn.name", language);
+    kind.icon = "spawn";
+    kind.at = kSpawnAt;
+    kind.yaw = kSpawnYaw;
+    kind.box = {.size = Three{2 * radius, height, 2 * radius}, .pivot = {0.5, 0, 0.5}, .color = kStartColor};
+    return kind;
+}
+
+Object StartAt(const std::uint64_t id, const Placement& place) {
+    std::string text = "{\"id\":" + std::to_string(id) + R"(,"set":")" + std::string(kStartKind) + R"(","data":)" + *WithPlace(R"({"yaw":0})", place) + "}";
+    auto start = SceneObject::Read(std::move(text), "", id);
+    GYO_ASSERT(start.has_value());
+    return std::move(*start);
 }
 
 Error UnknownOne(std::string message, std::string detail) {
@@ -61,7 +77,7 @@ const Words& AllWords() {
 
 Level::Level(std::shared_ptr<const Project> project, Workspace workspace, MapEntry map, Solid solid, SceneFile file,
              const FileVersion base, const FileVersion draft)
-    : project_(std::move(project)), workspace_(std::move(workspace)), map_(std::move(map)), solid_(std::move(solid)),
+    : project_(std::move(project)), workspace_(std::move(workspace)), map_(std::move(map)), startKind_(KindOfStartsFor(project_->player)), solid_(std::move(solid)),
       file_(std::move(file)), base_(base), history_(file_.Objects(), !draft), backup_(Workspace::OneMoreOf(*map_.scene)) {
     if (draft) draft_ = Drafted{history_.Last().number, draft};
 }
@@ -114,6 +130,28 @@ Result<Level> Level::Open(std::shared_ptr<const Project> project, Workspace work
     return level;
 }
 
+void Level::UseMap(MapEntry map, const bool canMove) {
+    map_ = std::move(map);
+    starts_.clear();
+    for (std::size_t i = 0; canMove && i < map_.spawns.size(); ++i) starts_.push_back(StartAt(IdOfStart(i), map_.spawns[i]));
+}
+
+Object Level::Thing(const std::uint64_t id) const {
+    const auto start = StartOf(id);
+    if (!start) return Objects().Find(id);
+    return *start < starts_.size() ? starts_[*start] : nullptr;
+}
+
+std::vector<Object> Level::Things() const {
+    std::vector<Object> things = Objects().objects;
+    things.insert(things.end(), starts_.begin(), starts_.end());
+    return things;
+}
+
+const Kind* Level::KindOf(const SceneObject& thing) const {
+    return StartOf(thing.Id()) ? &startKind_ : project_->description.FindKind(thing.Kind());
+}
+
 Result<Object> Level::Find(const std::uint64_t id) const {
     auto object = Objects().Find(id);
     if (!object) return Base::Err(UnknownOne("the map has no such object", std::to_string(id)));
@@ -121,7 +159,7 @@ Result<Object> Level::Find(const std::uint64_t id) const {
 }
 
 Result<Object> Level::PutAt(const SceneObject& object, const Placement& place, const double turn) const {
-    const Kind* kind = project_->description.FindKind(object.Kind());
+    const Kind* kind = KindOf(object);
     if (kind == nullptr) return Base::Err(UnknownOne("the game's description has no such kind", object.Kind()));
     std::string text = object.Text();
     const auto write = [&](const std::string& member, const std::string& value) -> Result<void> {
@@ -136,6 +174,7 @@ Result<Object> Level::PutAt(const SceneObject& object, const Placement& place, c
     if (!std::ranges::all_of(at, IsInReach) || !IsInReach(yaw.value_or(0))) {
         return Base::Err(Error::Make(ErrorCode::CannotPlace, "no map is that large", std::to_string(object.Id())));
     }
+    if (StartOf(object.Id())) return StartAt(object.Id(), {at, yaw ? yaw : now->yaw});
     const bool isMoved = !now || (now->at != at && now->at != place.at);
     if (isMoved) {
         if (auto written = write(kind->at, TextOfPlace(at)); !written) return Base::Err(std::move(written).error());
@@ -152,11 +191,12 @@ Result<Object> Level::PutAt(const SceneObject& object, const Placement& place, c
 }
 
 std::optional<ObjectBox> Level::BoxOf(const SceneObject& object) const {
-    const Kind* kind = project_->description.FindKind(object.Kind());
+    const Kind* kind = KindOf(object);
     return kind != nullptr ? level::BoxOf(*kind, object.Data()) : std::nullopt;
 }
 
 bool Level::Fits(const SceneObject& object) const {
+    if (StartOf(object.Id())) return solid_.Fits(StarterAt(project_->player.value_or(PlayerSize{}), ToVec3(PlaceOf(startKind_, object.Data())->at)));
     const auto box = BoxOf(object);
     return !box || solid_.Fits(*box);
 }
@@ -202,7 +242,12 @@ Result<Object> Level::NewOne(const std::string_view kind, const Placement& place
 Result<std::vector<Object>> Level::CopiesOf(const std::span<const std::uint64_t> ids) const {
     std::vector<Object> copies;
     Scene all = Objects();
+    std::size_t starts = starts_.size();
     for (const std::uint64_t id : ids) {
+        if (const Object start = StartOf(id) ? Thing(id) : nullptr) {
+            copies.push_back(StartAt(IdOfStart(starts++), *PlaceOf(startKind_, start->Data())));
+            continue;
+        }
         const auto object = Find(id);
         if (!object) return Base::Err(object.error());
         // The members around the data are not all the copy's: LinkCopies says which links are.
@@ -388,7 +433,7 @@ Problems Level::Check(const Scene& scene) const {
     for (std::size_t i = 0; i < map_.spawns.size(); ++i) {
         const char* const why = WhyNoStart(grounds, map_.spawns[i].at);
         if (why == nullptr) continue;
-        problems.push_back({.severity = Severity::Warning, .path = map_.file, .member = detail::JoinPlace("spawns", i), .message = Phrase{why, {{"number", std::to_string(i + 1)}}}});
+        problems.push_back({.severity = Severity::Warning, .path = map_.file, .member = detail::JoinPlace(kSpawns, i), .message = Phrase{why, {{"number", std::to_string(i + 1)}}}});
     }
     return problems;
 }

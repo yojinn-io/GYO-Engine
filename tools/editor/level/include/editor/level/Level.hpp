@@ -40,6 +40,23 @@ public:
     [[nodiscard]] const MapEntry& Map() const noexcept { return map_; }
     [[nodiscard]] const Scene& Objects() const noexcept { return history_.Current(); }
     [[nodiscard]] const Solid& Walls() const noexcept { return solid_; }
+    // What its file says of its size, its kill height and where players start, by now. canMove: whoever has that file takes
+    // changes of them; those places are things then.
+    void UseMap(MapEntry map, bool canMove);
+    // Where players start, as things one can choose and hold. They are not the scene's, and nothing here changes them.
+    // Their ids follow the largest an object can have, in the order of the map's file.
+    [[nodiscard]] const std::vector<std::shared_ptr<const SceneObject>>& Starts() const noexcept { return starts_; }
+    [[nodiscard]] static std::optional<std::size_t> StartOf(const std::uint64_t id) noexcept {
+        return id > kMaxObjectId ? std::optional(static_cast<std::size_t>(id - kMaxObjectId - 1)) : std::nullopt;
+    }
+    [[nodiscard]] static std::uint64_t IdOfStart(const std::size_t index) noexcept { return kMaxObjectId + 1 + index; }
+    [[nodiscard]] const Kind& KindOfStarts() const noexcept { return startKind_; }
+    // An object of the scene or a place to start at; none for an id nothing here has.
+    [[nodiscard]] std::shared_ptr<const SceneObject> Thing(std::uint64_t id) const;
+    // Both, the scene's first.
+    [[nodiscard]] std::vector<std::shared_ptr<const SceneObject>> Things() const;
+    // None for one the description does not have.
+    [[nodiscard]] const Kind* KindOf(const SceneObject& thing) const;
     // None also for a thing of a kind the description does not have.
     [[nodiscard]] std::optional<ObjectBox> BoxOf(const SceneObject& object) const;
     // Where a person can stand that is nearest to a point: on the ground under it, or under one up to 2 m to its side; in
@@ -59,6 +76,8 @@ public:
     void CancelDrag() { history_.CancelTransaction(); }
     // The number of the last step, a drag left out: an answer about another one is out of date.
     [[nodiscard]] std::uint64_t StepNumber() const noexcept { return history_.Last().number; }
+    // Of the one Redo brings again; 0: there is none.
+    [[nodiscard]] std::uint64_t NextStepNumber() const noexcept { return history_.NextNumber(); }
 
     // A thing as it would be, which changes nothing: a new one, a copy, or one put somewhere else. An error is not about
     // walls; Fits is.
@@ -190,6 +209,8 @@ private:
     std::shared_ptr<const Project> project_;
     Workspace workspace_;
     MapEntry map_;
+    Kind startKind_;
+    std::vector<std::shared_ptr<const SceneObject>> starts_;
     Solid solid_;
     SceneFile file_;
     FileVersion base_;

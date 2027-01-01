@@ -34,6 +34,7 @@ struct ObjectBox final {
 [[nodiscard]] Three AsWritten(Three at);
 [[nodiscard]] Placement AsWritten(Placement place);
 [[nodiscard]] std::string TextOfPlace(const Three& at);
+[[nodiscard]] std::string TextOfAngle(double angle);
 // The nearest whole number of steps; as it is with a step of 0.
 [[nodiscard]] double OnGrid(double value, double step);
 

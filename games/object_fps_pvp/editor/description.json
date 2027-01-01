@@ -468,7 +468,11 @@
       "id": "id",
       "fields": [
         {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
-        {"name": "ambience", "type": "group", "label": {"ja": "環境音", "en": "Ambience"}, "help": {"ja": "このマップにいる間、ずっと流れます。空なら環境音なし", "en": "Plays all the while on this map. Empty: no ambience"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "流す音", "en": "Sound"}, "help": {"ja": "「素材」の環境音から選びます。終わりと始まりがつながる音にしてください", "en": "Picked from the ambience in Assets. Its end should run into its start"}, "list": "ambience"}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "ここで流すときだけの大きさ。1＝元の音。大きすぎると、離れた足音が聞こえなくなります", "en": "Only when played here. 1 = as recorded. Too loud, and distant footsteps cannot be heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}]}
+        {"name": "width", "type": "number", "label": {"ja": "幅（X）", "en": "Width (X)"}, "unit": "m", "above": 0.0},
+        {"name": "depth", "type": "number", "label": {"ja": "奥行き（Z）", "en": "Depth (Z)"}, "unit": "m", "above": 0.0},
+        {"name": "kill_height", "type": "number", "label": {"ja": "落ちると死ぬ高さ", "en": "Height at which one dies"}, "unit": "m"},
+        {"name": "ambience", "type": "group", "label": {"ja": "環境音", "en": "Ambience"}, "help": {"ja": "このマップにいる間、ずっと流れます。空なら環境音なし", "en": "Plays all the while on this map. Empty: no ambience"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "流す音", "en": "Sound"}, "help": {"ja": "「素材」の環境音から選びます。終わりと始まりがつながる音にしてください", "en": "Picked from the ambience in Assets. Its end should run into its start"}, "list": "ambience"}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "ここで流すときだけの大きさ。1＝元の音。大きすぎると、離れた足音が聞こえなくなります", "en": "Only when played here. 1 = as recorded. Too loud, and distant footsteps cannot be heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}]},
+        {"name": "spawns", "type": "list", "label": {"ja": "出現位置", "en": "Spawn points"}, "min": 2, "max": 64, "of": {"type": "group", "label": {"ja": "出現位置", "en": "Spawn point"}, "fields": [{"name": "position", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"}, {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0}]}}
       ]
     },
     {

@@ -220,7 +220,8 @@ TEST_CASE("under the mouse is what is seen there, the nearest first") {
     scene.objects = {Extract(1, "[0, 0, 8]"), Extract(2, "[1.5, 0, 4]", "1.5707963"), Extract(3, "[0, 5, 6]"), Extract(4, "[0, 0, 14]")};
     const Solid walls({{{-9, 0, 11}, {9, 9, 12}}}, std::nullopt);
     const auto at = [&](const Math::Vec3 from, const Math::Vec3 to, const float cut = kNoCut) {
-        return ThingsAt(scene, description, walls, {from, to - from}, cut);
+        const auto boxOf = [&](const SceneObject& thing) { return BoxOf(*description.FindKind(thing.Kind()), thing.Data()); };
+        return ThingsAt(scene.objects, boxOf, walls, {from, to - from}, cut);
     };
     using Ids = std::vector<std::uint64_t>;
     CHECK(at({0, 1, 0}, {0, 1, 1}) == Ids{1}); // past the side of the turned one, and not through the wall

@@ -4,8 +4,10 @@
 #include "editor/assets/Shown.hpp"
 #include "editor/data/SaveAll.hpp"
 #include "editor/foundation/Files.hpp"
+#include "editor/foundation/JsonRead.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 #include "editor/foundation/gui/Look.hpp"
+#include "editor/level/Spawns.hpp"
 
 #include "engine/audio/AudioFormat.hpp"
 #include "engine/base/Assert.hpp"
@@ -51,6 +53,33 @@ const Words& AllWords() {
         return std::move(*all);
     }();
     return words;
+}
+
+Result<void> ChangeStarts(data::Documents& documents, const std::string& file, const std::vector<level::gui::StartEdit>& edits) {
+    using Does = level::gui::StartEdit::Does;
+    const auto before = documents.All().EntryAt(file)->content; // kept: each change puts another in its place
+    std::vector<std::string> gone;
+    for (const auto& [does, index, place] : edits) {
+        const std::string row = detail::JoinPlace(kSpawns, index);
+        if (does == Does::Remove) {
+            gone.push_back(row);
+            continue;
+        }
+        const auto now = FindValue(before->Root(), row);
+        const auto next = now ? level::WithPlace(detail::TextOf(*now), place) : Base::Err(Error::Make(ErrorCode::Unknown, "it is not there", row));
+        if (!next) return Base::Err(next.error());
+        if (does == Does::Put) {
+            if (auto done = documents.Set(file, row, *next); !done) return done;
+        } else if (auto added = documents.AddRow(file, kSpawns, *next); !added) {
+            return Base::Err(std::move(added).error());
+        }
+    }
+    // The last first: each is where it was then.
+    std::ranges::sort(gone, std::greater(), [](const std::string& row) { return std::pair(row.size(), row); });
+    for (const std::string& row : gone) {
+        if (auto done = documents.RemoveRow(file, row); !done) return done;
+    }
+    return {};
 }
 
 } // namespace
@@ -138,6 +167,7 @@ void EditorWindow::ReadWanted(level::gui::Picture& picture) {
     }
     notOpened_.reset();
     map_ = std::move(*map);
+    if (data_ && data_->Has(map_->Document().Map().file)) map_->Use(FileOf(map_->Document().Map()));
     if (const auto last = ReadLastView(*workspace_)) map_->LookFrom(*last);
     if (at && map_->GoTo(*at)) showsProperties_ = true;
 }
@@ -237,6 +267,32 @@ void EditorWindow::ReadAssets() {
     if (!assets_ && ShowsAssets()) shown_ = Part::Maps;
 }
 
+level::gui::MapFile EditorWindow::FileOf(const MapEntry& map) {
+    // The data may be read again while the map stays open.
+    level::gui::MapFile its;
+    its.read = [this, file = map.file]() -> std::optional<MapEntry> {
+        const data::Entry* const entry = data_ ? data_->Document().All().EntryAt(file) : nullptr;
+        if (entry == nullptr || !entry->content) return std::nullopt;
+        auto now = MapIn(*entry->content->Root().AsObject(), file);
+        return now ? std::optional(std::move(*now)) : std::nullopt;
+    };
+    its.change = [this, file = map.file](const std::vector<level::gui::StartEdit>& edits) {
+        return data_->Change(file, [&](data::Documents& documents) { return ChangeStarts(documents, file, edits); });
+    };
+    its.steps = [this, file = map.file] {
+        if (!data_) return level::gui::Steps{};
+        const data::Documents& documents = data_->Document();
+        return level::gui::Steps{documents.CanUndo(file) ? documents.StepOf(file) : 0, documents.NextStepOf(file)};
+    };
+    its.undo = [this, file = map.file] { return data_ && data_->UndoIn(file); };
+    its.redo = [this, file = map.file] { return data_ && data_->RedoIn(file); };
+    its.isEdited = [this, file = map.file] { return data_ && data_->IsEditing(file); };
+    its.endEdit = [this, file = map.file] {
+        if (data_ && data_->IsEditing(file)) data_->EndEdit();
+    };
+    return its;
+}
+
 void EditorWindow::ShareRecords() {
     if (!data_ || data_->Document().IsDragged() || (map_ && map_->IsBusy())) return;
     const std::shared_ptr<const data::Records>& records = data_->Document().AllAsNow();
@@ -268,7 +324,8 @@ void EditorWindow::Show(const Part part) {
 }
 
 void EditorWindow::GoTo(const Problem& problem) {
-    if (data_ && data_->GoTo(problem.path, problem.member)) return Show(Part::Data);
+    const bool isInView = map_ && map_->IsOfStart(problem); // and not a row of the map's settings
+    if (!isInView && data_ && data_->GoTo(problem.path, problem.member)) return Show(Part::Data);
     if (assets_ && assets_->GoTo(problem.path)) {
         showsProperties_ = true;
         return Show(Part::Assets);
@@ -998,7 +1055,7 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
             return pressed;
         };
         const bool undoes = button("window.undo", ShowsData() ? data_->CanUndo() : ShowsAssets() ? !Saving() && assets_->CanUndo() : map_ && map_->CanUndo());
-        const bool redoes = button("window.redo", ShowsData() ? data_->CanRedo() : ShowsAssets() ? !Saving() && assets_->CanRedo() : map_ && map_->Document().CanRedo());
+        const bool redoes = button("window.redo", ShowsData() ? data_->CanRedo() : ShowsAssets() ? !Saving() && assets_->CanRedo() : map_ && map_->CanRedo());
         if (undoes) ShowsData() ? data_->Undo() : ShowsAssets() ? assets_->Undo() : map_->Undo();
         if (redoes) ShowsData() ? data_->Redo() : ShowsAssets() ? assets_->Redo() : map_->Redo();
         // A draft may have become what the game takes, by a change to another file.
@@ -1175,10 +1232,15 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
                 ImGui::EndDisabled();
             } else if (map_) {
                 map_->DrawProperties(speech, data_ ? data_->Referred() : gui::Referred{});
-                if (data_ && map_->Chosen().empty() && !map_->ChosenLink()) {
-                    // Of the map itself.
-                    if (const auto use = data_->DrawFieldsOf(speech, map_->Document().Map().file)) GoTo({.path = use->path, .member = use->member});
+                const std::string file = map_->Document().Map().file;
+                std::optional<data::Use> use;
+                if (const auto start = data_ ? map_->ChosenStart() : std::nullopt) {
+                    use = data_->DrawFieldsOf(speech, file, detail::JoinPlace(kSpawns, *start));
+                } else if (data_ && map_->Chosen().empty() && !map_->ChosenLink()) {
+                    use = data_->DrawFieldsOf(speech, file, {}, {std::string(kSpawns)}); // of the map itself: those are in the view
                 }
+                if (const auto sound = data_ ? data_->TakeSound() : std::nullopt) Listen(*sound);
+                if (use) GoTo({.path = use->path, .object = use->object, .member = use->member});
             }
             ImGui::EndChild();
         }

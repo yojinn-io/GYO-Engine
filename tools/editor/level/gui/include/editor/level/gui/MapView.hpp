@@ -64,6 +64,8 @@ public:
         float yaw;
     };
     [[nodiscard]] std::optional<Ahead> InMiddle(const Solid& walls) const;
+    // How far it goes, by now.
+    void Spread(const MapEntry& map);
     [[nodiscard]] Hold Held() const noexcept { return hand_.Held(); }
 
     // The view takes the space there is, and the mouse there moves the eye: about the box when there is one.

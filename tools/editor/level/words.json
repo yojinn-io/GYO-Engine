@@ -54,6 +54,7 @@
     {"word": "new_map.no_name", "ja": "名前を入力してください", "en": "Enter a name"},
     {"word": "new_map.size", "ja": "幅と奥行きは {least}～{most} メートルにしてください", "en": "The width and the depth are from {least} to {most} metres"},
     {"word": "new_map.taken", "ja": "ID「{id}」はもう使われています：{by}", "en": "The ID \"{id}\" is taken: {by}"},
+    {"word": "spawn.name", "ja": "出現位置", "en": "Spawn point"},
     {"word": "spawn.in_wall", "ja": "出現位置 {number} が壁の中です", "en": "Spawn point {number} is in a wall"},
     {"word": "spawn.in_air", "ja": "出現位置 {number} の下に地面がありません", "en": "Spawn point {number} has no ground under it"},
     {"word": "spawn.off_map", "ja": "出現位置 {number} がマップの外か、端に近すぎます", "en": "Spawn point {number} is outside the map or too near its edge"},

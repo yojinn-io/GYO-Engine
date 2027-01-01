@@ -10,8 +10,14 @@
 // Where players start in a map: whether one can stand there, and where else one could.
 namespace editor::level {
 
+// A row of the places in the map's file, put there. What is not another number stays as it is written.
+[[nodiscard]] Result<std::string> WithPlace(std::string row, const Placement& place);
+
 // What a person fills with the feet there. more: beyond its size, to each side.
 [[nodiscard]] ObjectBox BodyAt(const PlayerSize& player, GYO::Engine::Math::Vec3 feet, float more = 0);
+
+// Of one who starts there: larger by what Solid lets pass as touching and the game does not.
+[[nodiscard]] ObjectBox StarterAt(const PlayerSize& player, GYO::Engine::Math::Vec3 feet);
 
 struct Grounds final {
     const Solid& walls;

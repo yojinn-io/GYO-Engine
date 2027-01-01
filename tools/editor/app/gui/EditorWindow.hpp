@@ -175,6 +175,8 @@ private:
     // The data of the game as it is now, where it was looked at.
     void ReadData();
     void ReadAssets();
+    // What the map that is open has of its own file, which is the data's.
+    [[nodiscard]] level::gui::MapFile FileOf(const MapEntry& map);
     // The map knows the records as they are, saved or not: its things refer to them, and what they need depends on them.
     void ShareRecords();
     // Where all that is open is kept; of the map alone when one leaves only that.

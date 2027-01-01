@@ -89,6 +89,14 @@ std::string TextOfPlace(const Three& at) {
     return text;
 }
 
+std::string TextOfAngle(const double angle) {
+    std::string text;
+    Json::Writer writer(text);
+    writer.Double(angle);
+    GYO_ASSERT(writer.Finish().has_value());
+    return text;
+}
+
 double OnGrid(const double value, const double step) {
     return step > 0 ? std::round(value / step) * step : value;
 }

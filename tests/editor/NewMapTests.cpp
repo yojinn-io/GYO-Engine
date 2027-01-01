@@ -599,6 +599,14 @@ TEST_CASE("one starts on the ground that is nearest: under a roof and not on it,
     CHECK_FALSE(moved({box(5, 0, 5, 5.5F, 1, 5.5F)}, {{1, 0, 1}, {2, 0, 2}, {3, 0, 3}}).has_value()); // no room for three
 }
 
+TEST_CASE("where the game would not let one start is said also when it is by a millimetre; to touch a wall is no fault") {
+    const Solid walls({{{0, -1, 0}, {10, 0, 10}}, {{5, 0, 0}, {6, 9, 10}}}, std::nullopt);
+    const Grounds grounds{.walls = walls, .width = 10, .depth = 10, .killHeight = -5, .player = {.height = 1.8, .radius = 0.3}};
+    CHECK(WhyNoStart(grounds, {4.7, 0, 5}) == nullptr);
+    CHECK(WhyNoStart(grounds, {4.701, 0, 5}) == std::string_view("spawn.in_wall"));
+    CHECK(WhyNoStart(grounds, {2, -0.001, 5}) == std::string_view("spawn.in_wall"));
+}
+
 TEST_CASE("no ground is made of another map's, of no layers, of too many colours, too large or where nobody can stand; nor while one of its files is not saved") {
     const Town town("terrain-refused");
     REQUIRE(Do(town.Steps(kInn)).has_value());

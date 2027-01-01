@@ -108,6 +108,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
         level/gui/src/LevelWindow.cpp
         level/gui/src/Lines.cpp
         level/gui/src/LinkPanels.cpp
+        level/gui/src/MapFile.cpp
         level/gui/src/MapView.cpp
         level/gui/src/Models.cpp
         level/gui/src/Mouse.cpp

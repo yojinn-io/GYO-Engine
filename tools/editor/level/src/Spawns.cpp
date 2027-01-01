@@ -1,5 +1,7 @@
 #include "editor/level/Spawns.hpp"
 
+#include "editor/foundation/JsonRead.hpp"
+
 #include "engine/math/geometry/Aabb.hpp"
 
 #include <algorithm>
@@ -14,6 +16,8 @@
 namespace editor::level {
 namespace {
 
+namespace Base = GYO::Engine::Base;
+namespace Json = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
 
 // The walls by the part of the map they are in: a map of 250 m has tens of thousands, and every place is asked about.
@@ -116,9 +120,31 @@ private:
 
 } // namespace
 
+Result<std::string> WithPlace(std::string row, const Placement& place) {
+    const auto read = Json::Parse(row);
+    const auto was = read ? read->Root().AsObject() : Json::JsonResult<Json::ObjectView>(Base::Err(read.error()));
+    if (!was) return Base::Err(detail::Invalid("not a place to start at", row));
+    const auto at = was->Find(kSpawnAt);
+    const auto yaw = was->Find(kSpawnYaw);
+    const auto before = at ? detail::ThreeNumbers(*at) : std::nullopt;
+    const Placement now{before.value_or(Three{}), yaw && yaw->AsDouble() ? std::optional(*yaw->AsDouble()) : std::nullopt};
+    const Placement next = AsWritten(place);
+    Result<std::string> text = std::move(row);
+    if (!before || AsWritten(now).at != next.at) text = detail::WithMember(*text, kSpawnAt, TextOfPlace(next.at));
+    if (text && next.yaw && AsWritten(now).yaw.value_or(0) != *next.yaw) text = detail::WithMember(*text, kSpawnYaw, TextOfAngle(*next.yaw));
+    return text;
+}
+
 ObjectBox BodyAt(const PlayerSize& player, const Math::Vec3 feet, const float more) {
     const Math::Vec3 half{static_cast<float>(player.radius) + more, static_cast<float>(player.height) / 2, static_cast<float>(player.radius) + more};
     return {feet + Math::Vec3{0, half.y, 0}, half, 0};
+}
+
+ObjectBox StarterAt(const PlayerSize& player, const Math::Vec3 feet) {
+    constexpr float kMore = kTouch - 0.0001F; // the game's own touching
+    ObjectBox body = BodyAt(player, feet, kMore);
+    body.center.y -= kMore;
+    return body;
 }
 
 const char* WhyNoStart(const Grounds& grounds, const Three& at) {
@@ -126,7 +152,7 @@ const char* WhyNoStart(const Grounds& grounds, const Three& at) {
     const auto radius = static_cast<float>(grounds.player.radius);
     if (!(feet.x >= radius && feet.x <= grounds.width - radius && feet.z >= radius && feet.z <= grounds.depth - radius)) return "spawn.off_map";
     if (!(feet.y > grounds.killHeight)) return "spawn.too_low";
-    const ObjectBox body = BodyAt(grounds.player, feet);
+    const ObjectBox body = StarterAt(grounds.player, feet);
     if (!grounds.walls.Fits(body)) return "spawn.in_wall";
     return grounds.walls.Holds(body) ? nullptr : "spawn.in_air";
 }
