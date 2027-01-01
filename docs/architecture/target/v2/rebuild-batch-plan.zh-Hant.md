@@ -490,9 +490,9 @@ Engine 機制
 | `run_mutations.py` 的 `related_cases` 遇到 `first_cases: null` 會中止，後面的自動突變整段沒跑，而外層接著跑下一份清單，看起來像正常 | `v8-product-pvp-effects-inventory`，2027-01-01 19:38，`gyo-mut-pvp-effects-inventory-3-0`；`tests/common/mutation/run_mutations.py:228` | 和選擇工具、70 條上限一起修的那張規則類 PR |
 | 編輯器上方列寬度不夠時的縮短條件，差不到 1 像素也會縮短；沒有測試守（突變存活一條） | #788 `tools/editor/app/gui/EditorWindow.cpp` | 下次改編輯器上方列時 |
 | L1 前在本機用 clang 加 `-Wshadow-all` 掃改到的檔：MSVC 的 C4456／C4458（名字遮蔽）GCC 與 clang 預設都不報，#800、#805 各白跑一輪 L1 | 2027-01-01，run 53129219050、53134138999 | 下一張規則類 PR，和 GCC 缺初始值掃描一起放進本機檢查 |
-| 地圖接線缺的三種，一般用得到，不是 Boss 房專用：(1) 區域「有人走進來」的事件；(2) 怪物生成點「倒下」的事件；(3) 撤離地點的開與關，和「打開」的動作（關著時不能用、畫面與地圖也不顯示） | `v8-product-pvp-boss-hall-seals`、`-no-way-back`；`docs/scene-format.zh-Hant.md` 第 3.1 節；查 master `2bdbc4d11` | Boss 房的設計定案後寫宣告，先於 Boss 房實作；使用者核准才動工 |
+| 地圖接線缺的三種，一般用得到，不是 Boss 房專用：(1) 區域「有人走進來」的事件（活著的玩家從外面走進來就觸發，不等全員；Boss 房用大廳那個區域）；(2) 怪物生成點「倒下」的事件；(3) 撤離地點的開與關，和「打開」的動作（關著時不能用、畫面與地圖也不顯示） | `v8-product-pvp-boss-hall-seals`、`-no-way-back`；`docs/scene-format.zh-Hant.md` 第 3.1 節；查 master `2bdbc4d11` | Boss 房的設計定案後寫宣告，先於 Boss 房實作；使用者核准才動工 |
 | 撤離地點可以寫過場：撤離成功後先播、再進結算（照安全屋出發的 `DeployCutscene` 延伸） | 同上；`client/GameEnd.cpp`、`client/Departure.hpp` | 同上，接在演出機制之後 |
-| 門的樣子換成螢幕堆（只影響畫面） | 同上；`world/Doors.hpp` | Boss 房實作時 |
+| 門換成從上面掉下來的螢幕堆：新的動法＋樣子（現在的門只會繞門軸轉開） | 同上；`world/Doors.hpp` | Boss 房實作時 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
