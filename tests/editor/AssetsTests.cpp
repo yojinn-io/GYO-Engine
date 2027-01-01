@@ -598,8 +598,10 @@ TEST_CASE("[assets] a clip moves the nodes of its names; on a model that has non
 
 TEST_CASE("[assets] the moments of a clip are in the order they come, after those of no clip that the game has it for") {
     AssetKind kind;
-    kind.markers = AssetMarkers{.events = {{.event = "load"}}};
-    kind.sounds = AssetSounds{.events = {{.event = "fire", .at = "Shoot"}}};
+    kind.markers.emplace().events.emplace_back().event = "load";
+    AssetEvent& fire = kind.sounds.emplace().events.emplace_back();
+    fire.event = "fire";
+    fire.at = "Shoot";
     const assets::SoundingTexts texts{
         R"({"clips": [{"model_asset_id": "b", "clip": "Load", "events": [{"seconds": 9, "event": "load"}]},
                       {"model_asset_id": "a", "clip": "Load", "events": [{"seconds": 2, "event": "load"}, {"seconds": 1.5, "event": "slide"}]}]})",

@@ -36,7 +36,10 @@ const AssetEvent* KnownAs(const std::vector<AssetEvent>& events, const std::stri
 // Each bound node where the clip's file has it, also one that the clip does not move.
 Model::AnimationClip AsInFile(const Model::ModelData& source, const Model::AnimationClip& clip, const Model::ModelData& target,
                               const std::vector<Model::JointBinding>& bindings) {
-    Model::AnimationClip laid{.name = clip.name, .duration = clip.duration, .nodeCount = static_cast<std::uint32_t>(target.nodes.size())};
+    Model::AnimationClip laid;
+    laid.name = clip.name;
+    laid.duration = clip.duration;
+    laid.nodeCount = static_cast<std::uint32_t>(target.nodes.size());
     for (const Model::JointBinding& one : bindings) {
         const auto found = std::ranges::find(clip.tracks, one.source, &Model::Track::node);
         Model::Track track = found == clip.tracks.end() ? Model::Track{} : *found;
