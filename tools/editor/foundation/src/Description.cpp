@@ -664,6 +664,9 @@ private:
             if (!help) return Base::Err(std::move(help).error());
             one.help = std::move(*help);
             if (auto read = detail::Optional(*members, "once", where, one.once); !read) return read;
+            if (members->Find("at")) {
+                if (auto read = Text(*members, "at", where, one.at); !read) return read;
+            }
             into.push_back(std::move(one));
         }
         return {};

@@ -325,9 +325,11 @@ template <typename Tables>
 }
 // The id of something of a list of the content, as FieldTable::Reference reads one.
 template <typename Tables, typename Reader>
-[[nodiscard]] auto ReferenceElement(Words label, ContentList list, Reader reader) {
+[[nodiscard]] auto ReferenceElement(Words label, ContentList list, Reader reader, std::string initial = {}) {
     using Value = std::invoke_result_t<const Reader&, std::string, const std::string&, const Tables&>;
-    return FieldElement<Value, Tables>{{.type = FieldType::Reference, .label = std::move(label), .list = std::move(list)},
+    FieldNote note{.type = FieldType::Reference, .label = std::move(label), .list = std::move(list)};
+    if (!initial.empty()) note.initial = std::move(initial);
+    return FieldElement<Value, Tables>{std::move(note),
                                        [reader = std::move(reader)](const Json::Value& value, const std::string& at, const Tables& tables) -> Value {
                                            return reader(String(value, at), at, tables);
                                        }};
@@ -471,10 +473,10 @@ public:
                    [](const Json::Value& value, const std::string& at, const Tables&) { return data::Color(value, at); });
     }
     // The id of something of a list of the content: reader (the id, the field's name, tables) makes the member's value of
-    // it, and throws for one the game does not take.
+    // it, and throws for one the game does not take. initial: what a new object names; empty: the first of the list.
     template <typename Member, typename Reader>
-    FieldTable& Reference(std::string name, Member Fields::*member, Words label, ContentList list, Reader reader) {
-        auto one = ReferenceElement<Tables>(std::move(label), std::move(list), std::move(reader));
+    FieldTable& Reference(std::string name, Member Fields::*member, Words label, ContentList list, Reader reader, std::string initial = {}) {
+        auto one = ReferenceElement<Tables>(std::move(label), std::move(list), std::move(reader), std::move(initial));
         one.note.name = std::move(name);
         return Add(std::move(one.note), member, std::move(one.read));
     }

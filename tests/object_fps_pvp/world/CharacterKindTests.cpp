@@ -428,6 +428,9 @@ TEST_CASE("world: kinds: the characters' digest follows every kind's values of p
     CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.front().aboveMetres += 0.1F; }) != lands, "[pb-digest] above");
     CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.front().dropSeconds += 0.1; }) != lands, "[pb-digest] drop");
     CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.moves.front().returnSeconds += 0.1; }) != lands, "[pb-digest] return");
+    const std::uint64_t faces = landing([](sim::MeleeAttack& a) { a.facingDegrees = 60.0F; });
+    CHECK_MESSAGE(faces != lands, "[mb-facing-digest] whether it has to face whom it strikes at");
+    CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.facingDegrees = 90.0F; }) != faces, "[mb-facing-digest] how nearly");
     CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.exposes.reset(); }) != lands, "[pb-digest] exposes");
     CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.exposes->part = sim::HitPart{2}; }) != lands, "[pb-digest] exposes which");
     CHECK_MESSAGE(landing([](sim::MeleeAttack& a) { a.exposes->seconds += 0.1; }) != lands, "[pb-digest] exposes how long");

@@ -354,6 +354,7 @@ void WriteEvents(Json::Writer& writer, const std::vector<AssetEvent>& events) {
         writer.BeginObject();
         WriteText(writer, "event", event.event);
         WriteTrue(writer, "once", event.once);
+        if (!event.at.empty()) WriteText(writer, "at", event.at);
         WriteWords(writer, "label", event.label);
         if (event.help) WriteWords(writer, "help", *event.help);
         writer.EndObject();
@@ -416,8 +417,8 @@ constexpr std::string_view kNewMap = R"({
                  "scene": "scenes/{id}.json", "kill_height": -10, "spawns": "{spawns}"}},
     {"path": "expeditions/{id}.json", "register": {"type": "text", "id": "object_fps_pvp.expedition.{id}"},
      "index": {"file": "expeditions/expeditions.json", "member": "expeditions"},
-     "content": {"version": 4, "id": "{id}", "name": "{name}", "legs": [{"arena": "{id}", "stage": "field"}],
-                 "after_last": "leave", "after_failure": "leave"}}
+     "content": {"version": 5, "id": "{id}", "name": "{name}", "legs": [{"arena": "{id}", "stage": "field"}],
+                 "after_last": "leave", "after_failure": {"leave": true}}}
   ],
   "terrain": {"map": "object_fps_pvp.map.{id}", "region": "object_fps_pvp.map.{id}.{file}", "folder": "maps/{id}",
               "source": "maps-src/{id}", "cell": 0.5}
