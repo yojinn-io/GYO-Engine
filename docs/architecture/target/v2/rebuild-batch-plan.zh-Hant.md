@@ -486,6 +486,7 @@ Engine 機制
 | **樓梯一階的高度要讓玩家也走得上去**：工具設計寫一階 0.25 公尺，只核對了怪物（一步跨 0.5 公尺）；玩家沒有跨台階，只靠圓底滑上矮的邊（2D 計算約 0.19 公尺以下），0.25 公尺很可能每階要跳。用真的 `WalkBody` 量過再定；要不要讓玩家也跨 0.5 公尺由使用者決定（改 `v8-arch-gyo2-1223-navigation-approved` Q1-A 的「玩家不變」） | 重做地圖卡查出（2027-01-01）；`tools-design.zh-Hant.md` 第 645 行、`MovementAbility.hpp:49`、`pvp-monster-brain-declaration.zh-Hant.md` 第 123 行 | 做樓梯零件（建築模式）之前 |
 | 網路不好時，空手從倉庫拿槍會少一聲收拳聲（來回 50 ms 就會發生；遊戲的規則造成，不是網路層） | 手閃根因的量測，2027-01-01 | 改換武器的聲音或規則時 |
 | rollback 沒有對外說「決定到哪一點」，net 自己推算；官方策略下沒有問題，要改會多一個公開介面 | 手閃根因的審查，2027-01-01 | 有第二種 rollback 策略，或改 net 的等待規則時 |
+| 平滑地面（弱）的正式做法：先寫一份含遊戲與編輯器的計畫，再給使用者核准 | `v8-product-pvp-smooth-ground-later`、`-weak`；試作 `claude/pvp-smooth-ground-trial-058034`；衝突清單在共用筆記夾 `tools-design-pending.zh-Hant.md` | 地圖、Boss、怪物調整完，編輯器也做完之後，使用者說要做時 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
