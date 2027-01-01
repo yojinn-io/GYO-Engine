@@ -23,7 +23,6 @@ namespace Catalogs = GYO::Engine::Asset;
 namespace Json = GYO::Engine::Json;
 namespace Os = GYO::Engine::OS;
 
-constexpr std::string_view kModelType = "model";
 // Kept with the content by the editor, for whoever has no repository: no game reads it.
 constexpr std::string_view kEditorsFolder = "_editor/";
 constexpr std::string_view kMapSourcesFolder = "maps-src/"; // what maps are baked from
@@ -35,7 +34,7 @@ Error Cannot(std::string message, std::string detail) {
 
 std::string_view TypeOf(const AssetKind& kind, const bool isPicture) {
     if (isPicture) return GYO::Engine::Image::PngLoader::kTypeName;
-    return kind.holds == AssetHolds::Sound ? GYO::Engine::Audio::WavLoader::kTypeName : kModelType;
+    return CatalogTypeOf(kind.holds);
 }
 
 // What an entry of a catalog is to the description; none for one that is of no kind of its.

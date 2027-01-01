@@ -59,15 +59,15 @@ bool Hand::Go(const Level& level, const Three& way, const double turn) {
         if (place.yaw) *place.yaw += turn;
         places.push_back(place);
     }
-    return Put(level, places);
+    return Put(level, places, things_.size() > 1 ? turn : 0);
 }
 
-bool Hand::Put(const Level& level, const std::vector<Placement>& places) {
+bool Hand::Put(const Level& level, const std::vector<Placement>& places, const double turn) {
     const auto isThere = [](const Thing& one, const Placement& place) { return one.shown && one.place == place; };
     if (std::ranges::equal(things_, places, isThere)) return false;
     std::vector<std::shared_ptr<const SceneObject>> shown;
     for (std::size_t i = 0; i < things_.size(); ++i) {
-        auto there = level.PutAt(*things_[i].thing, places[i]);
+        auto there = level.PutAt(*things_[i].thing, places[i], turn);
         if (!there) return false;
         shown.push_back(std::move(*there));
     }
@@ -76,6 +76,7 @@ bool Hand::Put(const Level& level, const std::vector<Placement>& places) {
         things_[i].fits = level.Fits(*shown[i]);
         things_[i].shown = std::move(shown[i]);
     }
+    turned_ = turn;
     return true;
 }
 
@@ -87,6 +88,17 @@ bool Hand::Leave() {
 
 bool Hand::Fits() const {
     return std::ranges::all_of(things_, &Thing::fits);
+}
+
+std::vector<Hand::Thing> ThingsOf(const Level& level, const std::vector<std::uint64_t>& ids) {
+    std::vector<Hand::Thing> things;
+    for (const std::uint64_t id : ids) {
+        const auto object = level.Objects().Find(id);
+        const editor::Kind* const kind = object ? level.Game().description.FindKind(object->Kind()) : nullptr;
+        const auto place = kind != nullptr ? PlaceOf(*kind, object->Data()) : std::nullopt;
+        if (place) things.push_back({object, id, *place});
+    }
+    return things;
 }
 
 } // namespace editor::level::gui
