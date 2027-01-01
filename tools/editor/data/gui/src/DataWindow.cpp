@@ -598,7 +598,7 @@ std::optional<Use> DataWindow::DrawFieldsOf(const Gui::Speech& speech, const std
     ImGui::PopID();
     DrawRefused(speech);
     auto use = row.empty() ? DrawUses(speech, *entry) : std::nullopt;
-    if (std::string next = AskedIn(*entry, edits); !next.empty()) use = Use{.path = std::move(next)};
+    if (std::string next = AskedIn(*entry, edits); !next.empty()) use = Use{.path = std::move(next), .object = std::nullopt, .member = {}};
     for (Gui::FieldEdits::Edit& edit : edits.made) edit.member.insert(0, before);
     Apply(*entry, edits, {}); // it is no more after this
     return use;
