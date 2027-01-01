@@ -71,6 +71,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/DepartureRules.cpp
     src/sim/EffectDefinition.cpp
     src/sim/EquipmentSlotsJson.cpp
+    src/sim/Flight.cpp
     src/sim/ItemDefinition.cpp
     src/sim/GivesField.cpp
     src/sim/MeleeAttack.cpp

@@ -31,7 +31,8 @@ AttackShape ReadShape(const Json::ObjectView& json) {
     if (shape == "arc") return AttackShape::Arc;
     if (shape == "circle") return AttackShape::Circle;
     if (shape == "box") return AttackShape::Box;
-    throw std::runtime_error("shape '" + shape + "' is not arc, circle or box");
+    if (shape == "bolt") return AttackShape::Bolt;
+    throw std::runtime_error("shape '" + shape + "' is not arc, circle or box, nor bolt");
 }
 AttackAim ReadAim(const Json::ObjectView& json) {
     if (!data::HasMember(json, "aim")) return AttackAim::Target;
@@ -93,6 +94,21 @@ void ReadLandings(const Json::ObjectView& json, const BodyParts& parts, MeleeAtt
     }
 }
 
+BoltThrow ReadBolt(const Json::ObjectView& json, const MeleeAttack& attack) {
+    BoltThrow bolt;
+    bolt.lockSeconds = data::PositiveSeconds(data::Member(json, "lock_seconds"), "lock_seconds");
+    if (bolt.lockSeconds >= attack.windupSeconds) throw std::runtime_error("lock_seconds is not shorter than windup_seconds");
+    bolt.lead = data::Share(data::Member(json, "lead"), "lead");
+    const auto flies = data::AsObject(data::Member(json, "flies"), "flies");
+    data::OnlyMembers(flies, {"metres", "metres_per_second", "radius_metres", "from_height_metres"}, "flies");
+    const auto positive = [&](const std::string_view member) { return data::Positive(data::Member(flies, member), "flies' " + std::string(member)); };
+    bolt.flies = {.metres = positive("metres"),
+                  .metresPerSecond = positive("metres_per_second"),
+                  .radiusMetres = positive("radius_metres"),
+                  .fromHeightMetres = positive("from_height_metres")};
+    return bolt;
+}
+
 Exposure ReadExposure(const Json::Value& value, const MeleeAttack& attack, const BodyParts& parts) {
     const auto json = data::AsObject(value, "exposes");
     data::OnlyMembers(json, {"part", "seconds"}, "exposes");
@@ -117,8 +133,13 @@ std::vector<GivenEffect> ReadGives(const Json::ObjectView& attack) {
 
 // The members each shape takes: every one's, and its own.
 void OnlyMembersOf(const AttackShape shape, const Json::ObjectView& json) {
-    std::vector<std::string_view> members{"name", "damage", "shape", "reach_metres", "windup_seconds", "recovery_seconds", "cooldown_seconds", "exposes",
-                                          "gives"};
+    std::vector<std::string_view> members{"name", "damage", "shape", "reach_metres", "windup_seconds", "recovery_seconds", "cooldown_seconds", "gives"};
+    if (shape == AttackShape::Bolt) {
+        for (const char* member : {"lock_seconds", "lead", "flies"}) members.push_back(member);
+        data::OnlyMembers(json, members, "an attack");
+        return;
+    }
+    members.push_back("exposes");
     if (shape == AttackShape::Arc) {
         members.push_back("arc_degrees");
     } else {
@@ -142,11 +163,16 @@ MeleeAttack ReadAttack(const Json::Value& value, const BodyParts& parts) {
             case AttackShape::Arc: attack.arcDegrees = ReadAngle(json, "arc_degrees"); break;
             case AttackShape::Circle: attack.radiusMetres = data::Positive(data::Member(json, "radius_metres"), "radius_metres"); break;
             case AttackShape::Box: attack.widthMetres = data::Positive(data::Member(json, "width_metres"), "width_metres"); break;
+            case AttackShape::Bolt: break;
         }
         attack.windupSeconds = data::PositiveSeconds(data::Member(json, "windup_seconds"), "windup_seconds");
         attack.recoverySeconds = data::PositiveSeconds(data::Member(json, "recovery_seconds"), "recovery_seconds");
         attack.cooldownSeconds = data::PositiveSeconds(data::Member(json, "cooldown_seconds"), "cooldown_seconds");
-        if (attack.shape != AttackShape::Arc) ReadLandings(json, parts, attack);
+        if (attack.shape == AttackShape::Bolt) {
+            attack.bolt = ReadBolt(json, attack);
+        } else if (attack.shape != AttackShape::Arc) {
+            ReadLandings(json, parts, attack);
+        }
         if (data::HasMember(json, "exposes")) attack.exposes = ReadExposure(data::Member(json, "exposes"), attack, parts);
         attack.gives = ReadGives(json);
     } catch (const std::exception& exception) {
@@ -187,7 +213,8 @@ AttackSteps StepsOf(const MeleeAttack& attack, const std::uint64_t stepNanosecon
     return {.strike = strike,
             .over = strike + TicksFor(attack.recoverySeconds, stepNanoseconds),
             .ready = TicksFor(attack.cooldownSeconds, stepNanoseconds),
-            .covers = strike + (attack.exposes ? TicksFor(attack.exposes->seconds, stepNanoseconds) : 0)};
+            .covers = strike + (attack.exposes ? TicksFor(attack.exposes->seconds, stepNanoseconds) : 0),
+            .locks = strike - (attack.bolt ? TicksFor(attack.bolt->lockSeconds, stepNanoseconds) : 0)};
 }
 
 float GapBetween(const UprightBody& a, const UprightBody& b) noexcept {
@@ -212,7 +239,8 @@ bool GoesOutFromBody(const AttackShape shape) noexcept {
     switch (shape) {
         case AttackShape::Arc:
         case AttackShape::Box: return true;
-        case AttackShape::Circle: return false;
+        case AttackShape::Circle:
+        case AttackShape::Bolt: return false;
     }
     GYO_ASSERT(false && "every shape is above");
     return false;
@@ -220,6 +248,7 @@ bool GoesOutFromBody(const AttackShape shape) noexcept {
 
 bool Aimed(const MeleeAttack& attack, const UprightBody& striker, const float yaw, const UprightBody& struck) noexcept {
     if (attack.shape == AttackShape::Arc) return ToItsFront(attack.arcDegrees, striker, yaw, struck) && HeightsMeet(striker.feet.y, striker.height, struck);
+    if (attack.shape == AttackShape::Bolt) return GapBetween(striker, struck) <= attack.reachMetres;
     const bool landingReaches = OverGround(striker.feet, struck.feet) <= striker.radius + attack.reachMetres;
     const bool faced = !attack.facingDegrees || ToItsFront(*attack.facingDegrees, striker, yaw, struck);
     // A circle's landing is on the ground he stands on, whatever its height.
@@ -245,7 +274,8 @@ bool CoveredGround::Holds(const Math::Vec3& place) const noexcept {
 
 std::optional<CoveredGround> GroundCovered(const MeleeAttack& attack, const Math::Vec3& strikerFeet, const Math::Vec3& landing) noexcept {
     switch (attack.shape) {
-        case AttackShape::Arc: return std::nullopt;
+        case AttackShape::Arc:
+        case AttackShape::Bolt: return std::nullopt;
         case AttackShape::Circle: return CoveredGround{.from = landing, .radius = attack.radiusMetres};
         case AttackShape::Box: {
             const float length = OverGround(strikerFeet, landing);

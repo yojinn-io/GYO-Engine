@@ -225,6 +225,13 @@ void HashValue(GYO::Kernel::Hasher& h, const MeleeAttack& v) {
     }
     HashValue(h, static_cast<std::uint8_t>(v.facingDegrees.has_value()));
     if (v.facingDegrees) HashValue(h, *v.facingDegrees);
+    HashValue(h, static_cast<std::uint8_t>(v.bolt.has_value()));
+    if (v.bolt) {
+        HashValue(h, v.bolt->lockSeconds);
+        HashValue(h, v.bolt->lead);
+        const Flies& flies = v.bolt->flies;
+        for (const float value : {flies.metres, flies.metresPerSecond, flies.radiusMetres, flies.fromHeightMetres}) HashValue(h, value);
+    }
     HashValue(h, v.gives);
 }
 
