@@ -22938,8 +22938,10 @@ SeenHand WatchHand(Setup& setup, const int frames, const K::EntityId other = 0) 
 TEST_CASE("client: safehouse carried: a gun out of the stash, into a free slot or in the place of the one in hand: the player sees its hand change once, and hears the gun drawn once") {
     // A real Client draws several frames a step.
     int perStep = 1;
+    bool lossy = false;
     SUBCASE("a frame a step") {}
     SUBCASE("four frames a step") { perStep = 4; }
+    SUBCASE("the Match's datagrams lost and late") { lossy = true; }
     CAPTURE(perStep);
     StashGame stage(perStep);
     Setup& setup = stage.setup;
@@ -22947,6 +22949,7 @@ TEST_CASE("client: safehouse carried: a gun out of the stash, into a free slot o
     AskAway(setup, PW::ItemInSlot(stage.game.Match(), stage.Own(), 1));
     stage.Settle(total, "[pvp-stash-hand-seen] put away");
     setup.Frames(120 * perStep);
+    if (lossy) setup.first.first.SetOutgoingImpairment(N::MemoryLinkImpairment{.lossPer10000 = 1000, .delayPer10000 = 3000, .maxDelaySteps = 4});
     const auto takeOut = [&] {
         const std::vector<PC::StashedItem> stash = ReadBack(stage.directory).stash;
         AskOut(setup, static_cast<std::size_t>(std::ranges::find(stash, "nailer_v2", &PC::StashedItem::item) - stash.begin()), "nailer_v2", stage.Own(), 1);
@@ -22956,9 +22959,11 @@ TEST_CASE("client: safehouse carried: a gun out of the stash, into a free slot o
     };
     const SeenHand first = takeOut();
     CHECK_MESSAGE((first.weapons == 1 && first.taken == 1 && first.sounds == 2), "[pvp-stash-hand-seen] from the fists, put away and the gun drawn: " << first.weapons << " " << first.taken << " " << first.sounds);
-    const SeenHand changed = takeOut();
-    CHECK_MESSAGE((changed.weapons == 0 && changed.taken == 1 && changed.sounds == 1),
-                  "[pvp-stash-hand-seen] changed for the one in hand, no fists between: " << changed.weapons << " " << changed.taken << " " << changed.sounds);
+    for (int i = 0; i < (lossy ? 8 : 1); ++i) {
+        const SeenHand changed = takeOut();
+        CHECK_MESSAGE((changed.weapons == 0 && changed.taken == 1 && changed.sounds == 1),
+                      "[pvp-stash-hand-seen] changed for the one in hand, no fists between: " << changed.weapons << " " << changed.taken << " " << changed.sounds);
+    }
     stage.Whole(total, "[pvp-stash-hand-seen]");
 }
 
@@ -23027,6 +23032,55 @@ TEST_CASE("client: safehouse carried: another player's gun changes for another i
     gunIn(7'400'002, "patchwood_ak");
     const SeenHand hand = WatchHand(*setup, 120, other);
     CHECK_MESSAGE((hand.weapons == 1 && seen()->slot == 1U && seen()->weapon != was), "[pvp-stash-hand-other] " << hand.weapons);
+}
+
+// The step that drops it leaves the slot in hand empty until the next one takes the fists out.
+TEST_CASE("client: the gun in hand dropped, by another player or a single player: this player sees the gun, then the fists, a hand in every frame") {
+    const auto watch = [](Setup& setup, const K::EntityId player, const std::function<void()>& drop) {
+        const auto seen = [&] { return setup.Client().Get<PC::HeldView>(player); };
+        REQUIRE((seen() != nullptr && seen()->slot == 1U));
+        std::uint32_t weapon = seen()->weapon;
+        int none = 0;
+        int changes = 0;
+        drop();
+        for (int i = 0; i < 120; ++i) {
+            setup.Frame();
+            if (seen() == nullptr) {
+                ++none;
+                continue;
+            }
+            changes += seen()->weapon != weapon ? 1 : 0;
+            weapon = seen()->weapon;
+        }
+        CHECK_MESSAGE(none == 0, "[pvp-hand-dropped-seen] frames without a hand: " << none);
+        CHECK_MESSAGE((changes == 1 && seen() != nullptr && seen()->slot == 0U), "[pvp-hand-dropped-seen] the fists, once: " << changes);
+    };
+    SUBCASE("another player") {
+        TempDirectory directory;
+        const auto setup = SafehouseGame(directory, ShippedContent());
+        setup->Shown();
+        K::World& match = GameWorld(*setup->match);
+        REQUIRE(FramesUntil(*setup, [&] { return PlayerOf(match, 2) != 0; }, 400));
+        const K::EntityId other = PlayerOf(match, 2);
+        constexpr K::EntityId kGun = 7'400'001;
+        match.Insert(kGun, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "nailer_v2")});
+        match.Insert(kGun, PW::Magazine{5});
+        match.Insert(kGun, PW::WeaponTiming{});
+        match.Insert(kGun, PW::ItemIn{other, 1U});
+        *match.GetMut<PW::ActiveItem>(other) = PW::ActiveItem::Holding(1);
+        REQUIRE(FramesUntil(*setup, [&] { const auto* seen = setup->Client().Get<PC::HeldView>(other); return seen != nullptr && seen->slot == 1U; }, 400));
+        setup->Frames(120);
+        watch(*setup, other, [&] { match.ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{2, 0, 9002, {.kind = PW::ItemOpKind::Drop, .item = kGun}}); });
+        CHECK_MESSAGE(match.Get<PW::OnGround>(kGun) != nullptr, "the premise: the Match dropped it");
+    }
+    SUBCASE("a single player") {
+        HeldStage stage(false, StashStart());
+        stage.setup->Frames(120);
+        const K::EntityId gun = PW::HeldWeapon(stage.World(), stage.own);
+        REQUIRE(gun != 0);
+        watch(*stage.setup, stage.setup->Client().Resource<PC::ClientView>()->ownPlayer, [&] { stage.setup->Next().keys.push_back(Key(I::KeyCode::G)); });
+        CHECK_MESSAGE(stage.World().Get<PW::OnGround>(gun) != nullptr, "the premise: dropped");
+    }
 }
 
 TEST_CASE("client: safehouse carried: the gun in hand goes, or stays, as another gun comes into the World: the player sees the hand the Match says") {
