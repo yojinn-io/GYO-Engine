@@ -1,6 +1,6 @@
 # world_inspection（維修通道 Module、`engine/modules/world_inspection`）
 
-Owner：架構。來源：事前宣告 [world-inspection-declaration.zh-Hant.md](world-inspection-declaration.zh-Hant.md)（修訂 1，使用者 2026-12-01 動工前核准「#407 核准」，HANDOFF `v8-arch-gyo2-world-inspection-approved`）。**本頁是草稿，最終文字在 `v8-arch-gyo2-maintenance-channel-module` 的合併前核准定稿。**
+Owner：架構。來源：事前宣告冷庫 `docs/architecture/target/v2/world-inspection-declaration.zh-Hant.md`（修訂 1，使用者 2026-12-01 動工前核准「#407 核准」，HANDOFF `v8-arch-gyo2-world-inspection-approved`）。**本頁是草稿，最終文字在 `v8-arch-gyo2-maintenance-channel-module` 的合併前核准定稿。**
 
 **核心**：Module 只當通道——讀 Kernel 對所有人一樣的公開讀取面、整理成資料、經 Log 送出；不在 Engine 開只給某個讀者的洞，不替外面做判讀、hash 與 UI（使用者 A'，HANDOFF `v8-arch-gyo2-maintenance-channel-a-prime`；11-29 原則，`v8-arch-gyo2-kernel-relationship-q2`）。
 

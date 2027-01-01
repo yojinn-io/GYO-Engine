@@ -106,9 +106,22 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
     CHECK_FALSE(onlyVersion->groups);
     CHECK_FALSE(onlyVersion->spatial);
     CHECK_FALSE(onlyVersion->footsteps);
+    CHECK_FALSE(onlyVersion->ambience);
     CHECK(LeftOut(*onlyVersion) == std::vector<std::string>{"the groups section (no sound with a group is played)",
                                                             "the spatial section (no cue is heard from a position)",
-                                                            "the footstep section (no footstep or landing is played)"});
+                                                            "the footstep section (no footstep or landing is played)",
+                                                            "the ambience section (no place has any)"});
+    // The ambience section without the title screen's: silent there, as its author has it, and nothing is left out.
+    const auto silentMenu = ParseSoundSettings(R"({"version": 7, "ambience": {"volume": 0.5, "fade_seconds": 2}})", error);
+    REQUIRE_MESSAGE(silentMenu, "[pvp-ambience-settings] " << error);
+    REQUIRE(silentMenu->ambience);
+    CHECK_FALSE(silentMenu->ambience->menu);
+    CHECK_MESSAGE(LeftOut(*silentMenu).size() == LeftOut(*onlyVersion).size() - 1, "[pvp-ambience-settings] no title screen's is not left out");
+    CHECK_MESSAGE(LeftOut(settings).empty(), "[pvp-ambience-settings] the file the tests play says all of it");
+    const auto withMenu = ParseSoundSettings(R"({"version": 7, "ambience": {"volume": 0.5, "fade_seconds": 2, "menu": {"clip": "title", "volume": 1.5}}})", error);
+    REQUIRE_MESSAGE(withMenu, "[pvp-ambience-settings] " << error);
+    CHECK((withMenu->ambience->volume == 0.5F && withMenu->ambience->fadeSeconds == 2.0));
+    CHECK(withMenu->ambience->menu == object_fps_pvp::data::Ambience{"title", 1.5F});
     CHECK_FALSE(ParseSoundSettings("{}", error));
     CHECK_FALSE(error.empty());
     for (const auto& [what, text] : std::vector<std::pair<std::string, std::string>>{
@@ -422,6 +435,28 @@ TEST_CASE("PvP sound settings: the shipped stalker breathes once at least betwee
     const auto gains = HeardGains(mood->second.again->cue, {0, 0, 0}, 0, {0, 0, 6}, true, settings);
     REQUIRE_MESSAGE(gains, "[mn-breath] 6 m away");
     CHECK_MESSAGE((gains->left > 0.0F && gains->right > 0.0F), "[mn-breath]");
+}
+
+// (pvp-monster-melee-brains declaration 6.1: A12.)
+TEST_CASE("PvP sound settings: the shipped stalker that is wary again and again growls no oftener than its quiet seconds let it") {
+    std::string error;
+    const auto cues = ParseMonsterCues(FileText(std::string(PVP_CONTENT_ROOT) + "/characters/hooded_spirit/character.json"), ProductSettings(), error);
+    REQUIRE_MESSAGE(cues, error);
+    const auto wary = cues->moods.find("wary");
+    REQUIRE((wary != cues->moods.end() && wary->second.enter));
+    const double quiet = wary->second.enter->quietSeconds;
+    // It comes to it again after so long: unless it is kept quiet for longer, nothing here is.
+    constexpr double kHalf = 0.5, kAgain = 2.0 * kHalf;
+    CHECK_MESSAGE(quiet > kAgain, "[mb-growl] " << quiet);
+    MonsterVoiceWatch voice(1);
+    std::vector<double> growls;
+    for (int half = 0; half < 120; ++half) {
+        const double now = kHalf * half;
+        const auto heard = voice.Observe(*cues, {.mood = half % 2 == 0 ? "calm" : "wary"}, now, std::nullopt);
+        if (std::ranges::find(heard, &wary->second.enter->cue) != heard.end()) growls.push_back(now);
+    }
+    REQUIRE_MESSAGE(growls.size() > 1U, "[mb-growl] " << growls.size());
+    for (std::size_t i = 1; i < growls.size(); ++i) CHECK_MESSAGE(growls[i] - growls[i - 1] >= quiet, "[mb-growl] after " << growls[i] - growls[i - 1] << " s");
 }
 
 TEST_CASE("PvP footstep tracker steps every stride on the ground and lands once") {

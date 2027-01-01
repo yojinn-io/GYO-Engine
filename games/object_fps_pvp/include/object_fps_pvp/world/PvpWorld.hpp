@@ -207,7 +207,7 @@ struct ContentMismatch final {
 // Reads the content under root (the game's asset directory), with the scene kinds' table (by default the game's).
 // nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a rule layer,
 // a team rule, a rule table, the weapon table or a weapon, the item table or an item, a character), a default weapon
-// not in the weapon table or with a magazine, the brains (sim::ParseBrain; their list, or two of one id), the monster spawns
+// not in the weapon table or with a magazine, two arenas of one id, the brains (sim::ParseBrain; their list, or two of one id), the monster spawns
 // (world::ParseMonsterSpawn; their list, or two of one id), rules that do not compose (world::LoadRules), an item
 // whose weapon is not in the weapon table, an item of a slot kind the players' character has no slot of, two items of
 // one id, an arena spawn that leaves no room for the players' radius to the bounds, or an expedition that does not
@@ -415,6 +415,8 @@ struct WorldOptions final {
     std::size_t spawn = 0;
     // Local: where its player stands first instead, when a standing body has room there (none: at spawn).
     std::optional<sim::SpawnPoint> start{};
+    // Local: the seconds left of the time limit as the match begins (none, or more than the limit: all of it).
+    std::optional<double> timeLeft{};
     // The Match: the users the start waits for (the room's members; none: played from the first step), and how long
     // after the first player came it waits at most (0: no limit).
     std::vector<std::uint64_t> expectUsers{};
@@ -473,6 +475,8 @@ struct MatchStart final {
     std::vector<std::uint64_t> expect;
     std::optional<std::uint64_t> firstTick;
     std::uint32_t deadlineSeconds = 0;
+    // The steps of its time limit that are over as it starts (WorldOptions::timeLeft).
+    std::uint64_t over = 0;
 };
 void HashValue(K::Hasher&, const MatchStart&);
 

@@ -71,6 +71,8 @@ std::string Short(const double number) {
     return number != 0 && std::abs(number) < 0.0005 ? Digits(number, "%.1g") : Decimals(number, 3);
 }
 
+double ScaleOf(const Field& field) { return field.type == FieldType::Angle ? 180 / std::numbers::pi : 1; }
+
 // Of a chance, without its sign: to a tenth of a hundredth, and one near 0 or 100 to two digits more than that is away.
 std::string Percent(const double chance) {
     const double away = std::min(chance, 1 - chance) * 100;
@@ -145,6 +147,14 @@ float ValuesAt(const Speech& speech, const std::vector<Field>& fields) {
 }
 
 using Value = std::optional<Json::Value>;
+
+// A value written, or what the game takes in its place.
+Value AsTaken(const Field& field, const Value& value) {
+    static const Json::Document kYes = *Json::Parse("true");
+    static const Json::Document kNo = *Json::Parse("false");
+    if (value || !field.unwritten) return value;
+    return (*field.unwritten ? kYes : kNo).Root();
+}
 
 std::string TextOf(const Value& value) { return value ? detail::TextOf(*value) : "null"; }
 
@@ -248,7 +258,7 @@ public:
         return all;
     }
 
-    [[nodiscard]] bool IsApart() const { return shown_.apart && shown_.apart->isIt; }
+    [[nodiscard]] bool IsApart() const { return shown_.apart.has_value(); }
 
     void Draw(const Rows& rows, const std::vector<Cell>& of, const std::string& within) {
         const auto in = [&](const std::string_view name) {
@@ -393,12 +403,14 @@ private:
     }
 
     void Row(const Field& field, const std::vector<Cell>& cells, const std::string& path, const Head& head) {
+        std::vector<Cell> taken = cells;
+        for (Cell& one : taken) one.now = AsTaken(field, one.now);
         const auto holds = [&](const Cell& one) { return Holds(field, one.now); };
         // What there is to go on from, whichever of them has it.
-        const auto usable = std::ranges::find_if(cells, holds);
-        const bool isUsable = usable != cells.end();
+        const auto usable = std::ranges::find_if(taken, holds);
+        const bool isUsable = usable != taken.end();
         const Value& value = isUsable ? usable->now : cells.front().now;
-        mixed_ = IsMixed(cells);
+        mixed_ = IsMixed(taken);
         // What is in it has rows of its own.
         const bool isGroup = field.type == FieldType::Group;
         const bool isList = field.type == FieldType::List;
@@ -426,7 +438,7 @@ private:
         if (head.isRow) buttons.push_back({"field.remove", "close", Everyones("null"), FieldEdits::Act::RemoveRow});
         else if (head.canGo && field.type != FieldType::Raw && isThere) buttons.push_back({"field.take_out", "close", Everyones("null")});
         const bool names = field.type == FieldType::Reference && isUsable && !mixed_ && IsListed(field, *value->AsString());
-        const bool goes = names && shown_.goes && !field.listen;
+        const bool goes = names && Goes(field) && !field.listen;
         const bool isSound = names && shown_.notHeard && field.listen;
         const float each = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
         const float wide = each * static_cast<float>(buttons.size() + (goes || isSound ? 1 : 0));
@@ -487,9 +499,21 @@ private:
             const bool isWhole = field.type == FieldType::Span || field.type == FieldType::Line;
             const bool isShown = isGroup || isList || isOneOf || field.type == FieldType::Mark || isFixed;
             const bool isEdited = isUsable && !isShown && !(isWhole && mixed_);
-            if (isEdited) Edit(field, *value, path);
+            if (isEdited) Edit(field, *value, path, isThere);
             else AsWritten(field, cells, path, right - wide, drawButtons);
+            // That it is not written goes beside it, or under it where a long name and the buttons leave no room.
+            const std::string unwritten = isEdited && field.type == FieldType::Boolean && !isThere ? speech_("field.unwritten") : std::string();
+            const float to = ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize(unwritten.c_str()).x;
+            const bool isBeside = to <= ImGui::GetWindowPos().x + right - wide;
+            if (!unwritten.empty() && isBeside) {
+                ImGui::SameLine();
+                Colored(color::kMuted, unwritten);
+            }
             if (isEdited) drawButtons();
+            if (!unwritten.empty() && !isBeside) {
+                ImGui::SetCursorPosX(Wide() * valuesAt_);
+                Colored(color::kMuted, unwritten);
+            }
         }
         sayProblems();
     }
@@ -510,7 +534,7 @@ private:
             ImGui::PopID();
         }
         const auto start = StartRow(field, cells.front().now, StartOf(of));
-        ImGui::BeginDisabled(!start);
+        ImGui::BeginDisabled(!start || (field.max && static_cast<double>(size) >= *field.max));
         if (ImGui::Button(AddsOne(of).c_str())) {
             edits.made.push_back({detail::JoinPlace(path, size), Everyones(*start), FieldEdits::Act::AddRow});
         }
@@ -701,7 +725,7 @@ private:
         columns.left = ImGui::GetCursorPosX();
         const float room = ImGui::GetContentRegionAvail().x;
         for (std::size_t i = 0; i < rows.size(); ++i) {
-            const bool goes = shown_.goes && NamedBy(of, rows[i])->type == FieldType::Reference;
+            const bool goes = Goes(*NamedBy(of, rows[i]));
             const float wide = ImGui::CalcTextSize(NameOfWhat(of, rows[i]).c_str()).x + inner + ImGui::CalcTextSize(speech_("field.new").c_str()).x + (goes ? inner + side : 0);
             columns.name = std::min(std::max(columns.name, wide), kWidestName);
             if (!beside[i].all.empty()) columns.besideWide = std::max(columns.besideWide, ImGui::CalcTextSize(speech_(beside[i].all.front()->label).c_str()).x + inner + 2 * kNumberWide + 2 * inner + ImGui::CalcTextSize("~").x);
@@ -725,7 +749,7 @@ private:
         const Field& by = *NamedBy(of, row);
         const float inner = ImGui::GetStyle().ItemInnerSpacing.x;
         const auto named = row.AsObject()->Find(by.name);
-        const bool goes = shown_.goes && by.type == FieldType::Reference && Holds(by, named) && IsListed(by, *named->AsString());
+        const bool goes = Goes(by) && Holds(by, named) && IsListed(by, *named->AsString());
         const std::string name = NameOfWhat(of, row);
         const std::string isNewSaid = isNew ? speech_("field.new") : std::string();
         const float after = (isNew ? inner + ImGui::CalcTextSize(isNewSaid.c_str()).x : 0) + (goes ? inner + ImGui::GetFrameHeight() : 0);
@@ -959,6 +983,7 @@ private:
         return R"({"line": )" + Quoted(WithId(field.line, shown_.id)) + R"(, "text": ""})";
     }
 
+    [[nodiscard]] bool Goes(const Field& field) const { return shown_.goes && field.type == FieldType::Reference && shown_.goes(field.list); }
     [[nodiscard]] std::vector<std::string> Listed(const Field& reference) const {
         const auto list = shown_.lists.find(ListKey(reference.list, reference.byFile));
         return list != shown_.lists.end() ? list->second : std::vector<std::string>{};
@@ -1064,8 +1089,6 @@ private:
     void Given(const char* id) {
         if (int& typing = TypingOf(id); typing == kTyped) typing = kGiven;
     }
-
-    static double ScaleOf(const Field& field) { return field.type == FieldType::Angle ? 180 / std::numbers::pi : 1; }
 
     // Without a frame, and as wide as what it says, until it is used: then it has all of its column.
     void EditInCell(const Field& field, const Json::Value& value, const std::string& member, const std::string& text, const float right) {
@@ -1190,8 +1213,8 @@ private:
         return isChanged;
     }
 
-    // A value it Holds.
-    void Edit(const Field& field, const Json::Value& value, const std::string& path) {
+    // A value it Holds. isWritten: else it is what the field is without one.
+    void Edit(const Field& field, const Json::Value& value, const std::string& path, const bool isWritten = true) {
         switch (field.type) {
         case FieldType::Number:
         case FieldType::Angle: {
@@ -1240,7 +1263,11 @@ private:
         case FieldType::Boolean: {
             bool yes = *value.AsBool() && !mixed_; // the first click is a yes
             const std::string says = mixed_ ? several_ : speech_(yes ? "field.yes" : "field.no");
+            if (!isWritten) {
+                for (const ImGuiCol which : {ImGuiCol_Text, ImGuiCol_CheckMark}) ImGui::PushStyleColor(which, color::kMuted);
+            }
             if (ImGui::Checkbox((says + "###value").c_str(), &yes)) Change(path, yes ? "true" : "false");
+            if (!isWritten) ImGui::PopStyleColor(2);
             return;
         }
         case FieldType::Text:
@@ -1309,14 +1336,25 @@ private:
 
 } // namespace
 
+std::string ValueText(const Speech& speech, const Field& field, const std::optional<Json::Value>& value) {
+    if (!value) return speech("field.none");
+    if (const auto is = value->AsBool()) return speech(*is ? "field.yes" : "field.no");
+    if (const auto text = value->AsString()) {
+        const auto choice = std::ranges::find(field.choices, *text, &Choice::value);
+        return choice != field.choices.end() ? speech(choice->label) : std::string(*text);
+    }
+    if (const auto number = value->AsDouble(); number && field.type == FieldType::Angle) return Digits(*number * ScaleOf(field), kDegrees) + "°";
+    return detail::TextOf(*value) + (field.unit.empty() ? "" : kKeptTogether + field.unit);
+}
+
 FieldEdits DrawFields(const Speech& speech, const FieldsShown& shown) {
     Fields fields(speech, shown);
     std::vector<Fields::Cell> cells;
     for (const FieldsShown::Thing& thing : shown.things) cells.push_back({thing.data, thing.saved, thing.saved.has_value()});
     Fields::Rows rows{Fields::All(shown.fields)};
-    if (shown.apart) {
-        std::ranges::copy_if(rows.own, std::back_inserter(rows.unsaid), [&](const Field* const field) { return (field->name == shown.apart->field) != shown.apart->isIt; });
-    }
+    std::ranges::copy_if(rows.own, std::back_inserter(rows.unsaid), [&](const Field* const field) {
+        return shown.apart ? field->name != shown.apart->field : std::ranges::find(shown.elsewhere, field->name) != shown.elsewhere.end();
+    });
     fields.Draw(rows, cells, {});
     fields.SayTheRest();
     return std::move(fields.edits);

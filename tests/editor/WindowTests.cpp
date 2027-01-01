@@ -3,8 +3,8 @@
 #include "EditorWindow.hpp"
 
 #include "AssetsExample.hpp"
+#include "RoutesExample.hpp"
 #include "SoundsExample.hpp"
-#include "TownMap.hpp"
 
 #include "AssertTestSupport.hpp"
 #include "audio_preview/PreviewPlayer.hpp"
@@ -264,6 +264,7 @@ public:
                 return;
             }
         }
+        if (isAt(around.GetCenter().x - place.Min.x, around.GetCenter().y - place.Min.y)) return; // one between two of them
         FAIL("there is no " << widget.back());
     }
     // Whether it is the second of a double click is said here: how long ago the last one was is up to how fast this machine is.
@@ -463,13 +464,13 @@ fs::path GivenOf(const fs::path& root) {
 }
 
 // The game's program answers every question with these problems.
-void BuildGame(const fs::path& root, const std::string& problems = "[]") {
+void BuildGame(const fs::path& root, const std::string& problems = "[]", const std::string& warnings = "[]") {
     WriteFile(root / "build/target/_build/core/content/object_fps_pvp/bake.json",
               std::string(R"({"version": 1, "programs": {"inspect": ")") + GYO_EDITOR_INSPECT_PROBE + R"(", "main": ")" + GYO_EDITOR_INSPECT_PROBE +
                   R"("}, "command": [")" + GYO_EDITOR_INSPECT_PROBE + R"(", "update", ")" + Utf8(GivenOf(root)) + "\"]}");
     WriteFile(GivenOf(root) / "given_play_answer.json", ReadFile(kContract / "play_answer.json"));
     WriteFile(GivenOf(root) / "given_answer.json",
-              R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"], "problems": )" + problems + "}");
+              R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"], "problems": )" + problems + R"(, "warnings": )" + warnings + "}");
     WriteFile(GivenOf(root) / "given_description.json", ReadFile(DescriptionPath(ProjectFolder(root))));
 }
 
@@ -691,6 +692,14 @@ TEST_CASE("a click takes the nearest thing under it, the next at the same point 
     user.MoveTo(0, -200);
     user.Click();
     CHECK(user.Map().Chosen().empty());
+    // A click that adds is not the first of two that go behind.
+    user.MoveTo(0, 0);
+    user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
+    user.Click();
+    user.Key(KeyCode::ShiftLeft, ButtonState::Released);
+    CHECK(user.Map().Chosen() == Ids{801});
+    user.Click();
+    CHECK(user.Map().Chosen() == Ids{801});
     user.Map().Choose({12345}); // there is none
     CHECK(user.Map().Chosen().empty());
 }
@@ -1539,6 +1548,7 @@ TEST_CASE("in a narrow window the name of the game is shortened, and whole under
     context->Style.HoverStationaryDelay = context->Style.HoverDelayShort = 0;
     const std::string title = "Object_FPS_PVP";
     for (const Language language : {Language::Japanese, Language::English}) {
+        CAPTURE(static_cast<int>(language));
         user.Window().Speak(language);
         for (const std::int32_t width : {1600, 880}) {
             CAPTURE(width);
@@ -2194,9 +2204,9 @@ std::vector<ImVec2> InPicture(const ImU32 color) {
     return all;
 }
 
-// It is all that is blue there while the chosen thing is in no state of another's.
-ImVec2 DotOf() {
-    const auto corners = InPicture(Gui::color::kBlue);
+// It is all of that color there: while the chosen thing is in no state of another's, or has no route.
+ImVec2 DotOf(const ImU32 color = Gui::color::kBlue) {
+    const auto corners = InPicture(color);
     REQUIRE_FALSE(corners.empty());
     ImRect around(corners.front(), corners.front());
     for (const ImVec2 corner : corners) around.Add(corner);
@@ -2879,6 +2889,381 @@ TEST_CASE("in both languages what is said of links has its room") {
     }
 }
 
+namespace {
+
+constexpr ImU32 kRouteColor = IM_COL32(124, 58, 190, 255);
+constexpr ImU32 kRouteFaint = IM_COL32(124, 58, 190, 95);
+constexpr Math::Vec3 kOnFerry{1, 2, 3};
+
+std::string Trip(const std::vector<std::string>& stops, const std::string& more = R"("turns":"back")") {
+    std::string all;
+    for (const std::string& stop : stops) all += (all.empty() ? "" : ",") + (R"({"where":)" + stop + "}");
+    return R"("trip":{"stops":[)" + all + "]," + more + "}";
+}
+std::string TripOf(User& user, const std::uint64_t id = 701) { return MoreOf(Data(user, id)); }
+
+ImVec2 OnScreen(User& user, const Math::Vec3 point) {
+    user.MoveTo(point);
+    return user.Mouse();
+}
+// The dot the next point begins at.
+ImVec2 BesideStop(User& user, const Math::Vec3 stop) {
+    const ImVec2 at = OnScreen(user, stop);
+    return {at.x + 26, at.y};
+}
+bool IsNear(const ImU32 color, const ImVec2 at, const float most = 9) {
+    return std::ranges::any_of(InPicture(color), [&](const ImVec2 one) { return std::hypot(one.x - at.x, one.y - at.y) <= most; });
+}
+void ClickAt(User& user, const ImVec2 at) {
+    MoveAt(user, at);
+    user.Click();
+    user.Settle();
+}
+void ChooseOne(User& user, const std::uint64_t id) {
+    user.Map().Choose({id});
+    user.Settle();
+}
+
+} // namespace
+
+TEST_CASE("a route is drawn on the map, each part of it one step") {
+    const auto root = MakeHarbor("window-route", {Ferry(701, "[1, 1, 3]", R"("sails": false)"), Ferry(702, "[1, 1, 9]")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const std::string other = Data(user, 702);
+    // What the last step was, and that it was one.
+    auto isStep = [&, was = SceneText(user)](const std::string& trip) mutable {
+        user.Settle();
+        CHECK(TripOf(user) == trip);
+        const std::string now = SceneText(user);
+        user.Command(KeyCode::Z);
+        CHECK(SceneText(user) == was);
+        user.Map().Redo();
+        user.Settle();
+        CHECK(SceneText(user) == now);
+        CHECK(Data(user, 702) == other);
+        CHECK(user.Map().Chosen() == Ids{701});
+        was = now;
+    };
+    const auto pull = [&](const ImVec2 from, const Math::Vec3 to) { Pull(user, from, to); };
+    const std::string on = R"("sails":true,)";
+    CHECK(InPicture(kRouteColor).empty());
+    ChooseOne(user, 701);
+    // Let go where there is no ground, or given up, it is none.
+    PullFrom(user, DotOf(kRouteColor), {-2, 1, 8});
+    user.Release(MouseButton::Left);
+    PullFrom(user, DotOf(kRouteColor), {4, 1, 3});
+    user.Tap(KeyCode::Escape);
+    user.Release(MouseButton::Left);
+    CHECK_FALSE(user.Map().CanUndo());
+    CHECK(user.Map().Chosen() == Ids{701});
+
+    pull(DotOf(kRouteColor), {4, 1, 3});
+    isStep(on + Trip({"[4,1,3]"}));
+    pull(BesideStop(user, {4, 1, 3}), {4, 1, 6});
+    isStep(on + Trip({"[4,1,3]", "[4,1,6]"}));
+    pull(OnScreen(user, {4, 1, 4.5F}), {2.5F, 1, 5});
+    isStep(on + Trip({"[4,1,3]", "[2.5,1,5]", "[4,1,6]"}));
+    const ImVec2 was = OnScreen(user, {2.5F, 1, 5});
+    PullFrom(user, was, {3, 1, 8});
+    CHECK_FALSE(IsNear(kRouteColor, was)); // it is the same one that is held
+    user.Release(MouseButton::Left);
+    isStep(on + Trip({"[4,1,3]", "[3,1,8]", "[4,1,6]"}));
+    ClickAt(user, OnScreen(user, {3, 1, 8}));
+    user.Tap(KeyCode::Delete);
+    isStep(on + Trip({"[4,1,3]", "[4,1,6]"}));
+    PullFrom(user, OnScreen(user, {4, 1, 4.5F}), kOnFerry); // only the end of it goes back to the start
+    CHECK_FALSE(Says("離すとぐるっと回ります"));
+    user.Tap(KeyCode::Escape);
+    user.Release(MouseButton::Left);
+    PullFrom(user, BesideStop(user, {4, 1, 6}), kOnFerry);
+    CHECK(Says("離すとぐるっと回ります"));
+    user.Release(MouseButton::Left);
+    isStep(on + Trip({"[4,1,3]", "[4,1,6]"}, R"("turns":"round")"));
+    // On the way from the last to the start a new one is the last.
+    pull(OnScreen(user, {3.4F, 1, 5.4F}), {3, 1, 7});
+    isStep(on + Trip({"[4,1,3]", "[4,1,6]", "[3,1,7]"}, R"("turns":"round")"));
+    ClickAt(user, OnScreen(user, {4, 1, 4.5F}));
+    user.Tap(KeyCode::Delete);
+    isStep(R"("sails":true)");
+    CHECK(InPicture(kRouteColor).size() < 100); // its dot
+}
+
+TEST_CASE("another's route is taken over from its thing, shown before; where that has none the point is put on the ground") {
+    const std::string theirs = R"("trip": {"stops": [{"where": [4, 1, 9]}, {"where": [4, 1, 11]}], "turns": "round", "waits": 3})";
+    const auto root = MakeHarbor("window-route-like", {Ferry(701, "[1, 1, 3]", R"("sails": false)"), Ferry(702, "[2, 1, 7]", theirs), Ferry(703, "[4, 1, 5]")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    ChooseOne(user, 701);
+    const std::string before = SceneText(user);
+    const ImVec2 last = OnScreen(user, {4, 1, 11});
+    CHECK_FALSE(IsNear(kRouteColor, last, 14));
+    PullFrom(user, DotOf(kRouteColor), {2, 2, 7});
+    CHECK(Says("離すと同じ経路を写します"));
+    CHECK(IsNear(kRouteColor, last, 14));
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(TripOf(user) == R"("sails":true,)" + Trip({"[4,1,9]", "[4,1,11]"}, R"("turns":"round","waits":3)"));
+    CHECK(TripOf(user, 702) == TripOf(user).substr(TripOf(user).find("\"trip\"")));
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+    PullFrom(user, DotOf(kRouteColor), {4, 1.9F, 5});
+    CHECK_FALSE(Says("離すと同じ経路を写します"));
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(level::RouteOf(user.Map().Document().Game(), *user.Map().Document().Objects().Find(701))->points.size() == 1);
+}
+
+TEST_CASE("a chosen point is what is taken out, while its thing stays chosen; Escape leads back to the thing first") {
+    const auto root = MakeHarbor("window-route-choose", {Ferry(701, "[1, 1, 3]", R"("trip": {"stops": [{"where": [4, 1, 3]}, {"where": [4, 1, 6]}], "turns": "back"})")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const std::string before = SceneText(user);
+    ChooseOne(user, 701);
+    CHECK_FALSE(InPicture(kXColor).empty());
+    const ImVec2 end = OnScreen(user, {4, 1, 6});
+    CHECK_FALSE(IsNear(Gui::color::kChosen, end, 14));
+    for (const Math::Vec3 what : {Math::Vec3{4, 1, 3}, Math::Vec3{4, 1, 4.5F}}) { // a point, and all of it
+        ClickAt(user, OnScreen(user, what));
+        CHECK(user.Map().Routes().Chosen().has_value());
+        CHECK(user.Map().Routes().IsPointChosen() == (what.z == 3));
+        CHECK(IsNear(Gui::color::kChosen, end, 14) == (what.z != 3));
+        CHECK(user.Map().Chosen() == Ids{701});
+        CHECK(InPicture(kXColor).empty());
+        user.Tap(KeyCode::Escape);
+        user.Settle();
+        CHECK_FALSE(user.Map().Routes().Chosen().has_value());
+        CHECK(user.Map().Chosen() == Ids{701});
+        CHECK_FALSE(InPicture(kXColor).empty());
+    }
+    user.Tap(KeyCode::Escape);
+    CHECK(user.Map().Chosen().empty());
+    CHECK(SceneText(user) == before);
+    // Not with Shift, which chooses things.
+    ChooseOne(user, 701);
+    user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
+    ClickAt(user, OnScreen(user, {4, 1, 3}));
+    user.Key(KeyCode::ShiftLeft, ButtonState::Released);
+    CHECK_FALSE(user.Map().Routes().Chosen().has_value());
+    // Without the chosen last one its index would be all of the route's.
+    Pull(user, BesideStop(user, {4, 1, 6}), {4, 1, 8});
+    user.Settle();
+    ClickAt(user, OnScreen(user, {4, 1, 8}));
+    CHECK(user.Map().Routes().IsPointChosen());
+    user.Command(KeyCode::Z);
+    user.Settle();
+    CHECK_FALSE(user.Map().Routes().Chosen().has_value());
+    // The last one takes the route along.
+    ChooseOne(user, 701);
+    for (const Math::Vec3 stop : {Math::Vec3{4, 1, 6}, Math::Vec3{4, 1, 3}}) {
+        ClickAt(user, OnScreen(user, stop));
+        user.Tap(KeyCode::Delete);
+        user.Settle();
+    }
+    CHECK(TripOf(user).empty());
+    CHECK(user.Map().Document().Objects().Find(701) != nullptr);
+}
+
+TEST_CASE("the ring is taken where a line goes over it, and a point of a route before the ring") {
+    const auto onRing = [](User& user, const Math::Vec3 at, const Math::Vec3 to) {
+        return at + Math::Normalize(to - at) * (1.15F * 0.13F * Math::Length(at - user.Map().View().eye));
+    };
+    {
+        const auto root = MakeDoors("window-link-over-ring", {{803, R"("on": {"used": [{"target": 1, "action": "open"}]})"}});
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        LookDown(user);
+        user.Map().Choose({803});
+        user.Settle();
+        ClickAt(user, OnLine(Gui::color::kGreen, onRing(user, {3, 1, 6}, {1.5F, 1, 3}), user));
+        CHECK_FALSE(user.Map().ChosenLink().has_value());
+    }
+    const auto root = MakeHarbor("window-route-over-ring", {Ferry(701, "[1, 1, 3]", R"("trip": {"stops": [{"where": [4, 1, 3]}, {"where": [4, 1, 6]}], "turns": "back"})")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    ChooseOne(user, 701);
+    const Math::Vec3 ring = onRing(user, {1, 1, 3}, {4, 1, 3});
+    ClickAt(user, OnScreen(user, ring));
+    CHECK_FALSE(user.Map().Routes().Chosen().has_value());
+    user.Enter({"properties", "701", "trip", "stops", "0", "where", "##0"}, std::to_string(ring.x));
+    user.Tap(KeyCode::Enter);
+    user.Settle();
+    ClickAt(user, OnScreen(user, ring));
+    CHECK(user.Map().Routes().IsPointChosen());
+}
+
+TEST_CASE("the points beside the picture: added with a click each, as many as there can be, and taken out one by one or all") {
+    const auto root = MakeHarbor("window-route-list", {Ferry(701, "[1, 1, 3]")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    ChooseOne(user, 701);
+    CHECK(Says("経路がないので、近くを歩き回ります"));
+    const auto points = [&] { return level::RouteOf(user.Map().Document().Game(), *user.Map().Document().Objects().Find(701))->points.size(); };
+    const auto press = [&](const std::vector<std::string>& what) {
+        Widget widget{"properties", "701"};
+        widget.insert(widget.end(), what.begin(), what.end());
+        user.Activate(widget);
+        user.Settle();
+    };
+    press({"###route.add"});
+    CHECK(user.Map().Routes().Pulled().has_value());
+    for (const float z : {3.0F, 5.0F}) ClickAt(user, OnScreen(user, {4, 1, z}));
+    CHECK(points() == 2);
+    user.Command(KeyCode::Z); // a step each, and one goes on
+    CHECK(points() == 1);
+    ClickAt(user, OnScreen(user, {4, 1, 5}));
+    user.Tap(KeyCode::Escape);
+    CHECK_FALSE(user.Map().Routes().Pulled().has_value());
+    CHECK(user.Map().Chosen() == Ids{701});
+    ClickAt(user, OnScreen(user, {3, 1, 11})); // on nothing
+    CHECK(points() == 2);
+    ChooseOne(user, 701);
+    CHECK_FALSE(Says("経路がないので、近くを歩き回ります"));
+
+    // Until there is no room.
+    press({"trip", "stops", "###field.add"});
+    for (const float z : {7.0F, 9.0F, 11.0F}) ClickAt(user, OnScreen(user, {4, 1, z}));
+    CHECK(points() == 4);
+    CHECK_FALSE(user.Map().Routes().Pulled().has_value());
+    ChooseOne(user, 701);
+    const std::string full = Data(user, 701);
+    CHECK_FALSE(IsNear(kRouteColor, BesideStop(user, {4, 1, 9})));
+    press({"trip", "stops", "###field.add"});
+    CHECK_FALSE(user.Map().Routes().Pulled().has_value());
+    Pull(user, OnScreen(user, {4, 1, 4}), {2.5F, 1, 5});
+    CHECK(Data(user, 701) == full);
+    CHECK_FALSE(user.Map().Routes().Chosen().has_value()); // a pull is no click
+
+    // Its values are changed as any other's.
+    ChooseOne(user, 701);
+    user.Enter({"properties", "701", "trip", "stops", "1", "where", "##0"}, "3");
+    user.Tap(KeyCode::Enter);
+    CHECK(TripOf(user) == Trip({"[4,1,3]", "[3,1,5]", "[4,1,7]", "[4,1,9]"}));
+    press({"trip", "stops", "1", "###field.remove"});
+    CHECK(TripOf(user) == Trip({"[4,1,3]", "[4,1,7]", "[4,1,9]"}));
+    CHECK(IsNear(kRouteColor, BesideStop(user, {4, 1, 9})));
+    for (int left = 3; left > 0; --left) press({"trip", "stops", "0", "###field.remove"});
+    CHECK(TripOf(user).empty());
+    user.Command(KeyCode::Z);
+    user.Settle();
+    CHECK(TripOf(user) == Trip({"[4,1,9]"}));
+    press({"###route.remove"});
+    CHECK(TripOf(user).empty());
+}
+
+TEST_CASE("a route goes with its thing: with a number that is typed, dragged and turned with another") {
+    const auto root = MakeHarbor("window-route-moved", {Ferry(701, "[1, 1, 3]", R"("trip": {"stops": [{"where": [3, 1, 3]}, {"where": [3, 1, 6]}], "turns": "back"})"), Ferry(702, "[3, 1, 5]")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const std::string before = SceneText(user);
+    ChooseOne(user, 701);
+    user.Enter({"properties", "701", "at", "##0"}, "2");
+    user.Tap(KeyCode::Enter);
+    CHECK(TripOf(user) == Trip({"[4,1,3]", "[4,1,6]"}));
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+    // Dragged, the route is where it would be.
+    user.Map().Choose({}); // the arrows are not over it
+    user.Settle();
+    const ImVec2 last = OnScreen(user, {3, 1, 8});
+    user.MoveTo(kOnFerry);
+    user.Press(MouseButton::Left);
+    user.MoveTo(kOnFerry + Math::Vec3{0, 0, 1});
+    user.MoveTo(kOnFerry + Math::Vec3{0, 0, 2});
+    user.Settle();
+    CHECK(IsNear(kRouteColor, last, 14));
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(TripOf(user) == Trip({"[3,1,5]", "[3,1,8]"}));
+    user.Command(KeyCode::Z);
+    CHECK(SceneText(user) == before);
+
+    user.Map().Choose({701, 702});
+    user.Settle();
+    CHECK(IsNear(kRouteColor, OnScreen(user, {3, 1, 6}), 14));
+    CHECK_FALSE(IsNear(kRouteColor, BesideStop(user, {3, 1, 6}))); // of two it is only seen
+    const Math::Vec3 middle{2, 1, 4};
+    const float ring = 1.15F * 0.13F * Math::Length(middle - user.Map().View().eye);
+    user.MoveTo(middle + Math::Vec3{0, 0, ring});
+    user.Press(MouseButton::Left);
+    user.MoveTo(middle + Math::Vec3{ring * 0.7F, 0, ring * 0.7F});
+    user.MoveTo(middle + Math::Vec3{ring, 0, 0});
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(PlaceOf(user, 701).at == Three{1, 1, 5});
+    CHECK(TripOf(user) == Trip({"[1,1,3]", "[4,1,3]"}));
+}
+
+TEST_CASE("how far one goes about that has no route is a ring on the ground, only while it goes at all") {
+    const auto root = MakeHarbor("window-route-ring", {Ferry(701, "[3, 1, 5]"), Ferry(702, "[3, 1, 8]", R"("sails": false)"), Ferry(703, "[3, 1, 11]", {}, "raft"),
+                                                       Ferry(704, "[1, 1, 8]", R"("trip": {"stops": [{"where": [4, 1, 8]}], "turns": "back"})")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    ChooseOne(user, 701);
+    for (const Math::Vec3 way : {Math::Vec3{1.5F, 0, 0}, Math::Vec3{0, 0, -1.5F}}) { // the boat's reach
+        CHECK(IsNear(kRouteFaint, OnScreen(user, Math::Vec3{3, 1, 5} + way), 12));
+        CHECK_FALSE(IsNear(kRouteFaint, OnScreen(user, Math::Vec3{3, 1, 5} + way * 0.6F), 12));
+    }
+    for (const std::uint64_t id : {702, 703, 704}) {
+        CAPTURE(id);
+        ChooseOne(user, id);
+        CHECK(InPicture(kRouteFaint).empty());
+    }
+    ChooseOne(user, 703); // its boat goes nowhere
+    CHECK(InPicture(kRouteColor).empty());
+    CHECK_FALSE(Says("航路"));
+}
+
+TEST_CASE("a way the game cannot go is dashed in yellow, the last one round too, and not after a change") {
+    const auto root = MakeHarbor("window-route-warned", {Ferry(701, "[1, 1, 3]", R"("trip": {"stops": [{"where": [4, 1, 3]}, {"where": [4, 1, 7]}], "turns": "round"})")});
+    BuildGame(root, "[]", R"([{"path": "scenes/town.json", "object": 701, "member": "trip.stops[1].where", "message": {"ja": "地点 1 から 2 へは歩いて行けません", "en": "From 1 to 2 it cannot walk"}, "detail": "a"},
+        {"path": "scenes/town.json", "object": 701, "member": "trip.turns", "message": {"ja": "2 から出現地点へは歩いて行けません", "en": "From 2 to the start it cannot walk"}, "detail": "b"}])");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    user.Until([&] { return user.Map().Wrong().size() == 2; });
+    ChooseOne(user, 701);
+    const auto isBroken = [&](const Math::Vec3 middle) { return IsNear(Gui::color::kWarning, OnScreen(user, middle), 12); };
+    CHECK_FALSE(isBroken({2.5F, 1, 3}));
+    CHECK(isBroken({4, 1, 5}));
+    CHECK(isBroken({2.5F, 1, 5}));
+    CHECK(Says("地点 1 から 2 へは歩いて行けません"));
+    WriteFile(WaitOf(root), "");
+    Pull(user, OnScreen(user, {4, 1, 7}), {4, 1, 8});
+    user.Settle();
+    CHECK(TripOf(user) == Trip({"[4,1,3]", "[4,1,8]"}, R"("turns":"round")"));
+    CHECK(InPicture(Gui::color::kWarning).empty());
+    fs::remove(WaitOf(root));
+    // A point in a wall is the editor's to say.
+    user.Enter({"properties", "701", "trip", "stops", "0", "where", "##0"}, "6.5");
+    user.Tap(KeyCode::Enter);
+    user.Settle();
+    CHECK(IsNear(Gui::color::kWarning, OnScreen(user, {6.5F, 1, 3}), 14));
+}
+
+TEST_CASE("in both languages what is said of a route has its room") {
+    const auto root = MakeHarbor("window-route-room", {Ferry(701, "[1, 1, 3]"), Ferry(702, "[1, 1, 9]", R"("trip": {"stops": [{"where": [4, 1, 9]}, {"where": [4, 1, 11]}], "turns": "back", "waits": 3})")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    for (const Language language : {Language::Japanese, Language::English}) {
+        user.Window().Speak(language);
+        for (const std::uint64_t id : {701, 702}) {
+            CAPTURE(id);
+            ChooseOne(user, id);
+            CHECK(PartOf({"properties"}).ScrollMax.x == 0);
+            CHECK(IsTextApart(PartOf({"properties"})));
+        }
+    }
+}
+
 TEST_CASE("while the mouse has hold of a thing, the keys do not take it away") {
     const auto root = MakeTown("window-hold-keys");
     User user(root, ProjectFolder(root));
@@ -3487,6 +3872,41 @@ TEST_CASE("what the author should only know is not red") {
         CHECK(Has(editor::gui::color::kError) == isError);
         CHECK(Has(editor::gui::color::kWarning) != isError);
     }
+}
+
+TEST_CASE("what the game only warns of is yellow, leads to its thing, holds no save back, and is not said of what was changed since") {
+    const auto root = MakeTown("window-warned");
+    BuildGame(root, "[]", R"([{"path": "scenes/town.json", "object": 803, "member": "table", "message": {"ja": "ここへは歩いて行けません", "en": "It cannot walk there"}, "detail": "why"},
+        {"path": "scenes/other.json", "object": 5, "detail": "elsewhere"}])");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Until([&] { return !user.Map().Wrong().empty(); });
+    user.Activate({"bar", "###problems"});
+    user.Settle();
+    CHECK(user.Map().Wrong().size() == 2);
+    CHECK(Says("宝箱 803  ドロップ表  ここへは歩いて行けません"));
+    CHECK(Says("読み込めますが"));
+    CHECK(Has(editor::gui::color::kWarning));
+    CHECK_FALSE(Has(editor::gui::color::kError));
+    user.Activate({"problems", "###0"});
+    user.Settle();
+    CHECK(user.Map().Chosen() == Ids{803});
+    CHECK(HowOften("ここへは歩いて行けません") == 2); // at the field as well
+
+    // Another map's things are as they were.
+    WriteFile(WaitOf(root), "");
+    user.Enter({"properties", "803", "slots", "##value"}, "7");
+    user.Tap(KeyCode::Enter);
+    user.Settle();
+    CHECK(user.Map().Wrong().size() == 1);
+    CHECK_FALSE(Says("ここへは歩いて行けません"));
+    user.Command(KeyCode::S);
+    fs::remove(WaitOf(root));
+    user.Until([&] { return !user.Map().Saving(); });
+    user.Settle();
+    CHECK(Says("保存済み"));
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"slots\": 7") != std::string::npos);
+    CHECK(user.Map().Wrong().size() == 2);
 }
 
 TEST_CASE("a save with nothing to write leaves what the game said; one asked for while another goes on comes after it") {
@@ -4248,6 +4668,28 @@ TEST_CASE("the game is played from the middle of the view, the way one looks, wi
     fs::remove(GivenOf(root) / "given_play_wait");
 }
 
+TEST_CASE("the game is played near the end of its time limit with the button beside it, saved before as ever") {
+    const auto root = MakeTown("window-play-near-end");
+    BuildGame(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookAt(user, 12, 12);
+    const auto timeLeft = [&](const Widget& button) -> std::optional<double> {
+        const std::size_t before = Played(root).size();
+        user.Activate(button);
+        user.Until([&] { return Played(root).size() > before && !Says(kStarting); });
+        const auto question = Need(GYO::Engine::Json::Parse(Played(root).back()));
+        const auto left = question.Root().AsObject()->Find("time_left");
+        return left ? std::optional(Need(left->AsDouble())) : std::nullopt;
+    };
+    CHECK_FALSE(timeLeft(kPlay).has_value());
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    CHECK(timeLeft({"bar", "###play_near_end"}) == 20.0);
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"id\": 804,") == std::string::npos);
+    CHECK_FALSE(timeLeft(kPlay).has_value()); // it is of the one game
+}
+
 TEST_CASE("what is said of playing is of the game that is open") {
     const auto root = MakeTown("window-play-other");
     BuildGame(root);
@@ -4615,6 +5057,140 @@ TEST_CASE("one goes back to what was looked at and on again; a new way leaves th
     CHECK(data.CanGoOn()); // that was no new way
     CHECK(data.GoTo("loot/loot.json"));
     CHECK_FALSE(data.CanGoOn());
+}
+
+namespace {
+
+// The weapons are read, and have no page.
+void PutWeaponsAway(const fs::path& root) {
+    const fs::path description = DescriptionPath(ProjectFolder(root));
+    std::string text = ReadFile(description);
+    const std::string name = R"("name": "weapons",)";
+    REQUIRE(text.find(name) != std::string::npos);
+    WriteFile(description, text.insert(text.find(name) + name.size(), R"( "page": false,)"));
+}
+
+// Chests with a gun, one that says whether it rests and one that does not: only one with a magazine may.
+fs::path MakeTownWithGuns(const std::string& name) {
+    const auto root = MakeTownWithData(name);
+    PutWeaponsAway(root);
+    const fs::path description = DescriptionPath(ProjectFolder(root));
+    std::string text = ReadFile(description);
+    const std::string fields = "\"fields\": [";
+    // A map refers to what a list has, by its id: these weapons have one.
+    const auto put = [&](const std::string& after, const std::string& what, const std::size_t from) {
+        const std::size_t at = text.find(after, from);
+        REQUIRE(at != std::string::npos);
+        text.insert(at + after.size(), what);
+    };
+    const std::size_t weapons = text.find(R"("name": "weapons",)");
+    put(fields, R"({"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}}, )", weapons);
+    put(R"("member": "weapons"},)", R"( "id": "id",)", weapons);
+    put("\"lists\": {", R"("weapons": {"label": {"ja": "武器", "en": "Weapons"}, "index": "weapons/weapons.json", "member": "weapons"}, )", 0);
+    for (const std::string id : {"nailer", "hands"}) {
+        const fs::path file = ContentFolder(root) / "weapons" / id / "weapon.json";
+        std::string weapon = ReadFile(file);
+        WriteFile(file, weapon.insert(weapon.find('{') + 1, "\"id\": \"" + id + "\", "));
+    }
+    text.insert(text.find(fields, text.find(R"("kind": "chests")")) + fields.size(), R"(
+        {"name": "gun", "type": "reference", "label": {"ja": "銃", "en": "Gun"}, "list": "weapons", "optional": true},
+        {"name": "rests", "type": "boolean", "label": {"ja": "音を聞きつける", "en": "Investigates sounds"}, "optional": true, "unwritten": true, "when": "gun.rules.magazine", "initial": true},
+        {"name": "marked", "type": "boolean", "label": {"ja": "印あり", "en": "Marked"}, "optional": true},)");
+    WriteFile(description, text);
+    std::string scene = ReadFile(ContentFolder(root) / kPath);
+    const auto give = [&](const std::string& table, const std::string& more) {
+        const std::string written = "\"table\": \"" + table + "\"";
+        REQUIRE(scene.find(written) != std::string::npos);
+        scene.insert(scene.find(written) + written.size(), R"(, "gun": "nailer")" + more);
+    };
+    give("crate", "");
+    give("kit", R"(, "rests": true)");
+    WriteFile(ContentFolder(root) / kPath, scene);
+    return root;
+}
+
+} // namespace
+
+TEST_CASE("a yes or no that says what it is unwritten is a box all the same, written with a click and taken out again") {
+    const auto root = MakeTownWithGuns("window-unwritten");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto choose = [&](const Ids& ids) {
+        user.Map().Choose(ids);
+        user.Settle();
+    };
+    const auto press = [&](const std::string& field, const std::string& what) {
+        user.Activate({"properties", "801", field, what});
+        user.Settle();
+    };
+    const auto holds = [&](const std::uint64_t id, const std::string& text) { return Data(user, id).find(text) != std::string::npos; };
+    const auto rests = [] { return SaidFrom("音を聞きつける", "印あり"); };
+    const std::string one = Data(user, 801);
+    const std::string other = Data(user, 803);
+    choose({801});
+    CHECK(rests().find("はい") != std::string_view::npos);
+    CHECK(rests().find("標準") != std::string_view::npos);
+    press("rests", "###value"); // as it is a yes, the first click is a no
+    CHECK(holds(801, "\"rests\":false"));
+    CHECK(rests().find("いいえ") != std::string_view::npos);
+    CHECK(rests().find("標準") == std::string_view::npos);
+    press("rests", "###field.take_out");
+    CHECK(Data(user, 801) == one);
+    CHECK(rests().find("標準") != std::string_view::npos);
+
+    // One that does not say it starts as any other.
+    press("marked", "###value");
+    CHECK(Data(user, 801) == one);
+    press("marked", "###field.fill");
+    CHECK(holds(801, "\"marked\":false"));
+    press("marked", "###field.take_out");
+    CHECK(Data(user, 801) == one);
+
+    // One that has it written the same is no other.
+    choose({801, 803});
+    CHECK(rests().find("複数の値") == std::string_view::npos);
+    CHECK(rests().find("標準") == std::string_view::npos);
+    press("rests", "###value");
+    for (const std::uint64_t id : {801, 803}) CHECK(holds(id, "\"rests\":false"));
+    user.Command(KeyCode::Z);
+    CHECK(Data(user, 801) == one);
+    CHECK(Data(user, 803) == other);
+
+    // Both the longest it is: not written, with the file's to go back to.
+    choose({803});
+    user.Activate({"properties", "803", "rests", "###field.take_out"});
+    for (const Language language : {Language::Japanese, Language::English}) {
+        user.Window().Speak(language);
+        user.Settle();
+        CHECK(Says(language == Language::Japanese ? "標準" : "Default"));
+        CHECK(PartOf({"properties"}).ScrollMax.x == 0);
+        CHECK(IsTextApart(PartOf({"properties"})));
+    }
+}
+
+TEST_CASE("what depends on a record without a page comes and goes with the record that is named, in one step") {
+    const auto root = MakeTownWithGuns("window-when-no-page");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto pick = [&](const std::string& gun) {
+        user.Activate({"properties", "803", "gun", "##value"});
+        user.Activate({"##Combo_00", "###" + gun});
+        user.Settle();
+    };
+    user.Map().Choose({803});
+    user.Settle();
+    const std::string before = Data(user, 803);
+    CHECK(Says("音を聞きつける"));
+    pick("hands");
+    CHECK_FALSE(Says("音を聞きつける"));
+    CHECK(Data(user, 803).find("rests") == std::string::npos);
+    user.Command(KeyCode::Z);
+    user.Settle();
+    CHECK(Data(user, 803) == before);
+    CHECK(Says("音を聞きつける"));
+    pick("hands");
+    pick("nailer");
+    CHECK(Says("音を聞きつける"));
 }
 
 TEST_CASE("a copy is looked at at once and can be named on the map; it is taken back where it is, and brought again from its kind") {
@@ -5067,8 +5643,10 @@ TEST_CASE("a draft of data that is put aside is said among the problems, whereve
     WriteFile(ContentFolder(root) / "loot/more.json", ReadFile(ContentFolder(root) / "loot/kit.json"));
     WriteFile(ContentFolder(root) / "loot/loot.json", R"({"version": 1, "tables": ["kit.json", "crate.json", "more.json"]})");
     WriteFile(ContentFolder(root) / "asset_catalog.json", ReadFile(ContentFolder(root) / "asset_catalog.json") + "\n");
+    user.Window().Show(editor::app::EditorWindow::Part::Data);
     user.Until([&] { return DataOf(user).Has("loot/more.json"); });
     CHECK(DataOf(user).Place() == "loot/kit.json");
+    CHECK(user.Window().ShowsData());
 }
 
 namespace {
@@ -5120,6 +5698,47 @@ struct OnRecord final {
 };
 
 } // namespace
+
+TEST_CASE("a kind of data without a page is not listed, not opened, and nothing leads to it") {
+    for (const bool hasPage : {true, false}) {
+        CAPTURE(hasPage);
+        const auto root = MakeTownWithData(hasPage ? "window-data-page" : "window-data-no-page");
+        if (!hasPage) PutWeaponsAway(root);
+        OnRecord on(root, "items/nailer/item.json");
+        data::gui::DataWindow& data = DataOf(on.user);
+        on.Press({"weapon", "###field.go"});
+        CHECK(data.Place() == (hasPage ? "weapons/nailer/weapon.json" : "items/nailer/item.json"));
+        CHECK(data.GoTo("weapons/hands/weapon.json") == hasPage);
+        CHECK(data.GoTo("weapons/weapons.json") == hasPage);
+        CHECK(data.Has("weapons/hands/weapon.json")); // what is wrong there is the data's
+        on.Go("loot/crate.json");
+        on.Press({"pools", "0", "entries", "0", "###field.go"});
+        CHECK(data.Place().starts_with("items/"));
+    }
+    // It opens at the first there is to see.
+    const auto root = MakeTownWithData("window-data-first");
+    PutWeaponsAway(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(DataOf(user).Place() == "items/items.json");
+}
+
+TEST_CASE("a game whose data has no page anywhere shows none, and what refers to it is as it was") {
+    const auto root = MakeTownWithGuns("window-data-unseen");
+    const fs::path description = DescriptionPath(ProjectFolder(root));
+    std::string text = ReadFile(description);
+    const std::string away = R"( "page": false,)";
+    text.erase(text.find(away), away.size()); // the guns' kind has it already
+    const std::string files = "\"files\":";
+    for (std::size_t at = text.find(files); at != std::string::npos; at = text.find(files, at + away.size() + files.size())) text.insert(at, away);
+    WriteFile(description, text);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK_FALSE(Says("データ"));
+    user.Map().Choose({801});
+    user.Settle();
+    CHECK(Says("音を聞きつける")); // it leads through a gun
+}
 
 TEST_CASE("a record's rows change it: a range, a row more and one less, another case, and what goes with a reference") {
     const auto root = MakeTownWithData("window-record-rows");
@@ -6132,6 +6751,7 @@ TEST_CASE("in the table a name and what is under it are whole, a column's name e
 
 namespace {
 
+const std::string kHeldFolder = "weapons/bow/held";
 const std::string kSheet = "weapons/bow/held/pictures/Sheet.png";
 const std::string kSheetOfAxe = "weapons/axe/held/pictures/Sheet.png";
 
@@ -6156,6 +6776,36 @@ fs::path MakeTownWithAssets(const std::string& name) {
         {"id": "example.picture.bow.sheet", "type": "image", "path": "weapons/bow/held/pictures/Sheet.png"},
         {"id": "example.picture.axe.sheet", "type": "image", "path": "weapons/axe/held/pictures/Sheet.png"}, )"));
     return root;
+}
+
+// The bow has two clips of two seconds, one that the game fires with, and a sound a second after the other's start.
+fs::path MakeTownWithClips(const std::string& name) {
+    const auto root = MakeTownWithAssets(name);
+    const auto content = ContentFolder(root);
+    WriteFile(content / kHeldFolder / "clips/Load.fbx", FbxClip("Load", "Face", 2));
+    WriteFile(content / kHeldFolder / "clips/Fire.fbx", FbxClip("Fire", "Face", 2));
+    WriteFile(content / kHeldFolder / "bow_held.json", R"({"events": "example.events.bow", "event_sounds": "example.sounds.bow", "clips": {"Shoot": "example.clip.bow.fire"}})");
+    WriteFile(content / kHeldFolder / "events.json", R"({"schema": "gyo.anim_events", "version": 2, "clips": [
+        {"model_asset_id": "example.clip.bow.load", "clip": "Load", "events": [{"seconds": 1.0, "event": "load"}, {"seconds": 1.5, "event": "of_the_file"}]}]})");
+    WriteFile(content / kHeldFolder / "sounds.json", R"({"schema": "gyo.event_sounds", "version": 2, "animation_events_asset_id": "example.events.bow", "events": {
+        "load": {"sound_asset_id": "example.audio.click", "sync_seconds": 0.0, "gain": 0.5, "group": "effects"},
+        "fire": {"sound_asset_id": "example.audio.click", "sync_seconds": 0.0, "gain": 1.0, "group": "effects"}}})");
+    std::string catalog = ReadFile(content / "asset_catalog.json");
+    const std::string first = "\"assets\": [";
+    WriteFile(content / "asset_catalog.json", catalog.insert(catalog.find(first) + first.size(), R"(
+        {"id": "example.clip.bow.load", "type": "model", "path": "weapons/bow/held/clips/Load.fbx"},
+        {"id": "example.clip.bow.fire", "type": "model", "path": "weapons/bow/held/clips/Fire.fbx"},
+        {"id": "example.held.bow", "type": "text", "path": "weapons/bow/held/bow_held.json"},
+        {"id": "example.events.bow", "type": "text", "path": "weapons/bow/held/events.json"},
+        {"id": "example.sounds.bow", "type": "text", "path": "weapons/bow/held/sounds.json"}, )"));
+    return root;
+}
+
+// The game says that it does not read what it reads only when it plays.
+void ReadsWhenItPlays(const fs::path& root) {
+    const fs::path given = WaitOf(root).parent_path() / "given_answer.json";
+    std::string answer = ReadFile(given);
+    WriteFile(given, answer.insert(answer.find("\"checked\""), R"("unlisted": ["weapons/bow/held/bow_held.json", "weapons/bow/held/events.json", "weapons/bow/held/sounds.json"], )"));
 }
 
 // A window on that asset, and files outside of the game.
@@ -6190,13 +6840,22 @@ struct OnAsset final {
         user.Window().Answer(result);
         user.Settle();
     }
-    // The game is read again, since its catalog has one more.
-    void ReadAgain() {
+    // One more in the game's catalog, for which the game is to be read again.
+    std::string Register() {
         const std::string id = "example.note" + std::to_string(++notes);
         std::string catalog = At("asset_catalog.json");
         const std::size_t first = catalog.find('[', catalog.find("\"assets\"")) + 1;
         WriteFile(content / "asset_catalog.json", catalog.insert(first, R"({"id": ")" + id + R"(", "type": "text", "path": "notes/)" + id + "\"}, "));
+        return id;
+    }
+    void ReadAgain() { Until(Register()); }
+    void Until(const std::string& id) {
         user.Until([&] { return user.Window().Game()->PathOfId(id).has_value(); });
+        user.Settle();
+    }
+    void Choose(const assets::gui::Strip& strip, const char* const by = "marker") {
+        user.MoveOver({"timeline", strip.Id(), by});
+        user.Click();
         user.Settle();
     }
     void Import(const std::string& name, const std::string& bytes) {
@@ -6472,6 +7131,737 @@ TEST_CASE("a file that is there and not registered is a problem that leads to it
     CHECK(on.Assets().Wrong().size() == count - 1);
 }
 
+TEST_CASE("a clip plays on the model of its set with its markers and its sounds, the shot's with the clip that is fired with") {
+    const auto root = MakeTownWithClips("window-clip");
+    OnAsset on(root, "example.clip.bow.load", true);
+    for (const char* const word : {"0.00 秒", "長さ 2.00 秒", "この動きの音 1 つ", "入る", "このゲームでは使っていません"}) CHECK_MESSAGE(Says(word), std::string(word));
+    CHECK_FALSE(Says("撃った時"));
+    CHECK(Says("click  1.00 秒"));
+    CHECK(on.Assets().Time().Strips().back().moment.event == "of_the_file");
+    CHECK(PicturesShown() == std::vector<char>{'a'});
+    on.Press({"view", "###asset.bones_alone"});
+    CHECK(PicturesShown().empty());
+    on.Press({"view", "###asset.model_alone"});
+    // A frame on is a sixtieth of a second.
+    for (int time = 0; time < 3; ++time) on.user.Tap(KeyCode::Period);
+    on.user.Settle();
+    CHECK(Says("0.05 秒"));
+    on.user.Tap(KeyCode::Comma);
+    on.user.Settle();
+    CHECK(Says("0.03 秒"));
+
+    // Half as loud, in a group that is half as loud.
+    const auto until = [&](const double seconds) { on.user.Until([&] { return on.Assets().Time().Seconds() > seconds; }); };
+    on.user.Tap(KeyCode::Space);
+    until(0.6);
+    CHECK(on.user.Hear() == 0);
+    until(1.1);
+    CHECK(on.user.Hear() == kLoud / 4);
+    on.user.Tap(KeyCode::Space);
+    CHECK_FALSE(on.Assets().Time().IsPlaying());
+
+    on.Go("example.clip.bow.fire");
+    CHECK(Says("撃った時"));
+    CHECK_FALSE(Says("入る"));
+    CHECK_FALSE(Says("このゲームでは使っていません"));
+    on.user.Tap(KeyCode::Space);
+    until(0.1);
+    CHECK(on.user.Hear() == kLoud / 2);
+    // What is not looked at is not heard, nor goes on.
+    on.user.Window().Show(app::EditorWindow::Part::Maps);
+    on.user.Settle();
+    CHECK_FALSE(on.Assets().Time().IsPlaying());
+}
+
+TEST_CASE("of a file's two clips the one that is chosen is seen, also once it is read again; another file is seen from its first") {
+    const auto root = MakeTownWithClips("window-two-clips");
+    const fs::path clips = ContentFolder(root) / kHeldFolder / "clips";
+    WriteFile(clips / "Load.fbx", FbxOfTwoClips(FbxClip("Load", "Face", 2), FbxClip("Aim", "Face", 3)));
+    WriteFile(clips / "Fire.fbx", FbxOfTwoClips(FbxClip("Fire", "Face", 2), FbxClip("Rest", "Face", 3)));
+    OnAsset on(root, "example.clip.bow.load");
+    CHECK(Says("長さ 2.00 秒"));
+    on.Press({"properties", "###clip"});
+    on.Press({"##Combo_00", "###clip1"});
+    CHECK(Says("長さ 3.00 秒"));
+    on.ReadAgain();
+    CHECK(Says("長さ 3.00 秒"));
+    on.Go("example.clip.bow.fire");
+    CHECK(Says("長さ 2.00 秒"));
+    // One that cannot be read has no time.
+    WriteFile(clips / "Fire.fbx", "no clip");
+    on.ReadAgain();
+    CHECK(on.Assets().Place() == "example.clip.bow.fire");
+    CHECK_FALSE(Says("長さ 2.00 秒"));
+}
+
+TEST_CASE("of a set's models that a clip fits the one the game has it on is seen") {
+    const auto root = MakeTownWithClips("window-clip-on");
+    const fs::path content = ContentFolder(root);
+    std::string description = ReadFile(DescriptionPath(ProjectFolder(root)));
+    const std::string one = R"("id": "example.model.{owner}")"; // one of a set
+    REQUIRE(description.find(one) != std::string::npos);
+    WriteFile(DescriptionPath(ProjectFolder(root)), description.replace(description.find(one), one.size(), R"("id": "example.model.{name}")"));
+    WriteFile(content / kHeldFolder / "models/Other.fbx", Fbx("../pictures/Strap.png"));
+    WriteFile(content / kHeldFolder / "pictures/Strap.png", Png(4, 2, 's'));
+    std::string catalog = ReadFile(content / "asset_catalog.json");
+    WriteFile(content / "asset_catalog.json", catalog.insert(catalog.find(R"({"id": "example.model.axe")"), R"({"id": "example.model.other", "type": "model", "path": "weapons/bow/held/models/Other.fbx"},
+        {"id": "example.picture.bow.strap", "type": "image", "path": "weapons/bow/held/pictures/Strap.png"}, )"));
+    const std::string held = ReadFile(content / kHeldFolder / "bow_held.json");
+    OnAsset on(root, "example.clip.bow.load");
+    for (const auto& [model, picture] : {std::pair{"example.model.bow", 'a'}, std::pair{"example.model.other", 's'}}) {
+        WriteFile(content / kHeldFolder / "bow_held.json", "{\"model\": \"" + std::string(model) + "\", " + held.substr(1));
+        on.ReadAgain();
+        CHECK(PicturesShown() == std::vector<char>{picture});
+    }
+}
+
+TEST_CASE("a sound is put where the time is, moved, made louder, put on the shot and taken out; a step each, and saved with the rest") {
+    const auto root = MakeTownWithClips("window-sounding");
+    BuildGameWithData(root);
+    ReadsWhenItPlays(root);
+    OnAsset on(root, "example.clip.bow.load", true);
+    const std::string before = on.At(kHeldFolder + "/sounds.json");
+    const auto strips = [&]() -> const std::vector<assets::gui::Strip>& { return on.Assets().Time().Strips(); };
+    const auto save = [&] {
+        on.user.Command(KeyCode::S);
+        on.user.Until([&] { return !on.user.Window().Saving(); });
+        on.user.Settle();
+    };
+    const auto choose = [&](const std::string& what) {
+        PressAsked(on.user, what);
+        on.user.Settle();
+    };
+    REQUIRE(strips().size() == 2);
+    for (int time = 0; time < 30; ++time) on.user.Tap(KeyCode::Period);
+    on.user.Tap(KeyCode::S);
+    choose("###example.audio.click");
+    REQUIRE(strips().size() == 3);
+    CHECK(strips()[0].moment.seconds == doctest::Approx(0.5));
+    CHECK(strips()[0].moment.known == nullptr);
+    REQUIRE(on.Assets().Time().Chosen() == &strips()[0]);
+    CHECK(on.Assets().Time().IsPlaying()); // it is tried at once
+    on.user.Until([&] { return on.Assets().Time().Seconds() > 0.55; });
+    CHECK(on.user.Hear() == kLoud / 2);
+    on.user.Until([&] { return !on.Assets().Time().IsPlaying(); });
+    CHECK(on.Assets().Time().Seconds() == doctest::Approx(0.5));
+    CHECK(Says("0.50 秒に付けた音"));
+    CHECK(Says("この動きの音 2 つ"));
+
+    // Each pull is one step.
+    on.user.MoveOver({"properties", "###volume"});
+    on.user.Press(MouseButton::Left);
+    for (int time = 0; time < 5; ++time) on.user.MoveBy(10);
+    on.user.Release(MouseButton::Left);
+    on.user.Settle();
+    const double louder = strips()[0].moment.sound->gain;
+    CHECK(louder > 1);
+    on.user.MoveOver({"timeline", strips()[0].Id(), "sound"});
+    on.user.Press(MouseButton::Left);
+    for (int time = 0; time < 5; ++time) on.user.MoveBy(10);
+    const double moved = on.Assets().Time().Now(strips()[0].moment).seconds;
+    CHECK(moved > 0.5);
+    on.user.Release(MouseButton::Left);
+    on.user.Settle();
+    CHECK(strips()[0].moment.seconds == doctest::Approx(moved).epsilon(0.001));
+    CHECK(strips()[0].moment.seconds > 0.5);
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(strips()[0].moment.seconds == doctest::Approx(0.5));
+    CHECK(strips()[0].moment.sound->gain == louder);
+    on.Assets().Redo();
+    CHECK(strips()[0].moment.seconds > 0.5);
+    CHECK(strips()[1].moment.sound->gain == 0.5); // the other place of the same sound
+    CHECK(on.At(kHeldFolder + "/sounds.json") == before);
+    CHECK(on.Assets().WhereKept() == KeptIn::Nowhere);
+    CHECK(on.user.World().ResourceMut<GYO::Plugins::ImguiToolWindow::CloseGuard>()->Unsaved());
+    save();
+    CHECK_FALSE(on.user.World().ResourceMut<GYO::Plugins::ImguiToolWindow::CloseGuard>()->Unsaved());
+    CHECK(on.Assets().WhereKept() == KeptIn::File);
+    CHECK(on.At(kHeldFolder + "/events.json").find("\"click\"") != std::string::npos);
+    CHECK(on.At(kHeldFolder + "/sounds.json").find("\"click\"") != std::string::npos);
+
+    // The shot's: it has no place on the clip to be moved to.
+    on.Go("example.clip.bow.fire");
+    REQUIRE(strips().size() == 1);
+    on.user.MoveOver({"timeline", "fire", "sound"});
+    on.user.Click();
+    on.user.Settle();
+    REQUIRE(on.Assets().Time().Chosen() != nullptr);
+    on.user.Tap(KeyCode::Delete);
+    on.user.Settle();
+    CHECK_FALSE(strips()[0].moment.sound);
+    CHECK(Says("「撃った時」に音を付ける"));
+    on.Press({"timeline", "fire", "###sound"});
+    choose("###example.audio.click");
+    REQUIRE(strips()[0].moment.sound);
+    CHECK(strips()[0].moment.event == "fire");
+
+    // A marker: one that is there once only is not to be had again.
+    on.Go("example.clip.bow.load");
+    on.user.Tap(KeyCode::M);
+    choose("###load");
+    CHECK(strips().size() == 3);
+    on.user.Tap(KeyCode::Escape);
+    on.user.Settle();
+    // Its marker takes its sound along, and is gone alone once the sound is.
+    const auto load = [&] { return std::ranges::find(strips(), "load", [](const auto& strip) { return strip.moment.event; }); };
+    const auto pull = [&](const char* const which, const float by = -10) {
+        on.user.MoveOver({"timeline", load()->Id(), which});
+        on.user.Press(MouseButton::Left);
+        for (int time = 0; time < 5; ++time) on.user.MoveBy(by);
+        on.user.Release(MouseButton::Left);
+        on.user.Settle();
+    };
+    pull("marker");
+    const double earlier = load()->moment.seconds;
+    CHECK(earlier < 1);
+    CHECK(load()->moment.sound->sync == 0);
+    pull("sound");
+    CHECK(load()->moment.seconds == earlier);
+    CHECK(load()->moment.sound->sync > 0);
+    pull("marker", -200); // past the other sound, and still held
+    CHECK(load()->moment.seconds == 0);
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(load()->moment.seconds == earlier);
+    for (const std::size_t left : {3U, 2U}) {
+        on.user.MoveOver({"timeline", load()->Id(), "marker"});
+        on.user.Click();
+        on.user.Tap(KeyCode::Delete);
+        on.user.Settle();
+        CHECK(strips().size() == left);
+    }
+    // One is put before the one that is chosen, which stays so.
+    on.user.MoveOver({"timeline", strips()[1].Id(), "marker"});
+    on.user.Click();
+    on.user.Tap(KeyCode::M);
+    choose("###load");
+    CHECK(strips().size() == 3);
+    REQUIRE(on.Assets().Time().Chosen() != nullptr);
+    CHECK(on.Assets().Time().Chosen()->moment.event == "of_the_file");
+}
+
+TEST_CASE("when the process is to end, what sounds at a clip and is not saved is kept as drafts, and is there the next time") {
+    const auto root = MakeTownWithClips("window-sounding-shut-down");
+    {
+        OnAsset on(root, "example.clip.bow.load", true);
+        const std::string before = on.At(kHeldFolder + "/sounds.json");
+        on.user.Tap(KeyCode::S);
+        PressAsked(on.user, "###example.audio.click");
+        on.user.Settle();
+        REQUIRE(on.Assets().WhereKept() == KeptIn::Nowhere);
+        on.user.EndProcess();
+        CHECK(on.user.World().ResourceMut<W::WindowRequest>()->close);
+        CHECK(on.At(kHeldFolder + "/sounds.json") == before);
+    }
+    {
+        OnAsset on(root, "example.clip.bow.load", true);
+        CHECK(on.Assets().Time().Strips().size() == 3);
+        CHECK(on.Assets().WhereKept() == KeptIn::Draft);
+    }
+    // The file was changed since: that is said beside what is wrong in it.
+    const fs::path events = ContentFolder(root) / kHeldFolder / "events.json";
+    std::string text = ReadFile(events);
+    WriteFile(events, text.replace(text.find("1.5"), 3, "2.5"));
+    OnAsset on(root, "example.clip.bow.load", true);
+    std::vector<std::string> words;
+    for (const Problem& one : on.Assets().Wrong()) {
+        if (one.path == kHeldFolder + "/events.json") words.push_back(std::get<Phrase>(one.message).word);
+    }
+    CHECK(words == std::vector<std::string>{"sounding.beyond", "save.draft_set_aside"});
+}
+
+TEST_CASE("a sound from outside comes in and is put on the clip that is looked at") {
+    const auto root = MakeTownWithClips("window-sounding-import");
+    OnAsset on(root, "example.clip.bow.load", true);
+    const auto ask = [&] {
+        on.Press({"timeline", "###add_sound"});
+        PressAsked(on.user, "###import");
+        on.user.Settle();
+    };
+    // One that was not chosen after all: what is brought in next is not for the clip.
+    ask();
+    W::FileDialogResult none;
+    none.tag = ++on.asked;
+    none.outcome = W::FileDialogOutcome::Cancelled;
+    on.user.Window().Answer(none);
+    on.user.Settle();
+    on.Import("growl.wav", WavOf(kLoud));
+    on.user.Enter({"properties", "###asset.maker_name"}, "Mika");
+    on.Press({"list", "###import_now"});
+    CHECK(on.Assets().Place() == "example.audio.growl");
+    on.Go("example.clip.bow.load");
+    CHECK(on.Assets().Time().Strips().size() == 2);
+
+    for (int time = 0; time < 30; ++time) on.user.Tap(KeyCode::Period);
+    ask();
+    std::string rack = WavOf(kLoud);
+    rack[44 + 2 * 2400 + 1] = 0x7F; // loudest in the middle of its tenth of a second
+    on.Choose("rack.wav", rack);
+    on.user.Enter({"properties", "###asset.maker_name"}, "Mika");
+    on.Press({"list", "###import_now"});
+    CHECK(on.Assets().Place() == "example.clip.bow.load");
+    REQUIRE(on.Assets().Time().Strips().size() == 3);
+    CHECK(on.Assets().Time().Strips()[0].moment.sound->id == "example.audio.rack");
+    CHECK(on.Assets().Time().Strips()[0].moment.sound->sync == doctest::Approx(0.05));
+    CHECK(on.Assets().Time().Strips()[0].moment.seconds == doctest::Approx(0.5));
+}
+
+TEST_CASE("the sounds to be had at a moment are of the first kind of sound: music is a kind of its own") {
+    const auto root = MakeTownWithClips("window-sounding-kinds");
+    const fs::path path = DescriptionPath(ProjectFolder(root));
+    std::string description = ReadFile(path);
+    const std::size_t noise = description.find(R"({"name": "noise")");
+    REQUIRE(noise != std::string::npos);
+    WriteFile(path, description.insert(description.find('\n', noise), R"(, {"name": "music", "label": {"ja": "音楽", "en": "Music"}, "holds": "sound", "path": "audio/{file}", "id": "example.music.{name}"})"));
+    const fs::path content = ContentFolder(root);
+    WriteFile(content / "audio/march.wav", WavOf(kLoud));
+    std::string catalog = ReadFile(content / "asset_catalog.json");
+    WriteFile(content / "asset_catalog.json", catalog.insert(catalog.find(R"({"id": "example.audio.click")"), R"({"id": "example.music.march", "type": "sound", "path": "audio/march.wav"}, )"));
+    OnAsset on(root, "example.music.march", true);
+    CHECK(Says("march"));
+    on.Go("example.clip.bow.load");
+    on.user.Tap(KeyCode::S);
+    on.user.Settle();
+    CHECK(context->OpenPopupStack.Size == 1);
+    CHECK_FALSE(Says("march"));
+    PressAsked(on.user, "###example.audio.click");
+    on.user.Settle();
+    CHECK(on.Assets().Time().Strips().size() == 3);
+}
+
+TEST_CASE("the next sound goes where the time is, and one that is tried ends also beyond the clip's end") {
+    const auto root = MakeTownWithClips("window-sounding-next");
+    OnAsset on(root, "example.clip.bow.load", true);
+    const auto& time = on.Assets().Time();
+    const auto put = [&](const int frames) {
+        for (int frame = 0; frame < frames; ++frame) on.user.Tap(KeyCode::Period);
+        on.user.Tap(KeyCode::S);
+        PressAsked(on.user, "###example.audio.click");
+        on.user.Settle();
+    };
+    put(30);
+    REQUIRE(time.IsPlaying());
+    put(12); // from where the first was put, though that is still tried
+    REQUIRE(time.Strips().size() == 4);
+    CHECK(time.Strips()[0].moment.seconds == doctest::Approx(0.5));
+    CHECK(time.Strips()[1].moment.seconds == doctest::Approx(0.7));
+    CHECK(time.Chosen() == &time.Strips()[1]);
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(time.Strips().size() == 3);
+    CHECK(time.Chosen() == nullptr); // not the one that is in its place now
+    on.Assets().Redo();
+
+    put(77); // a thirtieth of a second before the end, and the sound is a tenth long
+    const double last = time.Strips().back().moment.seconds;
+    CHECK(last == doctest::Approx(119.0 / 60).epsilon(0.001)); // it is written to the millisecond
+    const auto tried = [&] {
+        on.user.Until([&] { return !time.IsPlaying(); });
+        CHECK(time.Seconds() == doctest::Approx(119.0 / 60));
+    };
+    tried();
+    on.Press({"timeline", "###loop"});
+    on.Press({"properties", "###realign"});
+    CHECK(time.IsPlaying());
+    tried();
+}
+
+TEST_CASE("with a button of the mouse held down the clip's keys do nothing") {
+    const auto root = MakeTownWithClips("window-sounding-held");
+    OnAsset on(root, "example.clip.bow.load", true);
+    on.user.MoveOver({"timeline", on.Assets().Time().Strips()[0].Id(), "sound"});
+    on.user.Press(MouseButton::Right); // S flies back
+    on.user.Tap(KeyCode::S);
+    on.user.Settle();
+    CHECK(context->OpenPopupStack.Size == 0);
+    on.user.Release(MouseButton::Right);
+    on.user.Press(MouseButton::Left);
+    for (int time = 0; time < 3; ++time) on.user.MoveBy(10);
+    on.user.Tap(KeyCode::Delete);
+    CHECK(on.Assets().Time().Strips().size() == 2);
+    on.user.Release(MouseButton::Left);
+    on.user.Settle();
+    CHECK(on.Assets().Time().Strips()[0].moment.sound.has_value());
+    on.user.Command(KeyCode::Z); // the pull is one step that is over
+    on.user.Settle();
+    CHECK(on.Assets().WhereKept() == KeptIn::File);
+}
+
+TEST_CASE("while a sound is held the file is as it was: a save has that, the game is read again once it is let go, and Esc gives it up") {
+    const auto root = MakeTownWithClips("window-sounding-in-hand");
+    BuildGameWithData(root);
+    ReadsWhenItPlays(root);
+    OnAsset on(root, "example.clip.bow.load", true);
+    const auto& strips = on.Assets().Time().Strips();
+    const auto pull = [&] {
+        on.user.MoveOver({"timeline", strips[0].Id(), "marker"});
+        on.user.Press(MouseButton::Left);
+        for (int time = 0; time < 3; ++time) on.user.MoveBy(-10);
+    };
+    const auto letGo = [&] {
+        on.user.Release(MouseButton::Left);
+        on.user.Settle();
+        return strips[0].moment.seconds;
+    };
+    const auto isUnsaved = [&] { return on.user.World().ResourceMut<GYO::Plugins::ImguiToolWindow::CloseGuard>()->Unsaved(); };
+    pull();
+    const double first = letGo();
+    CHECK(first < 1);
+
+    // It is held all through a save, and moved on after it.
+    WriteFile(WaitOf(root), "");
+    const float top = PartOf({"timeline"}).Pos.y;
+    pull();
+    CHECK(PartOf({"timeline"}).Pos.y == top); // though fewer hints are there
+    const double held = on.Assets().Time().Now(strips[0].moment).seconds;
+    CHECK(held < first);
+    CHECK(strips[0].moment.seconds == first);
+    on.user.Command(KeyCode::S);
+    on.user.Settle();
+    REQUIRE(on.user.Window().Saving());
+    fs::remove(WaitOf(root));
+    on.user.Until([&] { return !on.user.Window().Saving(); });
+    on.user.MoveBy(-10);
+    CHECK(strips[0].moment.seconds == first);
+    const double second = letGo();
+    CHECK(second < held);
+    CHECK(isUnsaved());
+    CHECK_FALSE(Says("保存済み"));
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(on.Assets().WhereKept() == KeptIn::File); // what was saved is what was there before
+    on.Assets().Redo();
+
+    pull();
+    const std::string id = on.Register();
+    LookAgain(on.user);
+    CHECK_FALSE(on.user.Window().Game()->PathOfId(id).has_value());
+    const double third = letGo();
+    CHECK(third < second);
+    on.Until(id);
+    CHECK(strips[0].moment.seconds == third);
+
+    pull();
+    on.user.Command(KeyCode::Z);
+    on.user.Tap(KeyCode::Escape);
+    on.user.MoveBy(-10);
+    CHECK(letGo() == third);
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(strips[0].moment.seconds == second);
+
+    // What is let go while the clip plays does not take it back to be heard.
+    on.Choose(strips[0], "sound");
+    on.user.Until([&] { return !on.Assets().Time().IsPlaying(); });
+    on.user.Tap(KeyCode::Space);
+    on.user.Until([&] { return on.Assets().Time().Seconds() > 1.2; });
+    on.user.MoveOver({"properties", "###volume"});
+    on.user.Press(MouseButton::Left);
+    for (int time = 0; time < 3; ++time) on.user.MoveBy(10);
+    const double volume = strips[0].moment.sound->gain;
+    on.user.Release(MouseButton::Left);
+    on.user.Settle();
+    CHECK(strips[0].moment.sound->gain != volume);
+    CHECK(on.Assets().Time().Seconds() > 1.2);
+}
+
+TEST_CASE("a volume that is pulled stays in the hand through a save; one that is being typed is asked about, saved, and kept when the process is to end") {
+    const auto root = MakeTownWithClips("window-sounding-typed");
+    {
+        OnAsset on(root, "example.clip.bow.load", true);
+        const auto& strips = on.Assets().Time().Strips();
+        on.Choose(strips[0], "sound");
+        const auto type = [&](const std::string& text) {
+            on.user.MoveOver({"properties", "###volume"});
+            const KeyCode held = context->IO.ConfigMacOSXBehaviors ? KeyCode::SuperLeft : KeyCode::ControlLeft;
+            on.user.Key(held, ButtonState::Pressed);
+            on.user.Click();
+            on.user.Key(held, ButtonState::Released);
+            on.user.Type(text);
+        };
+        on.user.MoveOver({"properties", "###volume"});
+        on.user.Press(MouseButton::Left);
+        for (int step = 0; step < 3; ++step) on.user.MoveBy(10);
+        on.user.Command(KeyCode::S);
+        on.user.Until([&] { return !on.user.Window().Saving(); });
+        CHECK(strips[0].moment.sound->gain == 0.5);
+        const double held = on.Assets().Time().Now(strips[0].moment).sound->gain;
+        on.user.MoveBy(10);
+        on.user.Release(MouseButton::Left);
+        on.user.Settle();
+        CHECK(strips[0].moment.sound->gain > held);
+        on.user.Command(KeyCode::Z);
+        on.user.Settle();
+        type("80");
+        CHECK(strips[0].moment.sound->gain == 0.5);
+        CHECK(on.user.World().ResourceMut<GYO::Plugins::ImguiToolWindow::CloseGuard>()->Unsaved());
+        on.user.Command(KeyCode::S);
+        on.user.Until([&] { return !on.user.Window().Saving(); });
+        CHECK(strips[0].moment.sound->gain == doctest::Approx(0.8));
+        CHECK(on.Assets().WhereKept() != KeptIn::Nowhere);
+        type("30");
+        on.user.EndProcess();
+    }
+    OnAsset on(root, "example.clip.bow.load", true);
+    CHECK(on.Assets().Time().Strips()[0].moment.sound->gain == doctest::Approx(0.3));
+}
+
+TEST_CASE("a sound that is heard gets louder while its volume is pulled, and the file has it once it is let go") {
+    const auto root = MakeTownWithClips("window-sounding-louder");
+    WriteFile(ContentFolder(root) / "audio/click.wav", WavOf(kLoud, 480000)); // longer than all of this
+    OnAsset on(root, "example.clip.bow.load", true);
+    const auto& time = on.Assets().Time();
+    const auto gain = [&] { return time.Strips()[0].moment.sound->gain; };
+    on.Choose(time.Strips()[0], "sound");
+    on.Press({"timeline", "###loop"});
+    on.Press({"timeline", "###play"});
+    on.user.Until([&] { return time.Seconds() > 1.05; });
+    CHECK(on.user.Hear() == doctest::Approx(kLoud / 4).epsilon(0.01)); // of a group half as loud
+    on.user.MoveOver({"properties", "###volume"});
+    on.user.Press(MouseButton::Left);
+    for (int step = 0; step < 3; ++step) on.user.MoveBy(10);
+    const double held = time.Now(time.Strips()[0].moment).sound->gain;
+    CHECK(held > 0.5);
+    CHECK(gain() == 0.5);
+    on.user.Hear(); // it takes a moment
+    CHECK(on.user.Hear() == doctest::Approx(kLoud * held / 2).epsilon(0.01));
+    on.user.Release(MouseButton::Left);
+    on.user.Settle();
+    CHECK(gain() == doctest::Approx(held));
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(gain() == 0.5);
+}
+
+TEST_CASE("the one that is chosen stays so as another marker, and none is when another of its name may be at its place") {
+    const auto root = MakeTownWithClips("window-sounding-chosen");
+    const fs::path path = DescriptionPath(ProjectFolder(root));
+    std::string description = ReadFile(path);
+    WriteFile(path, description.insert(description.find(R"({"event": "load", "once": true)"), R"({"event": "hit", "label": {"ja": "当たる", "en": "Hits"}}, )"));
+    const fs::path file = ContentFolder(root) / kHeldFolder / "events.json";
+    const std::string before = ReadFile(file);
+    {
+        OnAsset on(root, "example.clip.bow.load", true);
+        on.Choose(on.Assets().Time().Strips()[0]);
+        REQUIRE(on.Assets().Time().Chosen() != nullptr);
+        std::string text = before;
+        WriteFile(file, text.insert(text.find(R"({"seconds": 1.0)"), R"({"seconds": 0.25, "event": "load"}, )"));
+        on.ReadAgain();
+        CHECK(on.Assets().Time().Strips().size() == 3);
+        CHECK(on.Assets().Time().Chosen() == nullptr);
+    }
+    WriteFile(file, before);
+    OnAsset on(root, "example.clip.bow.load", true);
+    const auto& time = on.Assets().Time();
+    for (const int frames : {30, 15}) {
+        for (int frame = 0; frame < frames; ++frame) on.user.Tap(KeyCode::Period);
+        on.user.Tap(KeyCode::M);
+        PressAsked(on.user, "###hit");
+        on.user.Settle();
+    }
+    REQUIRE(time.Strips().size() == 4);
+    on.Choose(time.Strips()[0]);
+    on.user.Tap(KeyCode::Delete);
+    on.user.Settle();
+    REQUIRE(time.Strips().size() == 3);
+    on.Choose(time.Strips()[0]);
+    REQUIRE(time.Chosen() != nullptr);
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(time.Strips().size() == 4);
+    CHECK(time.Chosen() == nullptr);
+
+    on.Choose(time.Strips()[2]);
+    on.Press({"properties", "###choose_marker"});
+    PressAsked(on.user, "###hit");
+    on.user.Settle();
+    REQUIRE(time.Chosen() != nullptr);
+    CHECK(time.Chosen()->moment.event == "hit");
+    CHECK(time.Chosen()->moment.seconds == 1);
+}
+
+TEST_CASE("a volume that is pulled when a save is refused and the map is shown is let go of, and can be pulled again") {
+    const auto root = MakeTownWithClips("window-sounding-refused");
+    OnAsset on(root, "example.clip.bow.load", true);
+    on.user.Window().Show(app::EditorWindow::Part::Maps);
+    on.user.Settle();
+    on.user.Map().Choose({804});
+    on.user.Tap(KeyCode::Delete);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", on.user.Window().Game()->folder, Utf8(ContentFolder(root)));
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {WithSlots("7"), VersionOf(kScene)}).has_value());
+    on.user.Window().Show(app::EditorWindow::Part::Assets);
+    on.user.Settle();
+    const auto& strips = on.Assets().Time().Strips();
+    on.user.MoveOver({"timeline", strips[0].Id(), "sound"});
+    on.user.Click();
+    on.user.Settle();
+    const auto pull = [&](const float by) {
+        on.user.MoveOver({"properties", "###volume"});
+        on.user.Press(MouseButton::Left);
+        for (int time = 0; time < 3; ++time) on.user.MoveBy(by);
+    };
+    pull(10);
+    on.user.Command(KeyCode::S);
+    on.user.Settle();
+    CHECK(Says("別の下書きが保存されています"));
+    on.user.Release(MouseButton::Left);
+    on.user.Window().Show(app::EditorWindow::Part::Assets);
+    on.user.Settle();
+    const double first = strips[0].moment.sound->gain;
+    CHECK(first > 0.5);
+    pull(20);
+    on.user.Release(MouseButton::Left);
+    on.user.Settle();
+    CHECK(strips[0].moment.sound->gain > first);
+}
+
+TEST_CASE("a marker that two clips have has one sound, which is said, and taking it from one leaves the other's") {
+    const auto root = MakeTownWithClips("window-sounding-shared");
+    OnAsset on(root, "example.clip.bow.fire", true);
+    const char* const shared = "「入る」のマーカーがある所では、どこでもこの音が鳴ります";
+    on.user.Tap(KeyCode::M);
+    PressAsked(on.user, "###load");
+    on.user.Settle();
+    const auto& strips = on.Assets().Time().Strips();
+    REQUIRE(strips.size() == 2);
+    CHECK(strips[1].moment.sound.has_value());
+    on.user.MoveOver({"timeline", strips[1].Id(), "marker"});
+    on.user.Click();
+    on.user.Settle();
+    CHECK(Says(shared));
+    on.user.Tap(KeyCode::Delete);
+    on.user.Settle();
+    CHECK(strips.size() == 1);
+    on.Go("example.clip.bow.load");
+    CHECK(strips[0].moment.event == "load");
+    CHECK(strips[0].moment.sound.has_value());
+    on.user.MoveOver({"timeline", strips[0].Id(), "marker"});
+    on.user.Click();
+    on.user.Settle();
+    CHECK_FALSE(Says(shared));
+}
+
+TEST_CASE("what is wrong with what sounds at a clip is a problem from the start, and leads to the clip") {
+    const auto root = MakeTownWithClips("window-sounding-problem");
+    const fs::path content = ContentFolder(root);
+    // Before it another set with the same, which has nothing wrong.
+    const auto ofAxe = [](const std::string& text) { return std::regex_replace(text, std::regex("bow"), "axe"); };
+    fs::copy(content / kHeldFolder / "clips", content / "weapons/axe/held/clips");
+    for (const std::string name : {"bow_held.json", "events.json", "sounds.json"}) WriteFile(content / "weapons/axe/held" / ofAxe(name), ofAxe(ReadFile(content / kHeldFolder / name)));
+    std::string catalog = ReadFile(content / "asset_catalog.json");
+    const std::size_t first = catalog.find(R"({"id": "example.clip.bow.load")");
+    WriteFile(content / "asset_catalog.json", catalog.insert(first, ofAxe(catalog.substr(first, catalog.find(R"({"id": "example.audio.click")") - first))));
+    const fs::path file = content / kHeldFolder / "events.json";
+    std::string text = ReadFile(file);
+    WriteFile(file, text.replace(text.find("1.5"), 3, "2.5"));
+    OnAsset on(root, "example.model.bow");
+    const auto one = std::ranges::find(on.Assets().Wrong(), kHeldFolder + "/events.json", &Problem::path);
+    REQUIRE(one != on.Assets().Wrong().end());
+    CHECK(std::get<Phrase>(one->message).word == "sounding.beyond");
+    REQUIRE(on.Assets().GoTo(one->path, one->member));
+    CHECK(on.Assets().Place() == "example.clip.bow.load");
+    REQUIRE(on.Assets().Time().Chosen() != nullptr);
+    CHECK(on.Assets().Time().Chosen()->moment.event == "of_the_file");
+    for (const auto& [member, clip] : {std::pair{"clips[0]", "load"}, std::pair{"events.load.gain", "load"}, std::pair{"events.fire.gain", "fire"}}) {
+        REQUIRE(on.Assets().GoTo(one->path, member));
+        CHECK(on.Assets().Place() == std::string("example.clip.bow.") + clip);
+    }
+}
+
+namespace {
+
+// The town's map as data too: its file has more than the description says of it.
+void AddMapSettings(const fs::path& root, const std::string& ambience) {
+    const fs::path file = DescriptionPath(ProjectFolder(root));
+    std::string description = ReadFile(file);
+    const std::string first = "\"records\": [";
+    REQUIRE(description.find(first) != std::string::npos);
+    WriteFile(file, description.insert(description.find(first) + first.size(), R"({"name": "map_settings", "label": {"ja": "マップの設定", "en": "Map settings"},
+        "files": {"index": "maps/arenas.json", "member": "arenas"}, "id": "id", "fields": [
+            {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}},
+            {"name": "lit", "type": "boolean", "label": {"ja": "照明", "en": "Lit"}, "optional": true},
+            {"name": "ambience", "type": "group", "label": {"ja": "環境音", "en": "Ambience"}, "optional": true, "fields": [
+                {"name": "clip", "type": "reference", "label": {"ja": "流す音", "en": "Sound"}, "list": "sounds"},
+                {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "unit": "m", "min": 0, "max": 4, "initial": 1}
+            ]}
+        ]}, )"));
+    WriteFile(ContentFolder(root) / "maps/town.json", R"({"version": 5, "id": "town", "map": "sample.map.town", "scene": "scenes/town.json", "width": 16, "depth": 16, "lit": false,)" +
+                                                          ambience + R"("nav": {"surfaces": ["a"]}, "spawns": [{"position": [1, 0, 2.50], "yaw": 0}]})");
+}
+
+} // namespace
+
+TEST_CASE("beside a map stands what its data says, saved or not, and one goes from there to the field; the rest of its file stays") {
+    const auto root = MakeTownWithAssets("window-map-settings");
+    AddMapSettings(root, "");
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        CHECK(Says("照明"));
+        CHECK(Says("いいえ"));
+        CHECK(Says("なし"));
+        CHECK_FALSE(Says("流す音"));
+        user.Activate({"properties", "###go ambience"});
+        user.Settle();
+        CHECK(user.Window().ShowsData());
+        CHECK(DataOf(user).Place() == "maps/town.json");
+        CHECK_FALSE(Says("どこからも使われていません")); // no data says who plays a map
+    }
+    WriteFile(ContentFolder(root) / "maps/town.json", ReadFile(ContentFolder(root) / "maps/town.json").replace(1, 0, R"("ambience": {"clip": "sample.step", "volume": 1.5}, )"));
+    BuildGame(root);
+    WriteFile(WaitOf(root).parent_path() / "given_answer.json", R"({"schema": "gyo.check_answer", "version": 1, "checked": ["maps/town.json"], "problems": []})");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Window().Show(app::EditorWindow::Part::Maps);
+    user.Settle();
+    CHECK(Says("環境音 流す音"));
+    CHECK(Says("sample.step"));
+    CHECK(Says("1.5\xC2\xA0m"));
+    // By the mouse: the button is in the panel.
+    user.MoveOver({"properties", "###go ambience.volume"});
+    user.Click();
+    user.Settle();
+    CHECK(user.Window().ShowsData());
+    CHECK(DataOf(user).Place() == "maps/town.json");
+    user.Enter({"page", "maps/town.json", "ambience", "volume", "##value"}, "2.25");
+    user.Tap(KeyCode::Enter);
+    user.Window().Show(app::EditorWindow::Part::Maps);
+    user.Settle();
+    CHECK(Says("2.25\xC2\xA0m"));
+    user.Map().Choose({801});
+    user.Settle();
+    CHECK_FALSE(Says("環境音 流す音")); // of the thing, not of the map
+
+    user.Window().Show(app::EditorWindow::Part::Data);
+    user.Settle();
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    const std::string saved = ReadFile(ContentFolder(root) / "maps/town.json");
+    CHECK(saved.find("\"volume\": 2.25") != std::string::npos);
+    CHECK(saved.find(R"("nav": {"surfaces": ["a"]})") != std::string::npos);
+    CHECK(saved.find(R"({"position": [1, 0, 2.50], "yaw": 0})") != std::string::npos);
+}
+
+TEST_CASE("a sound that a map is given and not saved is in use there") {
+    const auto root = MakeTownWithAssets("window-map-sound");
+    AddMapSettings(root, R"("ambience": {"clip": "sample.step", "volume": 1}, )");
+    WriteFile(ContentFolder(root) / kSounds, PlayedText(R"({"clip": "sample.door", "volume": 1.0, "group": "effects"})"));
+    OnAsset on(root, "example.audio.click");
+    CHECK_FALSE(Says("使っている所があるので削除できません"));
+    on.user.Window().Show(app::EditorWindow::Part::Data);
+    REQUIRE(DataOf(on.user).GoTo("maps/town.json"));
+    on.user.Settle();
+    on.Press({"page", "maps/town.json", "ambience", "clip", "##value"});
+    on.Press({"##Combo_00", "###example.audio.click"});
+    CHECK(on.At("maps/town.json").find("click") == std::string::npos);
+    on.user.Window().Show(app::EditorWindow::Part::Assets);
+    on.user.Settle();
+    CHECK(Says("使っている所があるので削除できません"));
+    CHECK(Says("マップの設定  town"));
+}
+
 TEST_CASE("a game with kinds of data and none of assets keeps the choice between its maps and its data") {
     const auto root = MakeTownWithData("window-assets-none");
     const fs::path path = DescriptionPath(ProjectFolder(root));
@@ -6570,8 +7960,40 @@ TEST_CASE("of a model's two pictures only the one that is exchanged is seen as t
     CHECK(PicturesShown() == std::vector<char>{'a', 'b', 's', 's'});
 }
 
+TEST_CASE("the bar has room in a window of 1280 for all workspaces, the data's arrows and a draft") {
+    const auto root = MakeTownWithAssets("window-bar-room");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Command(KeyCode::S); // the game is not built
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Window().Show(app::EditorWindow::Part::Data);
+    user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{1280, 900}, 1.0F});
+    context->Style.HoverStationaryDelay = context->Style.HoverDelayShort = 0;
+    bool isShortened = false;
+    for (const Language language : {Language::Japanese, Language::English}) {
+        CAPTURE(static_cast<int>(language));
+        user.Window().Speak(language);
+        user.Settle();
+        REQUIRE(user.Map().Document().WhereKept() == KeptIn::Draft);
+        CHECK(Says(language == Language::English ? "No problems" : "問題なし")); // wider than a count of them
+        CHECK(Says(language == Language::English ? "Draft (" : "下書き（"));
+        CHECK(PartOf({"bar"}).ScrollMax.x == 0);
+        const std::string whole = language == Language::English ? "Draft (not in the game yet)" : "下書き（ゲームには未反映）";
+        if (Says(whole)) continue;
+        isShortened = true;
+        // Left of the first button, in the middle of its height.
+        user.MoveOver({"bar", "###window.undo"});
+        static_cast<void>(user.WidthOf(IdOf({"bar", "###window.undo"})));
+        user.MoveBy(-context->Style.ItemSpacing.x - 4, 10);
+        user.Until([&] { return Says(whole); });
+    }
+    CHECK(isShortened);
+}
+
 TEST_CASE("in both languages what is said of assets has its room") {
-    const auto root = MakeTownWithAssets("window-assets-room");
+    const auto root = MakeTownWithClips("window-assets-room");
     OnAsset on(root, "example.model.bow");
     // From the folder the test runs in: where a path is broken into lines is not to depend on where the tests were built.
     on.outside = fs::relative(on.outside);
@@ -6584,9 +8006,17 @@ TEST_CASE("in both languages what is said of assets has its room") {
     };
     for (const Language language : {Language::Japanese, Language::English}) {
         on.user.Window().Speak(language);
-        for (const std::string id : {"example.model.bow", "example.picture.bow.sheet", "example.audio.click"}) {
+        for (const std::string id : {"example.model.bow", "example.clip.bow.load", "example.picture.bow.sheet", "example.audio.click"}) {
             CAPTURE(id);
             on.Go(id);
+            CHECK(PartOf({"editor"}).ScrollMax.y == 0); // the hints are whole
+            if (id == "example.clip.bow.load") {
+                for (const std::string part : {"list", "timeline", "properties"}) fits(part);
+                on.Press({"properties", "###strip0"});
+                CHECK(FindPart("properties") != nullptr);
+                for (const std::string part : {"timeline", "properties"}) fits(part);
+                continue;
+            }
             for (const std::string part : {"editor", "bar", "list", "names", "view", "properties"}) fits(part);
             if (id == "example.model.bow") continue;
             on.Press({"properties", "###replace"});

@@ -21,6 +21,7 @@
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/LootTables.hpp"
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
+#include "object_fps_pvp/world/SceneSolid.hpp"
 
 #include "engine/json/Document.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -30,6 +31,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -55,6 +57,9 @@ struct SceneData final {
     std::optional<bool> startsOn{};
     // What the kind's link reads again (empty: it has none, or needs nothing of this object). Only the kind knows its type.
     std::any read{};
+    // What it stops bodies with (none: they pass). Of what the digest has, but for a monster that never moves: its box is in
+    // its character's file.
+    std::optional<SceneSolid> solid{};
 };
 
 // A listed file that did not read (a loot table, a monster's spawn): what names it is not wrong for that. id: none when
@@ -64,6 +69,11 @@ struct UnreadRecord final {
     // The file that is wrong (from the content's root): its own, or the one it was not read because of.
     std::string because;
 };
+
+struct PropModel;
+// What the prop model of an asset id takes up (world/Props.hpp). Throws std::exception, data::FieldRefused of the field at
+// that names it, for one the game does not take.
+using PropModels = std::function<std::shared_ptr<const PropModel>(const std::string& id, const std::string& at)>;
 
 // The content's tables a scene's objects may name something of: a kind that names another table is a member here, not
 // another parameter of every kind's reader.
@@ -77,6 +87,8 @@ struct SceneTables final {
     std::span<const character::CharacterDefinition> characters{};
     // Every brain the spawns name (MonsterSpawn::brain).
     std::span<const sim::Brain> brains{};
+    // Empty: there are none.
+    PropModels propModel{};
 };
 
 // What keeps a scene file, or one of its objects, from being read. Its member is one of the object's data, or of the

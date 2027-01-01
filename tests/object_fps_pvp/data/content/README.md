@@ -1,4 +1,4 @@
-# The tests' own weapons, items, loot tables, sounds, controls and monsters
+# The tests' own weapons, items, loot tables, expeditions, sounds, controls, monsters and props
 
 The game's World and Client tests play the shipped content (`assets/object_fps_pvp`) with these files in place of the
 shipped ones of the same names (`tests/object_fps_pvp/CMakeLists.txt` lays it out in the build directory). The tests count
@@ -9,10 +9,17 @@ more rounds in a gun, or more in a stack, than the weapon or the item here takes
 in the game: raise `capacity` (`weapons/*/weapon.json`) or `stack` (`items/*/item.json`) here, and the numbers of the tests
 that count on it.
 
+`expeditions/` is whole, its list (`expeditions.json`) too: which ones ship, which comes first, their legs and where they end
+are their authors' to change, and many tests go from the safehouse to the extraction map and back. A shipped expedition that
+is added is not played by the tests; that every shipped one reads is checked on the shipped content (`ExpeditionTests.cpp`).
+The maps they name are the shipped ones, so a map that goes, goes from here too.
+
 `spawns/hooded_spirit.json` gives the shipped scene's monster no brain: a test in that arena that is not about monsters is
 not to be hunted in the middle of it. What the shipped one does is checked on the shipped content itself (`PVP_SHIPPED_ROOT`).
 
 `audio/sfx.json` and `controls/controls.json` are whole: a member their readers gain is written here as well. The logic tests
 read them where they are.
+
+`props/models/crate.fbx` and `table.fbx` are the placeholders as first made: the tests count on the space they take up.
 
 A change to the shipped files or to these is laid out by a build: build before running the tests.

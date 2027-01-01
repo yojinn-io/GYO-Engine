@@ -34,6 +34,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     PUBLIC_LIBRARIES GYO::Math
     PRIVATE_LIBRARIES GYO::Json
     SOURCES
+    src/data/AmbienceFields.cpp
     src/data/FieldTable.cpp
     src/data/JsonFields.cpp
     src/match/AdmissionRefusal.cpp
@@ -71,6 +72,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/DepartureRules.cpp
     src/sim/EffectDefinition.cpp
     src/sim/EquipmentSlotsJson.cpp
+    src/sim/Flight.cpp
     src/sim/ItemDefinition.cpp
     src/sim/GivesField.cpp
     src/sim/MeleeAttack.cpp
@@ -127,6 +129,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Fixtures.cpp
     src/world/FixtureShape.cpp
     src/world/FinalStats.cpp
+    src/world/Flights.cpp
     src/world/Targets.cpp
     src/world/GameDescription.cpp
     src/world/GameSystems.cpp
@@ -151,6 +154,8 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Monsters.cpp
     src/world/Areas.cpp
     src/world/MoveItems.cpp
+    src/world/NavCheck.cpp
+    src/world/NavSettings.cpp
     src/world/OnOff.cpp
     src/world/Search.cpp
     src/world/ItemRequests.cpp
@@ -164,6 +169,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/PlayerActions.cpp
     src/world/PortalRooms.cpp
     src/world/PortalScene.cpp
+    src/world/Props.cpp
     src/world/RoundEnd.cpp
     src/world/RouteCheck.cpp
     src/world/RoundReport.cpp
@@ -186,6 +192,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PRIVATE_LIBRARIES GYO::Json GYO::Picking GYO::PortalView GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline GYO::WorldLogging
     SOURCES
     src/client/ActionFace.cpp
+    src/client/Ambience.cpp
     src/client/BoxModel.cpp
     src/client/ClientWorld.cpp
     src/client/Gateway.cpp
@@ -212,6 +219,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/OwnHurt.cpp
     src/client/OwnStash.cpp
     src/client/PortalRoomsView.cpp
+    src/client/PropView.cpp
     src/client/RemoteView.cpp
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp

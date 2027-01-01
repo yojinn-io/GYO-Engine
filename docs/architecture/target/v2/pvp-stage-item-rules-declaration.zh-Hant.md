@@ -613,7 +613,7 @@ J4 與 J5 用 `taken` 的場地，是因為在那裡 `worn` 是 `false`：程式
 - **合作怎麼決定**：`NextLeg` 多記「要去第幾段」。建立 World 時先填 `LegAfter`，所以從出發門走的那條路（`EndLeg`，`PvpWorld.cpp:1545`）不變。`MoveOnTogether` 找到該走時，這一段**沒有任何人撤離**才改成 `after_failure` 的段。撤離後才斷線或離開的人也算「有人撤離」。`MoveOnToNextLeg` 照它走，不再自己算（`:2772` 起）。
 - **全員失敗又是 `leave`**：Match 沒有段可去，不設 `due`；給還連著的人各送一則現有的 `LeftMatch`。實作時改成不把他們記為離開：記了，剛斷線、還沒收到結算的人就連不回來拿結算。只送給已經收得到訊息的連線（net 的 `PeerReady`），連回來的人也會收到。等待中的 Client 收到就走現有的 `BackToLobby`。連線內容不變。
 - 合作只在「帶東西進去、而且有下一段」時才互相等（`PvpWorld.cpp:2662`、`:2737`）。其他情況每個人各自結束，照表裡「各自回家」或「不帶東西」那一列。
-- 要去的那一段若也收東西，結算還沒收到就斷線的人，連回來時會被請離。現在從 A 到 B 就是這樣（`PvpWorld.cpp:1243-1250`），不改。
+- 要去的那一段若也收東西，結算還沒收到就斷線的人，連回來時會被請離。現在從 A 到 B 就是這樣（`PvpWorld.cpp:1243-1250`），不改。（已被取代：冷庫 `docs/architecture/target/v2/pvp-save-next-leg-declaration.zh-Hant.md` 第 4.2 節）
 - 「各自回家」的 `leave` 回大廳時，照現有的做法不離開房間（`LeaveGame`）。
 - `after_last: leave` 又寫 `after_failure: { "leg": 0 }` 的遠征，失敗回到安全屋後，暫停頁的離開會寫「撤離せずに戻る」或「撤退する」，不是「部屋に戻る」，因為 `AtHome` 看的是 `after_last`。出貨沒有這種遠征。存檔第 2 個 PR 會先改掉那一段，動工時重看。
 

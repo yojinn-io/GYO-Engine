@@ -4,6 +4,7 @@
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/Effects.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/Flights.hpp"
 #include "object_fps_pvp/world/FixtureShape.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
@@ -14,6 +15,7 @@
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/Props.hpp"
 #include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/LootChests.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
@@ -31,6 +33,7 @@
 #include "world/DespawnHeld.hpp"
 #include "world/Hurting.hpp"
 #include "world/ItemStates.hpp"
+#include "world/NavCheck.hpp"
 #include "world/RouteCheck.hpp"
 #include "world/Wielding.hpp"
 
@@ -207,6 +210,7 @@ void HashValue(K::Hasher& h, const MatchStart& v) {
     for (const std::uint64_t user : v.expect) HashValue(h, user);
     HashValue(h, v.firstTick.value_or(0));
     HashValue(h, static_cast<std::uint64_t>(v.deadlineSeconds));
+    HashValue(h, v.over);
 }
 void HashValue(K::Hasher& h, const LegEnd& v) {
     HashValue(h, static_cast<std::uint8_t>(v.ended ? 1 : 0));
@@ -2106,7 +2110,7 @@ K::SystemResult StartMatch(K::Query<K::Read<Owner>, K::Read<PlayerInput>> player
                       tick->value - *waiting.firstTick >= sim::TicksFor(static_cast<float>(waiting.deadlineSeconds), step);
     if (ready.size() >= waiting.expect.size() || late) {
         info->phase = MatchPhase::Playing;
-        info->startTick = tick->value;
+        info->startTick = tick->value - waiting.over;
     }
     return {};
 }
@@ -2665,31 +2669,37 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.privateAssets = content.privateAssets;
     rules.monsterSpawns = content.monsterSpawns;
     rules.brains = content.brains;
+    rules.flights = FlightKindsOf(content.characters);
     rules.characterDigest = content.characterDigest;
     rules.defaultWeapon = content.defaultWeapon;
     rules.arenaDigest = ArenaDigest(content.arenas[arena]);
     rules.sceneDigest = SceneDigest(content.scenes[arena]);
     rules.portalRooms = content.scenes[arena].portalRooms;
+    rules.propGroups = content.scenes[arena].propGroups;
     return rules;
 }
 
 namespace {
 
-// The arenas (list: their files). False: the reading stopped.
+// The arenas (list: their files), but for what they owe the characters: they are read to their end there. False: the
+// reading stopped.
 bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameContent& content) {
-    GYO::Engine::IO::FS::NativeFileSystem fs;
-    std::string error;
-    const std::string maps = reading.Root() + "/maps/";
-    auto listText = ReadContentText(fs, maps + "arenas.json", error);
-    if (!listText) return reading.Stop(error);
-    auto files = sim::ParseArenaList(*listText, error);
-    if (!files) return reading.Stop(maps + "arenas.json: " + error);
-    list = std::move(*files);
-    for (const std::string& name : list) {
-        auto arenaText = ReadContentText(fs, maps + name, error);
-        if (!arenaText) return reading.Stop(error);
-        auto arena = sim::ParseArena(*arenaText, error);
-        if (!arena) return reading.Stop(maps + name + ": " + error);
+    const auto files = reading.List(sim::ArenaFiles(), sim::ParseArenaList);
+    if (reading.Wrong()) return reading.Stop();
+    for (const ContentReading::File& file : *files) list.push_back(file.name);
+    for (const ContentReading::File& file : *files) {
+        data::Refusal refusal;
+        auto arena = sim::ParseArena(*file.text, refusal);
+        if (arena && content.FindArena(arena->id)) {
+            refusal = {.member = "id",
+                       .message = data::Words{"同じIDのマップがあります", "Another map has this id"},
+                       .detail = "another installed arena has the id '" + arena->id + "'"};
+            arena.reset();
+        }
+        if (!arena) {
+            reading.Refuse(file.path, std::move(refusal));
+            return reading.Stop();
+        }
         content.arenas.push_back(std::move(*arena));
     }
     return true;
@@ -2720,11 +2730,14 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
         const sim::ArenaContent& arena = content.arenas[a];
         for (std::size_t s = 0; s < arena.spawns.size(); ++s) {
             if (!sim::SpawnInBounds(arena, arena.spawns[s], content.characters.Player().bodySize.radius)) {
-                return reading.Stop(root + "/maps/" + list[a] + ": spawn " + std::to_string(s) + " of arena '" + arena.id +
-                                    "' is outside the bounds for the character's radius");
+                reading.Refuse("maps/" + list[a], {.member = "spawns[" + std::to_string(s) + "]",
+                                                   .detail = "spawn " + std::to_string(s) + " of arena '" + arena.id +
+                                                             "' is outside the bounds for the character's radius"});
+                return reading.Stop();
             }
         }
     }
+    for (const std::string& name : list) reading.Read("maps/" + name);
     // Each default weapon: a weapon of the table without a magazine (it is no item: nothing keeps its rounds).
     for (std::size_t kind = 0; kind < content.characters.kinds.size(); ++kind) {
         const character::CharacterDefinition& character = content.characters.kinds[kind];
@@ -2746,7 +2759,7 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
                 const std::vector<UnreadRecord>& unreadSpawns, GameContent& content) {
     ContentRead& read = reading.Result();
     const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns, content.characters.kinds,
-                             content.brains};
+                             content.brains, PropModelsUnder(reading.Root())};
     std::set<std::string> met;
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent& scene = content.scenes.emplace_back();
@@ -2792,7 +2805,8 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
 
 // Everything a World is made with. withClientContent: the merchants and the quests too, which the Client alone reads.
 // False: the reading stopped.
-bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<std::string>& list, GameContent& content) {
+bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<std::string>& list, std::vector<std::string>& expeditionPaths,
+             GameContent& content) {
     // The arenas first: they name the scenes. The weapons before the characters: each weapon's third_person names an
     // equipment of the players' profile.
     sim::LineTexts lines;
@@ -2817,9 +2831,9 @@ bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<
     auto rules = LoadRules(root, error);
     if (!rules) return reading.Stop(error);
     content.rules = std::move(*rules);
-    auto expeditions = LoadExpeditions(root, content.arenas, content.rules.stages, error);
-    if (!expeditions) return reading.Stop(error);
-    content.expeditions = std::move(*expeditions);
+    ExpeditionsRead expeditions = ReadExpeditions(reading, content.arenas, content.rules.stages);
+    content.expeditions = std::move(expeditions.expeditions);
+    expeditionPaths = std::move(expeditions.paths);
     return true;
 }
 
@@ -2827,7 +2841,8 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
     GameContent content;
     content.kinds = kinds;
     std::vector<std::string> list;
-    (void)ReadAll(reading, withClientContent, list, content);
+    std::vector<std::string> expeditionPaths;
+    (void)ReadAll(reading, withClientContent, list, expeditionPaths, content);
     if (withClientContent) ReadClientSettings(reading);
     std::optional<std::set<std::string>> scenes;
     if (!list.empty() && content.arenas.size() == list.size()) {
@@ -2838,7 +2853,10 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
     }
     reading.Finish(scenes);
     ContentRead read = std::move(reading.Result());
-    if (read.problems.empty()) read.content = std::move(content);
+    if (read.problems.empty()) {
+        read.warnings = ExpeditionWarnings(reading.Root(), expeditionPaths, content);
+        read.content = std::move(content);
+    }
     return read;
 }
 
@@ -2846,7 +2864,11 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
 
 ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced) {
     ContentRead read = ReadContent(ContentReading(root, replaced), kinds, true);
-    if (read.content) read.warnings = RouteWarnings(ContentReading(root, replaced), *read.content);
+    if (read.content) {
+        ContentReading reading(root, replaced);
+        for (ContentProblem& nav : NavWarnings(reading, *read.content)) read.warnings.push_back(std::move(nav));
+        for (ContentProblem& route : RouteWarnings(ContentReading(root, replaced), *read.content)) read.warnings.push_back(std::move(route));
+    }
     return read;
 }
 
@@ -3262,8 +3284,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     RegisterMonsterRoutes(setup);
     // Their moods, after those: every authority number and wire id before them stays.
     RegisterMonsterMoods(setup);
-    // Their patrols, last, for the same reason.
+    // Their patrols, for the same reason.
     RegisterMonsterPatrols(setup);
+    // What they throw, last, for the same reason.
+    RegisterFlights(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
@@ -3338,6 +3362,13 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         std::sort(start.expect.begin(), start.expect.end());
         start.expect.erase(std::unique(start.expect.begin(), start.expect.end()), start.expect.end());
         start.deadlineSeconds = end == WorldEnd::Local ? 0 : options.startDeadlineSeconds;
+        if (const auto& limit = played.tables.timeLimit.seconds; end == WorldEnd::Local && options.timeLeft && limit) {
+            const auto step = static_cast<std::uint64_t>(world.Resource<WT::FixedTime>()->accumulator.Step());
+            start.over = sim::TicksFor(*limit, step) - sim::TicksFor(std::min(*limit, *options.timeLeft), step);
+            // A tick has no sign: the World's first is already that late, so that the start can be that much before it.
+            // Only the tick: nothing here reads the steps' elapsed time. (world_time's own prepare function ran before.)
+            world.SetResource(WT::Tick{start.over});
+        }
         world.SetResource(std::move(start));
         // The Match (and a Local World) says its walls once they are built (LoadArena); a Client's MatchInfo comes from
         // the Match.

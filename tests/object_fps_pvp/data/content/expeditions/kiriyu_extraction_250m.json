@@ -1,0 +1,8 @@
+{
+  "version": 5,
+  "id": "kiriyu_extraction_250m",
+  "name": "霧生・脱出（試験場）",
+  "legs": [ { "arena": "kiriyu_extraction_250m", "stage": "field" } ],
+  "after_last": "leave",
+  "after_failure": { "leave": true }
+}

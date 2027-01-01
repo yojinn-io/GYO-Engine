@@ -147,8 +147,8 @@ inline void Generate(O::Product& product, const std::string_view world = "Game")
     REQUIRE_MESSAGE(!product.Generating(world), (load != nullptr ? load->failure : std::string("no MapLoad")));
 }
 
-// The content the tests play: the shipped one, with the tests' own weapons, items and loot tables (data/content) in place
-// of the shipped ones of the same names. A test may count on their values.
+// The content the tests play: the shipped one, with the tests' own weapons, items, loot tables and expeditions
+// (data/content) in place of the shipped ones of the same names. A test may count on their values.
 inline std::shared_ptr<const PW::GameContent> ShippedContent() {
     static const std::shared_ptr<const PW::GameContent> content = [] {
         std::string error;
@@ -157,9 +157,9 @@ inline std::shared_ptr<const PW::GameContent> ShippedContent() {
             // The shipped data alone reads: it is not wrong, the tests' own has fallen behind it.
             std::string shippedError;
             const bool behind = PW::LoadGameContent(PVP_SHIPPED_ROOT, shippedError).has_value();
-            REQUIRE_MESSAGE(false, error << (behind ? std::string("\n  The shipped content reads; with the tests' own weapons, items and loot tables it does not: they have fallen "
+            REQUIRE_MESSAGE(false, error << (behind ? std::string("\n  The shipped content reads; with the tests' own weapons, items, loot tables and expeditions it does not: they have fallen "
                                                                  "behind. Change them in tests/object_fps_pvp/data/content (its README.md). It may be a member the readers now "
-                                                                 "want, or a shipped scene that gives more than their magazine or stack holds.")
+                                                                 "want, a shipped scene that gives more than their magazine or stack holds, or a map or a stage an expedition names that is gone.")
                                                    : std::string()));
         }
         return std::make_shared<const PW::GameContent>(std::move(*loaded));
@@ -799,12 +799,13 @@ inline void SetOnOff(K::World& world, const K::EntityId thing, const std::uint8_
 // A single player's World (WorldEnd::Local) on the content's first arena.
 inline std::unique_ptr<O::Product> BuildLocal(const std::size_t spawn, const std::uint64_t user = 9, std::vector<PW::CarriedItem> carried = {},
                                               std::shared_ptr<const PW::GameContent> content = ShippedContent(),
-                                              std::optional<object_fps_pvp::sim::SpawnPoint> start = std::nullopt) {
+                                              std::optional<object_fps_pvp::sim::SpawnPoint> start = std::nullopt,
+                                              const std::optional<double> timeLeft = std::nullopt) {
     O::ProductDescription description;
     description.name = "pvp-solo";
     ReadShippedMaps(description);
     description.worlds.push_back(
-        Stepped(PW::LocalWorld({.content = std::move(content), .arena = 0, .localUser = user, .spawn = spawn, .start = start, .carried = {{user, std::move(carried)}}})));
+        Stepped(PW::LocalWorld({.content = std::move(content), .arena = 0, .localUser = user, .spawn = spawn, .start = start, .timeLeft = timeLeft, .carried = {{user, std::move(carried)}}})));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
     auto product = std::move(built).value();
@@ -1048,8 +1049,8 @@ struct ContentFolder {
             if (!arena) continue;
             expeditions += (first ? "\"" : ", \"") + arena->id + ".json\"";
             first = false;
-            Write("expeditions/" + arena->id + ".json", R"({"version": 4, "id": ")" + arena->id + R"(", "name": ")" + arena->id +
-                                                            R"(", "legs": [{"arena": ")" + arena->id + R"(", "stage": "training"}], "after_last": "leave", "after_failure": "leave"})");
+            Write("expeditions/" + arena->id + ".json", R"({"version": 5, "id": ")" + arena->id + R"(", "name": ")" + arena->id +
+                                                            R"(", "legs": [{"arena": ")" + arena->id + R"(", "stage": "training"}], "after_last": "leave", "after_failure": {"leave": true}})");
         }
         Write("maps/arenas.json", list + "]}");
         Write("expeditions/expeditions.json", expeditions + "]}");
@@ -1110,8 +1111,8 @@ inline void AddHideout(const std::filesystem::path& root, const std::string& act
     write("rules/hideout_actions.json", actions);
     write("stages/hideout.json", R"({"version": 1, "id": "hideout", "rules": {"death": "rules/death_safehouse.json", "record": "rules/record_none.json", "harm": "rules/harm_none.json",)"
                                  R"( "entry": "rules/entry_carried.json", "player_actions": "rules/hideout_actions.json"}})");
-    write("expeditions/hideout.json", R"({"version": 4, "id": "hideout", "name": "隠れ家", "legs": [{"arena": "hideout", "stage": "hideout"}, {"arena": ")" +
-                                          raidArena + R"(", "stage": "raid"}], "after_last": "first", "after_failure": {"leg": 0}})");
+    write("expeditions/hideout.json", R"({"version": 5, "id": "hideout", "name": "隠れ家", "legs": [{"arena": "hideout", "stage": "hideout"}, {"arena": ")" +
+                                          raidArena + R"(", "stage": "raid"}], "after_last": "first", "after_failure": {"leg": 1}})");
 }
 inline const std::string kHideoutActions = R"({"version": 2, "drop_and_take_items": false, "fire_guns": true, "use_items": true})";
 

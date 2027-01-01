@@ -99,6 +99,45 @@ void WriteChanged(Json::Writer& writer, const std::optional<Json::Value>& old, c
     writer.EndObject();
 }
 
+// What fits in here is one line of a file, so that a row of a table is one, and a change of it shows as one.
+constexpr std::size_t kWidth = 120;
+constexpr std::size_t kIndent = 2;
+
+std::string OneLine(const Json::Value& value) {
+    std::string text;
+    Json::Writer writer(text, {.indent = kIndent, .lines = 0});
+    Json::WriteValue(writer, value);
+    // A parsed value is representable; only memory can fail.
+    const auto finished = writer.Finish();
+    GYO_ASSERT(finished.has_value());
+    return text;
+}
+
+// before: how much of its first line is taken. The whole file is never one line.
+void Print(std::string& text, const Json::Value& value, const std::size_t depth, const std::size_t before) {
+    const auto object = value.AsObject();
+    const auto list = value.AsArray();
+    const std::string line = OneLine(value);
+    const bool hasParts = (object && object->Size() > 0) || (list && list->Size() > 0);
+    if (!hasParts || (depth > 0 && before + line.size() <= kWidth)) {
+        text += line;
+        return;
+    }
+    const std::string indent((depth + 1) * kIndent, ' ');
+    const char* between = "\n";
+    const auto print = [&](const std::string& key, const Json::Value& one) {
+        text += std::exchange(between, ",\n") + indent + key;
+        Print(text, one, depth + 1, indent.size() + key.size());
+    };
+    text += object ? '{' : '[';
+    if (object) {
+        for (const Json::Member member : *object) print(Quoted(member.key) + ": ", member.value);
+    } else {
+        for (const Json::Value one : *list) print("", one);
+    }
+    text += "\n" + std::string(depth * kIndent, ' ') + (object ? '}' : ']');
+}
+
 } // namespace
 
 std::optional<std::vector<PathStep>> StepsOf(std::string_view path) {
@@ -195,6 +234,11 @@ Result<void> Optional(const Json::ObjectView& object, const std::string_view key
 }
 
 Result<void> Optional(const Json::ObjectView& object, const std::string_view key, const std::string_view where,
+                      std::optional<bool>& into) {
+    return ReadOptional(object, key, where, "true or false", &Json::Value::AsBool, into);
+}
+
+Result<void> Optional(const Json::ObjectView& object, const std::string_view key, const std::string_view where,
                       std::optional<double>& into) {
     return ReadOptional(object, key, where, "a number", &Json::Value::AsDouble, into);
 }
@@ -256,6 +300,12 @@ std::string TextOf(const Json::Value& value) {
     const auto finished = writer.Finish();
     GYO_ASSERT(finished.has_value());
     return text;
+}
+
+std::string Printed(const Json::Value& value) {
+    std::string text;
+    Print(text, value, 0, 0);
+    return text += '\n';
 }
 
 } // namespace editor::detail

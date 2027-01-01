@@ -44,6 +44,8 @@ using PathStep = std::variant<std::string_view, std::size_t>;
 // A member that need not be there: into stays as it was without it. One of another kind fails as a Require* does.
 [[nodiscard]] Result<void> Optional(const Json::ObjectView& object, std::string_view key, std::string_view where, bool& into);
 [[nodiscard]] Result<void> Optional(const Json::ObjectView& object, std::string_view key, std::string_view where,
+                                    std::optional<bool>& into);
+[[nodiscard]] Result<void> Optional(const Json::ObjectView& object, std::string_view key, std::string_view where,
                                     std::optional<double>& into);
 [[nodiscard]] Result<void> Optional(const Json::ObjectView& object, std::string_view key, std::string_view where,
                                     std::optional<std::uint64_t>& into);
@@ -63,5 +65,7 @@ using PathStep = std::variant<std::string_view, std::size_t>;
 
 // The value as compact JSON text.
 [[nodiscard]] std::string TextOf(const Json::Value& value);
+// As a file: what fits is one line, so that a row of a table is one and a change of it shows as one.
+[[nodiscard]] std::string Printed(const Json::Value& value);
 
 } // namespace editor::detail

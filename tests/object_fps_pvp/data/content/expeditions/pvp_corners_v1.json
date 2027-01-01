@@ -1,0 +1,8 @@
+{
+  "version": 5,
+  "id": "pvp_corners_v1",
+  "name": "四つ角（試験場）",
+  "legs": [ { "arena": "pvp_corners_v1", "stage": "field" } ],
+  "after_last": "leave",
+  "after_failure": { "leave": true }
+}

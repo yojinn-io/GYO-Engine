@@ -11,6 +11,16 @@
     "radius": "body.radius"
   },
   "lists": {
+    "ambience": {
+      "label": {
+        "ja": "環境音",
+        "en": "Ambience"
+      },
+      "catalog_type": "sound",
+      "asset_kind": [
+        "ambience"
+      ]
+    },
     "loot_tables": {
       "label": {
         "ja": "ドロップ表",
@@ -35,12 +45,33 @@
       "index": "spawns/spawns.json",
       "member": "spawns"
     },
+    "prop_models": {
+      "label": {
+        "ja": "小道具のモデル",
+        "en": "Prop models"
+      },
+      "catalog_type": "model",
+      "asset_kind": [
+        "prop"
+      ]
+    },
     "sounds": {
       "label": {
         "ja": "音",
         "en": "Sounds"
       },
-      "catalog_type": "sound"
+      "catalog_type": "sound",
+      "asset_kind": [
+        "sound"
+      ]
+    },
+    "stages": {
+      "label": {
+        "ja": "ステージのルール",
+        "en": "Stage rules"
+      },
+      "index": "stages/stages.json",
+      "member": "stages"
     },
     "timelines": {
       "label": {
@@ -318,7 +349,7 @@
         {"name": "spawn", "type": "reference", "label": {"ja": "モンスターの種類", "en": "Monster"}, "list": "monster_spawns"},
         {"name": "patrol", "type": "boolean", "label": {"ja": "見回る", "en": "Patrol"}, "help": {"ja": "オンなら、経路があればそのとおりに歩き、なければ近くを歩き回ります。オフなら、出現した場所に立って見張ります", "en": "On, it walks its route, or about nearby when it has none. Off, it stands guard where it comes out"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.patrol", "initial": true},
         {"name": "investigate", "type": "boolean", "label": {"ja": "音を聞きつける", "en": "Investigate sounds"}, "help": {"ja": "オンなら、銃声を聞くと警戒して見に行きます。オフなら、銃声には気づきません。撃たれれば反応します", "en": "On, it goes to look into a shot it hears. Off, it hears none; it still reacts when it is hit"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.investigate", "initial": true},
-        {"name": "search", "type": "boolean", "label": {"ja": "見失ったら探す", "en": "Search after losing you"}, "help": {"ja": "オンなら、見失うと最後に見た場所まで探しに行きます。オフなら、すぐにあきらめて戻ります", "en": "On, it searches where it last saw you. Off, it gives up at once and goes back"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.search", "initial": true},
+        {"name": "search", "type": "boolean", "label": {"ja": "見失ったら探す", "en": "Search after losing you"}, "help": {"ja": "オンなら、見失ったときと、見えない相手に攻撃されたときに、相手がいた場所のあたりを探します。オフなら、見失うとすぐにあきらめて戻ります", "en": "On, it searches about where you were when it loses you, or when one it cannot see strikes it. Off, it gives up at once when it loses you, and goes back"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.search", "initial": true},
         {"name": "route", "type": "group", "label": {"ja": "経路", "en": "Route"}, "optional": true, "when": "spawn.brain.behaviours.patrol", "fields": [{"name": "points", "type": "list", "label": {"ja": "地点", "en": "Points"}, "min": 1, "max": 16, "of": {"type": "group", "label": {"ja": "地点", "en": "Point"}, "fields": [{"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"}]}}, {"name": "at_end", "type": "choice", "label": {"ja": "最後まで来たら", "en": "At the end"}, "choices": [{"value": "back", "label": {"ja": "来た道を戻る", "en": "Goes back the way it came"}}, {"value": "loop", "label": {"ja": "ぐるっと回る", "en": "Goes round again"}}], "initial": "back"}, {"name": "rest_seconds", "type": "number", "label": {"ja": "止まる時間（最短）", "en": "Rests at least"}, "unit": "s", "optional": true, "min": 0.5, "max": 60.0, "initial": 2.0}, {"name": "rest_to_seconds", "type": "number", "label": {"ja": "止まる時間（最長）", "en": "Rests at most"}, "unit": "s", "when": "rest_seconds", "min": 0.5, "max": 60.0, "initial": 5.0}]},
         {"name": "respawn", "type": "group", "label": {"ja": "再出現", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "再出現までの時間", "en": "Delay"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
       ],
@@ -439,9 +470,47 @@
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
         {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [10.0, 5.0, 10.0]}
       ]
+    },
+    {
+      "kind": "props",
+      "label": {
+        "ja": "小道具",
+        "en": "Prop"
+      },
+      "icon": "prop",
+      "first_id": 2001,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": [1.0, 1.0, 1.0],
+        "pivot": [0.5, 0.0, 0.5],
+        "color": [0.6, 0.6, 0.6]
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "model", "type": "reference", "label": {"ja": "モデル", "en": "Model"}, "list": "prop_models"},
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0}
+      ]
     }
   ],
   "records": [
+    {
+      "name": "maps",
+      "label": {
+        "ja": "マップの設定",
+        "en": "Map settings"
+      },
+      "files": {
+        "index": "maps/arenas.json",
+        "member": "arenas"
+      },
+      "id": "id",
+      "fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "ambience", "type": "group", "label": {"ja": "環境音", "en": "Ambience"}, "help": {"ja": "このマップにいる間、ずっと流れます。空なら環境音なし", "en": "Plays all the while on this map. Empty: no ambience"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "流す音", "en": "Sound"}, "help": {"ja": "「素材」の環境音から選びます。終わりと始まりがつながる音にしてください", "en": "Picked from the ambience in Assets. Its end should run into its start"}, "list": "ambience"}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "ここで流すときだけの大きさ。1＝元の音。大きすぎると、離れた足音が聞こえなくなります", "en": "Only when played here. 1 = as recorded. Too loud, and distant footsteps cannot be heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}]}
+      ]
+    },
     {
       "name": "weapons",
       "label": {
@@ -613,6 +682,7 @@
         {"name": "hearing_behaviour", "type": "raw", "label": {"ja": "聴覚の切り替え", "en": "Hearing is off without"}, "optional": true},
         {"name": "behaviours", "type": "group", "label": {"ja": "切り替えられる行動", "en": "May be off"}, "optional": true, "fields": [{"name": "patrol", "type": "mark", "label": {"ja": "見回る", "en": "Patrol"}, "optional": true}, {"name": "investigate", "type": "mark", "label": {"ja": "音を聞きつける", "en": "Investigate sounds"}, "optional": true}, {"name": "search", "type": "mark", "label": {"ja": "見失ったら探す", "en": "Search after losing you"}, "optional": true}]},
         {"name": "wander", "type": "group", "label": {"ja": "近くを歩き回る", "en": "Wander"}, "optional": true, "fields": [{"name": "radius_metres", "type": "number", "label": {"ja": "歩き回る範囲", "en": "Radius"}, "unit": "m", "min": 1.0, "max": 20.0, "initial": 5.0}, {"name": "least_metres", "type": "number", "label": {"ja": "一度に歩く最短の距離", "en": "Least way"}, "unit": "m", "above": 0.0, "initial": 2.0}, {"name": "way_metres", "type": "number", "label": {"ja": "出現地点からの道のり", "en": "Way from where it comes out"}, "unit": "m", "max": 40.0, "above": 0.0, "initial": 10.0}]},
+        {"name": "places", "type": "list", "label": {"ja": "近くの場所", "en": "Places nearby"}, "optional": true, "min": 1, "unique": "name", "of": {"type": "group", "label": {"ja": "場所", "en": "Place"}, "fields": [{"name": "name", "type": "id", "label": {"ja": "名前", "en": "Name"}, "max_bytes": 64, "initial": "nearby"}, {"name": "about", "type": "choice", "label": {"ja": "中心", "en": "About"}, "choices": [{"value": "last_known", "label": {"ja": "最後に相手がいた所", "en": "Where it last knew you to be"}}], "initial": "last_known"}, {"name": "from_metres", "type": "number", "label": {"ja": "中心からの最短の距離", "en": "At least from it"}, "unit": "m", "min": 0.0, "initial": 0.0}, {"name": "to_metres", "type": "number", "label": {"ja": "中心からの最長の距離", "en": "At most from it"}, "unit": "m", "above": 0.0, "initial": 6.0}, {"name": "least_metres", "type": "number", "label": {"ja": "一度に歩く最短の距離", "en": "Least way"}, "unit": "m", "above": 0.0, "initial": 2.0}, {"name": "way_metres", "type": "number", "label": {"ja": "一度に歩く最長の道のり", "en": "Longest way"}, "unit": "m", "above": 0.0, "initial": 12.0}]}},
         {"name": "states", "type": "raw", "label": {"ja": "状態", "en": "States"}}
       ]
     },
@@ -640,10 +710,35 @@
       ]
     },
     {
+      "name": "expeditions",
+      "label": {
+        "ja": "遠征",
+        "en": "Expeditions"
+      },
+      "files": {
+        "index": "expeditions/expeditions.json",
+        "member": "expeditions",
+        "new": "expeditions/{id}.json"
+      },
+      "id": "id",
+      "title": "name",
+      "register": {
+        "type": "text",
+        "id": "object_fps_pvp.expedition.{id}"
+      },
+      "fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "help": {"ja": "遊ぶ人がマップを選ぶときに見る名前", "en": "What players see when they choose a map"}},
+        {"name": "legs", "type": "list", "label": {"ja": "ステージ", "en": "Stages"}, "help": {"ja": "上から順に遊びます。次へ進むには、マップに撤離地点か出発口が要ります。途中のステージが撤離地点だけだと、みんなで遊んでチームのルールが「生存」のときは次へ進めません", "en": "Played from the top. To go on, a map needs an extraction point or a departure point. From a stage in the middle with only an extraction point, players together on the survival rules do not go on"}, "min": 1, "of": {"type": "group", "label": {"ja": "ステージ", "en": "Stage"}, "fields": [{"name": "arena", "type": "reference", "label": {"ja": "マップ", "en": "Map"}, "help": {"ja": "このステージで遊ぶマップ", "en": "The map this stage is played on"}, "list": "maps"}, {"name": "stage", "type": "reference", "label": {"ja": "ルール", "en": "Rules"}, "help": {"ja": "safehouse：傷つかず、撃てない。raid：死ぬか時間切れで失敗。失敗すると、みんなで遊ぶときは持ち物を全部、一人のときはその回に拾った物を失う。field：死んでも復活し、持ち物は残る。training：持ち物を使わず、残さない", "en": "safehouse: no harm, no shooting. raid: a death or the time running out fails it. A failure loses all that is carried when playing with others, what was picked up this time when alone. field: the dead come back with everything. training: nothing is brought in or kept"}, "list": "stages", "initial": "field"}]}},
+        {"name": "after_last", "type": "choice", "label": {"ja": "最後のステージのあと", "en": "After the last stage"}, "help": {"ja": "最後のステージから無事に出たあと。「抜ける」：一人ならマップを選ぶ画面へ、みんなで遊ぶときはロビーへ戻ります", "en": "Once the last stage is left alive. Leave: back to choosing a map when alone, to the lobby with others"}, "choices": [{"value": "first", "label": {"ja": "最初のステージへ戻る", "en": "Back to the first stage"}}, {"value": "leave", "label": {"ja": "抜ける", "en": "Leave"}}], "initial": "first"},
+        {"name": "after_failure", "type": "one_of", "label": {"ja": "失敗のあと", "en": "After a failure"}, "help": {"ja": "死ぬか時間切れで終わったとき、または一人のときに途中でやめたとき。「抜ける」：一人ならマップを選ぶ画面へ、みんなで遊ぶときはロビーへ戻ります", "en": "When a stage ends by death or by time, or a single player gives up on the way. Leave: back to choosing a map when alone, to the lobby with others"}, "fields": [], "cases": [{"by": "leave", "label": {"ja": "抜ける", "en": "Leave"}, "fields": [{"name": "leave", "type": "mark", "label": {"ja": "抜ける", "en": "Leave"}, "help": {"ja": "一人ならマップを選ぶ画面へ、みんなで遊ぶときはロビーへ戻ります", "en": "Back to choosing a map when alone, to the lobby with others"}}]}, {"by": "leg", "label": {"ja": "ステージへ戻る", "en": "Back to a stage"}, "fields": [{"name": "leg", "type": "integer", "label": {"ja": "何番目のステージ", "en": "Which stage"}, "help": {"ja": "上から数えた番号。ステージを消しても、この番号は変わりません", "en": "Its number in the list. It stays as it is when a stage is removed"}, "min": 1, "max": 4294967295, "initial": 1}]}]}
+      ]
+    },
+    {
       "name": "sound_settings",
       "label": {
-        "ja": "効果音",
-        "en": "Sound effects"
+        "ja": "効果音と環境音",
+        "en": "Sound effects and ambience"
       },
       "files": {
         "file": "audio/sfx.json"
@@ -652,7 +747,8 @@
         {"name": "cues", "type": "group", "label": {"ja": "いつ鳴る音", "en": "When they are heard"}, "help": {"ja": "クリアすると、ここの音はどれも鳴らなくなります", "en": "Cleared, none of these is played"}, "optional": true, "fields": [{"name": "hit_taken", "type": "group", "label": {"ja": "弾が当たった（自分）", "en": "You are hit"}, "help": {"ja": "自分が撃たれたとき、耳元で鳴ります。クリアすると鳴らなくなります", "en": "At your ears, as you are shot. Cleared, it is not played"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "音のファイル", "en": "Sound"}, "help": {"ja": "▶ で聞けます。下の音量に、組の大きさを掛けた大きさです。距離と壁は入りません", "en": "▶ plays it at the volume below times its group's, without distance or walls"}, "list": "sounds", "listen": {"volume": "volume", "group": "group"}}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "1 で元の音のまま、2 で 2 倍。4 倍まで。0 なら聞こえません", "en": "1: as it was recorded, 2: twice that, 4 at most. 0: not heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}, {"name": "group", "type": "choice", "label": {"ja": "音量の組", "en": "Volume group"}, "help": {"ja": "音量に、この組の大きさ（下の「音量の組」）を掛けて鳴らします", "en": "The volume is multiplied by how loud this group is (under Volume groups, below)"}, "choices": [{"value": "effects", "label": {"ja": "効果音", "en": "Effects"}}], "initial": "effects"}]}, {"name": "hit_confirmed", "type": "group", "label": {"ja": "弾が当たった（相手）", "en": "Another is hit"}, "help": {"ja": "自分の撃った弾が、ほかの人やモンスターに当たった場所で鳴ります。聞こえるのは撃った本人だけです。クリアすると鳴らなくなります", "en": "Where your shot hits another player or a monster. Only whoever fired hears it. Cleared, it is not played"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "音のファイル", "en": "Sound"}, "help": {"ja": "▶ で聞けます。下の音量に、組の大きさを掛けた大きさです。距離と壁は入りません", "en": "▶ plays it at the volume below times its group's, without distance or walls"}, "list": "sounds", "listen": {"volume": "volume", "group": "group"}}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "1 で元の音のまま、2 で 2 倍。4 倍まで。0 なら聞こえません", "en": "1: as it was recorded, 2: twice that, 4 at most. 0: not heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}, {"name": "maximum_distance", "type": "number", "label": {"ja": "聞こえる距離", "en": "Heard from"}, "help": {"ja": "これより遠い人には聞こえません。未入力なら、どれだけ遠くても聞こえます。自分の足音や武器の音は、距離に関係なく聞こえます", "en": "Nobody farther away hears it. If empty, it is heard however far away. Your own steps and gun are heard whatever it says"}, "unit": "m", "optional": true, "min": 0.01, "max": 100000.0, "initial": 30.0}, {"name": "group", "type": "choice", "label": {"ja": "音量の組", "en": "Volume group"}, "help": {"ja": "音量に、この組の大きさ（下の「音量の組」）を掛けて鳴らします", "en": "The volume is multiplied by how loud this group is (under Volume groups, below)"}, "choices": [{"value": "effects", "label": {"ja": "効果音", "en": "Effects"}}], "initial": "effects"}]}, {"name": "footstep", "type": "group", "label": {"ja": "足音", "en": "Footstep"}, "help": {"ja": "歩いている人の足元で、「一歩の長さ」ごとに鳴ります。しゃがんで歩くと鳴りません。クリアすると鳴らなくなります", "en": "At the feet of whoever walks, once each step (Footsteps, below). Not of whoever is crouched. Cleared, it is not played"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "音のファイル", "en": "Sound"}, "help": {"ja": "▶ で聞けます。下の音量に、組の大きさを掛けた大きさです。距離と壁は入りません", "en": "▶ plays it at the volume below times its group's, without distance or walls"}, "list": "sounds", "listen": {"volume": "volume", "group": "group"}}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "1 で元の音のまま、2 で 2 倍。4 倍まで。0 なら聞こえません", "en": "1: as it was recorded, 2: twice that, 4 at most. 0: not heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}, {"name": "maximum_distance", "type": "number", "label": {"ja": "聞こえる距離", "en": "Heard from"}, "help": {"ja": "これより遠い人には聞こえません。未入力なら、どれだけ遠くても聞こえます。自分の足音や武器の音は、距離に関係なく聞こえます", "en": "Nobody farther away hears it. If empty, it is heard however far away. Your own steps and gun are heard whatever it says"}, "unit": "m", "optional": true, "min": 0.01, "max": 100000.0, "initial": 30.0}, {"name": "group", "type": "choice", "label": {"ja": "音量の組", "en": "Volume group"}, "help": {"ja": "音量に、この組の大きさ（下の「音量の組」）を掛けて鳴らします", "en": "The volume is multiplied by how loud this group is (under Volume groups, below)"}, "choices": [{"value": "effects", "label": {"ja": "効果音", "en": "Effects"}}], "initial": "effects"}]}, {"name": "landing", "type": "group", "label": {"ja": "着地", "en": "Landing"}, "help": {"ja": "ジャンプや落下のあと、地面に着いたとき鳴ります。クリアすると鳴らなくなります", "en": "As someone comes down from a jump or a fall. Cleared, it is not played"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "音のファイル", "en": "Sound"}, "help": {"ja": "▶ で聞けます。下の音量に、組の大きさを掛けた大きさです。距離と壁は入りません", "en": "▶ plays it at the volume below times its group's, without distance or walls"}, "list": "sounds", "listen": {"volume": "volume", "group": "group"}}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "1 で元の音のまま、2 で 2 倍。4 倍まで。0 なら聞こえません", "en": "1: as it was recorded, 2: twice that, 4 at most. 0: not heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}, {"name": "maximum_distance", "type": "number", "label": {"ja": "聞こえる距離", "en": "Heard from"}, "help": {"ja": "これより遠い人には聞こえません。未入力なら、どれだけ遠くても聞こえます。自分の足音や武器の音は、距離に関係なく聞こえます", "en": "Nobody farther away hears it. If empty, it is heard however far away. Your own steps and gun are heard whatever it says"}, "unit": "m", "optional": true, "min": 0.01, "max": 100000.0, "initial": 30.0}, {"name": "group", "type": "choice", "label": {"ja": "音量の組", "en": "Volume group"}, "help": {"ja": "音量に、この組の大きさ（下の「音量の組」）を掛けて鳴らします", "en": "The volume is multiplied by how loud this group is (under Volume groups, below)"}, "choices": [{"value": "effects", "label": {"ja": "効果音", "en": "Effects"}}], "initial": "effects"}]}, {"name": "door_open", "type": "group", "label": {"ja": "扉が開く", "en": "Door opens"}, "help": {"ja": "扉が開くとき、扉の場所で鳴ります。クリアすると鳴らなくなります", "en": "At a door, as it opens. Cleared, it is not played"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "音のファイル", "en": "Sound"}, "help": {"ja": "▶ で聞けます。下の音量に、組の大きさを掛けた大きさです。距離と壁は入りません", "en": "▶ plays it at the volume below times its group's, without distance or walls"}, "list": "sounds", "listen": {"volume": "volume", "group": "group"}}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "1 で元の音のまま、2 で 2 倍。4 倍まで。0 なら聞こえません", "en": "1: as it was recorded, 2: twice that, 4 at most. 0: not heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}, {"name": "maximum_distance", "type": "number", "label": {"ja": "聞こえる距離", "en": "Heard from"}, "help": {"ja": "これより遠い人には聞こえません。未入力なら、どれだけ遠くても聞こえます。自分の足音や武器の音は、距離に関係なく聞こえます", "en": "Nobody farther away hears it. If empty, it is heard however far away. Your own steps and gun are heard whatever it says"}, "unit": "m", "optional": true, "min": 0.01, "max": 100000.0, "initial": 30.0}, {"name": "group", "type": "choice", "label": {"ja": "音量の組", "en": "Volume group"}, "help": {"ja": "音量に、この組の大きさ（下の「音量の組」）を掛けて鳴らします", "en": "The volume is multiplied by how loud this group is (under Volume groups, below)"}, "choices": [{"value": "effects", "label": {"ja": "効果音", "en": "Effects"}}], "initial": "effects"}]}, {"name": "door_close", "type": "group", "label": {"ja": "扉が閉まる", "en": "Door closes"}, "help": {"ja": "扉が閉まるとき、扉の場所で鳴ります。クリアすると鳴らなくなります", "en": "At a door, as it closes. Cleared, it is not played"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "音のファイル", "en": "Sound"}, "help": {"ja": "▶ で聞けます。下の音量に、組の大きさを掛けた大きさです。距離と壁は入りません", "en": "▶ plays it at the volume below times its group's, without distance or walls"}, "list": "sounds", "listen": {"volume": "volume", "group": "group"}}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "1 で元の音のまま、2 で 2 倍。4 倍まで。0 なら聞こえません", "en": "1: as it was recorded, 2: twice that, 4 at most. 0: not heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}, {"name": "maximum_distance", "type": "number", "label": {"ja": "聞こえる距離", "en": "Heard from"}, "help": {"ja": "これより遠い人には聞こえません。未入力なら、どれだけ遠くても聞こえます。自分の足音や武器の音は、距離に関係なく聞こえます", "en": "Nobody farther away hears it. If empty, it is heard however far away. Your own steps and gun are heard whatever it says"}, "unit": "m", "optional": true, "min": 0.01, "max": 100000.0, "initial": 30.0}, {"name": "group", "type": "choice", "label": {"ja": "音量の組", "en": "Volume group"}, "help": {"ja": "音量に、この組の大きさ（下の「音量の組」）を掛けて鳴らします", "en": "The volume is multiplied by how loud this group is (under Volume groups, below)"}, "choices": [{"value": "effects", "label": {"ja": "効果音", "en": "Effects"}}], "initial": "effects"}]}, {"name": "weapon_holster", "type": "group", "label": {"ja": "銃をしまう", "en": "Gun put away"}, "help": {"ja": "銃をしまうとき鳴ります。クリアすると鳴らなくなります", "en": "As a gun is put away. Cleared, it is not played"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "音のファイル", "en": "Sound"}, "help": {"ja": "▶ で聞けます。下の音量に、組の大きさを掛けた大きさです。距離と壁は入りません", "en": "▶ plays it at the volume below times its group's, without distance or walls"}, "list": "sounds", "listen": {"volume": "volume", "group": "group"}}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "1 で元の音のまま、2 で 2 倍。4 倍まで。0 なら聞こえません", "en": "1: as it was recorded, 2: twice that, 4 at most. 0: not heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}, {"name": "maximum_distance", "type": "number", "label": {"ja": "聞こえる距離", "en": "Heard from"}, "help": {"ja": "これより遠い人には聞こえません。未入力なら、どれだけ遠くても聞こえます。自分の足音や武器の音は、距離に関係なく聞こえます", "en": "Nobody farther away hears it. If empty, it is heard however far away. Your own steps and gun are heard whatever it says"}, "unit": "m", "optional": true, "min": 0.01, "max": 100000.0, "initial": 30.0}, {"name": "group", "type": "choice", "label": {"ja": "音量の組", "en": "Volume group"}, "help": {"ja": "音量に、この組の大きさ（下の「音量の組」）を掛けて鳴らします", "en": "The volume is multiplied by how loud this group is (under Volume groups, below)"}, "choices": [{"value": "effects", "label": {"ja": "効果音", "en": "Effects"}}], "initial": "effects"}]}, {"name": "weapon_draw", "type": "group", "label": {"ja": "銃を構える", "en": "Gun taken out"}, "help": {"ja": "銃を取り出すとき鳴ります。クリアすると鳴らなくなります", "en": "As a gun is taken out. Cleared, it is not played"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "音のファイル", "en": "Sound"}, "help": {"ja": "▶ で聞けます。下の音量に、組の大きさを掛けた大きさです。距離と壁は入りません", "en": "▶ plays it at the volume below times its group's, without distance or walls"}, "list": "sounds", "listen": {"volume": "volume", "group": "group"}}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "1 で元の音のまま、2 で 2 倍。4 倍まで。0 なら聞こえません", "en": "1: as it was recorded, 2: twice that, 4 at most. 0: not heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}, {"name": "maximum_distance", "type": "number", "label": {"ja": "聞こえる距離", "en": "Heard from"}, "help": {"ja": "これより遠い人には聞こえません。未入力なら、どれだけ遠くても聞こえます。自分の足音や武器の音は、距離に関係なく聞こえます", "en": "Nobody farther away hears it. If empty, it is heard however far away. Your own steps and gun are heard whatever it says"}, "unit": "m", "optional": true, "min": 0.01, "max": 100000.0, "initial": 30.0}, {"name": "group", "type": "choice", "label": {"ja": "音量の組", "en": "Volume group"}, "help": {"ja": "音量に、この組の大きさ（下の「音量の組」）を掛けて鳴らします", "en": "The volume is multiplied by how loud this group is (under Volume groups, below)"}, "choices": [{"value": "effects", "label": {"ja": "効果音", "en": "Effects"}}], "initial": "effects"}]}, {"name": "dry_fire", "type": "group", "label": {"ja": "弾切れ", "en": "Out of ammunition"}, "help": {"ja": "弾のない銃を撃とうとしたとき鳴ります。クリアすると鳴らなくなります", "en": "As an empty gun is fired. Cleared, it is not played"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "音のファイル", "en": "Sound"}, "help": {"ja": "▶ で聞けます。下の音量に、組の大きさを掛けた大きさです。距離と壁は入りません", "en": "▶ plays it at the volume below times its group's, without distance or walls"}, "list": "sounds", "listen": {"volume": "volume", "group": "group"}}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "1 で元の音のまま、2 で 2 倍。4 倍まで。0 なら聞こえません", "en": "1: as it was recorded, 2: twice that, 4 at most. 0: not heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}, {"name": "maximum_distance", "type": "number", "label": {"ja": "聞こえる距離", "en": "Heard from"}, "help": {"ja": "これより遠い人には聞こえません。未入力なら、どれだけ遠くても聞こえます。自分の足音や武器の音は、距離に関係なく聞こえます", "en": "Nobody farther away hears it. If empty, it is heard however far away. Your own steps and gun are heard whatever it says"}, "unit": "m", "optional": true, "min": 0.01, "max": 100000.0, "initial": 30.0}, {"name": "group", "type": "choice", "label": {"ja": "音量の組", "en": "Volume group"}, "help": {"ja": "音量に、この組の大きさ（下の「音量の組」）を掛けて鳴らします", "en": "The volume is multiplied by how loud this group is (under Volume groups, below)"}, "choices": [{"value": "effects", "label": {"ja": "効果音", "en": "Effects"}}], "initial": "effects"}]}, {"name": "player_death", "type": "group", "label": {"ja": "倒れた", "en": "Someone dies"}, "help": {"ja": "人が倒れたとき、その場所で鳴ります。クリアすると鳴らなくなります", "en": "Where a player dies. Cleared, it is not played"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "音のファイル", "en": "Sound"}, "help": {"ja": "▶ で聞けます。下の音量に、組の大きさを掛けた大きさです。距離と壁は入りません", "en": "▶ plays it at the volume below times its group's, without distance or walls"}, "list": "sounds", "listen": {"volume": "volume", "group": "group"}}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "1 で元の音のまま、2 で 2 倍。4 倍まで。0 なら聞こえません", "en": "1: as it was recorded, 2: twice that, 4 at most. 0: not heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}, {"name": "maximum_distance", "type": "number", "label": {"ja": "聞こえる距離", "en": "Heard from"}, "help": {"ja": "これより遠い人には聞こえません。未入力なら、どれだけ遠くても聞こえます。自分の足音や武器の音は、距離に関係なく聞こえます", "en": "Nobody farther away hears it. If empty, it is heard however far away. Your own steps and gun are heard whatever it says"}, "unit": "m", "optional": true, "min": 0.01, "max": 100000.0, "initial": 30.0}, {"name": "group", "type": "choice", "label": {"ja": "音量の組", "en": "Volume group"}, "help": {"ja": "音量に、この組の大きさ（下の「音量の組」）を掛けて鳴らします", "en": "The volume is multiplied by how loud this group is (under Volume groups, below)"}, "choices": [{"value": "effects", "label": {"ja": "効果音", "en": "Effects"}}], "initial": "effects"}]}, {"name": "item_pickup", "type": "group", "label": {"ja": "拾った", "en": "Picked up"}, "help": {"ja": "物を拾ったとき鳴ります。クリアすると鳴らなくなります", "en": "As something is picked up. Cleared, it is not played"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "音のファイル", "en": "Sound"}, "help": {"ja": "▶ で聞けます。下の音量に、組の大きさを掛けた大きさです。距離と壁は入りません", "en": "▶ plays it at the volume below times its group's, without distance or walls"}, "list": "sounds", "listen": {"volume": "volume", "group": "group"}}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "1 で元の音のまま、2 で 2 倍。4 倍まで。0 なら聞こえません", "en": "1: as it was recorded, 2: twice that, 4 at most. 0: not heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}, {"name": "maximum_distance", "type": "number", "label": {"ja": "聞こえる距離", "en": "Heard from"}, "help": {"ja": "これより遠い人には聞こえません。未入力なら、どれだけ遠くても聞こえます。自分の足音や武器の音は、距離に関係なく聞こえます", "en": "Nobody farther away hears it. If empty, it is heard however far away. Your own steps and gun are heard whatever it says"}, "unit": "m", "optional": true, "min": 0.01, "max": 100000.0, "initial": 30.0}, {"name": "group", "type": "choice", "label": {"ja": "音量の組", "en": "Volume group"}, "help": {"ja": "音量に、この組の大きさ（下の「音量の組」）を掛けて鳴らします", "en": "The volume is multiplied by how loud this group is (under Volume groups, below)"}, "choices": [{"value": "effects", "label": {"ja": "効果音", "en": "Effects"}}], "initial": "effects"}]}, {"name": "local_shot", "type": "group", "label": {"ja": "自分の銃声", "en": "Your own shot"}, "help": {"ja": "自分が撃ったときの音の大きさです。音のファイルは武器ごとに決まっています。クリアすると鳴らなくなります", "en": "How loud it is as you fire. Which sound it is belongs to each weapon. Cleared, it is not played"}, "optional": true, "fields": [{"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "1 で元の音のまま、2 で 2 倍。4 倍まで。0 なら聞こえません", "en": "1: as it was recorded, 2: twice that, 4 at most. 0: not heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}]}, {"name": "remote_shot", "type": "group", "label": {"ja": "ほかの人の銃声", "en": "Another's shot"}, "help": {"ja": "ほかの人が撃ったときの音の大きさです。音のファイルは武器ごとに決まっています。クリアすると鳴らなくなります", "en": "How loud it is as another fires. Which sound it is belongs to each weapon. Cleared, it is not played"}, "optional": true, "fields": [{"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "1 で元の音のまま、2 で 2 倍。4 倍まで。0 なら聞こえません", "en": "1: as it was recorded, 2: twice that, 4 at most. 0: not heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}, {"name": "maximum_distance", "type": "number", "label": {"ja": "聞こえる距離", "en": "Heard from"}, "help": {"ja": "これより遠い人には聞こえません。未入力なら、どれだけ遠くても聞こえます。自分の足音や武器の音は、距離に関係なく聞こえます", "en": "Nobody farther away hears it. If empty, it is heard however far away. Your own steps and gun are heard whatever it says"}, "unit": "m", "optional": true, "min": 0.01, "max": 100000.0, "initial": 30.0}]}]},
         {"name": "groups", "type": "group", "label": {"ja": "音量の組", "en": "Volume groups"}, "help": {"ja": "たくさんの音の大きさをまとめて変えます。クリアすると、ここの音も、銃声も、モンスターの音も鳴らなくなります", "en": "Changes how loud many sounds are at once. Cleared, none of the sounds here, no shot and no monster is heard"}, "optional": true, "fields": [{"name": "effects", "type": "number", "label": {"ja": "効果音", "en": "Effects"}, "help": {"ja": "この組の音ぜんぶに掛ける大きさ。1 でそのまま、0.5 で半分、0 なら聞こえません", "en": "All sounds of this group are multiplied by it. 1: as they are, 0.5: half, 0: not heard"}, "unit": "×", "min": 0.0, "max": 1.0, "initial": 1.0}]},
         {"name": "spatial", "type": "group", "label": {"ja": "距離と壁", "en": "Distance and walls"}, "help": {"ja": "場所のある音が、離れるとどう小さくなるか。クリアすると、場所のある音は鳴らなくなります", "en": "How a sound that comes from a place gets quieter. Cleared, no such sound is played"}, "optional": true, "fields": [{"name": "reference_distance", "type": "number", "label": {"ja": "小さくならない距離", "en": "Full volume within"}, "help": {"ja": "ここまでは元の大きさで聞こえます。その先は、距離が 2 倍になるごとに半分になります", "en": "As loud as it is up to here. Beyond, half as loud each time the distance doubles"}, "unit": "m", "min": 0.01, "max": 1000.0, "initial": 3.0}, {"name": "minimum_gain", "type": "number", "label": {"ja": "遠くでの最小", "en": "Least, far away"}, "help": {"ja": "どれだけ遠くても、これより小さくはなりません（間に壁があれば、さらに「壁の向こう」を掛けます）。「聞こえる距離」を過ぎた音は鳴りません", "en": "However far away, it is not quieter than this (with a wall between, times Behind a wall as well). Past where it is heard from, it is not played"}, "unit": "×", "min": 0.0, "max": 1.0, "initial": 0.08}, {"name": "occluded_gain", "type": "number", "label": {"ja": "壁の向こう", "en": "Behind a wall"}, "help": {"ja": "間に壁があるとき掛ける大きさ。1 で壁がないときと同じ、0 なら聞こえません", "en": "It is multiplied by this with a wall between. 1: as without the wall, 0: not heard"}, "unit": "×", "min": 0.0, "max": 1.0, "initial": 0.25}]},
-        {"name": "footsteps", "type": "group", "label": {"ja": "足音の間隔", "en": "Footsteps"}, "help": {"ja": "クリアすると、足音と着地の音は鳴らなくなります", "en": "Cleared, no footstep and no landing is played"}, "optional": true, "fields": [{"name": "stride_distance", "type": "number", "label": {"ja": "一歩の長さ", "en": "Length of a step"}, "help": {"ja": "これだけ進むごとに足音が 1 回鳴ります。短いほど回数が増えます", "en": "One footstep each time someone has gone this far: the shorter, the more often"}, "unit": "m", "min": 0.01, "max": 100.0, "initial": 1.5}, {"name": "teleport_distance", "type": "number", "label": {"ja": "瞬間移動とみなす距離", "en": "Counts as a teleport"}, "help": {"ja": "一瞬でこれより遠くへ動いたとき（復活など）は、歩いたことにせず、足音を鳴らしません", "en": "Whoever is farther away than this from one moment to the next (as they come back to life) has not walked there: no footstep"}, "unit": "m", "min": 0.01, "max": 1000.0, "initial": 2.0}]}
+        {"name": "footsteps", "type": "group", "label": {"ja": "足音の間隔", "en": "Footsteps"}, "help": {"ja": "クリアすると、足音と着地の音は鳴らなくなります", "en": "Cleared, no footstep and no landing is played"}, "optional": true, "fields": [{"name": "stride_distance", "type": "number", "label": {"ja": "一歩の長さ", "en": "Length of a step"}, "help": {"ja": "これだけ進むごとに足音が 1 回鳴ります。短いほど回数が増えます", "en": "One footstep each time someone has gone this far: the shorter, the more often"}, "unit": "m", "min": 0.01, "max": 100.0, "initial": 1.5}, {"name": "teleport_distance", "type": "number", "label": {"ja": "瞬間移動とみなす距離", "en": "Counts as a teleport"}, "help": {"ja": "一瞬でこれより遠くへ動いたとき（復活など）は、歩いたことにせず、足音を鳴らしません", "en": "Whoever is farther away than this from one moment to the next (as they come back to life) has not walked there: no footstep"}, "unit": "m", "min": 0.01, "max": 1000.0, "initial": 2.0}]},
+        {"name": "ambience", "type": "group", "label": {"ja": "環境音", "en": "Ambience"}, "help": {"ja": "タイトル画面の環境音と、環境音全体の設定。マップの環境音は「マップの設定」で選びます", "en": "The title screen's ambience, and settings for all ambience. Each map's is picked in Map settings"}, "optional": true, "fields": [{"name": "volume", "type": "number", "label": {"ja": "全体の音量", "en": "Overall volume"}, "help": {"ja": "どの環境音にも掛かります。聞こえる大きさ＝流す所の音量×これ×プレイヤーの音量設定", "en": "Applies to all ambience. Heard = the volume where it is played × this × the player's volume setting"}, "unit": "×", "min": 0.0, "max": 1.0, "initial": 1.0}, {"name": "fade_seconds", "type": "number", "label": {"ja": "切り替えの秒数", "en": "Fade time"}, "help": {"ja": "前の環境音が消えるまでと、次の環境音が元の大きさになるまで、それぞれにかかる秒数", "en": "Seconds for the old ambience to fade out, and for the new one to reach its volume"}, "unit": "s", "min": 0.0, "max": 10.0, "initial": 1.5}, {"name": "menu", "type": "group", "label": {"ja": "タイトル画面", "en": "Title screen"}, "help": {"ja": "タイトルと、出発する前の画面で流れます。空なら環境音なし", "en": "Plays on the title screen and until departure. Empty: no ambience"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "流す音", "en": "Sound"}, "help": {"ja": "「素材」の環境音から選びます。終わりと始まりがつながる音にしてください", "en": "Picked from the ambience in Assets. Its end should run into its start"}, "list": "ambience"}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "ここで流すときだけの大きさ。1＝元の音。大きすぎると、離れた足音が聞こえなくなります", "en": "Only when played here. 1 = as recorded. Too loud, and distant footsteps cannot be heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}]}]}
       ]
     },
     {
@@ -741,7 +837,7 @@
         "new": false,
         "moves": ["viewmodel", "arms_model"],
         "markers": {"path": "weapons/{owner}/viewmodel/viewmodel.anim_events.json", "id": "object_fps_pvp.anim_events.{owner}.viewmodel", "events": [{"event": "magazine_in", "once": true, "label": {"ja": "弾倉が入る", "en": "Magazine goes in"}, "help": {"ja": "リロードの音を、この時刻に合わせます", "en": "The reload's sound is timed to it"}}]},
-        "sounds": {"path": "weapons/{owner}/viewmodel/viewmodel.event_sounds.json", "id": "object_fps_pvp.event_sounds.{owner}.viewmodel", "groups": ["effects"], "events": [{"event": "shoot", "label": {"ja": "撃った時", "en": "When it is fired"}}], "from": {"path": "weapons/{owner}/viewmodel/{owner}_viewmodel.json", "markers": "animation_events_asset_id", "sounds": "event_sounds_asset_id"}}
+        "sounds": {"path": "weapons/{owner}/viewmodel/viewmodel.event_sounds.json", "id": "object_fps_pvp.event_sounds.{owner}.viewmodel", "groups": ["effects"], "events": [{"event": "shoot", "at": "Shoot", "label": {"ja": "撃った時", "en": "When it is fired"}}], "from": {"path": "weapons/{owner}/viewmodel/{owner}_viewmodel.json", "markers": "animation_events_asset_id", "sounds": "event_sounds_asset_id"}}
       },
       {
         "name": "sound",
@@ -757,11 +853,54 @@
         "holds": "sound",
         "path": "audio/{file}",
         "id": "object_fps_pvp.bgm.{name}"
+      },
+      {
+        "name": "ambience",
+        "label": {"ja": "環境音", "en": "Ambience"},
+        "holds": "sound",
+        "path": "audio/{file}",
+        "id": "object_fps_pvp.ambience.{name}"
+      },
+      {
+        "name": "prop",
+        "label": {"ja": "小道具のモデル", "en": "Prop model"},
+        "holds": "model",
+        "path": "props/models/{file}",
+        "id": "object_fps_pvp.model.prop.{name}",
+        "pictures": {"path": "props/textures/{file}", "id": "object_fps_pvp.texture.prop.{name}"}
       }
     ]
   },
   "sound_groups": {
     "record": "sound_settings",
     "field": "groups"
+  },
+  "new_map": {
+    "files": [
+      {
+        "path": "scenes/{id}.json",
+        "register": {"type": "text", "id": "object_fps_pvp.scene.{id}"},
+        "content": {"version": 1, "id": "{id}", "objects": []}
+      },
+      {
+        "path": "maps/{id}.json",
+        "register": {"type": "text", "id": "object_fps_pvp.arena.{id}"},
+        "index": {"file": "maps/arenas.json", "member": "arenas"},
+        "content": {"version": 5, "id": "{id}", "width": "{width}", "depth": "{depth}", "map": "object_fps_pvp.map.{id}", "scene": "scenes/{id}.json", "kill_height": -10, "spawns": "{spawns}"}
+      },
+      {
+        "path": "expeditions/{id}.json",
+        "register": {"type": "text", "id": "object_fps_pvp.expedition.{id}"},
+        "index": {"file": "expeditions/expeditions.json", "member": "expeditions"},
+        "content": {"version": 5, "id": "{id}", "name": "{name}", "legs": [{"arena": "{id}", "stage": "field"}], "after_last": "leave", "after_failure": {"leave": true}}
+      }
+    ],
+    "terrain": {
+      "map": "object_fps_pvp.map.{id}",
+      "region": "object_fps_pvp.map.{id}.{file}",
+      "folder": "maps/{id}",
+      "source": "maps-src/{id}",
+      "cell": 0.5
+    }
   }
 }
