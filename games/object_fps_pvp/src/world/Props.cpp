@@ -262,7 +262,7 @@ PropModel PropModelOf(const GYO::Engine::Model::ModelData& model) {
     return {std::move(boxes).value()};
 }
 
-PropModels PropModelsUnder(std::string root) {
+PropModels PropModelsUnder(std::string root, data::GivenFiles* const given) {
     // model: nullptr with why it is none. Of one that does not read many props may be.
     struct Read final {
         std::shared_ptr<const PropModel> model;
@@ -272,8 +272,8 @@ PropModels PropModelsUnder(std::string root) {
         std::optional<character::ModelFiles> files;
         std::map<std::string, Read> models;
     };
-    return [root = std::move(root), known = std::make_shared<Known>()](const std::string& id, const std::string& at) {
-        if (!known->files) known->files.emplace(root);
+    return [root = std::move(root), given, known = std::make_shared<Known>()](const std::string& id, const std::string& at) {
+        if (!known->files) known->files.emplace(root, given);
         if (!known->files->Has(id) || !IsOfKind(kPropModel, id, known->files->PathOf(id))) {
             throw data::FieldRefused(at, "'" + id + "' is no prop model of the catalog",
                                      Words{"小道具のモデルの一覧にありません", "Not in the list of prop models"});

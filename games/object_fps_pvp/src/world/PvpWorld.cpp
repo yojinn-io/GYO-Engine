@@ -2752,6 +2752,7 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
     }
     content.characters = std::move(*characters);
     reading.ReadGiven();
+    reading.EndGiven(CheckedWith::Characters);
     for (const character::MonsterModelFile& model : *models) reading.Read(model.path);
     for (const character::CharacterDefinition& kind : content.characters.kinds) {
         if (auto wrong = character::AddLines(lines, kind)) {
@@ -2793,7 +2794,7 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
                 const std::vector<UnreadRecord>& unreadSpawns, GameContent& content) {
     ContentRead& read = reading.Result();
     const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns, content.characters.kinds,
-                             content.brains, PropModelsUnder(reading.Root())};
+                             content.brains, PropModelsUnder(reading.Root(), &reading.Given())};
     std::set<std::string> met;
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent& scene = content.scenes.emplace_back();
@@ -2827,14 +2828,17 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
         scene = std::move(parsed.scene);
         // Over the whole file, once every object of it reads. Another arena of the same scene may have a fault of its own;
         // an object is said once.
-        if (!parsed.problems.empty()) continue;
-        auto fault = LinkScene(scene, content.kinds, SceneSite{content.arenas[a], content.characters.Player().bodySize});
+        auto fault = parsed.problems.empty() ? LinkScene(scene, content.kinds, SceneSite{content.arenas[a], content.characters.Player().bodySize})
+                                             : std::nullopt;
         if (fault && std::ranges::none_of(read.problems, [&](const ContentProblem& known) {
                 return known.path == *relative && known.what.object == fault->object;
             })) {
             refuse(std::move(*fault));
         }
+        // The prop models it is the first to name.
+        reading.ReadGiven(*relative);
     }
+    reading.EndGiven(CheckedWith::Scenes);
 }
 
 // Everything a World is made with. withClientContent: the merchants and the quests too, which the Client alone reads.

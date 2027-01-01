@@ -14,6 +14,7 @@
 #include "object_fps_pvp/world/Merchants.hpp"
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
 #include "object_fps_pvp/world/Quests.hpp"
+#include "world/AssetKinds.hpp"
 
 #include "engine/io/fs/NativeFileSystem.hpp"
 
@@ -50,10 +51,13 @@ public:
 
     // The file was read to its end.
     void Read(const std::string& path);
-    // The replaced files, for a reader that finds its own (character::LoadCharacters),
+    // The replaced files, for a reader that finds its own (character::LoadCharacters, PropModelsUnder).
     [[nodiscard]] data::GivenFiles& Given() noexcept { return given_; }
-    // which is done: those it took were read to their end, and no other will be.
-    void ReadGiven();
+    // Those it took since the last call were read to their end. by: the file that names them; while something is wrong in it
+    // or it waits, they wait for the same.
+    void ReadGiven(const std::string& by = {});
+    // All that these name were read: no other will be.
+    void EndGiven(CheckedWith with);
     // The file is wrong, or was not read to its end because of another. A file has one problem: the first.
     void Refuse(const std::string& path, data::Refusal refusal);
     [[nodiscard]] bool Wrong() const noexcept { return !read_.problems.empty(); }
@@ -73,7 +77,8 @@ private:
     std::string root_;
     std::span<const ReplacedFile> replaced_;
     data::GivenFiles given_;
-    bool readGiven_ = false;
+    std::set<std::string> accounted_;
+    std::set<CheckedWith> ended_;
     GYO::Engine::IO::FS::NativeFileSystem files_;
     ContentRead read_;
     // By the index: what it lists; nullopt: it does not read.

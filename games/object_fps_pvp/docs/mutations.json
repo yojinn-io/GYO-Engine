@@ -1970,11 +1970,37 @@
     "tools-assets declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/world/ContentReading.cpp",
-   "find": "type != registered.end() && !readGiven_)",
+   "find": "type != registered.end() && !ended_.contains(CheckedWith::Characters))",
    "replace": "type != registered.end() && false)",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: check: a monster is checked*",
    "expect": "as\\-replace\\-behind"
+  },
+  {
+   "id": "as-replace-prop-from-disk",
+   "what": "a model given in place of a prop's is not read: the one on the disk is said to be right",
+   "guards": [
+    "tools-assets declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Props.cpp",
+   "find": "known->files.emplace(root, given);",
+   "replace": "known->files.emplace(root, nullptr);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: check: a prop's model is checked*",
+   "expect": "as\\-replace\\-prop"
+  },
+  {
+   "id": "as-replace-prop-wrong-taken",
+   "what": "a prop's model that is wrong is said to be read to its end, and the editor writes it",
+   "guards": [
+    "tools-assets declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentReading.cpp",
+   "find": "        if (because.empty()) {\n            Read(path);",
+   "replace": "        if (true) {\n            Read(path);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: check: a prop's model is checked*",
+   "expect": "as\\-replace\\-prop\\-wrong"
   },
   {
    "id": "pvp-exp-failure-from-0",

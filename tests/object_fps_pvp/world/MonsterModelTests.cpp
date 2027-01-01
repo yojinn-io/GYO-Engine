@@ -2,6 +2,7 @@
 // what is refused, the pose of a moment, the stride of a walk, what is around all the poses, and the characters' digest.
 #include <doctest/doctest.h>
 
+#include "PropSupport.hpp"
 #include "SmallModel.hpp"
 #include "WorldTestSupport.hpp"
 
@@ -18,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <optional>
@@ -178,6 +180,39 @@ TEST_CASE("world: check: the player's model and clips are checked as given; behi
     const PW::ContentRead behind = ask({{"weapons/weapons.json", "{"}, shipped(model)});
     CHECK_MESSAGE(Waits(behind) == model + " < weapons/weapons.json; ", "[as-replace-waits] " << Waits(behind));
     CHECK_MESSAGE(behind.unlisted.empty(), "[as-replace-waits] it has something to say, later");
+}
+
+TEST_CASE("world: check: a prop's model is checked as given where a scene has it; one no scene has is on no list") {
+    ContentFolder folder;
+    const std::string scene = "scenes/checked.json", crate = "props/models/crate.fbx", table = "props/models/table.fbx";
+    std::string arena = ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "maps/pvp_arena.json");
+    const std::size_t member = arena.find("\"scene\":");
+    REQUIRE(member != std::string::npos);
+    arena.replace(member, arena.find(',', member) - member, "\"scene\": \"" + scene + "\"");
+    folder.Arenas({{"pvp_arena.json", arena}});
+    folder.Write(scene, SceneOf(PropObject(2001, kCrate, {5.0F, 0.0F, 5.0F})));
+    std::filesystem::create_directories(folder.root / "props/models");
+    folder.Write(crate, "{"); // the one on the disk does not read
+    const auto ask = [&folder](const std::vector<PW::ReplacedFile>& given) { return PW::CheckGameContent(folder.root.string(), PW::SceneKinds(), given); };
+    const PW::ReplacedFile right{crate, ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / crate)}, spare{table, "{"};
+
+    const PW::ContentRead good = ask({right, spare});
+    CHECK_MESSAGE(good.problems.empty(), "[as-replace-prop] " << (good.problems.empty() ? "" : good.problems.front().error));
+    CHECK_MESSAGE(good.checked == std::vector<std::string>{crate}, "[as-replace-prop]");
+    CHECK_MESSAGE(good.unlisted == std::vector<std::string>{table}, "[as-replace-prop-spare]");
+
+    // What is wrong of it is said at the prop; it was not read to its end, so the editor does not write it.
+    folder.Write(crate, right.text);
+    const PW::ContentRead bad = ask({{crate, "{"}});
+    REQUIRE_MESSAGE(bad.problems.size() == 1, "[as-replace-prop-wrong]");
+    CHECK_MESSAGE(bad.problems.front().path == scene, "[as-replace-prop-wrong] " << bad.problems.front().path);
+    CHECK_MESSAGE(bad.problems.front().what.member == "model", "[as-replace-prop-wrong] " << bad.problems.front().what.member);
+    CHECK_MESSAGE(Waits(bad) == crate + " < " + scene + "; ", "[as-replace-prop-wrong] " << Waits(bad));
+    CHECK_MESSAGE((bad.checked.empty() && bad.unlisted.empty()), "[as-replace-prop-wrong]");
+
+    // Read after the characters are, and before the scenes: whether one has it is not known yet.
+    const PW::ContentRead behind = ask({{"items/items.json", "{"}, right});
+    CHECK_MESSAGE(Waits(behind) == crate + " < items/items.json; ", "[as-replace-prop-waits] " << Waits(behind));
 }
 
 TEST_CASE("world: monster models: the file's moves are on the model, as large as it is made, its front to +Z") {

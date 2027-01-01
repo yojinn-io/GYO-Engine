@@ -135,10 +135,21 @@ void ContentReading::Read(const std::string& path) {
     if (given && std::ranges::find(read_.checked, path) == read_.checked.end()) read_.checked.push_back(path);
 }
 
-void ContentReading::ReadGiven() {
-    for (const std::string& path : given_.Taken()) Read(path);
-    readGiven_ = true;
+void ContentReading::ReadGiven(const std::string& by) {
+    std::string because;
+    if (const auto waiting = std::ranges::find(read_.unread, by, &ContentUnread::path); waiting != read_.unread.end()) because = waiting->because;
+    if (!by.empty() && std::ranges::find(read_.problems, by, &ContentProblem::path) != read_.problems.end()) because = by;
+    for (const std::string& path : given_.Taken()) {
+        if (!accounted_.insert(path).second) continue;
+        if (because.empty()) {
+            Read(path);
+        } else {
+            read_.unread.push_back({.path = path, .object = {}, .because = because});
+        }
+    }
 }
+
+void ContentReading::EndGiven(const CheckedWith with) { ended_.insert(with); }
 
 void ContentReading::Refuse(const std::string& path, data::Refusal refusal) {
     if (refusal.because) {
@@ -188,8 +199,10 @@ void ContentReading::Finish(const std::optional<std::set<std::string>>& scenes) 
     for (const ReplacedFile& file : replaced_) {
         const std::string& path = file.path;
         if (std::ranges::find(read_.checked, path) != read_.checked.end()) continue;
+        if (std::ranges::find(read_.unread, path, &ContentUnread::path) != read_.unread.end()) continue;
         // What stopped the reading names it, or came before it.
-        if (!readGiven_ && (given_.Taken().contains(path) || IsCheckedAsset(path))) {
+        const std::optional<CheckedWith> with = CheckedWithOf(path);
+        if ((with || given_.Taken().contains(path)) && !ended_.contains(with.value_or(CheckedWith::Characters))) {
             GYO_ASSERT(!stoppedAt_.empty() && "the models are read unless something stops the reading");
             read_.unread.push_back({.path = path, .object = {}, .because = stoppedAt_});
             continue;
@@ -213,15 +226,13 @@ void ContentReading::Finish(const std::optional<std::set<std::string>>& scenes) 
             return FolderOf(scene) == FolderOf(path);
         }));
         const auto type = registered.find(path);
-        if (!ofAKind && type != registered.end() && !readGiven_) {
+        if (!ofAKind && type != registered.end() && !ended_.contains(CheckedWith::Characters)) {
             // By its id it may be a monster's: who has it was not read.
             read_.unread.push_back({.path = path, .object = {}, .because = stoppedAt_});
         } else if (!ofAKind && type != registered.end() && type->second == "model") {
             read_.unlisted.push_back(path);
         } else if (!ofAKind) {
             read_.unknown.push_back(path);
-        } else if (std::ranges::find(read_.unread, path, &ContentUnread::path) != read_.unread.end()) {
-            continue;
         } else if (listed && !listed->contains(path)) {
             read_.unlisted.push_back(path);
         } else {

@@ -32,7 +32,7 @@ const std::vector<AssetKind>& AssetKinds() {
         // A gun is more than its files: its rules, its item and how it is held. None of these can be added to yet.
         std::vector<AssetKind> all;
         all.push_back({.name = "player_model", .label = {"プレイヤーのモデル", "Player model"}, .holds = "model",
-                       .place = {"characters/player/models/{file}", "object_fps_pvp.model.character.{name}"}, .canAdd = false, .isChecked = true,
+                       .place = {"characters/player/models/{file}", "object_fps_pvp.model.character.{name}"}, .canAdd = false, .checkedWith = CheckedWith::Characters,
                        .pictures = AssetPlace{"characters/player/textures/{file}", "object_fps_pvp.texture.player.{name}"}});
         all.push_back({.name = "arms_model", .label = {"腕のモデル", "Arms model"}, .holds = "model",
                        .place = {"characters/player/arms/models/{file}", "object_fps_pvp.model.player.{name}"}, .canAdd = false,
@@ -44,9 +44,9 @@ const std::vector<AssetKind>& AssetKinds() {
                        .place = {"weapons/{owner}/world/models/{file}", "object_fps_pvp.model.weapon.{owner}.world"}, .canAdd = false,
                        .pictures = AssetPlace{"weapons/{owner}/world/textures/{file}", "object_fps_pvp.texture.weapon.{owner}.world.{name}"}});
         all.push_back({.name = "body_clip", .label = {"全身の動き", "Full-body animation"}, .holds = "clips",
-                       .place = {"animations/ual_mannequin/{file}", "object_fps_pvp.model.animation.{name}"}, .canAdd = false, .isChecked = true, .moves = {"player_model"}});
+                       .place = {"animations/ual_mannequin/{file}", "object_fps_pvp.model.animation.{name}"}, .canAdd = false, .checkedWith = CheckedWith::Characters, .moves = {"player_model"}});
         all.push_back({.name = "player_clip", .label = {"全身の動き（プレイヤー用）", "Full-body animation (the player's own)"}, .holds = "clips",
-                       .place = {"characters/player/animations/{file}", "object_fps_pvp.model.player.{name}"}, .canAdd = false, .isChecked = true, .moves = {"player_model"}});
+                       .place = {"characters/player/animations/{file}", "object_fps_pvp.model.player.{name}"}, .canAdd = false, .checkedWith = CheckedWith::Characters, .moves = {"player_model"}});
         all.push_back({.name = "viewmodel_clip", .label = {"手元の武器の動き", "First-person animation"}, .holds = "clips", .owner = weapon,
                        .place = {"weapons/{owner}/viewmodel/animations/{file}", "object_fps_pvp.model.animation.{owner}.viewmodel.{name}"}, .canAdd = false,
                        .moves = {"viewmodel", "arms_model"},
@@ -67,7 +67,7 @@ const std::vector<AssetKind>& AssetKinds() {
                        .place = {"audio/{file}", "object_fps_pvp.ambience.{name}"}});
         // What stands in a map and is only there: no person and no weapon (world/Props.hpp).
         all.push_back({.name = std::string(kPropModel), .label = {"小道具のモデル", "Prop model"}, .holds = "model",
-                       .place = {"props/models/{file}", "object_fps_pvp.model.prop.{name}"},
+                       .place = {"props/models/{file}", "object_fps_pvp.model.prop.{name}"}, .checkedWith = CheckedWith::Scenes,
                        .pictures = AssetPlace{"props/textures/{file}", "object_fps_pvp.texture.prop.{name}"}});
         return all;
     }();
@@ -89,8 +89,9 @@ bool IsAssetFile(const std::string_view path) {
     });
 }
 
-bool IsCheckedAsset(const std::string_view path) {
-    return std::ranges::any_of(AssetKinds(), [&](const AssetKind& kind) { return kind.isChecked && IsWrittenAs(kind.place.path, path); });
+std::optional<CheckedWith> CheckedWithOf(const std::string_view path) {
+    const auto kind = std::ranges::find_if(AssetKinds(), [&](const AssetKind& its) { return its.checkedWith && IsWrittenAs(its.place.path, path); });
+    return kind != AssetKinds().end() ? kind->checkedWith : std::nullopt;
 }
 
 } // namespace object_fps_pvp::world
