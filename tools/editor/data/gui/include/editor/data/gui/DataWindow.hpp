@@ -49,9 +49,8 @@ public:
     // never there. Where the author clicked to go; nothing is drawn for a file that is no record.
     [[nodiscard]] std::optional<Use> DrawFieldsOf(const editor::gui::Speech& speech, const std::string& path, const std::string& row = {},
                                                   std::vector<std::string> elsewhere = {});
-    // For a workspace that shows a part of a file in its own way: one step of that file, or none when it cannot be made. Why
-    // not; empty: it was.
-    [[nodiscard]] std::string Change(const std::string& path, const std::function<Result<void>(Documents& documents)>& change);
+    // For a workspace that shows a part of a file in its own way: one step of that file, or an error and nothing is changed.
+    [[nodiscard]] Result<void> Change(const std::string& path, const std::function<Result<void>(Documents& documents)>& change);
     bool UndoIn(const std::string& path);
     bool RedoIn(const std::string& path);
     [[nodiscard]] bool IsEditing(const std::string_view path) const noexcept { return editing_ == path; }
@@ -145,6 +144,8 @@ private:
 
 
     void DrawNotice(const editor::gui::Speech& speech);
+    // Why something was not changed or not heard.
+    void DrawRefused(const editor::gui::Speech& speech) const;
     [[nodiscard]] std::optional<Use> DrawRecord(const editor::gui::Speech& speech, const Entry& entry);
     // The one that is clicked.
     [[nodiscard]] std::optional<Use> DrawUses(const editor::gui::Speech& speech, const Entry& entry) const;

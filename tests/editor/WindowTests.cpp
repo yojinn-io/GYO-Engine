@@ -7597,6 +7597,69 @@ TEST_CASE("a map's size is changed beside it while it stays open: the same as on
     user.Settle();
     CHECK(widest() == doctest::Approx(16));
     CHECK(&user.Map() == open);
+
+    // Given up while it is typed.
+    user.Map().Choose({});
+    user.Settle();
+    user.Enter({"properties", "maps/town.json", "width", "##value"}, "30");
+    user.Tap(KeyCode::Escape);
+    user.Settle();
+    CHECK(user.Map().Document().Map().width == 16.0);
+    CHECK_FALSE(user.Map().CanUndo());
+}
+
+TEST_CASE("a map's file that is changed elsewhere after it was saved here is followed, and where players start can still be taken hold of") {
+    const auto root = MakeTownWithStarts("window-starts-outside");
+    BuildGame(root);
+    WriteFile(GivenOf(root) / "given_answer.json", R"({"schema": "gyo.check_answer", "version": 1, "checked": ["maps/town.json"], "problems": []})");
+    const fs::path file = ContentFolder(root) / "maps/town.json";
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Enter({"properties", "maps/town.json", "depth", "##value"}, "20");
+    user.Tap(KeyCode::Enter);
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    const auto write = [&](const std::string& was, const std::string& now) {
+        std::string text = ReadFile(file);
+        REQUIRE(text.find(was) != std::string::npos);
+        WriteFile(file, text.replace(text.find(was), was.size(), now));
+    };
+    write("\"width\": 16", "\"width\": 24");
+    user.Until([&] { return user.Map().Document().Map().width == 24.0; });
+    CHECK(user.Map().Document().Map().depth == 20.0);
+    write("\"floor\": 0.5", "\"floor\": 0.25");
+    user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().floor == 0.25; });
+    user.Settle();
+    CHECK(user.Map().Document().Starts().size() == 2);
+
+    // Of no list any more, and there still: it stays open, without what its file says.
+    user.Map().Choose({kFirstStart});
+    WriteFile(ContentFolder(root) / "maps/arenas.json", R"({"version": 1, "arenas": ["bare.json"]})");
+    user.Until([&] { return user.Map().Document().Starts().empty(); });
+    CHECK(user.Map().Chosen().empty());
+    CHECK(user.Map().Document().Objects().Find(801) != nullptr);
+}
+
+TEST_CASE("beside a map it is said that a sound of its could not be played, and when none of where players start can be read they are listed") {
+    const auto root = MakeTownWithStarts("window-map-says");
+    const fs::path file = DescriptionPath(ProjectFolder(root));
+    std::string description = ReadFile(file);
+    const std::string clip = R"("label": {"ja": "流す音", "en": "Sound"}, "list": "sounds"})";
+    REQUIRE(description.find(clip) != std::string::npos);
+    WriteFile(file, description.replace(description.find(clip) + clip.size() - 1, 1, R"(, "listen": {"volume": "volume", "group": "group"}},
+                {"name": "group", "type": "choice", "label": {"ja": "組", "en": "Group"}, "choices": [{"value": "effects", "label": {"ja": "効果", "en": "Effects"}}], "initial": "effects"})"));
+    std::string map = ReadFile(ContentFolder(root) / "maps/town.json");
+    map.replace(map.find("1.50}]"), 6, "\"east\"}]").insert(1, R"("ambience": {"clip": "sample.step", "volume": 1, "group": "effects"}, )");
+    WriteFile(ContentFolder(root) / "maps/town.json", map);
+    WriteFile(ContentFolder(root) / "audio/step.wav", "no sound");
+    User user(root, ProjectFolder(root), true);
+    user.Settle();
+    user.Activate({"properties", "maps/town.json", "ambience", "clip", "###field.listen"});
+    user.Settle();
+    CHECK(Says("この音を鳴らせませんでした"));
+    CHECK(user.Map().Document().Starts().empty());
+    CHECK(Says("出現位置"));
 }
 
 TEST_CASE("one save takes a map's file and its things; too few places to start at stay a draft, and where one is wrong is gone to on the map") {

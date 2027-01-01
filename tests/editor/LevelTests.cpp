@@ -3,6 +3,7 @@
 #include "editor/data/SaveAll.hpp"
 #include "editor/foundation/JsonRead.hpp"
 #include "editor/level/Operations.hpp"
+#include "editor/level/Spawns.hpp"
 
 #include "TownMap.hpp"
 
@@ -979,4 +980,25 @@ TEST_CASE("one stands on the ground nearest to a point, in no wall and in no thi
     CHECK_FALSE(at({18.5F, 1, 12}).has_value());
     CHECK_FALSE(at({17.3F, 1, 17.3F}).has_value()); // two metres in all, not to each side
     CHECK_FALSE(at({-3, 1, 12}).has_value());
+}
+
+TEST_CASE("where one starts is put elsewhere with the rest of its row as it was, and is as large as the game's player is now") {
+    const std::string row = R"({"position": [2, 1, 12.00], "yaw": 1.50, "by": "hand"})";
+    CHECK(Need(WithPlace(row, {{2, 1, 12}, 1.5})) == row);
+    CHECK(Need(WithPlace(row, {{2, 1, 13}, 1.5})).find(R"("yaw":1.50,"by":"hand")") != std::string::npos);
+    const std::string turned = Need(WithPlace(row, {{2, 1, 12}, 0.5}));
+    CHECK(turned.find("[2,1,12.00]") != std::string::npos);
+    CHECK(turned.find(R"("by":"hand")") != std::string::npos);
+
+    const auto root = MakeTown("start-size");
+    Session session = Open(root);
+    MapEntry map = session.level.Map();
+    map.spawns = {{{2, 0, 12}, 0.0}};
+    session.level.UseMap(std::move(map), true);
+    Project taller = session.level.Game();
+    taller.player = PlayerSize{.height = 3, .radius = 0.5};
+    session.level.Use(std::make_shared<const Project>(std::move(taller)));
+    const auto box = session.level.BoxOf(*session.level.Starts().front());
+    REQUIRE(box.has_value());
+    CHECK(box->half.y == doctest::Approx(1.5));
 }

@@ -141,7 +141,8 @@ ObjectBox BodyAt(const PlayerSize& player, const Math::Vec3 feet, const float mo
 }
 
 ObjectBox StarterAt(const PlayerSize& player, const Math::Vec3 feet) {
-    constexpr float kMore = kTouch - 0.0001F; // the game's own touching
+    constexpr float kTouchInGame = 0.0001F; // what it lets pass
+    constexpr float kMore = kTouch - kTouchInGame;
     ObjectBox body = BodyAt(player, feet, kMore);
     body.center.y -= kMore;
     return body;

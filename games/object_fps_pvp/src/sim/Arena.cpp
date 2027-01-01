@@ -58,17 +58,23 @@ void CheckSpawn(const SpawnPoint& spawn, const ArenaContent& arena) {
 const data::FieldTable<ArenaContent, data::NoTables>& ArenaTable() {
     static const auto spawn = data::FieldTable<SpawnPoint, data::NoTables>()
                                   .Position("position", &SpawnPoint::position, {"位置", "Position"})
+                                  .Help({"足の位置。壁や物に重ならない所に置きます", "Where the feet are, clear of walls and things"})
                                   .Angle("yaw", &SpawnPoint::yaw, {"向き", "Direction"}, {.initial = 0.0})
+                                  .Help({"出たときに向いている方向", "Which way one looks at first"})
                                   .Others(&data::AnyOther);
     static const auto table = data::FieldTable<ArenaContent, data::NoTables>()
                                   .Id("id", &ArenaContent::id, {"ID", "Id"}, kMaxContentIdBytes)
                                   .Number("width", &ArenaContent::width, {"幅（X）", "Width (X)"}, {.range = {.above = 0}, .unit = "m"})
+                                  .Help({"歩ける範囲の、X 方向の広さ。出現位置もこの中に置きます", "How far one can walk along X. Spawn points are inside it too"})
                                   .Number("depth", &ArenaContent::depth, {"奥行き（Z）", "Depth (Z)"}, {.range = {.above = 0}, .unit = "m"})
+                                  .Help({"歩ける範囲の、Z 方向の広さ。出現位置もこの中に置きます", "How far one can walk along Z. Spawn points are inside it too"})
                                   .Number("kill_height", &ArenaContent::killHeight, {"落ちると死ぬ高さ", "Height at which one dies"}, {.unit = "m"})
+                                  .Help({"ここまで落ちると倒れます。どの出現位置よりも低くします", "Falling this low kills. It is below every spawn point"})
                                   .Group("ambience", &ArenaContent::ambience, {"環境音", "Ambience"}, data::AmbienceTable())
                                   .Help({"このマップにいる間、ずっと流れます。空なら環境音なし", "Plays all the while on this map. Empty: no ambience"})
                                   .List("spawns", &ArenaContent::spawns, {"出現位置", "Spawn points"}, data::GroupElement<SpawnPoint>({"出現位置", "Spawn point"}, spawn),
                                         {.min = kMinimumSpawns, .max = kMaximumSpawns, .refusal = "does not have 2 to 64 places"})
+                                  .Help({"プレイヤーは、このどれかに出ます", "Players appear at one of these"})
                                   .Others(&data::AnyOther);
     return table;
 }

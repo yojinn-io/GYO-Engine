@@ -231,16 +231,15 @@ bool DataWindow::RedoIn(const std::string& path) {
 
 // ---- changing it
 
-std::string DataWindow::Change(const std::string& path, const std::function<Result<void>(Documents& documents)>& change) {
+Result<void> DataWindow::Change(const std::string& path, const std::function<Result<void>(Documents& documents)>& change) {
     EndEdit();
     Documents& documents = session_.documents;
-    auto done = documents.BeginDrag(path);
-    if (!done) return Base::Describe(done.error());
-    done = change(documents);
+    if (auto begun = documents.BeginDrag(path); !begun) return begun;
+    auto done = change(documents);
     if (done) documents.EndDrag();
     else documents.CancelDrag();
     Changed();
-    return done ? std::string() : Base::Describe(done.error());
+    return done;
 }
 
 std::string DataWindow::Do(const std::string_view operation, const Entry& entry, const std::function<void(Json::Writer&)>& arguments) {
@@ -510,16 +509,17 @@ std::optional<Use> DataWindow::DrawPage(const Gui::Speech& speech) {
     return std::nullopt;
 }
 
+void DataWindow::DrawRefused(const Gui::Speech& speech) const {
+    for (const auto& [word, why] : {std::pair{"data.not_heard", &notHeard_}, {"data.cannot_change", &notChanged_}}) {
+        if (why->empty()) continue;
+        Gui::ColoredWrapped(color::kError, speech(word));
+        Gui::ColoredWrapped(color::kMuted, *why);
+    }
+}
+
 void DataWindow::DrawNotice(const Gui::Speech& speech) {
     if (!saved_ && notSaved_.empty() && notChanged_.empty() && notHeard_.empty()) return;
-    if (!notHeard_.empty()) {
-        Gui::ColoredWrapped(color::kError, speech("data.not_heard"));
-        Gui::ColoredWrapped(color::kMuted, notHeard_);
-    }
-    if (!notChanged_.empty()) {
-        Gui::ColoredWrapped(color::kError, speech("data.cannot_change"));
-        Gui::ColoredWrapped(color::kMuted, notChanged_);
-    }
+    DrawRefused(speech);
     if (!notSaved_.empty()) {
         Gui::ColoredWrapped(color::kError, speech("save.failed"));
         Gui::ColoredWrapped(color::kMuted, notSaved_);
@@ -583,7 +583,10 @@ std::optional<Use> DataWindow::DrawFieldsOf(const Gui::Speech& speech, const std
     const std::string before = row.empty() ? std::string() : row + ".";
     Problems own;
     for (const Problem& problem : problems_) {
-        if (problem.path != path || !problem.member.starts_with(before)) continue;
+        if (problem.path != path) continue;
+        // With all of the row.
+        if (!row.empty() && problem.member == row) Gui::ColoredWrapped(Gui::ColorOf(problem.severity), problem.Message(speech.words, speech.language));
+        if (!problem.member.starts_with(before)) continue;
         own.push_back(problem);
         own.back().member.erase(0, before.size());
     }
@@ -593,7 +596,7 @@ std::optional<Use> DataWindow::DrawFieldsOf(const Gui::Speech& speech, const std
     Gui::FieldEdits edits = Gui::DrawFields(speech, {.fields = of != nullptr ? of->fields : entry->kind->fields, .things = {{*now, saved != nullptr && saved->content ? at(*saved) : std::nullopt}},
                                                      .problems = own, .lists = Document().All().Lists(), .referred = referred, .goes = Goes(), .notHeard = row.empty() ? NotHeardIn(*entry) : nullptr, .elsewhere = std::move(elsewhere)});
     ImGui::PopID();
-    if (!notChanged_.empty()) Gui::ColoredWrapped(color::kError, speech("data.cannot_change") + "\n" + notChanged_);
+    DrawRefused(speech);
     auto use = row.empty() ? DrawUses(speech, *entry) : std::nullopt;
     if (std::string next = AskedIn(*entry, edits); !next.empty()) use = Use{.path = std::move(next)};
     for (Gui::FieldEdits::Edit& edit : edits.made) edit.member.insert(0, before);

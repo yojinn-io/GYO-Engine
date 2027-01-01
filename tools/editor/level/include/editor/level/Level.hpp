@@ -140,7 +140,7 @@ public:
         return Open(project_, workspace_, map_.id, solid_);
     }
     // The same game read again: the lists and the kinds are its by now, the things and the steps back stay.
-    void Use(std::shared_ptr<const Project> project) { project_ = std::move(project); }
+    void Use(std::shared_ptr<const Project> project);
     // After a save that found another's version, a draft or the file. The one not chosen is set aside, at AsidePath.
     // The next save goes over theirs.
     [[nodiscard]] Result<void> KeepMine();

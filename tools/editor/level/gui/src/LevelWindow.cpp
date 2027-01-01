@@ -76,7 +76,7 @@ Result<LevelWindow> LevelWindow::Open(std::shared_ptr<const Project> project, Wo
 }
 
 LevelWindow::LevelWindow(Session session, MapView view)
-    : session_(std::move(session)), watch_({See(Document().Game().PathOf(*Document().Map().scene)), See(Document().DraftPath())}), view_(std::move(view)) {
+    : session_(std::move(session)), watch_({See(Document().Game().PathOf(*Document().Map().scene)), See(Document().DraftPath())}), view_(std::move(view)), listed_(Document().Map()) {
     Follow(session_.level.Shared());
     order_ = StepOrder(StepsOfThings(), {});
     Opened();
@@ -98,11 +98,9 @@ void LevelWindow::Follow(std::shared_ptr<const Project> project) {
         mapChanged_ = true; // this one stays with its own files until then
         return;
     }
-    if (!mapChanged_ && !file_) {
-        session_.level.UseMap(*entry, false);
-        view_.Spread(*entry);
-    }
+    if (!mapChanged_) listed_ = *entry;
     session_.level.Use(std::move(project));
+    FollowFile();
     mouse_.GiveUpPress(); // what it is on may be there no more
     whyNoNew_.clear();
     for (const Kind& kind : Document().Game().description.kinds) whyNoNew_.push_back(WhyNoNew(kind, Document().Game().lists, Document().Game().recordAt));
@@ -110,20 +108,26 @@ void LevelWindow::Follow(std::shared_ptr<const Project> project) {
     AskAgain();
 }
 
-void LevelWindow::Use(MapFile file) {
+void LevelWindow::Use(std::unique_ptr<MapFile> file) {
     file_ = std::move(file);
     order_ = StepOrder(StepsOfThings(), StepsOfFile());
     FollowFile();
 }
 
 void LevelWindow::FollowFile() {
-    auto now = file_ ? file_->read() : std::nullopt;
-    if (!now || !now->IsSamePlace(Document().Map())) return;
-    const bool areNew = now->spawns.size() != Document().Starts().size();
-    if (!areNew && *now == Document().Map()) return;
+    const auto own = file_ ? file_->Read() : std::nullopt;
+    const MapEntry& from = own ? *own : listed_;
+    // What else it says is another map, which is opened again.
+    MapEntry now = Document().Map();
+    now.width = from.width;
+    now.depth = from.depth;
+    now.killHeight = from.killHeight;
+    now.spawns = from.spawns;
+    const bool areNew = Document().Starts().size() != (own ? now.spawns.size() : 0);
+    if (!areNew && now == Document().Map()) return;
     // Their ids are where they are in the file: each may be another's by now.
     if (areNew) std::erase_if(chosen_, [](const std::uint64_t id) { return Level::StartOf(id).has_value(); });
-    session_.level.UseMap(std::move(*now), true);
+    session_.level.UseMap(std::move(now), own.has_value());
     view_.Spread(Document().Map());
     checked_ = false;
 }
@@ -529,7 +533,7 @@ Steps LevelWindow::StepsOfThings() const {
 
 bool LevelWindow::CanUndo() const {
     const auto back = order_.ToUndo(StepsOfThings(), StepsOfFile());
-    return editing_ || (file_ && file_->isEdited()) || back.scene || back.file;
+    return editing_ || (file_ && file_->IsEdited()) || back.scene || back.file;
 }
 
 bool LevelWindow::CanRedo() const {
@@ -549,7 +553,7 @@ void LevelWindow::Undo() {
     EndEdit();
     const auto back = order_.ToUndo(StepsOfThings(), StepsOfFile());
     const bool inScene = back.scene && session_.level.Undo();
-    Went(inScene, back.file && file_->undo());
+    Went(inScene, back.file && file_->Undo());
 }
 
 void LevelWindow::Redo() {
@@ -558,7 +562,7 @@ void LevelWindow::Redo() {
     EndEdit();
     const auto again = order_.ToRedo(StepsOfThings(), StepsOfFile());
     const bool inScene = again.scene && session_.level.Redo();
-    Went(inScene, again.file && file_->redo());
+    Went(inScene, again.file && file_->Redo());
 }
 
 void LevelWindow::Save() {
@@ -577,8 +581,8 @@ void LevelWindow::AsOne(const std::function<bool()>& changes) {
 
 bool LevelWindow::ChangeStarts(const std::vector<StartEdit>& edits) {
     if (edits.empty()) return true;
-    if (const std::string why = file_->change(edits); !why.empty()) {
-        notice_ = Notice{{"level.cannot", {}}, why};
+    if (const auto done = file_->Change(edits); !done) {
+        Refused(done.error());
         return false;
     }
     Changed();
@@ -623,11 +627,12 @@ void LevelWindow::EndEditOfThing() {
 
 void LevelWindow::EndEdit() {
     EndEditOfThing();
-    if (file_) file_->endEdit();
+    if (file_) file_->EndEdit();
     SeeSteps();
 }
 
 void LevelWindow::Another() {
+    SeeSteps(); // the things have other ones now
     session_.checked = 0;
     hears_ = false;
     checked_ = false;
@@ -713,7 +718,7 @@ void LevelWindow::UseKeys() {
     if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return;
     const auto pressed = [](const ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
     if (pressed(ImGuiKey_Escape)) {
-        if (file_ && file_->isEdited()) {
+        if (file_ && file_->IsEdited()) {
             // Its workspace gives it up.
         } else if (std::exchange(editing_, false)) { // a value that is dragged
             ImGui::ClearActiveID(); // the button still is down: it would go on from there

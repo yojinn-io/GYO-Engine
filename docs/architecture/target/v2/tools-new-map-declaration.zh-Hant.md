@@ -295,7 +295,7 @@
 | 4. 由誰繼續守 | 同一個案例逐一列名；新的案例在 `MapLoadTests.cpp` | `safehouse_team`、訓練場用代號找，在的話內容照查（訓練場不動存檔由這裡守）；新地圖由 N-2 守。**不再守的**，改由作者決定：每張出貨的地圖都進得去、第一條是安全屋、其他地圖走 `field`、只有一段、打完離開 | 同一個案例，8 條逐一列名 |
 | 5. 證據 | `ArenaTests.cpp`、`MapLoadTests.cpp` | `ExpeditionTests.cpp`、`main_test.go`；`pvp-exp-shipped`、`pvp-stage-shipped` 等標記留著 | `ExtractionTests.cpp`，標記留著 |
 
-**判定五：編輯器自己的三條視窗測試**（第 3 個 PR 做的時候才發現沒有列；`tests/editor/WindowTests.cpp`。**等使用者同意**，同意前這個 PR 不合併）
+**判定五：三條視窗測試與一條說明檔的測試**（第 3 個 PR 做的時候才發現沒有列；(a)～(c) 在 `tests/editor/WindowTests.cpp`，(d) 在 `tests/object_fps_pvp/world/DescriptionTests.cpp`。**等使用者同意**，同意前這個 PR 不合併）
 
 (a)「the game's lists and maps that others change are read again, and the changes here stay」
 - 改前：別的程式把地圖檔的 `width` 從 16 改成 20，編輯器說「存檔後會重讀地圖」，這時大小還是 16；存檔後才重開、變成 20。
@@ -309,6 +309,10 @@
 - 改前：右欄只顯示，旁邊的 → 跳到「データ」那一格，在那裡改音量，再回來看右欄。
 - 改後：右欄直接改音量。「按 → 會跳到那一格」的兩處斷言拿掉（按鈕沒有了）；右欄的字從「環境音 流す音」變成「流す音」（群組的名字另外一行）。
 
+(d)「world: description: what it says a file of the content may be is what the game takes」（說明檔說可以的，遊戲就收；說不可以的，遊戲就拒絕）
+- 改前：說明檔沒有寫地圖的寬、深、落下高度與出生點，所以測試自己補一份固定的，只試其他欄位。
+- 改後：說明檔寫了這四樣，測試只補地形（`map`），這四樣由測試照說明檔一個一個試。斷言沒有改。試出來的大小或位置讓出生點落在地圖外時，遊戲拒絕是對的，這種略過（武器、道具等已經有同樣的略過方式）。
+
 | | (a) | (b) | (c) |
 |---|---|---|---|
 | 1. 守的性質 | 別人改了地圖檔會重讀；這裡沒存的改動不會因為重讀而不見 | 地圖檔或場景檔暫時讀不進時，地圖保持開著；讀得進以後自己重讀 | 右欄顯示的是地圖檔現在的內容，存了沒存都算；存檔後，檔案裡沒有碰的成員原樣留著 |
@@ -316,6 +320,13 @@
 | 3. 收緊的面 | 多驗：大小直接換掉，而且 ⌘Z 還在 | 無 | 多驗：在右欄改得了 |
 | 4. 由誰繼續守 | 同一條。`floor` 變了仍要重開，走的是同一段程式（`IsSamePlace` 比 `floor`、`map`、`scene`） | 同一條，步驟與其他斷言都沒有變 | 同一條最後三個斷言沒有改：存檔後，新的音量寫進去、`nav` 與 `spawns` 的原文一字不差。新的案例「a map's size is changed beside it…」再驗一次 `sky`、`nav` 與出生點裡不認得的成員 |
 | 5. 證據 | `WindowTests.cpp` 該案例；Mac 上通過 | 同左 | 同左 |
+
+(d) 的五點：
+1. 守的性質：編輯器照說明檔讓人填的值，遊戲都讀得進。
+2. 放寬的面：遊戲用「出生點在地圖外、低於地面或不高於落下高度」拒絕時不算錯；這是兩個欄位之間的規則，說明檔的範圍寫不出來。
+3. 收緊的面：寬、深、落下高度、出生點的個數與位置、方向，原本沒有試，現在每一個都試。
+4. 由誰繼續守：出生點在地圖外要拒絕，由 `ArenaTests.cpp` 守；同一條繼續守其他欄位。
+5. 證據：標記 `pvp-description-range`；改之前在 Mac 上紅（鍵重複），改後的結果寫在核准頁。
 
 實作時注意：地形用地圖檔的 `map` 到登記裡找，不用檔名拼（`portal_trial` 用的是 `pvp_corners` 的地形）；`gyo_object_fps_pvp_world_tests` 照案例的序號分三段跑，加了案例要重新分（`tests/object_fps_pvp/CMakeLists.txt`）。8 張各載入一次估約 2～4 秒：兩張 Kiriyu 圖在 Mac 上量過，每次約 0.1～0.6 秒；有走路面的那張與 Windows 還沒量。
 

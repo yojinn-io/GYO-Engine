@@ -10,15 +10,19 @@ bool Is(const std::uint64_t step, const std::uint64_t other) { return step != 0 
 
 } // namespace
 
+// The numbers of a history only grow.
+std::uint64_t StepOrder::NewIn(std::uint64_t Pair::*const of, const std::uint64_t last) const {
+    const bool isNew = last > seen_.*of && std::ranges::none_of(made_, [&](const Pair& one) { return one.*of == last; });
+    return isNew ? last : 0;
+}
+
 void StepOrder::See(const Steps& scene, const Steps& file) {
     for (const auto& [steps, of] : {std::pair{&scene, &Pair::scene}, {&file, &Pair::file}}) {
         if (steps->last != 0 || steps->next != 0) continue;
-        seen_.*of = 0;
         for (Pair& one : made_) one.*of = 0;
     }
-    Pair made;
-    if (scene.last > seen_.scene) made.scene = seen_.scene = scene.last;
-    if (file.last > seen_.file) made.file = seen_.file = file.last;
+    const Pair made{NewIn(&Pair::scene, scene.last), NewIn(&Pair::file, file.last)};
+    seen_ = {scene.last, file.last};
     if (made.scene == 0 && made.file == 0) return;
     for (Pair& one : made_) {
         if (one.scene > scene.last) one.scene = 0;

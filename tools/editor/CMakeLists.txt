@@ -137,7 +137,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
         PUBLIC gyo_audio_preview gyo_editor_assets gyo_editor_foundation_gui GYO::Audio GYO::Kernel GYO::Orchestration GYO::Render GYO::Transform
         PRIVATE GYO::Camera GYO::Time)
 
-    add_library(gyo_editor_window STATIC app/gui/EditorWindow.cpp)
+    add_library(gyo_editor_window STATIC app/gui/DataMapFile.cpp app/gui/EditorWindow.cpp)
     target_include_directories(gyo_editor_window PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/app/gui")
     target_link_libraries(gyo_editor_window PUBLIC gyo_editor_assets_gui gyo_editor_data_gui gyo_editor_level_gui gyo_audio_preview_port GYO::ImguiToolWindow GYO::Window)
 

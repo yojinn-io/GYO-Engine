@@ -32,8 +32,8 @@ constexpr std::string_view kStartKind = "map.spawns"; // no name a game's kind c
 // Of a route's point, for what is said about it: how large it is that goes there only the game knows.
 constexpr Math::Vec3 kPointHalf{0.05F, 0.25F, 0.05F};
 
-Kind KindOfStartsFor(const std::optional<PlayerSize>& player) {
-    const auto [height, radius] = player.value_or(kSomeone);
+Kind KindOfStartsFor(const PlayerSize& player) {
+    const auto [height, radius] = player;
     Kind kind;
     kind.kind = kStartKind;
     for (const auto& [language, into] : {std::pair{Language::Japanese, &kind.label.ja}, {Language::English, &kind.label.en}}) *into = AllWords().Text("spawn.name", language);
@@ -77,7 +77,7 @@ const Words& AllWords() {
 
 Level::Level(std::shared_ptr<const Project> project, Workspace workspace, MapEntry map, Solid solid, SceneFile file,
              const FileVersion base, const FileVersion draft)
-    : project_(std::move(project)), workspace_(std::move(workspace)), map_(std::move(map)), startKind_(KindOfStartsFor(project_->player)), solid_(std::move(solid)),
+    : project_(std::move(project)), workspace_(std::move(workspace)), map_(std::move(map)), startKind_(KindOfStartsFor(project_->player.value_or(kSomeone))), solid_(std::move(solid)),
       file_(std::move(file)), base_(base), history_(file_.Objects(), !draft), backup_(Workspace::OneMoreOf(*map_.scene)) {
     if (draft) draft_ = Drafted{history_.Last().number, draft};
 }
@@ -128,6 +128,11 @@ Result<Level> Level::Open(std::shared_ptr<const Project> project, Workspace work
         }
     }
     return level;
+}
+
+void Level::Use(std::shared_ptr<const Project> project) {
+    project_ = std::move(project);
+    startKind_ = KindOfStartsFor(project_->player.value_or(kSomeone));
 }
 
 void Level::UseMap(MapEntry map, const bool canMove) {

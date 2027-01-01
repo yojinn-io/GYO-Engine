@@ -47,9 +47,9 @@ public:
     void Update(Session::Clock::time_point now);
     // The same game read again.
     void Follow(std::shared_ptr<const Project> project);
-    // The way to the map's own file. Without one its size is what the game was read with, and nobody is shown where players
-    // start.
-    void Use(MapFile file);
+    // The way to the map's own file. While nobody has that, the map's size is what the game was read with, and where
+    // players start is not shown.
+    void Use(std::unique_ptr<MapFile> file);
     // What the map is by itself has changed since it was opened, and nothing here would be lost by opening it again.
     [[nodiscard]] bool IsToReopen() const { return mapChanged_ && !notReopened_ && !IsBusy() && Document().WhereKept() != KeptIn::Nowhere; }
     // Something is held, typed or saved: not to be changed under the hand.
@@ -187,9 +187,9 @@ private:
     // What the map's file says by now.
     void FollowFile();
     [[nodiscard]] Steps StepsOfThings() const;
-    [[nodiscard]] Steps StepsOfFile() const { return file_ ? file_->steps() : Steps{}; }
+    [[nodiscard]] Steps StepsOfFile() const { return file_ ? file_->StepsNow() : Steps{}; }
     void SeeSteps() {
-        if (!editing_ && !(file_ && file_->isEdited())) order_.See(StepsOfThings(), StepsOfFile()); // until then it is no step
+        if (!editing_ && !(file_ && file_->IsEdited())) order_.See(StepsOfThings(), StepsOfFile()); // until then it is no step
     }
     // Of those that were made in the two, which are taken back or brought again.
     void Went(bool inScene, bool inFile);
@@ -247,7 +247,8 @@ private:
     Session session_;
     Watch watch_; // the map's file and its draft
     MapView view_;
-    std::optional<MapFile> file_;
+    MapEntry listed_; // as the game was read
+    std::unique_ptr<MapFile> file_;
     StepOrder order_;
     std::vector<std::optional<Problem>> whyNoNew_; // of each kind the description has
     bool trayPressed_ = false;
