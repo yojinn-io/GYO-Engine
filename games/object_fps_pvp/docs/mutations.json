@@ -1971,7 +1971,7 @@
    ],
    "file": "games/object_fps_pvp/src/world/Expeditions.cpp",
    "find": "            reading.Refuse(file.path, std::move(refusal));\n            continue;",
-   "replace": "            reading.Refuse(file.path, std::move(refusal));\n            break;",
+   "replace": "            reading.Refuse(file.path, std::move(refusal));\n            (void)reading.Stop();\n            break;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: check: an expedition is checked*",
    "expect": "after a wrong one"
