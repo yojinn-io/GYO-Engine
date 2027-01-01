@@ -83,10 +83,10 @@ K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::Res<I
 } // namespace
 
 Base::Result<ScreenChange, SaveFailure> EnterSoloGame(ScreenChange game, const sim::EntryRules& rules, const std::string& savePath) {
-    if (!rules.Takes() && !rules.Wears()) return game;
+    if (!rules.Takes()) return game;
     auto save = AbandonLastMatchInSave(savePath);
-    if (!save && (rules.Takes() || save.error().code == SaveFailureCode::WriteFailed)) return Base::Err(std::move(save).error());
-    if (rules.Takes()) game.carried = std::move(save->body.items);
+    if (!save) return Base::Err(std::move(save).error());
+    game.carried = std::move(save->body.items);
     return game;
 }
 

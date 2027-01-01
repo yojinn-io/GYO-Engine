@@ -119,9 +119,9 @@ void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, S
 void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory, const RoomChoices& choices,
                    const std::shared_ptr<const world::GameContent>& game, const present::UiLines& lines);
 // A single player's game about to be entered (its room's start, or the next leg of the expedition), by its stage's entry
-// rules: with the save's carried list on a stage that takes it. One that takes or wears it gives up the match the save
-// still names first (AbandonLastMatchInSave), and is not entered when that cannot be written; a save that does not read
-// keeps the player only from a stage that takes from it. For any other stage the save is not read.
+// rules: with the save's carried list on a stage that takes it, which gives up the match the save still names first
+// (AbandonLastMatchInSave) and is not entered when the save does not read or that cannot be written. For any other stage
+// the save is not read.
 [[nodiscard]] GYO::Engine::Base::Result<ScreenChange, SaveFailure> EnterSoloGame(ScreenChange game, const sim::EntryRules& rules,
                                                                                 const std::string& savePath);
 // ... on a leg of an expedition (an index into its legs), by the rules of a stage (an index into rules.stages: the leg's own, but for

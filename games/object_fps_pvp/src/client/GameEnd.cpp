@@ -10,7 +10,6 @@
 #include "client/RoundPage.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "client/SystemMounts.hpp"
-#include "client/WornSave.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/Save.hpp"
@@ -50,11 +49,11 @@ struct SoloEntry final {
     bool seen = false;
 };
 
-// Single player, on a stage that takes the carried items: once the Solo World's player is made from the list it entered
-// with, the stash is the game's (OwnStash), and with it the entries the entry refused. The file is not written: a game
-// given up has them still carried, and refused again next time.
+// Single player: once the Solo World's player is made from the list it entered with, the stash is the game's (OwnStash),
+// and with it the entries the entry refused. The file is not written: a game given up has them still carried, and refused
+// again next time. On a stage that takes nothing the list is empty, and the stash is only shown.
 K::SystemResult TakeOwnStash(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<SoloEntry> entry, K::ResMut<OwnStash> own) {
-    if (origin->screen != Screen::SoloGame || !origin->takesCarried || entry.Read().seen || sim->ownPlayer == 0) return {};
+    if (origin->screen != Screen::SoloGame || entry.Read().seen || sim->ownPlayer == 0) return {};
     entry->seen = true;
     auto save = ReadSave(origin->savePath);
     if (!save) {
@@ -542,13 +541,13 @@ K::SystemResult WriteReceipt(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
 // failed (the room is kept: the entry stays in the save, and the next start's ResumeMatch asks the Match again).
 // Where the team goes on together (declaration 2.5) the player stays instead: on a leg that waits for the others
 // (ClientView::teamWait), waiting for them (HandInState::round: the Waiting page); on a leg that takes nothing, whose Match
-// answered what HandIn asked about, there, wearing what it carried out. Not in a later raid than its own: the Match
+// answered what HandIn asked about, there. Not in a later raid than its own: the Match
 // says with the settlement that it may leave. Either way the round's box is shown on that next leg.
 // The settlement of an earlier Match World (it did not come before the team went on) with which the player goes on here
 // (CarriedOut::goesOn): on the same connection, with a new entry.
 K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<EntryCarried> entry, K::ResMut<MultiDeaths> deaths,
                             K::Res<LeaveState> leave, K::Res<InterfaceLines> lines, K::ResMut<GatewayClient> gateway, K::ResMut<HandInState> state,
-                            K::ResMut<WornSave> worn, K::ResMut<ReturnedRound> returned, K::ResMut<ScreenRequest> request) {
+                            K::ResMut<ReturnedRound> returned, K::ResMut<ScreenRequest> request) {
     if (origin->screen != Screen::MultiGame || request.Read().next || leave->started || state.Read().settled || !sim->outcome) return {};
     const PW::CarriedOut& out = *sim->outcome;
     const bool failed = out.result == PW::RoundResult::Failed;
@@ -608,7 +607,6 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
         if (origin->takesCarried) {
             now.round = std::move(round);
         } else {
-            WearWritten(worn.Get(), written->body.items);
             returned->round = std::move(round);
         }
         return {};

@@ -48,7 +48,6 @@ struct ItemOp final {
 //   NoPlayer     the user has no player here
 //   NotPlaying   the game has not begun
 //   NotAlive     the player is dead
-//   WornFromSave the stage's players wear the save's items: only a change of the save moves them (sim::CarriedEntry::Worn)
 //   NotAllowedHere the stage does not let its players do it (sim/PlayerActionRules.hpp)
 //   Gone         the item is not there, or is not an item
 //   OutOfReach   the item, or the holder it goes into, is in neither the player's own tree nor the tree of the
@@ -88,7 +87,7 @@ enum class ItemRefusal : std::uint8_t {
     BadCount = 10,
     // Added after the others: the codec's numbers stay (0: done; otherwise the reason + 1).
     NotRevealed = 11,
-    WornFromSave = 12,
+    // 12 was a refusal that is gone.
     NotEmpty = 13,
     NotAllowedHere = 14,
     HandsBusy = 15,
