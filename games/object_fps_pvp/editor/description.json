@@ -45,6 +45,16 @@
       "index": "spawns/spawns.json",
       "member": "spawns"
     },
+    "prop_models": {
+      "label": {
+        "ja": "小道具のモデル",
+        "en": "Prop models"
+      },
+      "catalog_type": "model",
+      "asset_kind": [
+        "prop"
+      ]
+    },
     "sounds": {
       "label": {
         "ja": "音",
@@ -460,6 +470,28 @@
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
         {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [10.0, 5.0, 10.0]}
       ]
+    },
+    {
+      "kind": "props",
+      "label": {
+        "ja": "小道具",
+        "en": "Prop"
+      },
+      "icon": "prop",
+      "first_id": 2001,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": [1.0, 1.0, 1.0],
+        "pivot": [0.5, 0.0, 0.5],
+        "color": [0.6, 0.6, 0.6]
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "model", "type": "reference", "label": {"ja": "モデル", "en": "Model"}, "list": "prop_models"},
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0}
+      ]
     }
   ],
   "records": [
@@ -827,6 +859,14 @@
         "holds": "sound",
         "path": "audio/{file}",
         "id": "object_fps_pvp.ambience.{name}"
+      },
+      {
+        "name": "prop",
+        "label": {"ja": "小道具のモデル", "en": "Prop model"},
+        "holds": "model",
+        "path": "props/models/{file}",
+        "id": "object_fps_pvp.model.prop.{name}",
+        "pictures": {"path": "props/textures/{file}", "id": "object_fps_pvp.texture.prop.{name}"}
       }
     ]
   },

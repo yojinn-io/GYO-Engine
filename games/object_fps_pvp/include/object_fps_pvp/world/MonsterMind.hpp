@@ -17,11 +17,15 @@
 
 #include "object_fps_pvp/sim/Brain.hpp"
 #include "object_fps_pvp/sim/Noticing.hpp"
+#include "object_fps_pvp/world/Areas.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
 
+#include "engine/base/Result.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Vec3.hpp"
+#include "engine/physics_3d/Physics3dError.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -112,8 +116,19 @@ struct MonsterMood final {
 };
 void HashValue(K::Hasher& h, const MonsterMood& v);
 
+// The players a monster may see. (A player SeatPlayers has not seated, without a PlayerMotion, is not in the match.)
+using SeenPlayers = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<CharacterKindId>, K::With<PlayerMotion>>;
+// The nearest player it has in view at this very step, not as it last thought, of those it was certain of then (of equals the
+// lowest id; 0: none). In view as for its brain: one it has turned away from and remembers, too (sim::ViewAt).
+[[nodiscard]] GYO::Engine::Base::Result<K::EntityId, GYO::Engine::Physics3d::Physics3dError> NearestSeen(
+    const Sightlines& walls, const GameRules& rules, const Areas& areas, const SeenPlayers& players, const MonsterBrain& mind,
+    const sim::BodySize& size, const MonsterBody& body, const sim::LookTime& time);
+
 struct ThinkMonstersSystem final {
     static constexpr std::string_view kName = "ThinkMonsters";
+};
+struct WalkMonstersSystem final {
+    static constexpr std::string_view kName = "WalkMonsters";
 };
 
 // The components and the Systems, in every World. Called after RegisterMonsterStrikes, so the authority numbers before them
