@@ -21594,7 +21594,7 @@ TEST_CASE("client: show: each of its tracks counts from its first key, over the 
         CHECK_MESSAGE(close(size, 121.0 + 100.0 * (time - 1.0)), "[show-tracks] a number, at " << time << ": " << size);
         CHECK_MESSAGE(size > last, "[show-every-frame] the round's time stands, the show's does not");
         last = size;
-        CHECK_MESSAGE(SkyNumbersOf(world)["tint"] == std::vector<double>{1.0, 0.5, 0.25}, "[show-tracks] a colour");
+        CHECK_MESSAGE((SkyNumbersOf(world)["tint"] == std::vector<double>{1.0, 0.5, 0.25}), "[show-tracks] a colour");
         CHECK_MESSAGE(close(light(), ownLight * 0.25), "[show-tracks] the light: " << light());
         CHECK_MESSAGE((close(fog(), 0.25) && red() == 255 && green() == 255), "[show-tracks] the fog");
         furthest = std::max(furthest, off());
