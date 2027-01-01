@@ -488,6 +488,8 @@ Engine 機制
 | rollback 沒有對外說「決定到哪一點」，net 自己推算；官方策略下沒有問題，要改會多一個公開介面 | 手閃根因的審查，2027-01-01 | 有第二種 rollback 策略，或改 net 的等待規則時 |
 | 平滑地面（弱）的正式做法：先寫一份含遊戲與編輯器的計畫，再給使用者核准 | `v8-product-pvp-smooth-ground-later`、`-weak`；試作 `claude/pvp-smooth-ground-trial-058034`；衝突清單在共用筆記夾 `tools-design-pending.zh-Hant.md` | 地圖、Boss、怪物調整完，編輯器也做完之後，使用者說要做時 |
 | `run_mutations.py` 的 `related_cases` 遇到 `first_cases: null` 會中止，後面的自動突變整段沒跑，而外層接著跑下一份清單，看起來像正常 | `v8-product-pvp-effects-inventory`，2027-01-01 19:38，`gyo-mut-pvp-effects-inventory-3-0`；`tests/common/mutation/run_mutations.py:228` | 和選擇工具、70 條上限一起修的那張規則類 PR |
+| 編輯器上方列寬度不夠時的縮短條件，差不到 1 像素也會縮短；沒有測試守（突變存活一條） | #788 `tools/editor/app/gui/EditorWindow.cpp` | 下次改編輯器上方列時 |
+| L1 前在本機用 clang 加 `-Wshadow-all` 掃改到的檔：MSVC 的 C4456／C4458（名字遮蔽）GCC 與 clang 預設都不報，#800、#805 各白跑一輪 L1 | 2027-01-01，run 53129219050、53134138999 | 下一張規則類 PR，和 GCC 缺初始值掃描一起放進本機檢查 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
