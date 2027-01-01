@@ -7500,6 +7500,20 @@ TEST_CASE("while a sound is held the file is as it was: a save has that, the gam
     on.user.Command(KeyCode::Z);
     on.user.Settle();
     CHECK(strips[0].moment.seconds == second);
+
+    // What is let go while the clip plays does not take it back to be heard.
+    on.Choose(strips[0], "sound");
+    on.user.Until([&] { return !on.Assets().Time().IsPlaying(); });
+    on.user.Tap(KeyCode::Space);
+    on.user.Until([&] { return on.Assets().Time().Seconds() > 1.2; });
+    on.user.MoveOver({"properties", "###volume"});
+    on.user.Press(MouseButton::Left);
+    for (int time = 0; time < 3; ++time) on.user.MoveBy(10);
+    const double volume = strips[0].moment.sound->gain;
+    on.user.Release(MouseButton::Left);
+    on.user.Settle();
+    CHECK(strips[0].moment.sound->gain != volume);
+    CHECK(on.Assets().Time().Seconds() > 1.2);
 }
 
 TEST_CASE("a volume that is pulled stays in the hand through a save; one that is being typed is asked about, saved, and kept when the process is to end") {
