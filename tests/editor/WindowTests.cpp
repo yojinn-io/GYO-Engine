@@ -695,6 +695,14 @@ TEST_CASE("a click takes the nearest thing under it, the next at the same point 
     user.MoveTo(0, -200);
     user.Click();
     CHECK(user.Map().Chosen().empty());
+    // A click that adds is not the first of two that go behind.
+    user.MoveTo(0, 0);
+    user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
+    user.Click();
+    user.Key(KeyCode::ShiftLeft, ButtonState::Released);
+    CHECK(user.Map().Chosen() == Ids{801});
+    user.Click();
+    CHECK(user.Map().Chosen() == Ids{801});
     user.Map().Choose({12345}); // there is none
     CHECK(user.Map().Chosen().empty());
 }
@@ -2959,11 +2967,18 @@ TEST_CASE("a route is drawn on the map, each part of it one step") {
     isStep(on + Trip({"[4,1,3]", "[4,1,6]"}));
     pull(OnScreen(user, {4, 1, 4.5F}), {2.5F, 1, 5});
     isStep(on + Trip({"[4,1,3]", "[2.5,1,5]", "[4,1,6]"}));
-    pull(OnScreen(user, {2.5F, 1, 5}), {3, 1, 8});
+    const ImVec2 was = OnScreen(user, {2.5F, 1, 5});
+    PullFrom(user, was, {3, 1, 8});
+    CHECK_FALSE(IsNear(kRouteColor, was)); // it is the same one that is held
+    user.Release(MouseButton::Left);
     isStep(on + Trip({"[4,1,3]", "[3,1,8]", "[4,1,6]"}));
     ClickAt(user, OnScreen(user, {3, 1, 8}));
     user.Tap(KeyCode::Delete);
     isStep(on + Trip({"[4,1,3]", "[4,1,6]"}));
+    PullFrom(user, OnScreen(user, {4, 1, 4.5F}), kOnFerry); // only the end of it goes back to the start
+    CHECK_FALSE(Says("離すとぐるっと回ります"));
+    user.Tap(KeyCode::Escape);
+    user.Release(MouseButton::Left);
     PullFrom(user, BesideStop(user, {4, 1, 6}), kOnFerry);
     CHECK(Says("離すとぐるっと回ります"));
     user.Release(MouseButton::Left);
@@ -3011,10 +3026,13 @@ TEST_CASE("a chosen point is what is taken out, while its thing stays chosen; Es
     const std::string before = SceneText(user);
     ChooseOne(user, 701);
     CHECK_FALSE(InPicture(kXColor).empty());
+    const ImVec2 end = OnScreen(user, {4, 1, 6});
+    CHECK_FALSE(IsNear(Gui::color::kChosen, end, 14));
     for (const Math::Vec3 what : {Math::Vec3{4, 1, 3}, Math::Vec3{4, 1, 4.5F}}) { // a point, and all of it
         ClickAt(user, OnScreen(user, what));
         CHECK(user.Map().Routes().Chosen().has_value());
         CHECK(user.Map().Routes().IsPointChosen() == (what.z == 3));
+        CHECK(IsNear(Gui::color::kChosen, end, 14) == (what.z != 3));
         CHECK(user.Map().Chosen() == Ids{701});
         CHECK(InPicture(kXColor).empty());
         user.Tap(KeyCode::Escape);
@@ -3049,6 +3067,35 @@ TEST_CASE("a chosen point is what is taken out, while its thing stays chosen; Es
     }
     CHECK(TripOf(user).empty());
     CHECK(user.Map().Document().Objects().Find(701) != nullptr);
+}
+
+TEST_CASE("the ring is taken where a line goes over it, and a point of a route before the ring") {
+    const auto onRing = [](User& user, const Math::Vec3 at, const Math::Vec3 to) {
+        return at + Math::Normalize(to - at) * (1.15F * 0.13F * Math::Length(at - user.Map().View().eye));
+    };
+    {
+        const auto root = MakeDoors("window-link-over-ring", {{803, R"("on": {"used": [{"target": 1, "action": "open"}]})"}});
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        LookDown(user);
+        user.Map().Choose({803});
+        user.Settle();
+        ClickAt(user, OnLine(Gui::color::kGreen, onRing(user, {3, 1, 6}, {1.5F, 1, 3}), user));
+        CHECK_FALSE(user.Map().ChosenLink().has_value());
+    }
+    const auto root = MakeHarbor("window-route-over-ring", {Ferry(701, "[1, 1, 3]", R"("trip": {"stops": [{"where": [4, 1, 3]}, {"where": [4, 1, 6]}], "turns": "back"})")});
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    ChooseOne(user, 701);
+    const Math::Vec3 ring = onRing(user, {1, 1, 3}, {4, 1, 3});
+    ClickAt(user, OnScreen(user, ring));
+    CHECK_FALSE(user.Map().Routes().Chosen().has_value());
+    user.Enter({"properties", "701", "trip", "stops", "0", "where", "##0"}, std::to_string(ring.x));
+    user.Tap(KeyCode::Enter);
+    user.Settle();
+    ClickAt(user, OnScreen(user, ring));
+    CHECK(user.Map().Routes().IsPointChosen());
 }
 
 TEST_CASE("the points beside the picture: added with a click each, as many as there can be, and taken out one by one or all") {
@@ -3092,6 +3139,7 @@ TEST_CASE("the points beside the picture: added with a click each, as many as th
     CHECK_FALSE(user.Map().Routes().Pulled().has_value());
     Pull(user, OnScreen(user, {4, 1, 4}), {2.5F, 1, 5});
     CHECK(Data(user, 701) == full);
+    CHECK_FALSE(user.Map().Routes().Chosen().has_value()); // a pull is no click
 
     // Its values are changed as any other's.
     ChooseOne(user, 701);
@@ -5575,8 +5623,10 @@ TEST_CASE("a draft of data that is put aside is said among the problems, whereve
     WriteFile(ContentFolder(root) / "loot/more.json", ReadFile(ContentFolder(root) / "loot/kit.json"));
     WriteFile(ContentFolder(root) / "loot/loot.json", R"({"version": 1, "tables": ["kit.json", "crate.json", "more.json"]})");
     WriteFile(ContentFolder(root) / "asset_catalog.json", ReadFile(ContentFolder(root) / "asset_catalog.json") + "\n");
+    user.Window().Show(editor::app::EditorWindow::Part::Data);
     user.Until([&] { return DataOf(user).Has("loot/more.json"); });
     CHECK(DataOf(user).Place() == "loot/kit.json");
+    CHECK(user.Window().ShowsData());
 }
 
 namespace {
