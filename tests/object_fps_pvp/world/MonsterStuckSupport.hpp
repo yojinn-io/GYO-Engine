@@ -126,10 +126,6 @@ private:
     std::uint64_t since_ = 0;
 };
 
-// Once round the training arena's block, its door and each of its targets, a metre from it at least.
-inline const std::vector<Math::Vec3> kTrainingRound{{10.0F, 0.0F, 7.9F}, {7.9F, 0.0F, 7.9F},   {7.9F, 0.0F, 12.1F},  {12.1F, 0.0F, 12.1F}, {12.1F, 0.0F, 7.9F},  {12.8F, 0.0F, 6.3F},
-    {17.6F, 0.0F, 6.3F}, {17.6F, 0.0F, 1.8F},  {12.8F, 0.0F, 1.8F},  {12.8F, 0.0F, 6.3F},  {13.2F, 0.0F, 14.5F}, {16.8F, 0.0F, 14.5F},
-    {16.8F, 0.0F, 17.5F}, {13.2F, 0.0F, 17.5F}, {6.4F, 0.0F, 17.5F}, {6.4F, 0.0F, 14.5F},  {9.6F, 0.0F, 14.5F}};
 // The place so far along a line, or its end.
 inline Math::Vec3 Along(const std::vector<Math::Vec3>& line, float metres) {
     for (std::size_t i = 1; i < line.size(); ++i) {

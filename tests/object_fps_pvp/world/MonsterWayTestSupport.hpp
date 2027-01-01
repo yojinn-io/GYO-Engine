@@ -83,6 +83,11 @@ inline const PW::GameContent& Walkers() {
 
 // The body the characters here that walk have (Walkers), with room over it.
 inline const GYO::Engine::Navigation::NavBody kWalkerBody{"walker", 0.5F, 2.0625F, 0.5F};
+// What a surface is drawn for: a character's own body, with as much room over it as over kWalkerBody's.
+inline GYO::Engine::Navigation::NavBody BodyOf(const object_fps_pvp::character::CharacterDefinition& kind) {
+    constexpr float kRoomOver = 0.5625F;
+    return {kind.name, kind.bodySize.radius, kind.bodySize.height + kRoomOver, kind.movementAbility.value().stepHeight};
+}
 
 // The surface over the ground (20 m x 20 m) and the tops of the boxes for a body, the walker's if none is said, in squares
 // of edge m: what is its radius from every box that stands or hangs in its way (each square whole, by its middle). Two

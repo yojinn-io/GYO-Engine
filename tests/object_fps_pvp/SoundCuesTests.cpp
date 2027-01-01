@@ -432,12 +432,13 @@ TEST_CASE("PvP sound settings: the shipped stalker that is wary again and again 
     const auto wary = cues->moods.find("wary");
     REQUIRE((wary != cues->moods.end() && wary->second.enter));
     const double quiet = wary->second.enter->quietSeconds;
-    CHECK_MESSAGE(quiet > 1.0, "[mb-growl] " << quiet);
+    // It comes to it again after so long: unless it is kept quiet for longer, nothing here is.
+    constexpr double kHalf = 0.5, kAgain = 2.0 * kHalf;
+    CHECK_MESSAGE(quiet > kAgain, "[mb-growl] " << quiet);
     MonsterVoiceWatch voice(1);
     std::vector<double> growls;
-    // In it and out of it each half second.
     for (int half = 0; half < 120; ++half) {
-        const double now = 0.5 * half;
+        const double now = kHalf * half;
         const auto heard = voice.Observe(*cues, {.mood = half % 2 == 0 ? "calm" : "wary"}, now, std::nullopt);
         if (std::ranges::find(heard, &wary->second.enter->cue) != heard.end()) growls.push_back(now);
     }

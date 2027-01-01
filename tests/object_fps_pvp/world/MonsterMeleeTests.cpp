@@ -7,6 +7,7 @@
 #include "MonsterStuckSupport.hpp"
 #include "MonsterTestSupport.hpp"
 #include "MonsterWayTestSupport.hpp"
+#include "TrainingArenaSupport.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/sim/Brain.hpp"
@@ -102,11 +103,6 @@ std::shared_ptr<PW::GameContent> AsShipped(const std::size_t arena, const std::u
 }
 
 float TurnsPerSecond(const object_fps_pvp::character::CharacterDefinition& kind) { return kind.movementAbility.value().turnDegreesPerSecond; }
-// What a surface is drawn for: a character's own body, with as much room over it as over kWalkerBody's.
-Nav::NavBody BodyOf(const object_fps_pvp::character::CharacterDefinition& kind) {
-    constexpr float kRoomOver = 0.5625F;
-    return {kind.name, kind.bodySize.radius, kind.bodySize.height + kRoomOver, kind.movementAbility.value().stepHeight};
-}
 
 // One of the two between boxes of the test's own, on a surface drawn over them for its body. It stands where it is until it
 // notices somebody.
@@ -119,11 +115,7 @@ struct MeleeMatch : OneMonster<MindMatch> {
         World().ResourceMut<PW::WalkableGround>()->surfaces.push_back(DrawnOver(boxes, kEdge, BodyOf(Kind())));
         World().ResourceMut<PW::GameRules>()->arena.nav = sim::ArenaNav{};
     }
-    const object_fps_pvp::character::CharacterDefinition& Kind() {
-        return PW::KindOf(*World().Resource<PW::GameRules>(), *World().Get<PW::CharacterKindId>(monster));
-    }
     const object_fps_pvp::character::CharacterDefinition& Player() { return World().Resource<PW::GameRules>()->characters.Player(); }
-    const sim::Brain& Brain() { return World().Resource<PW::GameRules>()->brains.at(Mind(monster).brain); }
     // When its last attack began (0: none has).
     std::uint64_t Began() { return World().Get<PW::MonsterAct>(monster)->since; }
     // Between the surfaces of the two bodies.
@@ -284,7 +276,7 @@ TEST_CASE("world: melee brains: as it is certain of him the leaper stops short, 
     const std::uint64_t leaper = comesAfter("leaper"), crusher = comesAfter("crusher");
     const Stay halts = StayIn(MeleeMatch("leaper").Brain(), "halt");
     CHECK_MESSAGE((leaper >= halts.least && leaper <= halts.most), "[mb-melee-halt] steps: " << leaper);
-    CHECK_MESSAGE(crusher <= kThought, "[mb-melee-halt] steps: " << crusher);
+    CHECK_MESSAGE(crusher <= ThoughtOf(MeleeMatch("crusher").Brain()), "[mb-melee-halt] steps: " << crusher);
 }
 
 TEST_CASE("world: melee brains: the crusher turns slowly to what it only suspects, and stays where it is") {
@@ -337,7 +329,7 @@ TEST_CASE("world: melee brains: the crusher strikes at nobody behind it: it turn
     const std::uint64_t turns = Ticks(static_cast<double>((180.0F - aside) / TurnsPerSecond(match.Kind())));
     CHECK_MESSAGE(match.Began() - shown >= turns, "[mb-melee-facing] after " << match.Began() - shown << " steps");
     const std::uint32_t whole = match.Combat(match.shooter).hp;
-    match.Run(static_cast<int>(Ticks(punch.windupSeconds) + kThought));
+    match.Run(static_cast<int>(Ticks(punch.windupSeconds) + ThoughtOf(match.Brain())));
     CHECK_MESSAGE(match.Combat(match.shooter).hp < whole, "[mb-melee-facing] and he who stays is struck");
 }
 
@@ -451,12 +443,7 @@ TEST_CASE("measure: melee brains: struck by turns from two sides, how often the 
     float least = match.Feet().x, most = least, walked = 0.0F, heading = 0.0F;
     int turns = 0;
     for (std::uint64_t step = 0; step < Ticks(kSeconds); ++step) {
-        // As SenseMonsters tells it of a shot by one it does not see.
-        if (step % Ticks(kBetween) == 0) {
-            PW::MonsterBrain& mind = *match.World().GetMut<PW::MonsterBrain>(match.monster);
-            mind.lastKnown = sides[step / Ticks(kBetween) % 2];
-            mind.hurt = true;
-        }
+        if (step % Ticks(kBetween) == 0) match.Strike(sides[step / Ticks(kBetween) % 2]);
         const float before = match.Feet().x;
         match.Run(1);
         const float gone = match.Feet().x - before;

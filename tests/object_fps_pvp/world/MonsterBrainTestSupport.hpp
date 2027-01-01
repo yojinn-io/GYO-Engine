@@ -13,17 +13,22 @@
 namespace object_fps_pvp::test {
 
 // How much later than its time is over it may turn to something else: at its next thought.
-inline const std::uint64_t kThought = Ticks(0.1) + 1;
-// What a brain says of how long: the seconds are its author's, so no test here says them again.
+inline std::uint64_t ThoughtOf(const sim::Brain& brain) { return Ticks(brain.thinkSeconds) + 1; }
+// What a brain says of how long: the seconds are its author's, so no test here says them again. One number only: where a
+// state asks it twice, both times the same.
 inline double Asks(const sim::Brain& brain, const std::string& state, const sim::BrainConditionKind kind, const bool most = false) {
     const auto from = std::ranges::find(brain.states, state, &sim::BrainState::name);
-    REQUIRE_MESSAGE(from != brain.states.end(), "[mb-melee-read] no state " << state);
+    REQUIRE_MESSAGE(from != brain.states.end(), brain.id << " has no state " << state);
+    const sim::BrainCondition* asked = nullptr;
     for (const sim::BrainTransition& to : from->to) {
-        const auto asked = std::ranges::find(to.when, kind, &sim::BrainCondition::is);
-        if (asked != to.when.end()) return most ? std::max(asked->value, asked->upTo) : asked->value;
+        for (const sim::BrainCondition& when : to.when) {
+            if (when.is != kind) continue;
+            REQUIRE_MESSAGE((asked == nullptr || *asked == when), brain.id << "'s " << state << " asks it twice, and not the same");
+            asked = &when;
+        }
     }
-    FAIL("[mb-melee-read] " << state << " does not ask it");
-    return 0.0;
+    REQUIRE_MESSAGE(asked != nullptr, brain.id << "'s " << state << " does not ask it");
+    return most ? std::max(asked->value, asked->upTo) : asked->value;
 }
 // How many steps it stays in a state it leaves after a time.
 struct Stay final {
@@ -32,7 +37,7 @@ struct Stay final {
 };
 inline Stay StayIn(const sim::Brain& brain, const std::string& state) {
     const auto kind = sim::BrainConditionKind::InState;
-    return {Ticks(Asks(brain, state, kind)), Ticks(Asks(brain, state, kind, true)) + kThought};
+    return {Ticks(Asks(brain, state, kind)), Ticks(Asks(brain, state, kind, true)) + ThoughtOf(brain)};
 }
 // How long after it last saw him it is no longer after him.
 inline double GivesUp(const sim::Brain& brain) { return std::max(brain.sight.loseSeconds, Asks(brain, "hunt", sim::BrainConditionKind::TargetUnseen)); }

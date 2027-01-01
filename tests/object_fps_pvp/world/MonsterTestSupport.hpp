@@ -6,6 +6,7 @@
 
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/sim/Brain.hpp"
 #include "object_fps_pvp/sim/GroundDirection.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
@@ -139,8 +140,9 @@ struct ThinkingMatch : MonsterMatch {
     std::string Doing(const K::EntityId monster) {
         const PW::MonsterBrain& mind = Mind(monster);
         if (!mind.standing) return "";
-        return World().Resource<PW::GameRules>()->brains.at(mind.brain).states.at(mind.standing->doing.value()).name;
+        return BrainOf(monster).states.at(mind.standing->doing.value()).name;
     }
+    const object_fps_pvp::sim::Brain& BrainOf(const K::EntityId monster) { return World().Resource<PW::GameRules>()->brains.at(Mind(monster).brain); }
     void Put(const K::EntityId player, const Math::Vec3& feet, const bool crouched = false) {
         World().GetMut<PW::PlayerBody>(player)->feet = feet;
         World().GetMut<PW::PlayerBody>(player)->crouched = crouched ? 1 : 0;
@@ -190,6 +192,16 @@ struct OneMonster : Match {
     void Tell(const std::optional<Math::Vec3>& place) {
         this->World().template GetMut<PW::MonsterBrain>(monster)->lastKnown = place;
         this->World().template GetMut<PW::MonsterBrain>(monster)->heard = true;
+    }
+    // Struck from there just now by one it does not see, as SenseMonsters tells it.
+    void Strike(const Math::Vec3& from) {
+        PW::MonsterBrain& mind = *this->World().template GetMut<PW::MonsterBrain>(monster);
+        mind.lastKnown = from;
+        mind.hurt = true;
+    }
+    const object_fps_pvp::sim::Brain& Brain() { return this->BrainOf(monster); }
+    const object_fps_pvp::character::CharacterDefinition& Kind() {
+        return PW::KindOf(*this->World().template Resource<PW::GameRules>(), *this->World().template Get<PW::CharacterKindId>(monster));
     }
     // Whether it comes to be so within so long; it runs until it is.
     template <class Done>

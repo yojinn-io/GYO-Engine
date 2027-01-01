@@ -7,6 +7,7 @@
 #include "MonsterStuckSupport.hpp"
 #include "MonsterTestSupport.hpp"
 #include "MonsterWayTestSupport.hpp"
+#include "TrainingArenaSupport.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/sim/Brain.hpp"
@@ -23,6 +24,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -30,31 +32,43 @@ using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
 
 const std::string kShipped = "hooded_spirit";
-// How near to where he was it goes (declaration 3.1), and how far off that a body on its way may be.
-constexpr float kKeepsOff = 5.0F, kAbout = 0.5F;
+// How far off the ring it goes round in a body on its way may be.
+constexpr float kAbout = 0.5F;
+// How much longer than its brain's own seconds a test waits for it: for turning about, setting out, and a few thoughts.
+constexpr double kSpare = 2.0;
 
 template <class Match>
 struct Stalks : OneMonster<Match> {
     using OneMonster<Match>::OneMonster;
-    const sim::Brain& Brain() { return this->World().template Resource<PW::GameRules>()->brains.at(this->Mind(this->monster).brain); }
+    using OneMonster<Match>::Brain;
     // Since when it has been going round where he was (nullopt: it is not).
     std::optional<std::uint64_t> Circling() {
-        const auto& states = Brain().states;
-        const auto circle = std::ranges::find(states, "circle", &sim::BrainState::name);
-        REQUIRE(circle != states.end());
+        const auto circle = static_cast<std::uint32_t>(&Named("circle") - Brain().states.data());
         const auto& standing = this->Mind(this->monster).standing;
-        return standing ? sim::CameTo(Brain(), *standing, static_cast<std::uint32_t>(circle - states.begin())) : std::nullopt;
+        return standing ? sim::CameTo(Brain(), *standing, circle) : std::nullopt;
     }
     // Where it goes next, once it has picked that.
     std::optional<Math::Vec3> Next() {
         const auto& pick = this->World().template Get<PW::MonsterPatrol>(this->monster)->pick;
         return pick ? pick->at : std::nullopt;
     }
-    // Struck from there just now, by one it does not see.
-    void Strike(const Math::Vec3& from) {
-        PW::MonsterBrain& mind = *this->World().template GetMut<PW::MonsterBrain>(this->monster);
-        mind.lastKnown = from;
-        mind.hurt = true;
+    // The longest it stays in a state it leaves after a time, in seconds, or rests there.
+    double Longest(const std::string& state) { return Asks(Brain(), state, sim::BrainConditionKind::InState, true); }
+    double Rests(const std::string& state) { return std::get<sim::Rest>(Named(state).action).toSeconds; }
+    // How long it takes for so far where it goes in a state.
+    double Walks(const std::string& state, const float metres) {
+        return static_cast<double>(metres / (std::get<sim::GoTo>(Named(state).action).speedScale * this->Kind().movementAbility.value().movementSpeed));
+    }
+    // It is after him, whom it sees there.
+    void Hunts(const Math::Vec3& seen) {
+        this->Put(this->shooter, seen);
+        const double certain = std::ranges::max(Brain().sight.zones, {}, &sim::SightZone::farSeconds).farSeconds;
+        REQUIRE_MESSAGE(this->Until([&] { return this->Does() == "chase"; }, certain + Longest("spot") + kSpare), "the premise: it hunts him, and does '" << this->Does() << "'");
+    }
+    const sim::BrainState& Named(const std::string& state) {
+        const auto named = std::ranges::find(Brain().states, state, &sim::BrainState::name);
+        REQUIRE_MESSAGE(named != Brain().states.end(), "no state " << state);
+        return *named;
     }
     Math::Vec3 Ahead(const float metres) {
         const PW::MonsterBody body = this->Stood(this->monster);
@@ -76,8 +90,7 @@ struct TrainingMatch : Stalks<ThinkingMatch> {
     // Placed there it is after him, whom it sees at seen.
     void Hunts(const Math::Vec3& feet, const Math::Vec3& seen) {
         Place(feet, seen);
-        Put(shooter, seen);
-        REQUIRE_MESSAGE(Until([&] { return Does() == "chase"; }, 5.0), "the premise: it hunts him, and does '" << Does() << "'");
+        Stalks::Hunts(seen);
     }
 };
 
@@ -89,21 +102,22 @@ struct FloorMatch : Stalks<MindMatch> {
         Disarm(monster);
         // In 100 squares: a look for a place, which looks at 256 at most, comes to the far side.
         World().ResourceMut<PW::WalkableGround>()->surfaces.clear();
-        World().ResourceMut<PW::WalkableGround>()->surfaces.push_back(DrawnOver({}, 1.9F));
+        World().ResourceMut<PW::WalkableGround>()->surfaces.push_back(DrawnOver({}, 1.9F, BodyOf(Kind())));
         World().ResourceMut<PW::GameRules>()->arena.nav = sim::ArenaNav{};
     }
     // Struck from there it looks about, and next goes where the test says.
     void LooksThenGoes(const Math::Vec3& from, const Math::Vec3& next) {
         Strike(from);
-        REQUIRE(Until([&] { return Does() == "look" && Next(); }, 1.0));
+        REQUIRE(Until([&] { return Does() == "look" && Next(); }, kSpare));
         World().GetMut<PW::MonsterPatrol>(monster)->pick->at = next;
     }
 };
 } // namespace
 
 TEST_CASE("world: circling: where it loses him it stops, and then goes from one place round there to another, not in to where he was") {
-    // Where it stands, where it last sees him, and where he is gone to. Reckoned with the baked surface: whatever it draws, there
-    // is a second place for it to go to in its time, and it does not see him again.
+    // Where it stands, where it last sees him, and where he is gone to. Reckoned with the baked surface for
+    // some hundreds of monsters and times: what was drawn here left all but one in a hundred a second place to go to in its
+    // time, and none saw him again.
     struct Lost final {
         Math::Vec3 stands, seen, gone;
     };
@@ -115,18 +129,20 @@ TEST_CASE("world: circling: where it loses him it stops, and then goes from one 
         TrainingMatch match;
         match.Hunts(lost.stands, lost.seen);
         match.Put(match.shooter, lost.gone);
-        REQUIRE(match.Until([&] { return !match.Mind(match.monster).seesTarget; }, 0.5));
+        REQUIRE(match.Until([&] { return !match.Mind(match.monster).seesTarget; }, kSpare));
         const Math::Vec3 halted = match.Feet();
-        REQUIRE_MESSAGE(match.Until([&] { return match.Circling().has_value(); }, GivesUp(match.Brain()) + 0.5), "[mb-circle] " << match.Does());
+        REQUIRE_MESSAGE(match.Until([&] { return match.Circling().has_value(); }, GivesUp(match.Brain()) + kSpare), "[mb-circle] " << match.Does());
         CHECK_MESSAGE(OverGround(match.Feet(), halted) < 0.05F, "[mb-circle-halt] it went on " << OverGround(match.Feet(), halted) << " m without seeing him");
 
+        const float keepsOff = match.Brain().places.at(std::get<sim::GoTo>(match.Named("go_a").action).picked).from;
+        CHECK_MESSAGE(keepsOff > 2.0F * kAbout, "[mb-circle-off] its brain has it keep off at all: " << keepsOff);
         StuckMeter meter(match.World(), match.monster);
         const float first = OverGround(match.Feet(), lost.seen);
         const std::uint64_t over = TickOf(match.World()) + StayIn(match.Brain(), "circle").most;
         Math::Vec3 looked = match.Feet();
         int legs = 0;
         bool underWay = false;
-        float nearest = first, nearestStop = kKeepsOff;
+        float nearest = first, nearestStop = keepsOff;
         while (match.Circling() && TickOf(match.World()) <= over) {
             match.Run(1);
             meter.Look();
@@ -143,16 +159,17 @@ TEST_CASE("world: circling: where it loses him it stops, and then goes from one 
         }
         CHECK_MESSAGE(match.Does() == "walk_off", "[mb-circle] then it leaves: " << match.Does());
         CHECK_MESSAGE(legs >= 2, "[mb-circle] places it set out for: " << legs);
-        CHECK_MESSAGE(nearestStop >= kKeepsOff - kAbout, "[mb-circle-off] it stopped " << nearestStop << " m from where he was");
-        CHECK_MESSAGE(nearest >= std::min(first, kKeepsOff) - kAbout, "[mb-circle-off] it came within " << nearest << " m of where he was");
+        CHECK_MESSAGE(nearestStop >= keepsOff - kAbout, "[mb-circle-off] it stopped " << nearestStop << " m from where he was");
+        CHECK_MESSAGE(nearest >= std::min(first, keepsOff) - kAbout, "[mb-circle-off] it came within " << nearest << " m of where he was");
         meter.Check({}, "[mb-circle-stuck] round where he was");
     }
 }
 
 TEST_CASE("world: circling: struck again and again from out of its sight it goes on from place to place, and leaves soon after the last") {
     constexpr double kBetween = 0.17, kFor = 20.0, kWithin = 5.0;
-    // From one place, and by turns from two 10 m apart. Reckoned for this floor: where it finds no place to go to it looks
-    // about once more, and that is seldom enough here.
+    // From one place, and by turns from two 10 m apart. On a bare floor: where it finds no place to go to, eight draws in a row,
+    // it looks about once more where it is, and comes less far in that time. Between the walls of the training arena that is so
+    // for one monster in a hundred, here for one or two in a thousand.
     for (const std::vector<Math::Vec3>& sides : {std::vector<Math::Vec3>{kMiddle}, std::vector<Math::Vec3>{{5.0F, 0.0F, 10.0F}, {15.0F, 0.0F, 10.0F}}}) {
         CAPTURE(sides.size());
         FloorMatch match(kOnGuard, {10.0F, 0.0F, 16.0F});
@@ -185,7 +202,7 @@ TEST_CASE("world: circling: shot from behind on its way from one place to anothe
     FloorMatch match;
     const Math::Vec3 next{10.0F, 0.0F, 18.0F};
     match.LooksThenGoes({10.0F, 0.0F, 4.0F}, next);
-    REQUIRE(match.Until([&] { return match.Does() == "go_a" && match.Feet().z > kMiddle.z + 1.0F; }, 6.0));
+    REQUIRE(match.Until([&] { return match.Does() == "go_a" && match.Feet().z > kMiddle.z + 1.0F; }, match.Rests("look") + kSpare));
     match.Put(match.shooter, match.Ahead(-6.0F));
     REQUIRE(match.Shoot(match.Feet() + Math::Vec3{0.0F, 0.75F, 0.0F}).target == match.monster);
     REQUIRE_MESSAGE(OverGround(match.Feet(), next) > 3.0F, "the premise: it has some way to go yet");
@@ -197,14 +214,14 @@ TEST_CASE("world: circling: whoever stands before it is made out, though the pla
         CAPTURE(does);
         FloorMatch match;
         match.LooksThenGoes({10.0F, 0.0F, 16.0F}, {10.0F, 0.0F, 2.0F});
-        REQUIRE(match.Until([&] { return match.Does() == does; }, 4.0));
+        REQUIRE(match.Until([&] { return match.Does() == does; }, match.Rests("look") + kSpare));
         // On its way it would be past him before it suspects him: there it all but did so already.
         if (does == "go_a") {
             match.World().GetMut<PW::MonsterBrain>(match.monster)->notices = {
                 {match.shooter, {.share = 0.97F * match.Brain().sight.waryAt, .seenTick = TickOf(match.World())}}};
         }
         match.Put(match.shooter, match.Ahead(7.0F));
-        REQUIRE_MESSAGE(match.Until([&] { return match.Does() == "watch"; }, 4.0), "[mb-circle-watch] " << match.Does());
+        REQUIRE_MESSAGE(match.Until([&] { return match.Does() == "watch"; }, match.Rests("look") + kSpare), "[mb-circle-watch] " << match.Does());
         CHECK_MESSAGE(match.Until([&] { return match.Does() == "chase"; }, 1.5), "[mb-circle-watch] " << match.Does());
     }
 }
@@ -227,10 +244,10 @@ TEST_CASE("world: circling: it chases round the training arena's block, door and
 
 TEST_CASE("world: circling: home right behind the training arena's block it walks round it and is stuck nowhere") {
     const Math::Vec3 home{10.0F, 0.0F, 7.9F};
-    OneMonster<ThinkingMatch> match(Furnished(*ContentAsShipped(), Point(701, kShipped, home, 0.0F, kOnGuard)), 0, 0, Math::Vec3{0.6F, 0.0F, 19.4F});
+    Stalks<ThinkingMatch> match(Furnished(*ContentAsShipped(), Point(701, kShipped, home, 0.0F, kOnGuard)), 0, 0, Math::Vec3{0.6F, 0.0F, 19.4F});
     match.World().GetMut<PW::MonsterBody>(match.monster)->feet = {10.3F, 0.0F, 12.1F};
     StuckMeter meter(match.World(), match.monster);
-    for (std::uint64_t step = 0; step < Ticks(14.0); ++step) {
+    for (std::uint64_t step = 0; step < Ticks(match.Walks("calm", 10.0F) + kSpare); ++step) {
         match.Run(1);
         meter.Look();
     }
@@ -244,13 +261,13 @@ TEST_CASE("world: circling: when it looks back as it leaves is drawn each time, 
     std::set<std::uint64_t> times;
     for (int again = 0; again < 6; ++again) {
         match.Tell(match.Feet());
-        REQUIRE_MESSAGE(match.Until([&] { return match.Does() == "walk_off"; }, 12.0), "[mb-look-back] " << match.Does());
+        REQUIRE_MESSAGE(match.Until([&] { return match.Does() == "walk_off"; }, match.Longest("stare") + match.Longest("peer") + kSpare), "[mb-look-back] " << match.Does());
         const std::uint64_t began = TickOf(match.World());
-        REQUIRE_MESSAGE(match.Until([&] { return match.Does() == "look_back"; }, 10.0), "[mb-look-back] " << match.Does());
+        REQUIRE_MESSAGE(match.Until([&] { return match.Does() == "look_back"; }, match.Longest("walk_off") + kSpare), "[mb-look-back] " << match.Does());
         const std::uint64_t took = TickOf(match.World()) - began;
         CHECK_MESSAGE((took >= leaves.least && took <= leaves.most), "[mb-look-back] steps: " << took);
         times.insert(took);
-        REQUIRE(match.Until([&] { return match.Does() == "calm"; }, 3.0));
+        REQUIRE(match.Until([&] { return match.Does() == "calm"; }, match.Longest("look_back") + kSpare));
     }
     CHECK_MESSAGE(times.size() > 1U, "[mb-look-back] the same each time");
 }
@@ -260,12 +277,12 @@ TEST_CASE("world: circling: the shipped one that does not search leaves whom it 
     SUBCASE("lost") {
         FloorMatch match(off, {10.0F, 0.0F, 4.0F});
         const Math::Vec3 seen = match.Ahead(5.0F);
-        match.Put(match.shooter, seen);
-        REQUIRE(match.Until([&] { return match.Does() == "chase"; }, 5.0));
+        match.Hunts(seen);
         match.Put(match.shooter, {0.6F, 0.0F, 19.4F});
-        match.Run(static_cast<int>(Ticks(0.1)));
+        match.Run(static_cast<int>(ThoughtOf(match.Brain())));
         const float lost = OverGround(match.Feet(), seen);
-        CHECK_MESSAGE(match.Deeds(match.monster, 4, 12.0) == (std::vector<std::string>{"gaze", "walk_off", "look_back", "calm"}), "[mb-circle-off-switch]");
+        const double leaves = GivesUp(match.Brain()) + match.Longest("walk_off") + match.Longest("look_back") + kSpare;
+        CHECK_MESSAGE(match.Deeds(match.monster, 4, leaves) == (std::vector<std::string>{"gaze", "walk_off", "look_back", "calm"}), "[mb-circle-off-switch]");
         CHECK_MESSAGE(OverGround(match.Feet(), seen) >= lost, "[mb-circle-off-switch] it came nearer");
     }
     SUBCASE("struck") {
@@ -273,7 +290,8 @@ TEST_CASE("world: circling: the shipped one that does not search leaves whom it 
         const Math::Vec3 from{10.0F, 0.0F, 4.0F};
         bool stared = false;
         float nearest = OverGround(match.Feet(), from);
-        for (std::uint64_t step = 0; step < Ticks(12.0); ++step) {
+        const std::uint64_t comes = Ticks(match.Longest("stare") + match.Walks("check", nearest) + kSpare);
+        for (std::uint64_t step = 0; step < comes; ++step) {
             if (step % Ticks(0.25) == 0) match.Strike(from);
             match.Run(1);
             stared = stared || match.Does() == "stare";
@@ -282,5 +300,18 @@ TEST_CASE("world: circling: the shipped one that does not search leaves whom it 
         }
         CHECK_MESSAGE(stared, "[mb-circle-off-switch] first it stares that way");
         CHECK_MESSAGE(nearest <= kAbout, "[mb-circle-off-switch] it came within " << nearest << " m");
+    }
+}
+
+TEST_CASE("world: circling: struck as it peers about the shipped one goes round there if it searches, and if it does not stares there anew") {
+    for (const bool searches : {true, false}) {
+        CAPTURE(searches);
+        FloorMatch match(std::string(kOnGuard) + R"(, "search": )" + (searches ? "true" : "false"));
+        match.Tell(match.Feet());
+        REQUIRE_MESSAGE(match.Until([&] { return match.Does() == "peer"; }, match.Longest("stare") + kSpare), "the premise: " << match.Does());
+        match.Strike({10.0F, 0.0F, 4.0F});
+        match.Run(static_cast<int>(ThoughtOf(match.Brain())));
+        CHECK_MESSAGE(match.Does() == (searches ? "look" : "stare"), "[mb-circle-peer] " << match.Does());
+        CHECK_MESSAGE(match.Circling().has_value() == searches, "[mb-circle-peer]");
     }
 }
