@@ -924,6 +924,14 @@ TEST_CASE("the command line does what the window does, and says how it ended") {
     CHECK(said.find("It cannot walk there", at + 1) == std::string::npos);
     std::ostringstream out;
     CHECK(RunCommand(Said{"data.list", Utf8(project.example.root / "nowhere"), "items"}, "user", &PlanSave, out, out) == 3);
+    // A kind without a page is the game's, and not to be opened here either.
+    const fs::path description = project.example.root / "editor/description.json";
+    const std::string weapons = R"("name": "weapons",)";
+    std::string text = ReadFile(description);
+    REQUIRE(text.find(weapons) != std::string::npos);
+    WriteFile(description, text.insert(text.find(weapons) + weapons.size(), R"( "page": false,)"));
+    CHECK(run({"data.get", "weapons", "nailer/weapon.json"}) == 4);
+    CHECK(run({"data.get", "items", "nailer"}) == 0);
     CHECK(CommandsHelp().find("gyo_editor data.set <game folder> <kind> <record> <field> <value>") != std::string::npos);
 }
 
