@@ -11,6 +11,7 @@
 //
 // Both the authority's alone. A Client is told Flight and FlightEnd.
 
+#include "object_fps_pvp/character/CharacterDefinition.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 
@@ -19,15 +20,14 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace object_fps_pvp::world {
 
 // Written once, never rolled back, replicated.
 struct Flight final {
-    // What it is: a bolt, by its thrower's kind (CharacterKindId) and its place in that kind's attacks. Of the thrower itself
-    // nothing is asked once it has left: it may be gone.
-    std::uint8_t character = 0;
-    std::uint8_t attack = 0;
+    // What it is: an index into GameRules::flights.
+    std::uint16_t kind = 0;
     K::EntityId by = 0;
     // The step it leaves in: it is at from then, and under way from the next on.
     std::uint64_t leaves = 0;
@@ -67,6 +67,9 @@ struct BoltAim final {
     Math::Vec3 velocity{};
 };
 void HashValue(K::Hasher& h, const BoltAim& v);
+
+// Every kind of thing that flies: the bolts of the characters, in their order.
+[[nodiscard]] std::vector<FlightKind> FlightKindsOf(const character::CharacterTable& characters);
 
 // Where it is at a tick, if nothing has stopped it (before it leaves: where it sets out).
 [[nodiscard]] Math::Vec3 FlightAt(const Flight& flight, std::uint64_t tick, std::uint64_t stepNanoseconds);

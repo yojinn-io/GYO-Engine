@@ -37,20 +37,22 @@ std::string Bolt(const std::string& name, const std::string& lead, const std::st
 }
 
 // One kind with all the bolts (and a blow before them), and for each but the last a spawn whose brain stands, and throws that one
-// when it may. And one that has no brain.
+// when it may. And one that has no brain. A kind before it has the same attacks: its bolts come first of all that flies.
 const PW::GameContent& Throwers() {
     static const PW::GameContent content = [] {
         const ContentFolder folder;
         folder.Write("effects/effects.json", R"({"version": 1, "effects": ["bleeding.json"]})");
         folder.Write("effects/bleeding.json", R"({"version": 1, "id": "bleeding", "name": {"line": "effect.bleeding.name", "text": "bleeding"}, "good": false,
             "every": {"seconds": 2, "hp": -1, "stops_at": 1}})");
-        folder.Kind("thrower", CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
-            "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 240}, "attacks": [
-            {"name": "jab", "damage": 1, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 1, "recovery_seconds": 1, "cooldown_seconds": 2}, )" +
-                                   Bolt("hex", "1", "10", "0.2") + ", " + Bolt("slack", "0.1", "10", "0.2") + ", " + Bolt("dart", "1", "40", "0.05") + ", " + Bolt("short", "1", "10", "0.2", "10") +
-                                   R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.25, "blocks": {"body": [1, 1, 1]}})",
-                    HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})");
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "thrower"]})");
+        for (const std::string name : {"twin", "thrower"}) {
+            folder.Kind(name, CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
+                "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 240}, "attacks": [
+                {"name": "jab", "damage": 1, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 1, "recovery_seconds": 1, "cooldown_seconds": 2}, )" +
+                                       Bolt("hex", "1", "10", "0.2") + ", " + Bolt("slack", "0.1", "10", "0.2") + ", " + Bolt("dart", "1", "40", "0.05") + ", " + Bolt("short", "1", "10", "0.2", "10") +
+                                       R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.25, "blocks": {"body": [1, 1, 1]}})",
+                        HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})");
+        }
+        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "twin", "thrower"]})");
         for (const std::string attack : {"hex", "slack", "dart"}) {
             folder.Write("brains/" + attack + ".json", R"({"version": 5, "id": ")" + attack + R"(", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 12}]},
                 "hearing": 0, "states": [{"name": "guard", "choices": [{"name": "throw", "score": 1, "when": [{"is": "attack_ready", "attack": ")" + attack +
@@ -312,14 +314,14 @@ TEST_CASE("world: bolts: where nobody is left it throws at where he who died was
 TEST_CASE("world: bolts: one that flies a whole number of steps ends at its full length, whichever way it goes") {
     BoltMatch match("hex");
     const K::EntityId alive = match.AddPlayer(kAside);
-    const auto& attacks = match.Kind().attacks;
-    const auto attack = static_cast<std::uint8_t>(std::ranges::find(attacks, "short", &sim::MeleeAttack::name) - attacks.begin());
-    REQUIRE(attack < attacks.size());
+    const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
+    const auto found = std::ranges::find_if(rules.flights, [&](const PW::FlightKind& one) { return rules.characters.Of(one.character).attacks[one.attack].name == "short"; });
+    REQUIRE(found != rules.flights.end());
+    const auto kind = static_cast<std::uint16_t>(found - rules.flights.begin());
     std::vector<Thrown> thrown;
     for (const float z : {16.0F, -2.0F}) {
         for (int x = -24; x <= 24; ++x) {
-            const PW::Flight flight{.character = match.World().Get<PW::CharacterKindId>(match.monster)->value,
-                                    .attack = attack,
+            const PW::Flight flight{.kind = kind,
                                     .by = match.monster,
                                     .leaves = match.Now(),
                                     .from = {5.3F, 5.1F, 4.7F},
@@ -563,7 +565,8 @@ TEST_CASE("world: bolts: both Clients are told of it before it leaves, and have 
         CHECK_MESSAGE(early[i], "[pbolt-net-early]");
         const PW::Flight* told = session.Client(i).Get<PW::Flight>(ball);
         REQUIRE(told != nullptr);
-        CHECK_MESSAGE((told->character == flight.character && told->attack == flight.attack && told->by == flight.by), "[pbolt-net-what]");
+        // (The thrower's hex: after all four of its twin's, which has one too.)
+        CHECK_MESSAGE((told->kind == 4U && told->kind == flight.kind && told->by == flight.by), "[pbolt-net-what] " << told->kind);
         for (std::uint64_t tick = flight.leaves; tick <= end.tick; ++tick) {
             CHECK_MESSAGE(Math::Distance(PW::FlightAt(*told, tick, nanos), PW::FlightAt(flight, tick, nanos)) == 0.0F, "[pbolt-net-place]");
         }

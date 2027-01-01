@@ -2667,6 +2667,7 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.privateAssets = content.privateAssets;
     rules.monsterSpawns = content.monsterSpawns;
     rules.brains = content.brains;
+    rules.flights = FlightKindsOf(content.characters);
     rules.characterDigest = content.characterDigest;
     rules.defaultWeapon = content.defaultWeapon;
     rules.arenaDigest = ArenaDigest(content.arenas[arena]);
