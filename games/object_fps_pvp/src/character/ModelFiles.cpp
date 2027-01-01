@@ -87,6 +87,11 @@ const ModelFiles::Entry& ModelFiles::EntryOf(const std::string& id) const {
     return found->second;
 }
 
+const std::string* ModelFiles::FindPath(const std::string& id) const {
+    const auto found = entries_.find(id);
+    return found != entries_.end() ? &found->second.path : nullptr;
+}
+
 std::string ModelFiles::TextAt(const std::string& path) { return TextUnder(root_, path); }
 
 std::string ModelFiles::TextUnder(const std::string& root, const std::string& path) {

@@ -29,8 +29,10 @@
     {"file": "bad/check_answer_no_checked.json", "format": "gyo.check_answer", "reads": false, "why": "does not say what was checked"},
     {"file": "bad/check_answer_no_detail.json", "format": "gyo.check_answer", "reads": false, "why": "a problem without its detail"},
     {"file": "play_request.json", "format": "gyo.play_request", "reads": true, "why": "from the inn's upper floor"},
+    {"file": "play_request_time_left.json", "format": "gyo.play_request", "reads": true, "why": "near the end of the round"},
     {"file": "bad/play_request_at.json", "format": "gyo.play_request", "reads": false, "why": "a position of two numbers"},
     {"file": "bad/play_request_no_answer.json", "format": "gyo.play_request", "reads": false, "why": "nowhere to answer"},
+    {"file": "bad/play_request_time_left.json", "format": "gyo.play_request", "reads": false, "why": "no time left"},
     {"file": "play_answer.json", "format": "gyo.play_answer", "reads": true, "why": "started where it was asked to"},
     {"file": "play_answer_moved.json", "format": "gyo.play_answer", "reads": true, "why": "no room there: started at a spawn point"}
   ]

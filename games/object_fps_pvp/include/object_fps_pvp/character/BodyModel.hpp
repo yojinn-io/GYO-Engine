@@ -4,6 +4,7 @@
 // (MonsterModel). A model is as large in the game as it is made, its origin at the feet and its front to +Z.
 
 #include "engine/math/linear/Matrix4.hpp"
+#include "engine/math/linear/Vec3.hpp"
 #include "engine/model/ModelData.hpp"
 #include "engine/model/Retarget.hpp"
 
@@ -31,7 +32,9 @@ struct BodyModel {
 
 // Every node's model-space matrix in the pose the file gives the model.
 [[nodiscard]] std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model);
-// Its height in that pose, from its lowest vertex to its highest, skinned as render skins it (model.zh-Hant.md 2.1).
+// Every vertex of each mesh of the model in that pose, where render draws it (model.zh-Hant.md 2.1).
+[[nodiscard]] std::vector<std::vector<Math::Vec3>> RestPositions(const Model::ModelData& model);
+// Its height in that pose, from its lowest vertex to its highest.
 [[nodiscard]] float RestHeight(const Model::ModelData& model);
 
 // Why the game does not take a model: a node of it is scaled, or a clip scales one. nullopt: every scale is 1. A model is as
