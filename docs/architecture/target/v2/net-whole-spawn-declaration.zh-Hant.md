@@ -1,3 +1,4 @@
+<!-- batch: v8-arch-gyo2-net-whole-spawn -->
 # 新出現的東西一次寫齊的事前宣告（`v8-arch-gyo2-net-whole-spawn`）
 
 日期：2027-01-01。寫的人：存檔卡（Opus 5.6／high）。基準：master `e3885ac8f`。
