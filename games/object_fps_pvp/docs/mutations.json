@@ -2011,7 +2011,7 @@
    "find": "        CountTake(save, *asked.take);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: merchant: in a Match, wherever a game stops*",
+   "cases": "client: merchant: in a Match*wherever a game stops*",
    "expect": "pvp\\-merchant\\-limit\\-crash"
   },
   {
@@ -2024,7 +2024,7 @@
    "find": "UncountTake(save, *answer.asked.take);",
    "replace": "static_cast<void>(answer.asked.take);",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: merchant: in a Match, wherever a game stops*",
+   "cases": "client: merchant: in a Match*wherever a game stops*",
    "expect": "pvp\\-merchant\\-limit\\b"
   }
  ]
