@@ -37,12 +37,13 @@ inline const std::string kTwiceBrain = R"({"version": 5, "id": "twice", "think_s
 inline const std::string kSeekerBrain = R"({"version": 5, "id": "seeker", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1,
     "hearing_behaviour": "investigate", "behaviours": {"investigate": true, "search": true}, "states": [
     {"name": "calm", "do": {"action": "go", "to": "home"}, "to": [{"state": "chase", "when": [{"is": "sees_target"}]},
-        {"state": "walk", "when": [{"is": "hurt"}, {"is": "has", "behaviour": "search"}]}, {"state": "stare", "when": [{"is": "heard"}]}, {"state": "stare", "when": [{"is": "hurt"}]}]},
+        {"state": "walk", "when": [{"is": "hurt"}, {"is": "has", "behaviour": "search"}]}, {"state": "wary", "when": [{"is": "heard"}]}, {"state": "wary", "when": [{"is": "hurt"}]}]},
     {"name": "wary", "to": [{"state": "chase", "when": [{"is": "sees_target"}]}, {"state": "walk", "when": [{"is": "hurt"}, {"is": "has", "behaviour": "search"}]}], "steps": [
         {"name": "stare", "do": {"action": "face_target"}, "to": [{"state": "check", "when": [{"is": "in_state", "seconds": 1}]}]},
-        {"name": "check", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "peer", "when": [{"is": "arrived"}]}]},
-        {"name": "peer", "do": {"action": "glance", "degrees": [-70, 70], "hold_seconds": 0.6},
-            "to": [{"state": "stare", "when": [{"is": "hurt"}]}, {"state": "calm", "when": [{"is": "in_state", "seconds": 4}]}]}]},
+        {"name": "check", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "peer", "when": [{"is": "arrived"}]}]}]},
+    {"name": "peer", "do": {"action": "glance", "degrees": [-70, 70], "hold_seconds": 0.6}, "to": [{"state": "chase", "when": [{"is": "sees_target"}]},
+        {"state": "walk", "when": [{"is": "hurt"}, {"is": "has", "behaviour": "search"}]}, {"state": "wary", "when": [{"is": "hurt"}]},
+        {"state": "calm", "when": [{"is": "in_state", "seconds": 4}]}]},
     {"name": "walk", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "chase", "when": [{"is": "sees_target"}]}, {"state": "peer", "when": [{"is": "arrived"}]}]},
     {"name": "chase", "do": {"action": "go", "to": "last_known"}, "to": [
         {"state": "walk", "when": [{"is": "target_unseen", "seconds": 1}, {"is": "has", "behaviour": "search"}]}, {"state": "calm", "when": [{"is": "target_unseen", "seconds": 1}]}]}]})";

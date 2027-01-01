@@ -99,14 +99,20 @@ struct TrainingMatch : Stalks<ThinkingMatch> {
 
 // On a floor with nothing on it but the test's own boxes, from its middle.
 constexpr Math::Vec3 kMiddle{10.0F, 0.0F, 10.0F};
+// Its surface goes no farther than a body does, 0.5 m to 19.5 m: to a place beyond that it would walk until it gives up as
+// stuck. In squares of 1.5 m, drawn to 19.5 m but from 0 m, for a square's edge is rounded to the nearest: these two, which
+// do not stand there, keep the first row on either side out of it.
+const std::vector<Math::Aabb> kDrawnEdges{{{0.0F, 0.0F, 0.0F}, {0.3F, 1.0F, 20.0F}}, {{0.0F, 0.0F, 0.0F}, {20.0F, 1.0F, 0.3F}}};
 struct FloorMatch : Stalks<MindMatch> {
-    // square: of the ground it is drawn in. In 100 of 1.9 m a look for a place, which looks at 256 at most, comes to the far
-    // side; the way round a box wants finer ones.
-    explicit FloorMatch(const std::string& more = kOnGuard, const Math::Vec3& at = kMiddle, const std::vector<Math::Aabb>& boxes = {}, const float square = 1.9F)
+    // square: of the surface. In 144 of 1.5 m a look for a place, which looks at 256 at most, comes to the far side; the way
+    // round a box wants finer ones.
+    explicit FloorMatch(const std::string& more = kOnGuard, const Math::Vec3& at = kMiddle, const std::vector<Math::Aabb>& boxes = {}, const float square = 1.5F)
         : Stalks(Furnished(*ContentAsShipped(), Point(701, kShipped, at, 0.0F, more)), boxes) {
         Disarm(monster);
+        std::vector<Math::Aabb> drawn = boxes;
+        drawn.insert(drawn.end(), kDrawnEdges.begin(), kDrawnEdges.end());
         World().ResourceMut<PW::WalkableGround>()->surfaces.clear();
-        World().ResourceMut<PW::WalkableGround>()->surfaces.push_back(DrawnOver(boxes, square, BodyOf(Kind())));
+        World().ResourceMut<PW::WalkableGround>()->surfaces.push_back(DrawnOver(drawn, square, BodyOf(Kind())));
         World().ResourceMut<PW::GameRules>()->arena.nav = sim::ArenaNav{};
     }
     // Struck from there it looks about, and next goes where the test says.
