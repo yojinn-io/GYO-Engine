@@ -1516,7 +1516,7 @@
    "find": "            write.mounts.push_back(",
    "replace": "            write.mounts.front() = (",
    "target": "gyo_net_tests",
-   "cases": "relationship: K3, what waits for a confirmed point*",
+   "cases": "relationship: K3\\, what waits for a confirmed point*",
    "expect": "\\[nt\\-k3\\-whole\\-no\\-rollback\\]"
   },
   {
@@ -1530,7 +1530,7 @@
    "find": " && *state.inboxConfirmed <= now;",
    "replace": " && (*state.inboxConfirmed <= now || true);",
    "target": "gyo_net_tests",
-   "cases": "relationship: K3, a client behind*",
+   "cases": "relationship: K3\\, a client behind*",
    "expect": "\\[nt\\-k3\\-whole\\-ahead\\]"
   },
   {
@@ -1570,7 +1570,7 @@
    "find": "        apply.mounts.front().before.push_back(Rollback::RunRollbackSystem{});\n",
    "replace": "",
    "target": "gyo_net_tests",
-   "cases": "relationship: K3, a rollback that decides in First*",
+   "cases": "relationship: K3\\, a rollback that decides in First*",
    "expect": "\\[nt\\-k3\\-whole\\-first\\]"
   }
  ]
