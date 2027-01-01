@@ -2,7 +2,8 @@
 
 // A monster's blows (monster-brain declaration 5.5): its brain begins one of its kind's attacks (ThinkMonsters: ReadyAttacks, BeginAttack), it stands
 // turned as it was through the windup, and then strikes every living player it reaches. One with landings (sim::AttackShape)
-// chooses them as it begins (pvp-boss declaration 5.2).
+// chooses them as it begins (pvp-boss declaration 5.2). A bolt is turned to whom it is aimed at meanwhile, and flies
+// (world/Flights.hpp).
 //
 //   FixedUpdate/PostUpdate  StrikePlayers   the authority, after JudgeShots: one shot dead in the step strikes nobody
 //

@@ -59,7 +59,7 @@ struct Placeable final {
 };
 
 // Each is where its kind's fields are (Doors.cpp, Targets.cpp, Pickups.cpp, Fixtures.cpp, Monsters.cpp,
-// PortalScene.cpp, Areas.cpp, PlacedSounds.cpp).
+// PortalScene.cpp, Areas.cpp, PlacedSounds.cpp, Props.cpp).
 [[nodiscard]] Placeable PlaceableDoor();
 [[nodiscard]] Placeable PlaceableTarget();
 [[nodiscard]] Placeable PlaceablePickup();
@@ -75,6 +75,7 @@ struct Placeable final {
 [[nodiscard]] Placeable PlaceableArea();
 [[nodiscard]] Placeable PlaceableSound();
 [[nodiscard]] Placeable PlaceableSoundArea();
+[[nodiscard]] Placeable PlaceableProp();
 
 // One of the game's own kinds. Both must be said, so a kind is not left out of the editor unseen; nullopt: the editor is
 // not told of it, shows its objects as they are and places none.

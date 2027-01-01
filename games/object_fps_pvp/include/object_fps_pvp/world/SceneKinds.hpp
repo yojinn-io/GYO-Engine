@@ -32,6 +32,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -71,6 +72,11 @@ struct UnreadRecord final {
     std::string because;
 };
 
+struct PropModel;
+// What the prop model of an asset id takes up (world/Props.hpp). Throws std::exception, data::FieldRefused of the field at
+// that names it, for one the game does not take.
+using PropModels = std::function<std::shared_ptr<const PropModel>(const std::string& id, const std::string& at)>;
+
 // The content's tables a scene's objects may name something of: a kind that names another table is a member here, not
 // another parameter of every kind's reader.
 struct SceneTables final {
@@ -83,6 +89,8 @@ struct SceneTables final {
     std::span<const character::CharacterDefinition> characters{};
     // Every brain the spawns name (MonsterSpawn::brain).
     std::span<const sim::Brain> brains{};
+    // Empty: there are none.
+    PropModels propModel{};
 };
 
 // What keeps a scene file, or one of its objects, from being read. Its member is one of the object's data, or of the

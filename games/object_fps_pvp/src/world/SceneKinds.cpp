@@ -7,6 +7,7 @@
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/PlacedSounds.hpp"
 #include "object_fps_pvp/world/PortalScene.hpp"
+#include "object_fps_pvp/world/Props.hpp"
 #include "object_fps_pvp/world/SoundAreas.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 #include "world/Placeables.hpp"
@@ -35,6 +36,7 @@ const std::vector<GameKind>& GameKinds() {
         {PortalShellsKind(), PlaceablePortalShell()}, {PortalRoomsKind(), PlaceablePortalRoom()},
         {SwitchesKind(), PlaceableSwitch()},    {AreasKind(), PlaceableArea()},
         {SoundsKind(), PlaceableSound()},       {SoundAreasKind(), PlaceableSoundArea()},
+        {PropsKind(), PlaceableProp()},
     };
     return kinds;
 }

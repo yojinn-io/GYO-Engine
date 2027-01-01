@@ -45,6 +45,16 @@
       "index": "spawns/spawns.json",
       "member": "spawns"
     },
+    "prop_models": {
+      "label": {
+        "ja": "小道具のモデル",
+        "en": "Prop models"
+      },
+      "catalog_type": "model",
+      "asset_kind": [
+        "prop"
+      ]
+    },
     "sounds": {
       "label": {
         "ja": "音",
@@ -54,6 +64,14 @@
       "asset_kind": [
         "sound"
       ]
+    },
+    "stages": {
+      "label": {
+        "ja": "ステージのルール",
+        "en": "Stage rules"
+      },
+      "index": "stages/stages.json",
+      "member": "stages"
     },
     "timelines": {
       "label": {
@@ -331,7 +349,7 @@
         {"name": "spawn", "type": "reference", "label": {"ja": "モンスターの種類", "en": "Monster"}, "list": "monster_spawns"},
         {"name": "patrol", "type": "boolean", "label": {"ja": "見回る", "en": "Patrol"}, "help": {"ja": "オンなら、経路があればそのとおりに歩き、なければ近くを歩き回ります。オフなら、出現した場所に立って見張ります", "en": "On, it walks its route, or about nearby when it has none. Off, it stands guard where it comes out"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.patrol", "initial": true},
         {"name": "investigate", "type": "boolean", "label": {"ja": "音を聞きつける", "en": "Investigate sounds"}, "help": {"ja": "オンなら、銃声を聞くと警戒して見に行きます。オフなら、銃声には気づきません。撃たれれば反応します", "en": "On, it goes to look into a shot it hears. Off, it hears none; it still reacts when it is hit"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.investigate", "initial": true},
-        {"name": "search", "type": "boolean", "label": {"ja": "見失ったら探す", "en": "Search after losing you"}, "help": {"ja": "オンなら、見失うと最後に見た場所まで探しに行きます。オフなら、すぐにあきらめて戻ります", "en": "On, it searches where it last saw you. Off, it gives up at once and goes back"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.search", "initial": true},
+        {"name": "search", "type": "boolean", "label": {"ja": "見失ったら探す", "en": "Search after losing you"}, "help": {"ja": "オンなら、見失ったときと、見えない相手に攻撃されたときに、相手がいた場所のあたりを探します。オフなら、見失うとすぐにあきらめて戻ります", "en": "On, it searches about where you were when it loses you, or when one it cannot see strikes it. Off, it gives up at once when it loses you, and goes back"}, "optional": true, "unwritten": true, "when": "spawn.brain.behaviours.search", "initial": true},
         {"name": "route", "type": "group", "label": {"ja": "経路", "en": "Route"}, "optional": true, "when": "spawn.brain.behaviours.patrol", "fields": [{"name": "points", "type": "list", "label": {"ja": "地点", "en": "Points"}, "min": 1, "max": 16, "of": {"type": "group", "label": {"ja": "地点", "en": "Point"}, "fields": [{"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"}]}}, {"name": "at_end", "type": "choice", "label": {"ja": "最後まで来たら", "en": "At the end"}, "choices": [{"value": "back", "label": {"ja": "来た道を戻る", "en": "Goes back the way it came"}}, {"value": "loop", "label": {"ja": "ぐるっと回る", "en": "Goes round again"}}], "initial": "back"}, {"name": "rest_seconds", "type": "number", "label": {"ja": "止まる時間（最短）", "en": "Rests at least"}, "unit": "s", "optional": true, "min": 0.5, "max": 60.0, "initial": 2.0}, {"name": "rest_to_seconds", "type": "number", "label": {"ja": "止まる時間（最長）", "en": "Rests at most"}, "unit": "s", "when": "rest_seconds", "min": 0.5, "max": 60.0, "initial": 5.0}]},
         {"name": "respawn", "type": "group", "label": {"ja": "再出現", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "再出現までの時間", "en": "Delay"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
       ],
@@ -503,6 +521,28 @@
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
         {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [10.0, 5.0, 10.0]},
         {"name": "ambience", "type": "group", "label": {"ja": "環境音", "en": "Ambience"}, "help": {"ja": "この中では、マップの環境音のかわりにこれが流れます。マップと同じ音なら、音量だけが変わります", "en": "Heard in here in place of the map's ambience. If it is the same sound, only its volume changes"}, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "流す音", "en": "Sound"}, "help": {"ja": "「素材」の環境音から選びます。終わりと始まりがつながる音にしてください", "en": "Picked from the ambience in Assets. Its end should run into its start"}, "list": "ambience"}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "ここで流すときだけの大きさ。1＝元の音。大きすぎると、離れた足音が聞こえなくなります", "en": "Only when played here. 1 = as recorded. Too loud, and distant footsteps cannot be heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}]}
+      ]
+    },
+    {
+      "kind": "props",
+      "label": {
+        "ja": "小道具",
+        "en": "Prop"
+      },
+      "icon": "prop",
+      "first_id": 2001,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": [1.0, 1.0, 1.0],
+        "pivot": [0.5, 0.0, 0.5],
+        "color": [0.6, 0.6, 0.6]
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "model", "type": "reference", "label": {"ja": "モデル", "en": "Model"}, "list": "prop_models"},
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0}
       ]
     }
   ],
@@ -693,6 +733,7 @@
         {"name": "hearing_behaviour", "type": "raw", "label": {"ja": "聴覚の切り替え", "en": "Hearing is off without"}, "optional": true},
         {"name": "behaviours", "type": "group", "label": {"ja": "切り替えられる行動", "en": "May be off"}, "optional": true, "fields": [{"name": "patrol", "type": "mark", "label": {"ja": "見回る", "en": "Patrol"}, "optional": true}, {"name": "investigate", "type": "mark", "label": {"ja": "音を聞きつける", "en": "Investigate sounds"}, "optional": true}, {"name": "search", "type": "mark", "label": {"ja": "見失ったら探す", "en": "Search after losing you"}, "optional": true}]},
         {"name": "wander", "type": "group", "label": {"ja": "近くを歩き回る", "en": "Wander"}, "optional": true, "fields": [{"name": "radius_metres", "type": "number", "label": {"ja": "歩き回る範囲", "en": "Radius"}, "unit": "m", "min": 1.0, "max": 20.0, "initial": 5.0}, {"name": "least_metres", "type": "number", "label": {"ja": "一度に歩く最短の距離", "en": "Least way"}, "unit": "m", "above": 0.0, "initial": 2.0}, {"name": "way_metres", "type": "number", "label": {"ja": "出現地点からの道のり", "en": "Way from where it comes out"}, "unit": "m", "max": 40.0, "above": 0.0, "initial": 10.0}]},
+        {"name": "places", "type": "list", "label": {"ja": "近くの場所", "en": "Places nearby"}, "optional": true, "min": 1, "unique": "name", "of": {"type": "group", "label": {"ja": "場所", "en": "Place"}, "fields": [{"name": "name", "type": "id", "label": {"ja": "名前", "en": "Name"}, "max_bytes": 64, "initial": "nearby"}, {"name": "about", "type": "choice", "label": {"ja": "中心", "en": "About"}, "choices": [{"value": "last_known", "label": {"ja": "最後に相手がいた所", "en": "Where it last knew you to be"}}], "initial": "last_known"}, {"name": "from_metres", "type": "number", "label": {"ja": "中心からの最短の距離", "en": "At least from it"}, "unit": "m", "min": 0.0, "initial": 0.0}, {"name": "to_metres", "type": "number", "label": {"ja": "中心からの最長の距離", "en": "At most from it"}, "unit": "m", "above": 0.0, "initial": 6.0}, {"name": "least_metres", "type": "number", "label": {"ja": "一度に歩く最短の距離", "en": "Least way"}, "unit": "m", "above": 0.0, "initial": 2.0}, {"name": "way_metres", "type": "number", "label": {"ja": "一度に歩く最長の道のり", "en": "Longest way"}, "unit": "m", "above": 0.0, "initial": 12.0}]}},
         {"name": "states", "type": "raw", "label": {"ja": "状態", "en": "States"}}
       ]
     },
@@ -717,6 +758,31 @@
         {"name": "character", "type": "raw", "label": {"ja": "キャラクター", "en": "Character"}, "help": {"ja": "まだここでは変えられません。同じキャラクターのモンスターからコピーしてください", "en": "Not changed here yet: copy a monster of the character you want"}},
         {"name": "brain", "type": "reference", "label": {"ja": "行動", "en": "Behaviour"}, "help": {"ja": "未入力なら、立っているだけで何もしません", "en": "If empty, it stands there and does nothing"}, "optional": true, "list": "brains"},
         {"name": "loot", "type": "group", "label": {"ja": "落とす物", "en": "Leaves"}, "help": {"ja": "未入力なら、何も残しません", "en": "If empty, it leaves nothing"}, "optional": true, "fields": [{"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "help": {"ja": "倒したとき、この表を引いて、出る物を決めます", "en": "Rolled as it dies, for what it leaves"}, "list": "loot_tables"}, {"name": "to", "type": "choice", "label": {"ja": "落とす場所", "en": "Where"}, "help": {"ja": "未入力なら、死体に残します", "en": "If empty, in its corpse"}, "optional": true, "choices": [{"value": "corpse", "label": {"ja": "死体", "en": "Its corpse"}}, {"value": "ground", "label": {"ja": "足もとの地面", "en": "The ground"}}], "initial": "corpse"}, {"name": "seconds", "type": "number", "label": {"ja": "消えるまでの時間", "en": "Goes after"}, "help": {"ja": "未入力なら、対戦が終わるまで残ります。再出現するモンスターには必要です", "en": "If empty, it stays until the match ends. A monster that comes again needs it"}, "unit": "s", "optional": true, "above": 0.0, "initial": 60.0}]}
+      ]
+    },
+    {
+      "name": "expeditions",
+      "label": {
+        "ja": "遠征",
+        "en": "Expeditions"
+      },
+      "files": {
+        "index": "expeditions/expeditions.json",
+        "member": "expeditions",
+        "new": "expeditions/{id}.json"
+      },
+      "id": "id",
+      "title": "name",
+      "register": {
+        "type": "text",
+        "id": "object_fps_pvp.expedition.{id}"
+      },
+      "fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "help": {"ja": "遊ぶ人がマップを選ぶときに見る名前", "en": "What players see when they choose a map"}},
+        {"name": "legs", "type": "list", "label": {"ja": "ステージ", "en": "Stages"}, "help": {"ja": "上から順に遊びます。次へ進むには、マップに撤離地点か出発口が要ります。途中のステージが撤離地点だけだと、みんなで遊んでチームのルールが「生存」のときは次へ進めません", "en": "Played from the top. To go on, a map needs an extraction point or a departure point. From a stage in the middle with only an extraction point, players together on the survival rules do not go on"}, "min": 1, "of": {"type": "group", "label": {"ja": "ステージ", "en": "Stage"}, "fields": [{"name": "arena", "type": "reference", "label": {"ja": "マップ", "en": "Map"}, "help": {"ja": "このステージで遊ぶマップ", "en": "The map this stage is played on"}, "list": "maps"}, {"name": "stage", "type": "reference", "label": {"ja": "ルール", "en": "Rules"}, "help": {"ja": "safehouse：傷つかず、撃てない。raid：死ぬか時間切れで失敗。失敗すると、みんなで遊ぶときは持ち物を全部、一人のときはその回に拾った物を失う。field：死んでも復活し、持ち物は残る。training：持ち物を使わず、残さない", "en": "safehouse: no harm, no shooting. raid: a death or the time running out fails it. A failure loses all that is carried when playing with others, what was picked up this time when alone. field: the dead come back with everything. training: nothing is brought in or kept"}, "list": "stages", "initial": "field"}]}},
+        {"name": "after_last", "type": "choice", "label": {"ja": "最後のステージのあと", "en": "After the last stage"}, "help": {"ja": "最後のステージから無事に出たあと。「抜ける」：一人ならマップを選ぶ画面へ、みんなで遊ぶときはロビーへ戻ります", "en": "Once the last stage is left alive. Leave: back to choosing a map when alone, to the lobby with others"}, "choices": [{"value": "first", "label": {"ja": "最初のステージへ戻る", "en": "Back to the first stage"}}, {"value": "leave", "label": {"ja": "抜ける", "en": "Leave"}}], "initial": "first"},
+        {"name": "after_failure", "type": "one_of", "label": {"ja": "失敗のあと", "en": "After a failure"}, "help": {"ja": "死ぬか時間切れで終わったとき、または一人のときに途中でやめたとき。「抜ける」：一人ならマップを選ぶ画面へ、みんなで遊ぶときはロビーへ戻ります", "en": "When a stage ends by death or by time, or a single player gives up on the way. Leave: back to choosing a map when alone, to the lobby with others"}, "fields": [], "cases": [{"by": "leave", "label": {"ja": "抜ける", "en": "Leave"}, "fields": [{"name": "leave", "type": "mark", "label": {"ja": "抜ける", "en": "Leave"}, "help": {"ja": "一人ならマップを選ぶ画面へ、みんなで遊ぶときはロビーへ戻ります", "en": "Back to choosing a map when alone, to the lobby with others"}}]}, {"by": "leg", "label": {"ja": "ステージへ戻る", "en": "Back to a stage"}, "fields": [{"name": "leg", "type": "integer", "label": {"ja": "何番目のステージ", "en": "Which stage"}, "help": {"ja": "上から数えた番号。ステージを消しても、この番号は変わりません", "en": "Its number in the list. It stays as it is when a stage is removed"}, "min": 1, "max": 4294967295, "initial": 1}]}]}
       ]
     },
     {
@@ -822,7 +888,7 @@
         "new": false,
         "moves": ["viewmodel", "arms_model"],
         "markers": {"path": "weapons/{owner}/viewmodel/viewmodel.anim_events.json", "id": "object_fps_pvp.anim_events.{owner}.viewmodel", "events": [{"event": "magazine_in", "once": true, "label": {"ja": "弾倉が入る", "en": "Magazine goes in"}, "help": {"ja": "リロードの音を、この時刻に合わせます", "en": "The reload's sound is timed to it"}}]},
-        "sounds": {"path": "weapons/{owner}/viewmodel/viewmodel.event_sounds.json", "id": "object_fps_pvp.event_sounds.{owner}.viewmodel", "groups": ["effects"], "events": [{"event": "shoot", "label": {"ja": "撃った時", "en": "When it is fired"}}], "from": {"path": "weapons/{owner}/viewmodel/{owner}_viewmodel.json", "markers": "animation_events_asset_id", "sounds": "event_sounds_asset_id"}}
+        "sounds": {"path": "weapons/{owner}/viewmodel/viewmodel.event_sounds.json", "id": "object_fps_pvp.event_sounds.{owner}.viewmodel", "groups": ["effects"], "events": [{"event": "shoot", "at": "Shoot", "label": {"ja": "撃った時", "en": "When it is fired"}}], "from": {"path": "weapons/{owner}/viewmodel/{owner}_viewmodel.json", "markers": "animation_events_asset_id", "sounds": "event_sounds_asset_id"}}
       },
       {
         "name": "sound",
@@ -845,6 +911,14 @@
         "holds": "sound",
         "path": "audio/{file}",
         "id": "object_fps_pvp.ambience.{name}"
+      },
+      {
+        "name": "prop",
+        "label": {"ja": "小道具のモデル", "en": "Prop model"},
+        "holds": "model",
+        "path": "props/models/{file}",
+        "id": "object_fps_pvp.model.prop.{name}",
+        "pictures": {"path": "props/textures/{file}", "id": "object_fps_pvp.texture.prop.{name}"}
       }
     ]
   },
@@ -869,7 +943,7 @@
         "path": "expeditions/{id}.json",
         "register": {"type": "text", "id": "object_fps_pvp.expedition.{id}"},
         "index": {"file": "expeditions/expeditions.json", "member": "expeditions"},
-        "content": {"version": 4, "id": "{id}", "name": "{name}", "legs": [{"arena": "{id}", "stage": "field"}], "after_last": "leave", "after_failure": "leave"}
+        "content": {"version": 5, "id": "{id}", "name": "{name}", "legs": [{"arena": "{id}", "stage": "field"}], "after_last": "leave", "after_failure": {"leave": true}}
       }
     ],
     "terrain": {

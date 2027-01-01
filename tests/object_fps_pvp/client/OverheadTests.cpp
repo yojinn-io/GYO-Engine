@@ -5,6 +5,7 @@
 #include "object_fps_pvp/client/Overhead.hpp"
 
 #include "engine/math/geometry/Aabb.hpp"
+#include "engine/math/linear/Quaternion.hpp"
 #include "engine/math/scalar/Scalar.hpp"
 
 #include <cmath>
@@ -198,6 +199,30 @@ TEST_CASE("client: overhead: the crosshair looks from the world camera through t
     CHECK(Math::Distance(ray->origin, eye) < 0.1F);
     const C::ComputedCamera none = C::Compute(C::Camera{}, C::Projection{C::PerspectiveProjection{}}, nullptr);
     CHECK_FALSE(object_fps_pvp::client::CrosshairRay(none, At(eye)).has_value());
+}
+
+TEST_CASE("client: overhead: props stand between as walls do, but for the one box an end is in; and the crosshair rests on them as no one's") {
+    using object_fps_pvp::client::Occluded;
+    // A quarter turn about +Y, 6 m ahead: what is along the group's X is along the map's -Z. Two boxes there, at z 5 and 3.
+    const P::Pose pose{{0.0F, 0.0F, 6.0F}, Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, 1.5707963F)};
+    const std::vector<object_fps_pvp::world::PropGroup> props{{Walls({{{0.5F, 0.0F, -1.0F}, {1.5F, 3.0F, 1.0F}}, {{2.75F, 0.0F, -1.0F}, {3.25F, 3.0F, 1.0F}}}), pose}};
+    const Occluders occluders{.walls = nullptr, .boxes = {}, .props = props};
+    const Math::Vec3 eye{0.0F, 1.6F, 0.0F};
+    CHECK_MESSAGE(Occluded(occluders, eye, {0.0F, 1.6F, 8.0F}), "[pvp-prop-occluded]");
+    CHECK_MESSAGE(Occluded(occluders, eye, {0.0F, 1.6F, 4.0F}), "[pvp-prop-occluded] between the two, behind the nearer");
+    CHECK_MESSAGE(!Occluded(occluders, eye, {0.0F, 1.6F, 2.0F}), "[pvp-prop-occluded] before both");
+    CHECK_MESSAGE(!Occluded(occluders, eye, {4.0F, 1.6F, 8.0F}), "[pvp-prop-occluded] beside them");
+    CHECK_MESSAGE(!Occluded(occluders, eye, {0.0F, 1.6F, 3.0F}), "[pvp-prop-inside] in the nearer");
+    CHECK_MESSAGE(Occluded(occluders, eye, {0.0F, 1.6F, 5.0F}), "[pvp-prop-inside] in the farther, behind the nearer");
+    CHECK_MESSAGE(!Occluded(occluders, {0.0F, 1.6F, 3.0F}, {0.0F, 1.6F, 5.0F}), "[pvp-prop-inside] from one into the other");
+    CHECK_MESSAGE(Occluded(occluders, {0.0F, 1.6F, 3.0F}, {0.0F, 1.6F, 8.0F}), "[pvp-prop-inside] from the nearer, behind the farther");
+
+    const Math::Ray ray{eye, {0.0F, 0.0F, 1.0F}};
+    const auto body = [](const float z) {
+        return std::vector<object_fps_pvp::client::AimShape>{{{.a = {0.0F, 1.0F, z}, .b = {0.0F, 1.7F, z}, .radius = 0.25F}, 7}};
+    };
+    CHECK_MESSAGE(object_fps_pvp::client::AimedAt(ray, 150.0F, occluders, body(8.0F)) == 0, "[pvp-prop-aim] behind them");
+    CHECK_MESSAGE(object_fps_pvp::client::AimedAt(ray, 150.0F, occluders, body(2.0F)) == 7, "[pvp-prop-aim] before them");
 }
 
 TEST_CASE("client: overhead: the crosshair rests on the nearest of the walls, the scene's boxes and the bodies") {

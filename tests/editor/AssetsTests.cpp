@@ -2,19 +2,26 @@
 #include "RecordsExample.hpp"
 
 #include "editor/assets/Assets.hpp"
+#include "editor/assets/Motion.hpp"
 #include "editor/assets/Operations.hpp"
 #include "editor/assets/Shown.hpp"
+#include "editor/assets/Soundings.hpp"
+#include "editor/data/SaveAll.hpp"
 
 #include "engine/asset/LoadContext.hpp"
 #include "engine/audio/WavLoader.hpp"
 #include "engine/image/PngLoader.hpp"
 #include "engine/model/FbxLoader.hpp"
 
+#include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -539,7 +546,254 @@ TEST_CASE("[assets] the wave of a sound has the least and the most of each part,
         CHECK(part.low == doctest::Approx(-0.5).epsilon(0.01));
         CHECK(part.high == doctest::Approx(0.484).epsilon(0.01));
     }
+    // A part of it alone.
+    const auto sound = Need(assets::ReadSound(Wav(48000, 1, 16, 128)));
+    const auto low = assets::WaveOf(sound, 1, 0, 0.25);
+    const auto high = assets::WaveOf(sound, 1, 0.25, 0.5);
+    REQUIRE((low.size() == 1 && high.size() == 1));
+    CHECK((low[0].low == doctest::Approx(-0.5).epsilon(0.01) && low[0].high < 0.01));
+    CHECK((high[0].low > -0.01 && high[0].high == doctest::Approx(0.484).epsilon(0.01)));
     const auto brief = assets::WaveOf(Need(assets::ReadSound(Wav(48000, 1, 16, 2))), 5);
     REQUIRE(brief.size() == 5);
     CHECK(brief.front().low == brief.front().high);
+}
+
+TEST_CASE("[assets] a clip moves the nodes of its names; on a model that has none of them it is not seen") {
+    const auto clips = Need(assets::ReadClips(FbxClip("Load", "Face", 2)));
+    REQUIRE(clips->clips.size() == 1);
+    CHECK(clips->clips[0].duration == doctest::Approx(2));
+    const auto model = Need(assets::ReadModel(Fbx("a.png"), "b.fbx"));
+    const auto on = assets::ClipOn(*clips, clips->clips[0], *model.model);
+    REQUIRE(on);
+    const auto rightAt = [&](const double seconds) {
+        return -assets::BoundsOf(*model.model, assets::PoseOf(*model.model, &*on, seconds, GYO::Engine::Model::Wrap::Clamp)).maximum.x; // the file's right is -X
+    };
+    CHECK(rightAt(0) == doctest::Approx(0));
+    CHECK(rightAt(1.5) == doctest::Approx(1.5));
+    // A part that the clip does not name hangs on one that it does.
+    auto parts = *model.model;
+    parts.nodes.push_back({.name = "Part", .parent = parts.meshes[0].node});
+    parts.meshes[0].node = static_cast<std::uint32_t>(parts.nodes.size() - 1);
+    const auto onParts = assets::ClipOn(*clips, clips->clips[0], parts);
+    REQUIRE(onParts);
+    CHECK(assets::BoundsOf(parts, assets::PoseOf(parts, &*onParts, 1.5, GYO::Engine::Model::Wrap::Clamp)).maximum.x == doctest::Approx(-1.5));
+    // One that stands elsewhere goes on from there; with others it is where the clip's file has it, also when it is not moved.
+    auto apart = *model.model;
+    apart.nodes[apart.meshes[0].node].rest.translation.x += 5;
+    auto still = clips->clips[0];
+    still.tracks.clear();
+    const auto placeOf = [&](const GYO::Engine::Model::AnimationClip& clip, const bool isTogether) {
+        const auto laid = assets::ClipOn(*clips, clip, apart, isTogether);
+        REQUIRE(laid);
+        return assets::BoundsOf(apart, assets::PoseOf(apart, &*laid, 1.5, GYO::Engine::Model::Wrap::Clamp)).maximum.x;
+    };
+    CHECK(placeOf(clips->clips[0], false) == doctest::Approx(3.5));
+    CHECK(placeOf(clips->clips[0], true) == doctest::Approx(-1.5));
+    CHECK(placeOf(still, false) == doctest::Approx(5));
+    CHECK(placeOf(still, true) == doctest::Approx(0));
+    const auto other = Need(assets::ReadClips(FbxClip("Load", "Another", 2)));
+    CHECK_FALSE(assets::ClipOn(*other, other->clips[0], *model.model));
+    CHECK(CodeOf(assets::ReadClips(Fbx("a.png"))) == ErrorCode::InvalidFormat);
+}
+
+TEST_CASE("[assets] the moments of a clip are in the order they come, after those of no clip that the game has it for") {
+    AssetKind kind;
+    kind.markers.emplace().events.emplace_back().event = "load";
+    AssetEvent& fire = kind.sounds.emplace().events.emplace_back();
+    fire.event = "fire";
+    fire.at = "Shoot";
+    const assets::SoundingTexts texts{
+        R"({"clips": [{"model_asset_id": "b", "clip": "Load", "events": [{"seconds": 9, "event": "load"}]},
+                      {"model_asset_id": "a", "clip": "Load", "events": [{"seconds": 2, "event": "load"}, {"seconds": 1.5, "event": "slide"}]}]})",
+        R"({"events": {"slide": {"sound_asset_id": "s", "sync_seconds": 0.25, "gain": 2, "group": "effects"}}})", "{}"};
+    const auto moments = assets::MomentsOf(kind, texts, "a", "Load", {"clips.Reload.model"});
+    REQUIRE(moments.size() == 2);
+    CHECK((moments[0].event == "slide" && moments[0].place == "clips[1].events[1]" && moments[0].known == nullptr));
+    REQUIRE(moments[0].sound);
+    CHECK((moments[0].sound->id == "s" && moments[0].sound->sync == 0.25 && moments[0].sound->gain == 2 && moments[0].sound->group == "effects"));
+    CHECK((moments[1].seconds == 2 && moments[1].known == &kind.markers->events[0] && !moments[1].sound));
+    const auto shot = assets::MomentsOf(kind, texts, "a", "Another", {"clips.Shoot[1].model"});
+    REQUIRE(shot.size() == 1);
+    CHECK((shot[0].event == "fire" && shot[0].place.empty()));
+    CHECK(assets::MomentsOf(kind, {"{", "[]", ""}, "a", "Load", {}).empty());
+}
+
+namespace {
+
+const std::string kAxe = "weapons/axe/held/";
+const std::string kAxeHeld = R"({"clips": {"Shoot": "example.clip.axe.swing"}})";
+
+// The axe has a clip of two seconds, and nothing that sounds.
+struct Silent final {
+    explicit Silent(const std::string& name) : content(name) {
+        content.example.Write(kAxe + "axe_held.json", kAxeHeld);
+        content.example.Write(kAxe + "clips/Swing.fbx", FbxClip("Swing", "Face", 2));
+        content.example.Change("asset_catalog.json", R"("assets": [)", R"("assets": [
+  {"id": "example.held.axe", "type": "text", "path": "weapons/axe/held/axe_held.json"},
+  {"id": "example.clip.axe.swing", "type": "model", "path": "weapons/axe/held/clips/Swing.fbx"},)");
+        project = content.Game();
+        files = project->description.SoundingWith(kAxe + "axe_held.json");
+        REQUIRE(files);
+        const auto kind = std::ranges::find(project->description.assets, "held_clip", &AssetKind::name);
+        of.emplace(assets::ClipPlace{&*kind, *files, "example.clip.axe.swing", "Swing"});
+    }
+    [[nodiscard]] std::vector<assets::Moment> Moments(const assets::SoundingTexts& texts) const {
+        return assets::MomentsOf(*of->kind, texts, of->model, of->clip, {"clips.Shoot"});
+    }
+    // All of it goes to the end; the game says that it does not read these files.
+    void Save(assets::Soundings& all) const {
+        SharedSave save(project, content.Mine(), [](const std::shared_ptr<const Project>& of, const Workspace& mine, const std::vector<SaveRequest>& requests, const PendingSave::Ask& ask) {
+            return data::PlanSave(of, mine, requests, assets::Checking(of, ask));
+        });
+        const std::array<Savable*, 1> parts{&all};
+        const auto ask = [](const std::vector<Candidate>& candidates) {
+            CheckAnswer answer;
+            for (const Candidate& one : candidates) answer.unlisted.push_back(one.path);
+            return Result<CheckAnswer>(std::move(answer));
+        };
+        REQUIRE(save.Begin(parts, ask, SharedSave::Clock::now()));
+        while (!save.Poll(parts, SharedSave::Clock::now())) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    Content content;
+    std::shared_ptr<const Project> project;
+    std::optional<SoundingFiles> files;
+    std::optional<assets::ClipPlace> of;
+};
+
+} // namespace
+
+TEST_CASE("[assets] one sound at two moments is two that are changed each alone; what the game knows keeps its moment") {
+    const Silent axe("sounding-edits");
+    const assets::SoundAt click{"example.audio.click", 0.25, 1, "effects"};
+    const auto edited = [&](assets::SoundingTexts from, const auto& change) {
+        assets::SoundingEdit edit(*axe.of, std::move(from));
+        change(edit);
+        return Need(std::move(edit).Done());
+    };
+    auto texts = edited({{}, {}, kAxeHeld}, [&](auto& edit) { edit.AddSound(1.5, click).AddSound(0.5, click).AddMarker(1, "load").SetSound("load", click).SetSound("fire", click); });
+    auto moments = axe.Moments(texts);
+    REQUIRE(moments.size() == 4);
+    CHECK((moments[0].event == "fire" && moments[1].event == "click_2" && moments[2].event == "load" && moments[3].event == "click"));
+    const assets::SoundAt louder{"example.audio.click", 0.1, 2.5, "effects"};
+    texts = edited(texts, [&](auto& edit) { edit.SetSound("click_2", louder).MoveTo(moments[1], 0.75125); });
+    moments = axe.Moments(texts);
+    CHECK((moments[1].seconds == doctest::Approx(0.751) && moments[1].sound->gain == 2.5 && moments[1].sound->sync == doctest::Approx(0.1)));
+    CHECK((moments[3].seconds == 1.5 && moments[3].sound->gain == 1 && moments[3].sound->sync == 0.25));
+    // One's own moment goes with its sound; one of the game stays, until it is taken itself.
+    texts = edited(texts, [&](auto& edit) { edit.TakeSound(moments[2]); });
+    texts = edited(texts, [&](auto& edit) { edit.TakeSound(axe.Moments(texts)[1]); });
+    texts = edited(texts, [&](auto& edit) { edit.TakeSound(axe.Moments(texts)[0]); });
+    moments = axe.Moments(texts);
+    REQUIRE(moments.size() == 3);
+    CHECK((moments[0].event == "fire" && !moments[0].sound && moments[1].event == "load" && !moments[1].sound && moments[2].event == "click" && moments[2].sound));
+    texts = edited(texts, [&](auto& edit) { edit.TakeMarker(moments[1]); });
+    CHECK(axe.Moments(texts).size() == 2);
+
+    assets::SoundingEdit broken(*axe.of, {"{", {}, kAxeHeld});
+    broken.AddSound(1, click);
+    CHECK_FALSE(std::move(broken).Done());
+}
+
+TEST_CASE("[assets] the first sound of a set brings its files, their registrations and their names; a step back takes all of them again") {
+    const Silent axe("sounding-first");
+    const std::string catalog = axe.content.At("asset_catalog.json");
+    assets::Soundings all(axe.project, axe.content.Mine());
+    auto texts = Need(all.Read(*axe.files));
+    CHECK_FALSE((texts.markers || texts.sounds));
+    CHECK(all.WhereKept() == KeptIn::File);
+    all.Change(*axe.files, Need(std::move(assets::SoundingEdit(*axe.of, texts).AddSound(1.5, {"example.audio.click", 0, 1, "effects"})).Done()));
+    CHECK(all.WhereKept() == KeptIn::Nowhere);
+    CHECK(all.Changed().size() == 3);
+    axe.Save(all);
+    CHECK(all.Wrong().empty());
+    CHECK(all.WhereKept() == KeptIn::File);
+    CHECK(axe.content.At(kAxe + "events.json").find("\"example.clip.axe.swing\"") != std::string::npos);
+    CHECK(axe.content.At(kAxe + "sounds.json").find("\"example.audio.click\"") != std::string::npos);
+    for (const std::string id : {"example.events.axe", "example.sounds.axe"}) {
+        CHECK(axe.content.At("asset_catalog.json").find('"' + id + '"') != std::string::npos);
+        CHECK(axe.content.At(kAxe + "axe_held.json").find('"' + id + '"') != std::string::npos);
+    }
+    const auto content = Need(Asset::ReadContent(axe.project->content));
+    assets::ClipLengths lengths;
+    CHECK(assets::CheckSounding(*axe.project, content, *axe.files, {}, lengths).empty());
+    // A clip that has become shorter is read again.
+    const std::string swing = axe.content.At(kAxe + "clips/Swing.fbx");
+    axe.content.example.Write(kAxe + "clips/Swing.fbx", FbxClip("Swing", "Face", 1));
+    CHECK(WordsOf(assets::CheckSounding(*axe.project, content, *axe.files, {}, lengths)) == Said{"sounding.beyond"});
+    axe.content.example.Write(kAxe + "clips/Swing.fbx", swing);
+
+    REQUIRE(all.CanUndo(axe.files->from));
+    all.Undo(axe.files->from);
+    CHECK_FALSE(all.CanUndo(axe.files->from));
+    CHECK(all.WhereKept() == KeptIn::Nowhere);
+    axe.Save(all);
+    CHECK(all.WhereKept() == KeptIn::File);
+    CHECK_FALSE(axe.content.Has(kAxe + "events.json"));
+    CHECK_FALSE(axe.content.Has(kAxe + "sounds.json"));
+    CHECK(axe.content.At(kAxe + "axe_held.json") == kAxeHeld);
+    CHECK(axe.content.At("asset_catalog.json").find("example.events.axe") == std::string::npos);
+    CHECK(Need(Asset::ReadContent(axe.project->content)).catalogs.front().assets.size() == 6);
+
+    all.Redo(axe.files->from);
+    axe.Save(all);
+    CHECK(axe.content.Has(kAxe + "sounds.json"));
+}
+
+TEST_CASE("[assets] what the game would stop at stays a draft, all three files of it, and is taken up again") {
+    const Silent axe("sounding-wrong");
+    {
+        assets::Soundings all(axe.project, axe.content.Mine());
+        const auto texts = Need(all.Read(*axe.files));
+        all.Change(*axe.files, Need(std::move(assets::SoundingEdit(*axe.of, texts).AddSound(2.5, {"example.audio.click", 0, 1, "effects"})).Done()));
+        axe.Save(all);
+        CHECK(all.WhereKept() == KeptIn::Draft);
+        const auto wrong = all.Wrong();
+        CHECK(std::ranges::any_of(wrong, [](const Problem& one) { return std::get<Phrase>(one.message).word == "sounding.beyond"; }));
+        CHECK_FALSE(axe.content.Has(kAxe + "events.json"));
+        CHECK(axe.content.At(kAxe + "axe_held.json") == kAxeHeld);
+    }
+    assets::Soundings all(axe.project, axe.content.Mine());
+    CHECK(all.WhereKept() == KeptIn::Draft);
+    CHECK(axe.Moments(Need(all.Read(*axe.files))).back().seconds == 2.5);
+
+    const auto content = Need(Asset::ReadContent(axe.project->content));
+    const std::string clip = R"({"model_asset_id": "example.clip.axe.swing", "clip": )";
+    assets::ClipLengths lengths;
+    const std::vector<Candidate> both{
+        {kAxe + "events.json", R"({"version": 2, "clips": [)" + clip + R"("Other", "events": []}, )" + clip + R"("Swing", "events": [{"seconds": -1, "event": "a"}, {"seconds": 2, "event": "b"}, {"seconds": 1}]}]})"},
+        {kAxe + "sounds.json", R"({"version": 2, "events": {
+            "a": {"sound_asset_id": "example.held.axe", "gain": 1, "group": "effects"}, "b": {"sound_asset_id": "example.audio.click", "gain": 4.5, "group": "effects"},
+            "c": {"sound_asset_id": "example.audio.click", "gain": 4, "group": "music"}, "d": {"sound_asset_id": "example.audio.click", "sync_seconds": -0.1, "gain": 0, "group": "effects"}, "e": 1}})"}};
+    CHECK(WordsOf(assets::CheckSounding(*axe.project, content, *axe.files, both, lengths)) ==
+          Said{"sounding.no_clip", "sounding.beyond", "sounding.unread", "sounding.no_sound", "sounding.bad_gain", "sounding.no_group", "sounding.bad_sync", "sounding.unread"});
+    CHECK(WordsOf(assets::CheckSounding(*axe.project, content, *axe.files, {{kAxe + "events.json", R"({"version": 1})"}, {kAxe + "sounds.json", "{"}}, lengths)) ==
+          Said{"sounding.unread", "sounding.unread"});
+
+    // As when the save stopped after the first of them: what is written already is no other's.
+    axe.content.example.Write(kAxe + "sounds.json", Need(all.Read(*axe.files)).sounds.value());
+    CHECK(assets::Soundings(axe.project, axe.content.Mine()).WhereKept() == KeptIn::Draft);
+    fs::remove(axe.content.example.root / (kAxe + "sounds.json"));
+
+    // Of a file that others have changed since, all three are put aside; one that cannot be read stays where it is.
+    const Workspace mine = axe.content.Mine();
+    axe.content.example.Write(kAxe + "axe_held.json", std::string(kAxeHeld) + "\n");
+    assets::Soundings later(axe.project, mine);
+    CHECK(later.WhereKept() == KeptIn::File);
+    CHECK(later.Wrong().size() == 3);
+    CHECK(mine.AllOf(KeptKind::Draft).empty());
+    CHECK(mine.AllOf(KeptKind::SetAside).size() == 3);
+    axe.content.example.Write("_editor/drafts/" + kAxe + "sounds.json", "{");
+    assets::Soundings last(axe.project, mine);
+    CHECK_FALSE(last.Read(*axe.files));
+    CHECK(last.BeginSave());
+    CHECK(mine.AllOf(KeptKind::Draft).size() == 1);
+}
+
+TEST_CASE("[assets] a sound is loudest where it is farthest from nothing, whichever way") {
+    CHECK(assets::LoudestOf(Need(assets::ReadSound(Wav(48000, 1, 16, 128)))) == 0);
+    std::vector<std::int16_t> samples(9600);
+    samples[2 * 1200] = 900;
+    samples[2 * 2400 + 1] = -901;
+    CHECK(assets::LoudestOf(Need(Audio::Clip::Make(std::move(samples), 2, 48000))) == doctest::Approx(0.05));
 }
