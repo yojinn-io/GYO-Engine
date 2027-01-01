@@ -206,6 +206,7 @@ TEST_CASE("world: check: a prop's model is checked as given where a scene has it
     const PW::ContentRead bad = ask({{crate, "{"}});
     REQUIRE_MESSAGE(bad.problems.size() == 1, "[as-replace-prop-wrong]");
     CHECK_MESSAGE(bad.problems.front().path == scene, "[as-replace-prop-wrong] " << bad.problems.front().path);
+    CHECK_MESSAGE(bad.problems.front().what.object == 2001U, "[as-replace-prop-wrong] at the prop");
     CHECK_MESSAGE(bad.problems.front().what.member == "model", "[as-replace-prop-wrong] " << bad.problems.front().what.member);
     CHECK_MESSAGE(Waits(bad) == crate + " < " + scene + "; ", "[as-replace-prop-wrong] " << Waits(bad));
     CHECK_MESSAGE((bad.checked.empty() && bad.unlisted.empty()), "[as-replace-prop-wrong]");
