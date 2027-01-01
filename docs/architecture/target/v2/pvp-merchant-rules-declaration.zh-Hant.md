@@ -222,7 +222,7 @@
 |---|---|
 | 請求帶「先收走的」 | `AskGive`（`OwnStash.cpp`）多收一份 `parts`。編碼現在是 4（`ItemRequests.cpp` 的 `ItemRequestCodec`），換成 5；已被用掉就拿下一號 |
 | 對局先收再放 | `MoveItems.cpp` 的 `Give`。檢查用 `JudgePutAway`；拿掉用 `ItemStep::Remove`，複本上用 `ItemTree` 的 `Take`、`SetCount`。不經過 `PutAway`，因為它會寫 `back` |
-| 先記次數 | 新的入口 `AskLimited`：用 `ChangeOwn` 在同一次改動裡先看 `Unsettled`、再記次數，然後送出。不限次數的照舊走 `AskGive`，不看那道鎖。單人開始時沒讀到存檔的，也不給限次的商品，因為那份不會寫回去 |
+| 先記次數 | 新的入口 `AskLimited`：用 `ChangeOwn` 在同一次改動裡先看 `Unsettled`、再看次數滿了沒有、再記次數，然後送出。店面看過一次還不夠：店面用的可能是舊的存檔，也可能根本沒讀到。不限次數的照舊走 `AskGive`，不看那道鎖。單人開始時沒讀到存檔的，也不給限次的商品，因為那份不會寫回去 |
 | 沒給就退 | `StashAsked` 多一欄：哪個商人、哪個商品、哪一趟。`PutBack` 看到被拒絕而且有這一欄，就退一次。`BringBack` 原本只認「有東西回來」，放寬成「有東西回來，或有次數要退」，並改名 `ChangeTheSave`，否則 `TakeStashAnswers` 與 `SettleStash` 都不會改存檔 |
 | 單人寫進檔案 | `PutOwnInto` 加一行，和倉庫一起寫。單人失敗不經過它，所以次數和東西一起退回 |
 | 還沒送出就換畫面 | 聯機由 `TakeAsWorldsGo` 當成拒絕，走同一個 `PutBack`。單人直接清掉帳、不寫檔，所以不會多退 |
@@ -343,6 +343,7 @@
 | `[pvp-use-wire]` 的版本，現在在 `[pvp-stash-wire]`（`HandInTests.cpp:2311`，4） | 編碼的意思變了要換號 | 無 | 4 → 5 | 同一條 |
 | `[sv-bad-save]`（`SaveTests.cpp`）「version is 5」要拒絕 | 只讀認得的版本 | 5 讀得到 | 改成 6 要拒絕 | 同一條；R10 |
 | 4(a) 的 K6 `[pvp-give-whole]` | 「給」整份放得下才放 | 無 | 加上「先收走」 | R5 |
+| `DescriptionTests` 的商人檔 | 說明檔說可以的，遊戲就收 | `gives` 只試 `cash`；收 `' twice'` 這種錯誤 | 無 | `gives` 要能疊、有價值，和同一種寫兩次要拒絕，都由 R1 守 |
 
 `MerchantTests` 裡直接改存檔的案例已由 5(b) 刪掉，不用處理。現在的商人頁案例（`ClientTests` 的 `client: merchant:`）用的是免費、不限次數的商品，這一步應該一條都不用改；要改就是停止條件第 6 條。
 
@@ -436,6 +437,13 @@
 
 ## 12. 檢查與沒有查清楚的
 
+**2027-01-01 程式的審查**（設計 Opus／high；純粹的 Code Review Opus／high，只當額外意見。第 9 節的 Fable／high 在改完之後另外跑）：
+
+- 改了：記次數時重看上限（兩份都指出，碰到停止條件 2）；預覽失敗時說真正的原因；付款超過一次請求裝得下的 255 份時拒絕，說既有的「その数には分けられない」；重複的亂數算法刪掉一份；三處測試用錯東西。
+- 第 3 步一起做：頁面顯示價格與剩餘次數、商店移出 `ClientWorld.cpp`、賣的入口、刪 `GiveOffer` 與 `CarriedPlacer`。
+- 不改：「對局不驗證價格與次數」是第 3.3 節寫明的前提。
+- 第 3.1 節補一條：`buys.line` 的台詞編號不能和 `greeting`、`no_room` 相同，商人檔會被拒絕。
+
 2026-12-30 做過一次敵對式檢查（Opus／high，唯讀，只給這份初稿與原始要求）。沒有 blocker，major 4、minor 8，對照程式與定稿後全部採納：
 
 | 指出的 | 處置 |
@@ -457,6 +465,7 @@
 
 沒有查清楚的：
 
-- 2027-01-01 寫完的程式只做過語法檢查，沒有建置、沒有跑測試。
+- 2027-01-01 在 `24e48ba76` 建置並跑過 Mac 的全部測試（429 個，失敗 2 個）；審查與測試的問題改完之後還沒有再跑。
+- R8 單人在出擊圖上補貨的時機只測了 `TripOf`，沒有在單人的出擊圖上放商人來試。R10 的出擊失敗只有純函式的測試（`SaveTests`）。
 - 5(b) 合併進 master 時，沒有再改存檔與倉庫的程式，第 3.8 節仍然成立。任務頁的規則動了同一批程式，讀 `23bbacfd2` 對過，接法不變；它合併前若再改，再對一次。
 - master 現在要求每一欄都有說明（`[pvp-description-help]`），「値段」與「買い取り」的欄位已補上；`description.json` 是手動合的，還沒用產生器重做比對。
