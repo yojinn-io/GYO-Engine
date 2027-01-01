@@ -134,6 +134,7 @@
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/OnOff.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Quests.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 
 #include "object_fps_pvp/client/Settings.hpp"

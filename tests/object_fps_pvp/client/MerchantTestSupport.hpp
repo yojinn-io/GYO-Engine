@@ -5,6 +5,8 @@
 
 #include <doctest/doctest.h>
 
+#include "../world/WorldTestSupport.hpp"
+
 #include "object_fps_pvp/client/Merchants.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Quests.hpp"
