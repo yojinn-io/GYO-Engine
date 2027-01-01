@@ -12,14 +12,13 @@ inline const std::string kSounds = "audio/played.json";
 inline constexpr std::int16_t kLoud = 1000; // every sample of the sound "sample.door"; "sample.step" has half
 
 // 0.1 s of one value, as the Engine reads a sound: 48 kHz, one channel, 16 bits.
-inline std::string WavOf(const std::int16_t value) {
+inline std::string WavOf(const std::int16_t value, const std::uint32_t frames = 4800) {
     std::string wav;
     const auto number = [&](const std::uint32_t written, const int bytes) {
         for (int at = 0; at < bytes; ++at) wav += static_cast<char>((written >> (8 * at)) & 0xFF);
     };
-    constexpr std::uint32_t kFrames = 4800;
     wav += "RIFF";
-    number(36 + kFrames * 2, 4);
+    number(36 + frames * 2, 4);
     wav += "WAVEfmt ";
     number(16, 4);
     number(1, 2);
@@ -29,8 +28,8 @@ inline std::string WavOf(const std::int16_t value) {
     number(2, 2);
     number(16, 2);
     wav += "data";
-    number(kFrames * 2, 4);
-    for (std::uint32_t frame = 0; frame < kFrames; ++frame) number(static_cast<std::uint16_t>(value), 2);
+    number(frames * 2, 4);
+    for (std::uint32_t frame = 0; frame < frames; ++frame) number(static_cast<std::uint16_t>(value), 2);
     return wav;
 }
 

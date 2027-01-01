@@ -33,6 +33,21 @@ inline const std::string kTwiceBrain = R"({"version": 5, "id": "twice", "think_s
     {"name": "rest", "do": {"action": "rest", "degrees": [0], "hold_seconds": 1, "seconds": 0.5}, "to": [{"state": "again", "when": [{"is": "rested"}]}]},
     {"name": "again", "do": {"action": "rest", "degrees": [0], "hold_seconds": 1, "seconds": 0.5}, "to": [{"state": "stroll", "when": [{"is": "rested"}]}]}]})";
 
+// Searches where it lost him and nowhere else, and leaves him alone with that off: whatever the shipped ones do there.
+inline const std::string kSeekerBrain = R"({"version": 5, "id": "seeker", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1,
+    "hearing_behaviour": "investigate", "behaviours": {"investigate": true, "search": true}, "states": [
+    {"name": "calm", "do": {"action": "go", "to": "home"}, "to": [{"state": "chase", "when": [{"is": "sees_target"}]},
+        {"state": "walk", "when": [{"is": "hurt"}, {"is": "has", "behaviour": "search"}]}, {"state": "wary", "when": [{"is": "heard"}]}, {"state": "wary", "when": [{"is": "hurt"}]}]},
+    {"name": "wary", "to": [{"state": "chase", "when": [{"is": "sees_target"}]}, {"state": "walk", "when": [{"is": "hurt"}, {"is": "has", "behaviour": "search"}]}], "steps": [
+        {"name": "stare", "do": {"action": "face_target"}, "to": [{"state": "check", "when": [{"is": "in_state", "seconds": 1}]}]},
+        {"name": "check", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "peer", "when": [{"is": "arrived"}]}]}]},
+    {"name": "peer", "do": {"action": "glance", "degrees": [-70, 70], "hold_seconds": 0.6}, "to": [{"state": "chase", "when": [{"is": "sees_target"}]},
+        {"state": "walk", "when": [{"is": "hurt"}, {"is": "has", "behaviour": "search"}]}, {"state": "wary", "when": [{"is": "hurt"}]},
+        {"state": "calm", "when": [{"is": "in_state", "seconds": 4}]}]},
+    {"name": "walk", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "chase", "when": [{"is": "sees_target"}]}, {"state": "peer", "when": [{"is": "arrived"}]}]},
+    {"name": "chase", "do": {"action": "go", "to": "last_known"}, "to": [
+        {"state": "walk", "when": [{"is": "target_unseen", "seconds": 1}, {"is": "has", "behaviour": "search"}]}, {"state": "calm", "when": [{"is": "target_unseen", "seconds": 1}]}]}]})";
+
 inline const PW::GameContent& Walkers() {
     static const PW::GameContent content = [] {
         const ContentFolder folder;
@@ -45,12 +60,14 @@ inline const PW::GameContent& Walkers() {
         folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "walker"]})");
         folder.Write("brains/puppet.json", kPuppetBrain);
         folder.Write("brains/twice.json", kTwiceBrain);
-        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "puppet.json", "twice.json"]})");
+        folder.Write("brains/seeker.json", kSeekerBrain);
+        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "puppet.json", "twice.json", "seeker.json"]})");
         folder.Write("spawns/stalker.json", R"({"version": 3, "id": "stalker", "character": "walker", "brain": "stalker"})");
         folder.Write("spawns/puppet.json", R"({"version": 3, "id": "puppet", "character": "walker", "brain": "puppet"})");
         folder.Write("spawns/twice.json", R"({"version": 3, "id": "twice", "character": "walker", "brain": "twice"})");
+        folder.Write("spawns/seeker.json", R"({"version": 3, "id": "seeker", "character": "walker", "brain": "seeker"})");
         folder.Write("spawns/post.json", R"({"version": 3, "id": "post", "character": "walker"})");
-        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["stalker.json", "puppet.json", "twice.json", "post.json"]})");
+        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["stalker.json", "puppet.json", "twice.json", "seeker.json", "post.json"]})");
         folder.BareArena();
         std::string error;
         auto loaded = PW::LoadGameContent(folder.root.string(), error);
@@ -65,13 +82,23 @@ inline const PW::GameContent& Walkers() {
     return content;
 }
 
-// The surface over the ground (20 m x 20 m) and the tops of the boxes for the walker, in squares of edge m: what is half
-// a metre from every box that stands or hangs in its way (each square whole, by its middle). Two heights are never joined: there are no steps.
-inline GYO::Engine::Navigation::NavMesh DrawnOver(const std::vector<Math::Aabb>& boxes, const float edge = 0.25F) {
+// The body the characters here that walk have (Walkers), with room over it.
+inline const GYO::Engine::Navigation::NavBody kWalkerBody{"walker", 0.5F, 2.0625F, 0.5F};
+// What a surface is drawn for: a character's own body, with as much room over it as over kWalkerBody's.
+inline GYO::Engine::Navigation::NavBody BodyOf(const object_fps_pvp::character::CharacterDefinition& kind) {
+    constexpr float kRoomOver = 0.5625F;
+    return {kind.name, kind.bodySize.radius, kind.bodySize.height + kRoomOver, kind.movementAbility.value().stepHeight};
+}
+
+// The surface over the ground (20 m x 20 m) and the tops of the boxes for a body, the walker's if none is said, in squares
+// of edge m: what is its radius from every box that stands or hangs in its way (each square whole, by its middle). Two
+// heights are never joined: there are no steps.
+inline GYO::Engine::Navigation::NavMesh DrawnOver(const std::vector<Math::Aabb>& boxes, const float edge = 0.25F,
+                                                  const GYO::Engine::Navigation::NavBody& body = kWalkerBody) {
     namespace Nav = GYO::Engine::Navigation;
-    constexpr float kRadius = 0.5F, kRoom = 2.0625F;
+    const float radius = body.radius, room = body.height;
     Nav::NavMeshDocument index;
-    index.body = {"walker", kRadius, kRoom, 0.5F};
+    index.body = body;
     index.horizontalUnit = edge;
     index.verticalUnit = edge;
     index.tiles.push_back({});
@@ -79,12 +106,12 @@ inline GYO::Engine::Navigation::NavMesh DrawnOver(const std::vector<Math::Aabb>&
     std::map<std::vector<std::int32_t>, std::uint32_t> known;
     const auto draw = [&](const float height, const Math::Aabb& within) {
         const auto cell = [edge](const float at) { return static_cast<std::int32_t>(std::lround(at / edge)); };
-        for (std::int32_t x = cell(within.minimum.x + kRadius); x < cell(within.maximum.x - kRadius); ++x) {
-            for (std::int32_t z = cell(within.minimum.z + kRadius); z < cell(within.maximum.z - kRadius); ++z) {
+        for (std::int32_t x = cell(within.minimum.x + radius); x < cell(within.maximum.x - radius); ++x) {
+            for (std::int32_t z = cell(within.minimum.z + radius); z < cell(within.maximum.z - radius); ++z) {
                 const float middleX = (static_cast<float>(x) + 0.5F) * edge, middleZ = (static_cast<float>(z) + 0.5F) * edge;
                 const bool blocked = std::ranges::any_of(boxes, [&](const Math::Aabb& box) {
-                    return box.maximum.y > height && box.minimum.y < height + kRoom && middleX > box.minimum.x - kRadius && middleX < box.maximum.x + kRadius &&
-                           middleZ > box.minimum.z - kRadius && middleZ < box.maximum.z + kRadius;
+                    return box.maximum.y > height && box.minimum.y < height + room && middleX > box.minimum.x - radius && middleX < box.maximum.x + radius &&
+                           middleZ > box.minimum.z - radius && middleZ < box.maximum.z + radius;
                 });
                 if (blocked) continue;
                 Nav::NavPolygon polygon;

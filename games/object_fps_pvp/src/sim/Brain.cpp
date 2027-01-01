@@ -169,7 +169,7 @@ SightZone ReadZone(const Json::Value& json) {
 
 Sight ReadSight(const Json::Value& json) {
     const auto written = data::AsObject(json, "sight");
-    data::OnlyMembers(written, {"zones", "crouch_scale", "wary_at", "forget_seconds", "lose_seconds"}, "sight");
+    data::OnlyMembers(written, {"zones", "crouch_scale", "wary_at", "forget_seconds", "lose_seconds", "turned_away_seconds"}, "sight");
     Sight sight;
     for (const auto item : Filled(data::Member(written, "zones"), "sight.zones")) sight.zones.push_back(ReadZone(item));
     if (!TakesTime(sight)) {
@@ -183,6 +183,9 @@ Sight ReadSight(const Json::Value& json) {
     if (sight.waryAt > 1.0F) throw std::runtime_error("sight.wary_at is over 1");
     sight.forgetSeconds = data::PositiveSeconds(data::Member(written, "forget_seconds"), "sight.forget_seconds");
     sight.loseSeconds = data::PositiveSeconds(data::Member(written, "lose_seconds"), "sight.lose_seconds");
+    if (data::HasMember(written, "turned_away_seconds")) {
+        sight.turnedAwaySeconds = data::PositiveSeconds(data::Member(written, "turned_away_seconds"), "sight.turned_away_seconds");
+    }
     return sight;
 }
 
