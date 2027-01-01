@@ -3,11 +3,12 @@
 // How a monster decides (monster-brain declaration 4.1): its brain is data, a tree of states, and Decide is the one
 // place that reads it. Nothing here knows the World: the caller says what is so (BrainFacts) and does what is decided.
 //
-//   brains/<id>.json   version 4:
-//   { "version": 4, "id": "stalker", "think_seconds": 0.1, "hearing": 1, "hearing_behaviour": "investigate",
+//   brains/<id>.json   version 5:
+//   { "version": 5, "id": "stalker", "think_seconds": 0.1, "hearing": 1, "hearing_behaviour": "investigate",
 //     "behaviours": { "patrol": true, "investigate": true }, "wander": { "radius_metres": 5, "least_metres": 2, "way_metres": 10 },
+//     "places": [ { "name": "nearby", "about": "last_known", "from_metres": 0, "to_metres": 6, "least_metres": 2, "way_metres": 12 } ],
 //     "sight": { "zones": [ { "degrees": 120, "from_metres": 0, "to_metres": 8, "near_seconds": 0.4, "far_seconds": 2 } ],
-//                "crouch_scale": 3, "wary_at": 0.4, "forget_seconds": 5, "lose_seconds": 1 },
+//                "crouch_scale": 3, "wary_at": 0.4, "forget_seconds": 5, "lose_seconds": 1, "turned_away_seconds": 2 },
 //     "states": [ { "name": "calm", "mood": "calm", "do": { "action": "go", "to": "home" },
 //                   "to": [ { "state": "hunt", "when": [ { "is": "sees_target" } ] } ] }, ... ] }
 //
@@ -20,6 +21,9 @@
 // behaviours: those of sim/Behaviours.hpp that a point may have off, which are the ones it asks for (the condition has, and
 // hearing_behaviour, without which it hears nothing). What it does without one is the next to that holds: nothing is cut
 // out of the tree. wander: how it picks its next post where its point gives it no route.
+//
+// places: those it picks for itself about another, each time anew. A go may name one as its to, and a rest as its next: it
+// picks the next while it looks about.
 
 #include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/sim/Behaviours.hpp"
@@ -51,6 +55,8 @@ enum class BrainPlace : std::uint8_t {
     Home,
     // Where its patrol takes it next (world/MonsterPatrol.hpp).
     Post,
+    // One of the brain's own places (RingPlace): the go says which.
+    Picked,
 };
 
 struct Stand final {
@@ -60,6 +66,8 @@ struct GoTo final {
     BrainPlace place = BrainPlace::LastKnown;
     // How fast, of what its character walks.
     float speedScale = 1.0F;
+    // Picked's: which of the brain's places.
+    std::uint32_t picked = 0;
     friend bool operator==(const GoTo&, const GoTo&) = default;
 };
 struct FaceTarget final {
@@ -72,11 +80,13 @@ struct Glance final {
     friend bool operator==(const Glance&, const Glance&) = default;
 };
 // It looks about, over and over, for from seconds to toSeconds (0: always seconds), another time each time it begins. As it
-// begins the post is the next one, or is looked for.
+// begins the post is the next one, or is looked for. With next (which of the brain's places) it is no rest of its patrol's:
+// one of that place is picked instead, and it looks about from the way to what the place is about.
 struct Rest final {
     Glance looks;
     double seconds = 0.0;
     double toSeconds = 0.0;
+    std::optional<std::uint32_t> next{};
     friend bool operator==(const Rest&, const Rest&) = default;
 };
 // It stands and deals one of its kind's attacks, by its name (sim::MeleeAttack), once that may begin again.
@@ -97,6 +107,8 @@ enum class BrainConditionKind : std::uint8_t {
     NoTarget,
     // It sees it, and between the two bodies are at most value metres over the ground.
     TargetWithin,
+    // It sees it, and between them are more than value metres.
+    TargetBeyond,
     // attack may begin now: its cooldown is over, and there is somebody to aim it at (world::ReadyAttacks).
     AttackReady,
     // Since it last thought.
@@ -183,6 +195,24 @@ struct Wander final {
     friend bool operator==(const Wander&, const Wander&) = default;
 };
 
+// What a place it picks may be about.
+enum class RingCentre : std::uint8_t {
+    // Where it last knew somebody to be, as it picks.
+    LastKnown,
+};
+// Where it picks a place (world::PickPosts), in metres over the ground: from to to away from what it is about, and at least
+// least from where it stands. The way there is no longer than way, with as much more as it stands outside the ring, and comes
+// no nearer to what it is about than from, or than where it begins.
+struct RingPlace final {
+    std::string name;
+    RingCentre about = RingCentre::LastKnown;
+    float from = 0.0F;
+    float to = 0.0F;
+    float least = 0.0F;
+    float way = 0.0F;
+    friend bool operator==(const RingPlace&, const RingPlace&) = default;
+};
+
 struct Brain final {
     std::string id;
     double thinkSeconds = 0.0;
@@ -193,8 +223,10 @@ struct Brain final {
     std::optional<std::size_t> hearingBehaviour{};
     // Those a point may have off.
     BehaviourSet behaviours{};
-    // Of every one that rests or goes to its post.
+    // Of every one that goes to its post, or rests with no next.
     std::optional<Wander> wander{};
+    // Those a go or a rest may name, no two of one name.
+    std::vector<RingPlace> places{};
     // Every state, a state before those in it. The first is where it begins.
     std::vector<BrainState> states;
     friend bool operator==(const Brain&, const Brain&) = default;
@@ -211,18 +243,19 @@ struct Brain final {
 // The mood it begins in, before its first thought (empty: none).
 [[nodiscard]] std::string_view FirstMood(const Brain& brain) noexcept;
 
-// Reads a brain's file. nullopt with error, naming the state: not version 4; a member, a condition or an action it does
+// Reads a brain's file. nullopt with error, naming the state: not version 5; a member, a condition or an action it does
 // not know; one missing; an id not of 1 to kMaxContentIdBytes bytes; a number that is not finite and positive (hearing
 // may be 0, a score is any finite number); a sight without zones, a zone that ends where it begins or before, over 360 degrees or with one of
 // its two times alone; crouch_scale (at least 1), wary_at (over 0, to 1), forget_seconds or lose_seconds missing where a zone
-// takes time, or written where none does; a glance of no angle or of one over half a turn; a to_seconds under its seconds; a line whose two ends measure the same; a state with none or several of do,
+// takes time, or any of them or turned_away_seconds (which may be left out) written where none does; a glance of no angle or of one over half a turn; a to_seconds under its seconds; a line whose two ends measure the same; a state with none or several of do,
 // steps and choices, or with an empty one, or with an empty mood; two states of one name; a to that names no state, or one that is neither
 // beside it nor beside a state it is in; a state nothing leads to; a condition where it cannot be asked (heard, hurt,
 // arrived, stuck, in_state and rested only in a to; arrived and stuck only of a state that goes, rested of one that rests); an option with a to or with
 // states in it; choices each of which has a when (none might be left to pick); more than kMaxBrainLevels levels or
 // kMaxBrainStates states; a behaviour that is none of kBehaviours', or behaviours other than those it asks for; a state
-// something leads out of, but nothing with some of them off; a wander out of its ranges, or none where it rests or goes to
-// its post.
+// something leads out of, but nothing with some of them off; a wander out of its ranges, or none where it goes to its post
+// or rests with no next; a place whose to_metres is not over its from_metres, of another's name or of one every brain has (last_known, home,
+// post); a go or a next that names none.
 [[nodiscard]] std::optional<Brain> ParseBrain(std::string_view text, data::Refusal& refusal);
 [[nodiscard]] std::optional<Brain> ParseBrain(std::string_view text, std::string& error);
 
@@ -241,6 +274,12 @@ struct BrainStanding final {
     friend bool operator==(const BrainStanding&, const BrainStanding&) = default;
 };
 
+// The state that keeps what it picks as it does what it does: the one around that, or itself where there is none. What was
+// picked is forgotten as that state is left or entered again.
+[[nodiscard]] std::uint32_t KeeperOf(const Brain& brain, const BrainStanding& standing);
+// When it came to a state (nullopt: it is not in it).
+[[nodiscard]] std::optional<std::uint64_t> CameTo(const Brain& brain, const BrainStanding& standing, std::uint32_t state);
+
 // What is so when it thinks.
 struct BrainFacts final {
     // Whose brain it is: what two monsters of one brain draw differs.
@@ -258,12 +297,15 @@ struct BrainFacts final {
     float healthShare = 1.0F;
     bool heard = false;
     bool hurt = false;
-    // It is where it last knew somebody to be (or knows of nobody); it is home; it is at its post.
+    // It is where it last knew somebody to be (or knows of nobody); it is home; it is at its post;
+    // it is at the place it picked (none yet: it is not).
     bool atLastKnown = false;
     bool atHome = false;
     bool atPost = false;
-    // Its rest is over, and its next post known.
+    bool atPicked = false;
+    // Its rest is over, and its next post known; ... and the next place of a rest that picks one.
     bool rested = false;
+    bool restedAndPicked = false;
     BehaviourSet behaviours{};
     // When its legs last came forward, or had nowhere to go.
     std::uint64_t progressTick = 0;

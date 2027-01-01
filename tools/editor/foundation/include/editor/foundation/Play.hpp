@@ -19,6 +19,7 @@ struct PlayRequest final {
     std::string map;
     Three at{};     // the feet
     double yaw = 0; // the way one faces, 0: +Z
+    std::optional<double> timeLeft{}; // the seconds left of the round's time limit; none: all of it
 };
 // answer: the file the game is to write its answer to.
 [[nodiscard]] std::string WritePlayRequest(const PlayRequest& request, const std::string& answer);
