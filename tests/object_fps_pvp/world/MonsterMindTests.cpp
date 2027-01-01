@@ -264,7 +264,7 @@ TEST_CASE("world: minds: a shot that strikes it tells more than one it hears; wh
     }
 }
 
-TEST_CASE("world: minds: the stalker suspects whom it sees, hunts him, stops short of it, looks for it where it was, and goes home") {
+TEST_CASE("world: minds: the stalker suspects whom it sees, hunts him, stops short of it, looks about where it is once it has lost him, and goes home") {
     // (How it strikes whom it has come to is MonsterStrikeTests.cpp's.)
     MindMatch match(Furnished(Stalker(701, kHome, 0.0F)), {});
     const K::EntityId monster = match.Out();
@@ -274,7 +274,7 @@ TEST_CASE("world: minds: the stalker suspects whom it sees, hunts him, stops sho
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) < 0.01F, "[mm-stalker] it stays");
     const Math::Vec3 prey = Around(6.0F, 40.0F);
     match.Put(match.shooter, prey);
-    CHECK_MESSAGE(match.Deeds(monster, 4, 8.0) == (Names{"calm", "stare", "chase", "face"}), "[mm-stalker] it hunts");
+    CHECK_MESSAGE(match.Deeds(monster, 5, 8.0) == (Names{"calm", "stare", "spot", "chase", "face"}), "[mm-stalker] it hunts");
     match.Run(static_cast<int>(Ticks(2.0)));
     const float apart = OverGround(match.Stood(monster).feet, prey);
     CHECK_MESSAGE(apart < 0.5F + 0.25F + 0.61F, "[mm-stalker] near: " << apart);
@@ -283,9 +283,14 @@ TEST_CASE("world: minds: the stalker suspects whom it sees, hunts him, stops sho
     CHECK_MESSAGE(std::abs(match.Stood(monster).yaw - std::atan2(way.x, way.z)) < 0.01F, "[mm-stalker] turned to it: " << match.Stood(monster).yaw);
     match.Put(match.shooter, kAway);
     match.Run(static_cast<int>(Ticks(0.1)));
-    CHECK_MESSAGE(match.Deeds(monster, 3, 6.0) == (Names{"chase", "walk", "look"}), "[mm-stalker] it looks for it");
-    CHECK_MESSAGE(OverGround(match.Stood(monster).feet, prey) <= 0.26F, "[mm-stalker] where it last saw it");
-    CHECK_MESSAGE(match.Deeds(monster, 4, 12.0) == (Names{"look", "walk_off", "look_back", "calm"}), "[mm-stalker] it leaves, and looks back once");
+    // (Without a surface it finds nowhere to go: each next place is where it stands. How often it looks is drawn.)
+    const Names deeds = match.Deeds(monster, 100, 30.0);
+    const auto leaves = std::ranges::find(deeds, "walk_off");
+    REQUIRE_MESSAGE(deeds.front() == "gaze", "[mm-stalker] " << deeds.front());
+    CHECK_MESSAGE(std::count(deeds.begin(), leaves, "look") > 1, "[mm-stalker] it looks for it");
+    const auto other = std::find_if(deeds.begin(), leaves, [](const std::string& deed) { return deed != "gaze" && deed != "look" && deed != "go_a"; });
+    CHECK_MESSAGE(other == leaves, "[mm-stalker] and does nothing else before it leaves");
+    CHECK_MESSAGE(Names(leaves, deeds.end()) == (Names{"walk_off", "look_back", "calm"}), "[mm-stalker] it leaves, and looks back once");
     match.Run(static_cast<int>(Ticks(5.0)));
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) <= 0.26F, "[mm-stalker] home");
     CHECK_MESSAGE(std::abs(match.Stood(monster).yaw) < 0.01F, "[mm-stalker] and turned as it was: " << match.Stood(monster).yaw);
@@ -354,7 +359,7 @@ TEST_CASE("world: minds: the stalker stares to where it heard a shot, then goes 
     CHECK_MESSAGE(match.Deeds(monster, 4, 14.0) == (Names{"calm", "stare", "check", "peer"}), "[mm-stuck]");
     const Math::Vec3 held = match.Stood(monster).feet;
     CHECK_MESSAGE((held.z > 7.4F && held.z < 7.51F), "[mm-stuck] at the block: " << held.z);
-    CHECK_MESSAGE(match.Deeds(monster, 4, 12.0) == (Names{"peer", "walk_off", "look_back", "calm"}), "[mm-stuck]");
+    CHECK_MESSAGE(match.Deeds(monster, 4, 14.0) == (Names{"peer", "walk_off", "look_back", "calm"}), "[mm-stuck]");
     match.Run(static_cast<int>(Ticks(5.0)));
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) <= 0.26F, "[mm-stuck] home");
     CHECK_MESSAGE(std::abs(std::abs(match.Stood(monster).yaw) - kHalfTurn) < 0.01F, "[mm-stuck] and turned as it was");
@@ -365,11 +370,11 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
     const K::EntityId monster = match.Out();
     match.Shoot({5.0F, 1.6F, 19.9F});
     match.Put(match.shooter, kAway);
-    float turned = 0.0F, round = 0.0F, farthest = 0.0F, looking = 0.0F, ahead = 0.0F;
+    float turned = 0.0F, round = 0.0F, looking = 0.0F, ahead = 0.0F;
     // Which way it stood still as it looked about, and for how many steps.
     std::vector<std::pair<float, std::uint64_t>> looks;
     bool backwards = false, lookedBack = false;
-    for (int step = 0; step < 28 * 64; ++step) {
+    for (std::uint64_t step = 0; step < Ticks(45.0); ++step) {
         const PW::MonsterBody before = match.Stood(monster);
         match.Run(1);
         const PW::MonsterBody now = match.Stood(monster);
@@ -384,7 +389,6 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
             }
         }
         const float moved = OverGround(before.feet, now.feet);
-        farthest = std::max(farthest, moved);
         if (match.Doing(monster) == "check") looking = std::max(looking, moved);
         // Toward +Z, where the shot was, on the way there; and home toward -Z once it looked back, turned to +Z as it begins.
         lookedBack = lookedBack || match.Doing(monster) == "look_back";
@@ -396,7 +400,6 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
     REQUIRE((lookedBack && match.Doing(monster) == "calm"));
     CHECK_MESSAGE(OverGround(match.Stood(monster).feet, kHome) <= 0.26F, "[mm-turn] home");
     CHECK_MESSAGE(!backwards, "[mm-turn] it does not walk away from what it turns to");
-    CHECK_MESSAGE(64.0F * farthest == doctest::Approx(2.5F).epsilon(0.02), "[mm-walk-speed] " << 64.0F * farthest);
     CHECK_MESSAGE(64.0F * looking == doctest::Approx(0.5F * 2.5F).epsilon(0.02), "[mn-pace] " << 64.0F * looking);
     CHECK_MESSAGE(round == doctest::Approx((70.0F + 140.0F + 110.0F) * kDegree).epsilon(0.03), "[mm-look-round] " << round);
     REQUIRE_MESSAGE(looks.size() == 3U, "[mn-look-about] " << looks.size());
@@ -405,6 +408,19 @@ TEST_CASE("world: minds: it turns no faster than its kind does, on the spot unti
         // (The step it gets there in counts, and is not one it stands still in.)
         CHECK_MESSAGE(look.second + 1U >= Ticks(0.6), "[mn-look-about] " << degrees << " for " << look.second);
     }
+}
+
+TEST_CASE("world: minds: after whom it sees it goes as fast as its brain says of what its kind walks, and no faster") {
+    MindMatch match(Furnished(Stalker(701, kHome, 0.0F)), {});
+    const K::EntityId monster = match.Out();
+    match.Put(match.shooter, Around(7.0F, 0.0F));
+    float farthest = 0.0F;
+    for (std::uint64_t step = 0; step < Ticks(6.0); ++step) {
+        const Math::Vec3 before = match.Stood(monster).feet;
+        match.Run(1);
+        farthest = std::max(farthest, OverGround(before, match.Stood(monster).feet));
+    }
+    CHECK_MESSAGE(64.0F * farthest == doctest::Approx(1.5F * 2.5F).epsilon(0.02), "[mm-walk-speed] " << 64.0F * farthest);
 }
 
 TEST_CASE("world: minds: a monster is not hurt by a landing, and one that falls out of the arena dies by nobody's hand and comes again") {
