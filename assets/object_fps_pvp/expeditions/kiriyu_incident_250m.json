@@ -1,8 +1,8 @@
 {
-  "version": 4,
+  "version": 5,
   "id": "kiriyu_incident_250m",
   "name": "霧生・事件（試験場）",
   "legs": [ { "arena": "kiriyu_incident_250m", "stage": "field" } ],
   "after_last": "leave",
-  "after_failure": "leave"
+  "after_failure": { "leave": true }
 }

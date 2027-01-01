@@ -4,6 +4,7 @@
 #include "object_fps_pvp/world/Areas.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/Flights.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/MonsterLoot.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
@@ -124,7 +125,7 @@ K::SystemResult RemoveMonsters(K::Query<K::Read<MonsterHealth>, K::Read<Characte
 K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Read<MonsterHabits>, K::Write<MonsterSlot>> points, K::Query<K::Read<MonsterHealth>> monsters,
                               K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time,
                               K::Spawn<K::Bundle<CharacterKindId, MonsterBody, MonsterHealth>> spawn,
-                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting, MonsterRoute, MonsterAct, MonsterMood, MonsterPatrol, MonsterDrop>,
+                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting, MonsterRoute, MonsterAct, MonsterMood, MonsterPatrol, MonsterDrop, BoltAim>,
                                               K::Removes<>> commands) {
     for (const K::EntityId id : points.Entities()) {
         const MonsterPoint& point = *points.Get<MonsterPoint>(id);
@@ -156,6 +157,8 @@ K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Read<MonsterHab
                 commands.Insert(*monster, MonsterMood{sim::MoodNumber(KindOf(*rules, kind).moods, sim::FirstMood(rules->brains.at(*brain)))});
                 // Home is where it begins, and where it rests first.
                 commands.Insert(*monster, MonsterPatrol{.point = id, .post = point.at});
+                const std::vector<sim::MeleeAttack>& attacks = KindOf(*rules, kind).attacks;
+                if (std::ranges::any_of(attacks, [](const sim::MeleeAttack& one) { return one.bolt.has_value(); })) commands.Insert(*monster, BoltAim{});
             }
             if (comes.loot) commands.Insert(*monster, MonsterDrop{.spawn = point.spawn, .point = id, .turn = slot.turns});
             slot.monster = *monster;

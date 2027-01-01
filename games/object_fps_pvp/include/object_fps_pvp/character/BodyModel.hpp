@@ -4,6 +4,7 @@
 // (MonsterModel). A model is as large in the game as it is made, its origin at the feet and its front to +Z.
 
 #include "engine/math/linear/Matrix4.hpp"
+#include "engine/math/linear/Vec3.hpp"
 #include "engine/model/ModelData.hpp"
 #include "engine/model/Retarget.hpp"
 
@@ -31,13 +32,17 @@ struct BodyModel {
 
 // Every node's model-space matrix in the pose the file gives the model.
 [[nodiscard]] std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model);
-// How low and how high its vertices are in a pose (its nodes in model space), skinned as render skins them (model.zh-Hant.md 2.1).
+// Every vertex of each mesh of the model in a pose (its nodes in model space), where render draws it (model.zh-Hant.md 2.1);
+// RestPositions: in the pose the file gives it.
+[[nodiscard]] std::vector<std::vector<Math::Vec3>> PositionsIn(const Model::ModelData& model, const std::vector<Math::Matrix4>& nodes);
+[[nodiscard]] std::vector<std::vector<Math::Vec3>> RestPositions(const Model::ModelData& model);
+// How low and how high they are in a pose.
 struct Upright final {
     float lowest = 0.0F;
     float highest = 0.0F;
 };
 [[nodiscard]] Upright UprightOf(const Model::ModelData& model, const std::vector<Math::Matrix4>& nodes);
-// Its height in the pose the file gives it.
+// Its height in the pose the file gives it, from its lowest vertex to its highest.
 [[nodiscard]] float RestHeight(const Model::ModelData& model);
 
 // Why the game does not take a model: a node of it is scaled, or a clip scales one. nullopt: every scale is 1. A model is as
