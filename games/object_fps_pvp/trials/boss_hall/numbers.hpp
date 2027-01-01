@@ -21,8 +21,9 @@ struct Numbers final {
     float falls = 24.0F;       // how fast what shuts it falls: metres per second, each second
     float dark = 1.9F;         // how long all of that takes
     float lights = 1.2F;       // from when they have met until all of the hall is on: the lamp over the middle first
-    float before = 0.0F;       // 0: the white eyes go round while it rises, and have come round as it stands; else they go round in this time
-                               // first, all of them on while it rises then
+    float returns = 2.75F;     // from when they have met until the white eyes are back at the way in and all of them begin to shake: as its head is
+                               // thrown back, whatever all of its rising takes
+    float returnsFast = 0.35F;  // the white eyes on their way back from there to the way in: this much faster at first, slower at last
     float held = 0.5F;         // all of the screens eyes, once it is awake
     float calm = 0.8F;         // from its last pose of waking to its idle one
 
@@ -60,7 +61,7 @@ struct Numbers final {
     // The picture.
     float brightness = 1.15F;  // of the screens
     float split = 0.022F;      // how far the eyes' three colours are always apart, in half widths of an eye
-    float shake = 1.0F;        // ... and how much they jump while it wakes
+    float shake = 1.0F;        // ... and how much they jump from when all of them are white
     float lamp = 1.6F;         // the light over the middle
 
     // The heap: how many monitors there are comes of these (the log says how many).

@@ -9,7 +9,7 @@ cbuffer Hall : GYO_MATERIAL_PARAMETERS_REGISTER
     float4 glow_b;
     float3 middle;     // the hall's, on the floor
     float seconds;
-    float bar;         // how far the eyes have come round the wall: 0 to 100
+    float bar;         // how far the white eyes have come, from where the red ones met back to the way in, on each side: there at 50
     float phase;       // 0 each screen shows what it likes, 1 the bar, 2 all of them eyes
     float stare;       // 1: the eyes look at the viewer
     float shake;       // 1: their red, green and blue jump apart
@@ -101,21 +101,30 @@ float RedOn(int seed, float place)
     return past > 0.0f && past < 1.0f ? smoothstep(0.0f, 0.08f, past) * (1.0f - past * past) : 0.0f;
 }
 
+// The white eyes that come back: how far past a screen they are. Those that shut the way in are the last.
+float Returned(int seed, float place)
+{
+    const float aside = place < -0.5f ? 0.0f : min(place, 100.0f - place);
+    return bar - (50.0f - aside) + (Own(seed, 4) - 0.5f) * 1.1f;
+}
+// ... and how much of a red eye they have made white: it stays the eye it is.
+float Whitened(int seed, float place) { return phase > 0.5f ? smoothstep(0.0f, 2.5f, Returned(seed, place)) : 0.0f; }
+
 // What a screen shows now: x an eye, y snow, z a dull glow (each how bright).
 float3 ShownBy(int seed, float place, float asleep)
 {
     if (asleep > 1.5f) return float3(0.0f, 0.0f, 0.0f);
     const bool always = place < -0.5f;  // what shuts the way in: on while the hall is dark
     const float red = RedOn(seed, place);
-    if (red > 0.0f) return float3(red, 0.0f, 0.0f);
+    if (red > 0.0f) return float3(lerp(red, 1.0f, Whitened(seed, place)), 0.0f, 0.0f);
     if (!always && phase < 0.5f && Own(seed, 11) >= lit) return float3(0.0f, 0.0f, 0.0f);
     if (phase > 1.5f) return float3(1.0f, 0.0f, 0.0f);
     if (phase > 0.5f)
     {
-        const float past = bar - place + (Own(seed, 4) - 0.5f) * 1.1f;
-        if (past > 1.6f) return float3(1.0f, 0.0f, 0.0f);
+        const float past = Returned(seed, place);
+        if (past > 1.0f) return float3(1.0f, 0.0f, 0.0f);
         if (past > 0.0f) return float3(0.0f, 1.0f, 0.0f);
-        return float3(0.0f, HashAt(int3(seed, int(floor(seconds * 5.0f)), 1)) < 0.02f ? 0.35f : 0.0f, 0.0f);
+        if (!always) return float3(0.0f, HashAt(int3(seed, int(floor(seconds * 5.0f)), 1)) < 0.02f ? 0.35f : 0.0f, 0.0f);
     }
     if (asleep > 0.5f) return float3(0.0f, 0.0f, 0.0f);
     const float every = shortest + Own(seed, 2) * longer;
@@ -485,7 +494,7 @@ float4 main(Mesh3DVarying input) : SV_Target0
             const float3 plastic = (make == 0 ? float3(0.24f, 0.21f, 0.15f) : make == 1 ? float3(0.13f, 0.13f, 0.14f) : make == 2 ? float3(0.055f, 0.045f, 0.036f) : float3(0.30f, 0.26f, 0.19f)) * tone;
             const float3 around = (GlowAt(at, normal, 0.35f) * 0.45f + 0.016f * lit) * high;
             const bool red = RedOn(seed, place) > 0.0f;
-            const float3 shine = red ? kRed : float3(1.0f, 1.0f, 1.0f);
+            const float3 shine = lerp(float3(1.0f, 1.0f, 1.0f), kRed, red ? 1.0f - Whitened(seed, place) : 0.0f);
             const float own = shown.x * 0.35f + shown.y * 0.30f + shown.z * 0.08f;
             if (part == kCase)
             {
@@ -521,7 +530,7 @@ float4 main(Mesh3DVarying input) : SV_Target0
                 {
                     picture = EyeOn(seed, float2(uv.x * 1.22f, uv.y * 1.22f * aspect + 0.05f), towards, pixel * 1.22f, 1.0f) * float3(1.75f, 1.6f, 1.75f) * shown.x + float3(0.0035f, 0.0035f, 0.005f);
                     // One eye in red: the brightest of the three it is drawn in.
-                    if (red) picture = kRed * (1.5f * max(picture.r, max(picture.g, picture.b)));
+                    if (red) picture = lerp(kRed * (1.5f * max(picture.r, max(picture.g, picture.b))), picture, Whitened(seed, place));
                 }
                 if (shown.y > 0.0f)
                 {

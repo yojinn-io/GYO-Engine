@@ -213,7 +213,7 @@ private:
     MD::Mesh mesh_;
 };
 
-// Asleep: the rooms, and the red eyes on the wall too. Waking: the eyes go white round the wall, and have all come as it stands.
+// Asleep: the rooms, and the red eyes on the wall too. Waking: where they met they turn white and go back to the way in; there, all of them shake until it stands.
 enum class State { Asleep, Waking, Awake };
 
 // One Frame World's: Host only, between its rounds.
@@ -292,7 +292,7 @@ public:
     [[nodiscard]] std::string Doing() const {
         switch (state_) {
         case State::Asleep: return scan_ > 0.0F ? "1 SCAN" : (passed_ < kRooms ? "0 ROOM " + std::to_string(passed_ + 1) : "0 HALL") + (among_ ? " HURT" : front_ > kNone ? " EYES" : "");
-        case State::Waking: return "2 WAKING " + std::to_string(static_cast<int>(since_ / Wakes() * 100.0F)) + "%";
+        case State::Waking: return "2 WAKING " + std::to_string(static_cast<int>(since_ / length_ * 100.0F)) + "%";
         case State::Awake: return "3 AWAKE";
         }
         return "-";
@@ -481,16 +481,23 @@ private:
     [[nodiscard]] float Walls() const { return std::max(0.0F, 2.0F * lit_ - 1.0F); }
     // How far from the way in the front of the red eyes is on each side of the wall, in hundredths of all of it: they meet at 50, and the
     // last of them goes in there. 0: there are none.
+    static constexpr float kTurned = 4.0F;  // past the last red eye: it is white by then
     [[nodiscard]] float Scan() const {
         const float t = scan_ / kNumbers.scan, slow = kNumbers.slow;
         const float at = 50.0F * (t < 1.0F ? t * (slow + (1.0F - slow) * t) : 1.0F + (2.0F - slow) * (t - 1.0F));
-        return at < 50.0F + kNumbers.scanWide ? at : 0.0F;
+        // Having met they wait there until all of them have turned white.
+        return at < 50.0F ? at : Back() < kNumbers.scanWide + kTurned ? 50.0F : 0.0F;
     }
     // How far along the rooms there are no red eyes any more.
     [[nodiscard]] float Tail() const { return scan_ > 0.0F ? scan_ / kNumbers.clears * (kWall + kNumbers.inside + 2.0F) : kNone; }
-    // Waking: how far round the wall the white eyes have come, 0 to 1, and how long all of it takes.
-    [[nodiscard]] float White() const { return std::min(1.0F, since_ / (kNumbers.before > 0.0F ? kNumbers.before : length_)); }
-    [[nodiscard]] float Wakes() const { return kNumbers.before + length_; }
+    // Waking: how much of their way the white eyes have come, 0 to 1.
+    [[nodiscard]] float White() const { return std::min(1.0F, since_ / kNumbers.returns); }
+    // The white eyes begin where the red ones met, behind the doll, and go back to the way in on both sides. How far on each:
+    // 50 is the way in, and past it until the last screen is on. Faster at first.
+    [[nodiscard]] float Back() const {
+        const float t = state_ == State::Asleep ? 0.0F : state_ == State::Waking ? White() : 1.0F;
+        return 53.0F * t * (1.0F + kNumbers.returnsFast * (1.0F - t));
+    }
     void To(const State state) {
         state_ = state;
         since_ = 0;
@@ -562,7 +569,7 @@ private:
         case State::Asleep:
             if (Ready() && scan_ >= kNumbers.scan) To(State::Waking);
             break;
-        case State::Waking: if (since_ >= Wakes()) To(State::Awake); break;
+        case State::Waking: if (since_ >= length_) To(State::Awake); break;
         case State::Awake: break;
         }
     }
@@ -609,10 +616,18 @@ private:
             const float flicker = 0.03F * std::sin(seconds_ * 7.0F + static_cast<float>(i) * 2.3F);
             switch (state_) {
             case State::Asleep: break;
-            case State::Waking: glow[i] = std::clamp((White() * 106.25F - place + 6.25F) / 12.5F, 0.0F, 1.0F) * (1.0F + 2.0F * flicker); break;
+            case State::Waking: {
+                const float on = Back() * 62.5F / 53.0F - (50.0F - std::min(place, 100.0F - place));
+                glow[i] = std::clamp(on / 12.5F, 0.0F, 1.0F) * (1.0F + 2.0F * flicker);
+                break;
+            }
             case State::Awake: glow[i] = since_ < kNumbers.held ? 1.0F + 2.0F * flicker : 0.34F + flicker; break;
             }
-            if (Scan() > 0.0F) glow[i] = std::max(glow[i], static_cast<double>(std::max(0.0F, 1.0F - std::abs(Scan() - kNumbers.scanWide / 2 - std::min(place, 100.0F - place)) / 12.5F)));
+            if (Scan() > 0.0F) {
+                const double red = static_cast<double>(std::max(0.0F, 1.0F - std::abs(Scan() - kNumbers.scanWide / 2 - std::min(place, 100.0F - place)) / 12.5F));
+                // Where they turn white what they throw goes over into what the white ones do, without a dip between.
+                glow[i] = std::min(1.0, static_cast<double>(glow[i]) + red * (1.0 - static_cast<double>(std::clamp(Back() / (kNumbers.scanWide + kTurned), 0.0F, 1.0F))));
+            }
         }
         return glow;
     }
@@ -622,19 +637,20 @@ private:
         const auto made = [&](const bool doll) {
             R::Material3d material;
             material.shader = shader_;
-            const bool all = state_ == State::Awake && since_ < kNumbers.held;
+            // All of them white, at once: they shake together from there until a little after it stands, and none of them before.
+            const bool all = state_ == State::Waking ? since_ >= kNumbers.returns : state_ == State::Awake && since_ < kNumbers.held;
             // Red as long as red eyes are on the wall, and white by when the last of them is gone.
-            const float white = state_ == State::Asleep ? 0.0F : Scan() > 0.0F ? std::clamp((Scan() - 50.0F) / kNumbers.scanWide, 0.0F, 1.0F) : 1.0F;
+            const float white = state_ == State::Asleep ? 0.0F : Scan() > 0.0F ? std::clamp(Back() / kNumbers.scanWide, 0.0F, 1.0F) : 1.0F;
             const auto between = [white](const double red, const double clear) { return red + (clear - red) * static_cast<double>(white); };
             material.parameters = std::vector<R::NamedParameter>{
                 {"glow_a", {g[0], g[1], g[2], g[3]}},
                 {"glow_b", {g[4], g[5], g[6], g[7]}},
                 {"middle", {kMiddle.x, kMiddle.y, kMiddle.z}},
                 {"seconds", {seconds_}},
-                {"bar", {state_ == State::Waking ? White() * 102.0F : 0.0F}},
+                {"bar", {state_ != State::Waking ? 0.0F : Back()}},
                 {"phase", {all ? 2.0 : state_ == State::Waking ? 1.0 : 0.0}},
                 {"stare", {scan_ > 0.0F ? 1.0 : 0.0}},
-                {"shake", {state_ == State::Waking || all ? kNumbers.shake : 0.0F}},
+                {"shake", {all ? kNumbers.shake : 0.0F}},
                 {"lamp", {kNumbers.lamp * std::min(1.0F, 2.0F * lit_)}},
                 {"scan", {Scan()}},
                 {"scan_wide", {kNumbers.scanWide}},
@@ -680,7 +696,7 @@ private:
     void Pose(K::World& w, const MD::ModelData& death, const MD::ModelData& idle) {
         const MD::AnimationClip& clip = Longest(death);
         length_ = clip.duration;
-        const float at = state_ == State::Waking ? std::min(length_, Wakes() - since_) : state_ == State::Awake ? 0.0F : length_;
+        const float at = state_ == State::Waking ? length_ - since_ : state_ == State::Awake ? 0.0F : length_;
         std::vector<MD::LocalTransform> local(death.nodes.size());
         MD::SampleClip(death.nodes, clip, at, MD::Wrap::Clamp, local);
         if (state_ == State::Awake) {
