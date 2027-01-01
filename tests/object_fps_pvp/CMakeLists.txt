@@ -105,7 +105,7 @@ add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTest
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
     world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/PlayerActionTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/OutsideRequestTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/EffectTests.cpp world/UseItemTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHistoryTests.cpp world/LagCompensationTests.cpp world/BodyHitTests.cpp world/WalkTests.cpp
-    world/CharacterKindTests.cpp world/MonsterTests.cpp world/MonsterLootTests.cpp world/MonsterGivesTests.cpp world/MonsterMindTests.cpp world/MonsterNoticeTests.cpp world/MonsterRouteTests.cpp world/MonsterPatrolTests.cpp world/MonsterStrikeTests.cpp world/MonsterLandingTests.cpp world/MonsterAreaTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/SceneBindingTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp
+    world/CharacterKindTests.cpp world/MonsterTests.cpp world/MonsterLootTests.cpp world/MonsterGivesTests.cpp world/MonsterMindTests.cpp world/MonsterNoticeTests.cpp world/MonsterRouteTests.cpp world/MonsterPatrolTests.cpp world/MonsterPlacesTests.cpp world/MonsterStrikeTests.cpp world/MonsterLandingTests.cpp world/MonsterAreaTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/SceneBindingTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} GYO::Json GYO::Navigation doctest::doctest)
@@ -133,9 +133,9 @@ else()
 endif()
 # In five entries, cut as the Client's below: of three, the first took over its 300 s on a slow run of the Windows runner
 # (#784, 2027-01-01). By the cases' time on a macOS machine and the time each of the three took on that runner, each is
-# 101 to 112 s there (865 cases), so under 170 s in such a run. Each starts with a file's first case, but the second:
+# 101 to 112 s there (864 cases), so under 170 s in such a run. Each starts with a file's first case, but the second:
 # world/ContentCheckTests.cpp alone is a third of the whole. A case marked skip is not counted by --first and --last.
-gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:59" "60:160" "161:411" "412:500" "501:")
+gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:60" "61:161" "162:412" "413:501" "502:")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
 gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)
@@ -232,7 +232,7 @@ endif()
 # machine and the time each earlier range took on that runner (615 cases, 2026-12-30, by the times of a Linux host and
 # that runner's of #720: at most 115 s, the last 80 s; the eight of a monster in its area are cut out on their own since,
 # 195:208 with the two of its voice, not timed there yet; the three of the lag compensation are in 1:18, one of an item
-# request in 395:400; what was 467: is three since the ambience's and the quests' cases, 51, 49 and 63 s on a macOS
+# request in 395:400; what was the last is three since the ambience's and the quests' cases, 51, 49 and 63 s on a macOS
 # machine, which is about that runner's time by what the ambience's cut was estimated from, 2027-01-01). One run
 # of that runner can take about 1.5 times another: a range is to stay under 200 s in such a run too, so under 133 s by
 # the estimate. The order is by file and line; look at it before cutting (doctest -ltc -r=xml): a build that names some
@@ -241,7 +241,7 @@ endif()
 # --duration=true gives each case's time).
 gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:18" "19:21" "22:74" "75:102" "103:166" "167:194" "195:208" "209:239" "240:272"
     "273:282" "283:289" "290:314" "315:334" "335:362" "363:375" "376:389" "390:395" "396:401"
-    "402:417" "418:442" "443:466" "467:499" "500:512" "513:")
+    "402:417" "418:444" "445:468" "469:501" "502:514" "515:")
 
 # The Client program: the window and the GPU device open, the content loads, 30 frames are drawn and shown, and it
 # closes its window and exits with 0 -- the lobby (main), and the Client with --connect (no Match: it shows that it
