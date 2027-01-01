@@ -6,6 +6,8 @@
 // (the game, the merchant's file) is the same.
 
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
+#include "object_fps_pvp/world/Carried.hpp"
+#include "object_fps_pvp/world/ItemOps.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/Merchants.hpp"
 
@@ -43,6 +45,14 @@ struct PaidPart final {
 // What a part of a price takes, of enough held (WhyNotTaken), in TakeInOrder's order: of stacks as large, what is in the pack
 // goes before what is on the player. inHand: the item in hand (0: none).
 [[nodiscard]] std::vector<PaidPart> PaidWith(const world::ItemTree& own, const world::ItemPrice& price, GYO::Kernel::EntityId inHand);
+
+// What taking an offer asks of the World (AskGive): what its price takes of what the player carries, paid as PaidWith says, and
+// what it gives. Of a stack the count is said, all of it too: what joins it meanwhile is not sold with it.
+struct OfferTrade final {
+    std::vector<world::ItemPart> parts;
+    std::vector<world::CarriedItem> items;
+};
+[[nodiscard]] OfferTrade TradeOf(const world::MerchantOffer& offer, const world::ItemTree& own, GYO::Kernel::EntityId inHand);
 
 // Why an offer cannot be taken, before whether it fits is asked: it was taken as often as it may be, or a part of its price
 // (its place in the offer's cost) is not held, and how many are.

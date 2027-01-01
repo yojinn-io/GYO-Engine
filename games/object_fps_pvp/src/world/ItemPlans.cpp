@@ -328,7 +328,8 @@ std::optional<std::uint32_t> SomeOf(const HeldEntry& entry, const ItemPart& part
 TradeDecision PlanTrade(const ItemTree& own, const std::span<const ItemPart> parts, const std::span<const CarriedItem> brought) {
     if (brought.empty()) return ItemRefusal::BadItem;
     if (const std::optional<PartsRefused> refused = JudgeParts(own, parts)) return std::visit([](const auto why) { return TradeDecision{why}; }, *refused);
-    ItemTree trial = own;
+    TradePlan trade{{}, own, {}};
+    ItemTree& trial = trade.after;
     for (const ItemPart& part : parts) {
         const HeldEntry& entry = *trial.Find(part.item);
         if (const auto some = SomeOf(entry, part)) {
@@ -337,14 +338,13 @@ TradeDecision PlanTrade(const ItemTree& own, const std::span<const ItemPart> par
             trial.Take(part.item);
         }
     }
-    std::vector<Brought> all;
     K::EntityId id = std::numeric_limits<K::EntityId>::max();  // those no item has
     for (const CarriedItem& item : brought) {
         std::optional<Brought> checked = CheckBrought(own.Rules(), item);
         if (!checked) return ItemRefusal::BadItem;
-        const std::variant<ItemRefusal, BringPlan> decision = PlanBring(trial, checked->what, checked->count, {});
+        std::variant<ItemRefusal, BringPlan> decision = PlanBring(trial, checked->what, checked->count, {});
         if (const ItemRefusal* refused = std::get_if<ItemRefusal>(&decision)) return *refused;
-        const BringPlan& plan = std::get<BringPlan>(decision);
+        BringPlan& plan = std::get<BringPlan>(decision);
         if (plan.left != 0) return ItemRefusal::SlotTaken;
         for (const HolderTakes::Onto& onto : plan.onto) trial.SetCount(onto.stack, *trial.Find(onto.stack)->count + onto.count);
         if (plan.place) {
@@ -352,9 +352,10 @@ TradeDecision PlanTrade(const ItemTree& own, const std::span<const ItemPart> par
             for (K::EntityId& each : ids) each = id--;
             trial.Graft(EntriesOf(Placed(*checked, plan), ids, plan.place->holder), plan.place->holder, plan.place->slot);
         }
-        all.push_back(std::move(*checked));
+        trade.brought.push_back(std::move(*checked));
+        trade.places.push_back(std::move(plan));
     }
-    return all;
+    return trade;
 }
 
 } // namespace object_fps_pvp::world

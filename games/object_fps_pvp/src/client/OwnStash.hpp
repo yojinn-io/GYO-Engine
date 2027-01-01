@@ -26,13 +26,14 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace object_fps_pvp::client {
 
 struct GameOrigin;
 
-// Frame World. save: as it is now (inMemory: the one that counts, of which only the stash and the quests are used; else
+// Frame World. save: as it is now (inMemory: the one that counts, of which only what PutOwnInto puts is used; else
 // the file as last read). read: it was. writeAsked: a page was closed that the file is written at (inMemory). answers: what
 // came this frame of what was asked, its items in the stash already, or delivered. quests: the installed ones (none: nothing
 // is delivered). waitingSince: when a change of the screen began to wait for the rest.
@@ -85,8 +86,14 @@ struct StashRow final {
 // The same of several, or parts of stacks, all or none; delivery: what they are delivered for (StashAsked::delivery).
 [[nodiscard]] std::string AskPutAway(OwnStash& own, const ClientView& view, const present::UiLines& lines, std::vector<world::ItemPart> parts,
                                      std::optional<AskedDelivery> delivery);
-// The items asked into the World from nowhere (a merchant's), all of them or none; the request's number.
-std::uint64_t AskGive(OwnStash& own, const ClientView& view, std::vector<world::CarriedItem> items);
+// A merchant's trade asked of the World, all of it or none: the parts of what the player carries are the merchant's, and the
+// items the player's (none of either is ever in the stash). The request's number.
+std::uint64_t AskGive(OwnStash& own, const ClientView& view, std::vector<world::CarriedItem> items, std::vector<world::ItemPart> parts = {});
+// The same of an offer that may be taken only so often: counted in the save first. As AskTakeOut's words when it was not
+// asked: how many games the save has is not settled, or the save does not read or write.
+[[nodiscard]] std::variant<std::uint64_t, std::string> AskLimited(OwnStash& own, const ClientView& view, const present::UiLines& lines,
+                                                                  std::vector<world::CarriedItem> items, std::vector<world::ItemPart> parts,
+                                                                  const world::Merchant& merchant, const world::MerchantOffer& offer);
 
 // WriteOwnSave as an order target: before what ends a single player's game.
 struct WriteOwnSaveSystem final {

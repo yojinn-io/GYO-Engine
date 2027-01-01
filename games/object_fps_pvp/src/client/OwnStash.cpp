@@ -21,8 +21,9 @@ using present::UiLine;
 namespace {
 
 // What came back of a request into the stash (AddToStash). What joined no stack is at the end; of a TakeOut's, it goes
-// where its item was.
+// where its item was. An offer that was not given was not taken.
 void PutBack(PlayerSave& save, const PW::ItemTables& tables, const StashAnswer& answer) {
+    if (answer.result.refused && answer.asked.take) UncountTake(save, *answer.asked.take);
     const std::size_t end = save.stash.size();
     for (const PW::CarriedItem& item : answer.result.back) AddToStash(save, tables, item);
     if (answer.asked.request.op.kind != PW::ItemOpKind::TakeOut || answer.asked.place >= end) return;
@@ -36,12 +37,20 @@ DeliveryEnd TakeDelivery(PlayerSave& save, const PW::ItemTables& tables, const Q
     PutBack(save, tables, answer);
     return DeliveryEnd::PutAway;
 }
-bool BringBack(const std::vector<StashAnswer>& answers) {
-    return std::ranges::any_of(answers, [](const StashAnswer& answer) { return !answer.result.back.empty(); });
+// Whether any of them changes the save (PutBack, TakeDelivery).
+bool ChangeTheSave(const std::vector<StashAnswer>& answers) {
+    return std::ranges::any_of(answers, [](const StashAnswer& answer) { return !answer.result.back.empty() || (answer.result.refused && answer.asked.take); });
 }
 
 StashAsked AskedOf(const ClientView& view, const PW::ItemOp& op) {
     return StashAsked{.request = {.op = op, .world = view.generation.value_or(0)}, .match = view.matchId};
+}
+
+StashAsked GiveAsked(const ClientView& view, std::vector<PW::CarriedItem> items, std::vector<PW::ItemPart> parts) {
+    StashAsked asked = AskedOf(view, {.kind = PW::ItemOpKind::Give});
+    asked.request.brought = std::move(items);
+    asked.request.parts = std::move(parts);
+    return asked;
 }
 
 K::SystemResult WriteOwnSave(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<ScreenRequest> request, K::Query<K::Read<PW::PlayerCombat>> combats,
@@ -98,6 +107,7 @@ void PutOwnInto(const OwnStash& own, PlayerSave& save) {
     if (!own.read) return;
     save.stash = own.save.stash;
     save.quests = own.save.quests;
+    save.merchants = own.save.merchants;
 }
 
 void AskOwnSave(OwnStash& own) { own.writeAsked = own.inMemory; }
@@ -163,9 +173,24 @@ std::string AskPutAway(OwnStash& own, const ClientView& view, const present::UiL
     return {};
 }
 
-std::uint64_t AskGive(OwnStash& own, const ClientView& view, std::vector<PW::CarriedItem> items) {
-    StashAsked asked = AskedOf(view, {.kind = PW::ItemOpKind::Give});
-    asked.request.brought = std::move(items);
+std::uint64_t AskGive(OwnStash& own, const ClientView& view, std::vector<PW::CarriedItem> items, std::vector<PW::ItemPart> parts) {
+    return own.requests->Ask(GiveAsked(view, std::move(items), std::move(parts)));
+}
+
+std::variant<std::uint64_t, std::string> AskLimited(OwnStash& own, const ClientView& view, const present::UiLines& lines, std::vector<PW::CarriedItem> items,
+                                                    std::vector<PW::ItemPart> parts, const Merchant& merchant, const MerchantOffer& offer) {
+    StashAsked asked = GiveAsked(view, std::move(items), std::move(parts));
+    bool unsettled = false;
+    const auto counted = ChangeOwn(own, [&](PlayerSave& save) {
+        // A single player's that was not read as the game began is not the player's, and is never written.
+        unsettled = (own.inMemory && !own.read) || Unsettled(save);
+        if (unsettled) return false;
+        asked.take = LimitedTake{merchant.id, offer.id, TripOf(save, view.generation)};
+        CountTake(save, *asked.take);
+        return true;
+    });
+    if (!counted) return SaveText(lines, counted.error());
+    if (unsettled) return present::Tell(lines, UiLine::StashUnsettled);
     return own.requests->Ask(std::move(asked));
 }
 
@@ -188,7 +213,7 @@ void TakeStashAnswers(K::World& world) {
     std::vector<StashAnswer> answers = world.Resource<OwnStash>()->requests->TakeAnswers();
     if (answers.empty() && world.Resource<OwnStash>()->answers.empty()) return;
     OwnStash& own = *world.ResourceMut<OwnStash>();
-    if (BringBack(answers)) {
+    if (ChangeTheSave(answers)) {
         const PW::ItemTables tables = ItemTablesOf(*world.Resource<GameOrigin>());
         const auto put = ChangeOwn(own, [&](PlayerSave& save) {
             for (StashAnswer& answer : answers) {
@@ -213,7 +238,7 @@ void TakeStashAnswers(K::World& world) {
 
 void SettleStash(StashRequests& requests, const GameOrigin& origin) {
     const std::vector<StashAnswer> answers = requests.TakeAsWorldsGo();
-    if (!BringBack(answers)) return;
+    if (!ChangeTheSave(answers)) return;
     const auto put = RewriteSave(origin.savePath, [&](PlayerSave& save) {
         const PW::ItemTables tables = ItemTablesOf(origin);
         for (const StashAnswer& answer : answers) PutBack(save, tables, answer);

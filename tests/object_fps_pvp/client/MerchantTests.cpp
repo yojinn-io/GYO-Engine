@@ -501,3 +501,44 @@ TEST_CASE("client: merchants: the backpack given is worn when none is, else it g
     const PC::GiveResult second = PC::GiveOffer(ShippedRules(), first.carried, *offer);
     CHECK_MESSAGE((second.carried == std::vector<PW::CarriedItem>{Carried("pack_basic", "backpack"), Carried("pack_basic", "pocket_1")}), "[pvp-pack-worn-first] one worn");
 }
+
+TEST_CASE("client: merchant: how often an offer was taken is of one trip; the trip is another once a game of the record was played, at a Match as for a single player") {
+    PC::PlayerSave save;
+    save.record = {4, 0};
+    const auto kit = [&](const std::uint64_t trip) { return PC::LimitedTake{"outfitter", "kit", trip}; };
+    const PC::LimitedTake now = kit(PC::TripOf(save, std::nullopt));
+    CHECK_MESSAGE((now.trip == 4 && PC::TimesTaken(save, now) == 0), "[pvp-merchant-limit]");
+    PC::CountTake(save, now);
+    PC::CountTake(save, now);
+    PC::CountTake(save, {"outfitter", "other", now.trip});
+    PC::CountTake(save, {"another", "kit", now.trip});
+    CHECK_MESSAGE((save.merchants == PC::SaveMerchants{4, {{"outfitter", "kit", 2}, {"outfitter", "other", 1}, {"another", "kit", 1}}}), "[pvp-merchant-limit] each its own");
+    CHECK_MESSAGE((PC::TimesTaken(save, now) == 2 && PC::TimesTaken(save, kit(5)) == 0), "[pvp-merchant-limit] another trip: none yet");
+    PC::UncountTake(save, now);
+    CHECK_MESSAGE(PC::TimesTaken(save, now) == 1, "[pvp-merchant-limit] not given: once less");
+
+    // The first one taken on the next trip is all the save says then; what comes back late of the one before changes nothing.
+    PC::PlayerSave next = save;
+    next.record.games = 5;
+    PC::CountTake(next, kit(PC::TripOf(next, std::nullopt)));
+    CHECK_MESSAGE((next.merchants == PC::SaveMerchants{5, {{"outfitter", "kit", 1}}}), "[pvp-merchant-limit] the next trip");
+    PC::UncountTake(next, now);
+    CHECK_MESSAGE(PC::TimesTaken(next, kit(5)) == 1, "[pvp-merchant-limit] late, of the trip before");
+    PC::UncountTake(next, {"outfitter", "never", 5});
+    CHECK(PC::TimesTaken(next, kit(5)) == 1);
+    PC::UncountTake(next, kit(5));
+    CHECK_MESSAGE(next.merchants == PC::SaveMerchants{}, "[pvp-merchant-limit] none left: as if none had been taken");
+
+    // A Match counts the raid as it is reached: out there the trip is still the one that began at home, as a single player's.
+    PC::PlayerSave match;
+    match.record = {4, 0};
+    match.body.match = PC::SaveEntry{7, 8, 1, PC::EntryRoom{}, std::nullopt, true, std::nullopt};
+    PC::ReachLeg(match, 7, {1, false});
+    CHECK_MESSAGE(PC::TripOf(match, 1) == 4, "[pvp-merchant-limit] the safehouse");
+    CHECK_MESSAGE(PC::TripOf(match, 2) == 4, "[pvp-merchant-limit] on the way");
+    PC::ReachLeg(match, 7, {2, true});
+    CHECK_MESSAGE((match.record.games == 5 && PC::TripOf(match, 2) == 4), "[pvp-merchant-limit] the raid");
+    CHECK_MESSAGE(PC::TripOf(match, 3) == 5, "[pvp-merchant-limit] home again, before its receipt");
+    PC::ReachLeg(match, 7, {3, false});
+    CHECK_MESSAGE(PC::TripOf(match, 3) == 5, "[pvp-merchant-limit] home again");
+}

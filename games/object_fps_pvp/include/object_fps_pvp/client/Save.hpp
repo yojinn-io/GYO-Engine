@@ -5,14 +5,15 @@
 // keeps outside (the stash), its record, and the game it entered that may still hold its items (the entry).
 //
 //   {
-//     "version": 4,
+//     "version": 5,
 //     "carried": [ { "item": "nailer_v2", "slot": "primary", "rounds": 12 }, { "item": "nail_ammo", "slot": "pocket_1", "count": 120 },
 //                  { "item": "pack_basic", "slot": "backpack", "contents": [ { "item": "nail_ammo", "slot": "pack_1", "count": 60 } ] } ],
 //     "stash":   [ { "item": "nail_ammo", "count": 30 }, { "item": "pack_basic", "contents": [ ... ] } ],
 //     "record":  { "games": 3, "deaths": 5 },
 //     "entry":   { "request": "<hex>", "match": "<hex>", "user": "<hex>", "where": { "room": 7, "gateway": "<address>" },
 //                  "hold_seconds": 3, "received": true, "leg": { "world": 2, "counted": true } },
-//     "quests":  [ { "id": "lost_papers", "done": false } ]
+//     "quests":  [ { "id": "lost_papers", "done": false } ],
+//     "merchants": { "games": 3, "taken": [ { "merchant": "outfitter", "offer": "nailer_kit", "count": 1 } ] }
 //   }
 //
 // carried: entries of the entry's kind (world::CarriedItem; their order means nothing, the slot places each), a tree:
@@ -27,6 +28,9 @@
 // it was given.
 // quests: the quests accepted, in that order, and whether each is done; written, and the version then at least 3, only when there
 // are any (an earlier version with quests is not one). An id the game has no quest of is kept as it is.
+// merchants: how often the player took each offer that may be taken only so often, on the trip its games say
+// (client/Merchants.hpp TripOf); written, and the version then 5, only when there are any. An offer the game does not have is
+// kept until another trip's are written.
 
 #include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
@@ -47,10 +51,10 @@
 
 namespace object_fps_pvp::client {
 
-// The newest version (4) and the oldest read (1). A save is written as the oldest version that has what is in it: 4 with
-// an entry's leg, else 3 with quests, else 2. Every build of the game on a computer shares the player's directory, and an
+// The newest version (5) and the oldest read (1). A save is written as the oldest version that has what is in it: 5 with
+// offers taken, else 4 with an entry's leg, else 3 with quests, else 2. Every build of the game on a computer shares the player's directory, and an
 // earlier one goes on reading a save without what it does not know.
-inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{4, 1};
+inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{5, 1};
 
 // Why the save could not be read or written, or was read and is not to be used for what was asked.
 enum class SaveFailureCode : std::uint8_t {
@@ -125,6 +129,20 @@ struct SaveQuest final {
     friend bool operator==(const SaveQuest&, const SaveQuest&) = default;
 };
 
+// The offers of the merchants that may be taken only so often, as the player took them on one trip (games: the trip's
+// number), each once and at least 1 time. None taken: no trip's (games 0).
+struct TakenOffer final {
+    std::string merchant;
+    std::string offer;
+    std::uint32_t count = 0;
+    friend bool operator==(const TakenOffer&, const TakenOffer&) = default;
+};
+struct SaveMerchants final {
+    std::uint64_t games = 0;
+    std::vector<TakenOffer> taken;
+    friend bool operator==(const SaveMerchants&, const SaveMerchants&) = default;
+};
+
 // What the player carries, and whose it is (the file's carried and entry). With no match it is at home, the save's to change.
 // With one whose receipt is not here yet (Unsettled), the whole of it is given to that multiplayer game; once received, it
 // is only what the player took up since.
@@ -139,6 +157,7 @@ struct PlayerSave final {
     std::vector<StashedItem> stash;
     PlayerRecord record;
     std::vector<SaveQuest> quests;
+    SaveMerchants merchants;
     friend bool operator==(const PlayerSave&, const PlayerSave&) = default;
 };
 

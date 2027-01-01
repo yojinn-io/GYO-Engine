@@ -210,6 +210,21 @@ TEST_CASE("client: trade: what a merchant pays: the value at its rate, all toget
     CHECK_MESSAGE(pays(price(items.nails, std::numeric_limits<std::uint32_t>::max()), 4'294'967'295'000'000ULL), "[pvp-merchant-sale] does not wrap");
 }
 
+TEST_CASE("client: trade: what an offer asks of the World: of each stack how many, all of it too; of a gun the gun; what it gives") {
+    const Items items;
+    PW::MerchantOffer offer = Offer("deal", std::nullopt);
+    offer.cost = std::vector<PW::ItemPrice>{{items.nails, 50}, {items.gun, 1}};
+    offer.items = {{items.given, 0, 10}};
+    const PW::ItemTree own = items.Carrying({{11, items.Slot("pocket_1"), {items.nails}, 30, kPlayer},
+                                             {12, items.Slot("pocket_2"), {items.nails}, 60, kPlayer},
+                                             {13, items.Slot("primary"), {items.gun}, std::nullopt, kPlayer}});
+    const PC::OfferTrade trade = PC::TradeOf(offer, own, 0);
+    CHECK_MESSAGE((trade.parts == std::vector<PW::ItemPart>{{11, 30}, {12, 20}, {13, 0}}), "[pvp-trade-whole]");
+    CHECK_MESSAGE((trade.items == std::vector<PW::CarriedItem>{{"rifle_ammo", "", 0, 10}}), "[pvp-trade-whole]");
+    offer.cost.reset();
+    CHECK_MESSAGE(PC::TradeOf(offer, own, 0).parts.empty(), "[pvp-trade-whole] free");
+}
+
 TEST_CASE("client: trade: what is given in stacks: full ones, then the rest; more than the places hold is not made") {
     using Stacks = std::vector<std::uint32_t>;
     CHECK_MESSAGE((PC::StacksOf(270, 1000, 24) == Stacks{270}), "[pvp-merchant-stacks]");

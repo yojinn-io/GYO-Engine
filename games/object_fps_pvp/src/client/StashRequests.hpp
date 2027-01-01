@@ -12,6 +12,7 @@
 //              became of it is not known, so its items are not given back
 //   Answered   what came of it waits for the Frame World, which takes it once
 
+#include "object_fps_pvp/client/Merchants.hpp"
 #include "object_fps_pvp/client/Quests.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
 
@@ -36,12 +37,14 @@ struct AskedDelivery final {
 };
 // A request as the Frame World asks it: its number is given by StashRequests::Ask; the World and the match are those of the
 // picture its ids are from. place: of a TakeOut, where in the stash its item was. delivery: of a PutAway, what its items are
-// delivered for (none: put away and no more); the authority knows of none.
+// delivered for (none: put away and no more). take: of a Give, the offer counted as taken before it was asked (none: one that
+// is not counted). The authority knows of neither.
 struct StashAsked final {
     world::ItemRequest request;
     std::uint64_t match = 0;
     std::size_t place = 0;
     std::optional<AskedDelivery> delivery{};
+    std::optional<LimitedTake> take{};
 };
 // What became of a delivery whose items came back out of the World (TakeStashAnswers).
 enum class DeliveryEnd : std::uint8_t {

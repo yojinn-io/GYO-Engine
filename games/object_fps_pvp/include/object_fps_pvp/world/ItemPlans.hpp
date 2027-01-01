@@ -192,7 +192,13 @@ using PartsRefused = std::variant<NotHeld, ItemRefusal>;
 // pickup puts it with those before it there already. Tried on a copy of the tree, whole or not at all: refused, for the
 // first part or item that does not go; or what is brought, checked, in its order. Who asks for it shows by this, and the
 // authority carries out what it decides.
-using TradeDecision = std::variant<NotHeld, ItemRefusal, std::vector<Brought>>;
+struct TradePlan final {
+    std::vector<Brought> brought;
+    // The copy as it leaves it, with ids no item has for what is brought, and where each went in it.
+    ItemTree after;
+    std::vector<BringPlan> places;
+};
+using TradeDecision = std::variant<NotHeld, ItemRefusal, TradePlan>;
 [[nodiscard]] TradeDecision PlanTrade(const ItemTree& own, std::span<const ItemPart> parts, std::span<const CarriedItem> brought);
 
 } // namespace object_fps_pvp::world

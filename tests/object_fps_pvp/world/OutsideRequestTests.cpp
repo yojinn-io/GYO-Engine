@@ -431,7 +431,7 @@ TEST_CASE("world: outside: what a trade shows before it is asked is what the Mat
     const K::EntityId player = match.Carrying({});
     const List wares = {Entry("nail_ammo", "", 0, 60), Entry("nail_ammo", "", 0, 7),        Entry("rifle_ammo", "", 0, 25),
                         Entry("nailer_v2", "", 3, 0),  Entry("patchwood_ak", "", 30, 0),    Entry("pack_basic", "", 0, 0),
-                        Entry("medkit", "", 0, 1),     Entry("no_such_item", "", 0, 1)};
+                        Entry("cash", "", 0, 300),     Entry("no_such_item", "", 0, 1)};
     std::mt19937 random(20270101);
     const auto upTo = [&](const std::size_t most) { return static_cast<std::size_t>(random() % (most + 1)); };
     const auto counts = [&](const List& list) {
@@ -455,7 +455,7 @@ TEST_CASE("world: outside: what a trade shows before it is asked is what the Mat
         const PW::TradeDecision shown = PW::PlanTrade(own, parts, brought);
         const List before = match.Has(player);
         const PW::ItemRequestResult result = match.Trade(player, parts, brought);
-        if (std::holds_alternative<std::vector<PW::Brought>>(shown)) {
+        if (std::holds_alternative<PW::TradePlan>(shown)) {
             ++done;
             CHECK_MESSAGE(!result.refused, "[pvp-trade-preview] shown as done: " << (result.refused ? static_cast<int>(*result.refused) : -1));
             std::vector<std::uint32_t> due = counts(before);
@@ -467,6 +467,12 @@ TEST_CASE("world: outside: what a trade shows before it is asked is what the Mat
                     if (own.DefinitionOf(entry.item)->id == wares[i].item) due[i] -= part.count != 0 ? part.count : entry.count.value_or(1);
                 }
             }
+            std::vector<std::pair<std::uint32_t, std::uint32_t>> places;
+            for (const PW::HeldEntry* entry : std::get<PW::TradePlan>(shown).after.InPlaceOrder()) places.push_back({entry->slot, entry->count.value_or(0)});
+            std::vector<std::pair<std::uint32_t, std::uint32_t>> there;
+            const PW::ItemTree now = PW::ItemTree::OfPlayer(*match.World().Resource<PW::GameRules>(), match.World(), match.World(), match.World(), player);
+            for (const PW::HeldEntry* entry : now.InPlaceOrder()) there.push_back({entry->slot, entry->count.value_or(0)});
+            CHECK_MESSAGE(there == places, "[pvp-trade-preview] each where it was shown");
             CHECK_MESSAGE(counts(match.Has(player)) == due, "[pvp-trade-preview] what it took is gone, what it gave is there");
         } else {
             ++refused;

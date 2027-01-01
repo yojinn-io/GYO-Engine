@@ -230,6 +230,9 @@ enum class UiLine : std::uint8_t {
     MerchantGivenAnd,  // {before}, {given}
     MerchantGivenSlot,  // {before}, {slot}
     MerchantNothing,
+    MerchantNothingNow,  // none of its offers is there in this game
+    MerchantCannotPay,  // {item}, {held}, {count}
+    MerchantTaken,  // as often as it may be until the player plays a game
     // settings.*: the settings page's rows, their values, and what applying them came to.
     SettingsPick,
     SettingsOn,

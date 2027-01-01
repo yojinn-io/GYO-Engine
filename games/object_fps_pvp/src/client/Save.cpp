@@ -71,9 +71,11 @@ J::ArrayView List(const J::ObjectView& object, const std::string_view key) {
 constexpr std::uint32_t kContainersSince = 2;
 // ... the one that brought quests,
 constexpr std::uint32_t kQuestsSince = 3;
-// ... and the one that brought the entry's leg.
+// ... the one that brought the entry's leg,
 constexpr std::uint32_t kLegSince = 4;
-static_assert(kLegSince <= kSaveVersion.Current(), "a save with a leg is written as a version this build reads");
+// ... and the one that brought the merchants' offers taken.
+constexpr std::uint32_t kMerchantsSince = 5;
+static_assert(kMerchantsSince <= kSaveVersion.Current(), "a save with all of it is written as a version this build reads");
 
 SaveEntry ReadEntry(const J::ObjectView& json, const std::uint64_t version) {
     SaveEntry entry;
@@ -139,6 +141,25 @@ std::vector<SaveQuest> ReadQuests(const J::ObjectView& root, const std::uint64_t
     return quests;
 }
 
+SaveMerchants ReadMerchants(const J::ObjectView& root, const std::uint64_t version) {
+    SaveMerchants merchants;
+    if (!data::HasMember(root, "merchants")) return merchants;
+    if (version < kMerchantsSince) {
+        throw std::runtime_error("merchants in a version " + std::to_string(version) + " save: they came with version " + std::to_string(kMerchantsSince));
+    }
+    const J::ObjectView json = data::AsObject(data::Member(root, "merchants"), "merchants");
+    merchants.games = data::Unsigned(data::Member(json, "games"), "merchants.games");
+    for (const auto value : List(json, "taken")) {
+        const J::ObjectView item = data::AsObject(value, "an item of merchants.taken");
+        TakenOffer taken{data::String(data::Member(item, "merchant"), "taken's merchant"), data::String(data::Member(item, "offer"), "taken's offer"), Count(item, "count")};
+        if (taken.count == 0) throw std::runtime_error("merchants.taken has '" + taken.offer + "' taken 0 times");
+        const bool twice = std::ranges::any_of(merchants.taken, [&](const TakenOffer& other) { return other.merchant == taken.merchant && other.offer == taken.offer; });
+        if (twice) throw std::runtime_error("merchants.taken has '" + taken.offer + "' of '" + taken.merchant + "' twice");
+        merchants.taken.push_back(std::move(taken));
+    }
+    return merchants;
+}
+
 PlayerSave DecodeSave(const std::string_view text) {
     const J::Document document = data::ParseDocument(text);
     const J::ObjectView root = data::AsObject(document.Root(), "the save");
@@ -160,6 +181,7 @@ PlayerSave DecodeSave(const std::string_view text) {
     save.record.deaths = data::Unsigned(data::Member(record, "deaths"), "record.deaths");
     if (data::HasMember(root, "entry")) save.body.match = ReadEntry(data::AsObject(data::Member(root, "entry"), "entry"), version);
     save.quests = ReadQuests(root, version);
+    save.merchants = ReadMerchants(root, version);
     return save;
 }
 
@@ -198,6 +220,7 @@ void WriteCarried(J::Writer& writer, const world::CarriedItem& item) {
 
 // The oldest version that has what is in the save.
 std::uint32_t VersionOf(const PlayerSave& save) {
+    if (!save.merchants.taken.empty()) return kMerchantsSince;
     if (save.body.match && save.body.match->leg) return kLegSince;
     return save.quests.empty() ? kContainersSince : kQuestsSince;
 }
@@ -282,6 +305,26 @@ J::JsonResult<std::string> EncodeSave(const PlayerSave& save) {
             writer.EndObject();
         }
         writer.EndArray();
+    }
+    if (!save.merchants.taken.empty()) {
+        writer.Key("merchants");
+        writer.BeginObject();
+        writer.Key("games");
+        writer.Uint(save.merchants.games);
+        writer.Key("taken");
+        writer.BeginArray();
+        for (const TakenOffer& taken : save.merchants.taken) {
+            writer.BeginObject();
+            writer.Key("merchant");
+            writer.String(taken.merchant);
+            writer.Key("offer");
+            writer.String(taken.offer);
+            writer.Key("count");
+            writer.Uint(taken.count);
+            writer.EndObject();
+        }
+        writer.EndArray();
+        writer.EndObject();
     }
     writer.EndObject();
     if (auto finished = writer.Finish(); !finished) return Base::Err(std::move(finished).error());

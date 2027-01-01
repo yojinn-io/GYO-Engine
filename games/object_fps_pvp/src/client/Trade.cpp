@@ -92,6 +92,15 @@ std::vector<PaidPart> PaidWith(const PW::ItemTree& own, const PW::ItemPrice& pri
     return paid;
 }
 
+OfferTrade TradeOf(const PW::MerchantOffer& offer, const PW::ItemTree& own, const GYO::Kernel::EntityId inHand) {
+    OfferTrade trade;
+    for (const PW::ItemPrice& price : offer.cost.value_or(std::vector<PW::ItemPrice>{})) {
+        for (const PaidPart& paid : PaidWith(own, price, inHand)) trade.parts.push_back({paid.from->id, paid.from->count ? paid.count : 0});
+    }
+    for (const PW::PickupContent& item : offer.items) trade.items.push_back({own.Rules().items[item.definition].id, {}, item.rounds, item.count});
+    return trade;
+}
+
 std::optional<OfferRefusal> WhyNotTaken(const PW::MerchantOffer& offer, const std::uint32_t taken, const PW::ItemTree& own) {
     if (offer.limit && taken >= *offer.limit) return SoldOut{};
     if (!offer.cost) return std::nullopt;

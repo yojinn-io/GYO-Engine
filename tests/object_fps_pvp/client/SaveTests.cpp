@@ -109,8 +109,8 @@ TEST_CASE("client: save: no file is the empty save; another version, broken JSON
         CHECK_MESSAGE(read.error().detail.find(why) != std::string::npos, "[sv-bad-save] " << read.error().detail);
         CHECK_MESSAGE(PC::SaveText(lines, read.error()).find(why) != std::string::npos, "[sv-bad-save-text] " << PC::SaveText(lines, read.error()));
     };
-    refused(std::string(R"({"version": 5, "carried": [], "stash": [], )") + kRecord + "}", "version is 5 (save-version-too-new; taken: 1 to 4)");
-    refused(std::string(R"({"version": 0, "carried": [], "stash": [], )") + kRecord + "}", "version is 0 (save-version-too-old; taken: 1 to 4)");
+    refused(std::string(R"({"version": 6, "carried": [], "stash": [], )") + kRecord + "}", "version is 6 (save-version-too-new; taken: 1 to 5)");
+    refused(std::string(R"({"version": 0, "carried": [], "stash": [], )") + kRecord + "}", "version is 0 (save-version-too-old; taken: 1 to 5)");
     refused(R"({"version": 1, "carried": [)", "not JSON");
     refused(std::string(R"({"version": 1, "carried": [{"item": "nailer_v2"}], "stash": [], )") + kRecord + "}", "slot");
     refused(std::string(R"({"version": 1, "carried": [{"slot": "primary"}], "stash": [], )") + kRecord + "}", "item");
@@ -579,15 +579,54 @@ TEST_CASE("client: save: quests are kept, and the version is 3 only with them; a
     refused("3", R"([{"id": "a", "done": true}, {"id": "b", "done": true}, {"id": "a", "done": false}])", "'a' twice");
 }
 
-TEST_CASE("client: save: what games, their receipts and settlements, and giving up do to a save leaves its quests as they were") {
+TEST_CASE("client: save: the offers taken are kept, and the version is 5 only with them") {
+    SaveDirectory directory;
+    PC::PlayerSave save = Sample();
+    save.quests = {{"lost_papers", true}};
+    REQUIRE(PC::WriteSave(directory.Save(), save).has_value());
+    CHECK_MESSAGE(directory.Text().find("\"version\":3") != std::string::npos, "[pvp-save-merchants] none: " << directory.Text());
+    CHECK_MESSAGE(directory.Text().find("merchants") == std::string::npos, "[pvp-save-merchants] none: not written");
+    // A merchant and an offer the game does not have are the save's all the same; one id at two merchants is two offers.
+    save.merchants = {12, {{"outfitter", "nailer_kit", 1}, {"gone", "nailer_kit", 4'294'967'295U}}};
+    REQUIRE(PC::WriteSave(directory.Save(), save).has_value());
+    CHECK_MESSAGE(directory.Text().find("\"version\":5") != std::string::npos, "[pvp-save-merchants] some: " << directory.Text());
+    CHECK_MESSAGE(directory.Text().ends_with(
+                      R"("merchants":{"games":12,"taken":[{"merchant":"outfitter","offer":"nailer_kit","count":1},{"merchant":"gone","offer":"nailer_kit","count":4294967295}]}})"),
+                  "[pvp-save-merchants] " << directory.Text());
+    const auto read = PC::ReadSave(directory.Save());
+    REQUIRE_MESSAGE(read.has_value(), "[pvp-save-merchants] " << (read ? std::string() : read.error().detail));
+    CHECK_MESSAGE(*read == save, "[pvp-save-merchants] as it was");
+
+    const auto refused = [&](const std::string& version, const std::string& merchants, const std::string& why) {
+        const std::string text = R"({"version": )" + version + R"(, "carried": [], "stash": [], )" + kRecord + R"(, "merchants": )" + merchants + "}";
+        CAPTURE(text);
+        directory.Write(text);
+        const auto bad = PC::ReadSave(directory.Save());
+        REQUIRE_FALSE_MESSAGE(bad.has_value(), "[pvp-save-merchants] " << why);
+        CHECK_MESSAGE(bad.error().detail.find(why) != std::string::npos, "[pvp-save-merchants] " << bad.error().detail);
+    };
+    const std::string one = R"({"merchant": "a", "offer": "b", "count": 1})";
+    refused("4", R"({"games": 1, "taken": [)" + one + "]}", "merchants in a version 4 save");
+    refused("5", "[]", "merchants");
+    refused("5", R"({"taken": []})", "games");
+    refused("5", R"({"games": 1})", "taken");
+    refused("5", R"({"games": 1, "taken": [)" + one + ", " + one + "]}", "'b' of 'a' twice");
+    refused("5", R"({"games": 1, "taken": [{"merchant": "a", "offer": "b"}]})", "'b' taken 0 times");
+    refused("5", R"({"games": 1, "taken": [{"merchant": "a", "count": 1}]})", "offer");
+    refused("5", R"({"games": 1, "taken": [{"offer": "b", "count": 1}]})", "merchant");
+}
+
+TEST_CASE("client: save: what games, their receipts and settlements, and giving up do to a save leaves its quests and the offers taken as they were") {
     const std::vector<PC::SaveQuest> quests{{"lost_papers", true}, {"another", false}};
     const std::vector<PW::CarriedItem> out{{"nailer_v2", "primary", 3, 0}};
     const std::vector<PW::RefusedEntry> refused{{2, "no"}};
     const auto kept = [&](const std::string& what, const auto& change) {
         PC::PlayerSave save = EnteredSave();
         save.quests = quests;
+        save.merchants = {3, {{"outfitter", "nailer_kit", 2}}};
         change(save);
         CHECK_MESSAGE(save.quests == quests, "[qc-save-quests-kept] " << what);
+        CHECK_MESSAGE((save.merchants == PC::SaveMerchants{3, {{"outfitter", "nailer_kit", 2}}}), "[pvp-save-merchants] " << what);
     };
     kept("a receipt", [&](PC::PlayerSave& save) { PC::TakeReceipt(save, Tables(), 7, Entered(), refused, kRaid); });
     kept("a settlement", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, Tables(), true, Entered(), Settled(refused, out), 1); });

@@ -35,6 +35,7 @@
 #include "object_fps_pvp/client/HitMarks.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
+#include "object_fps_pvp/client/Trade.hpp"
 #include "client/Pages.hpp"
 #include "client/RemoteView.hpp"
 #include "client/RoomChoices.hpp"
@@ -2134,9 +2135,15 @@ const Merchant* VisitedMerchant(const MerchantShop& shop, const MerchantVisit& v
     return shop.merchants ? shop.merchants->Find(visit.merchant) : nullptr;
 }
 
-// The shop's rows: the page of offers the picked one is on, the picked one marked (nullptr: none).
-void ShowOffers(const Merchant* merchant, const std::size_t picked, Ui::UiBindings& bindings) {
-    const std::size_t count = merchant != nullptr ? merchant->offers.size() : 0;
+// The offers it has in this game: drawn by the game at a Match, and by the trip in a single player's (Trade.hpp).
+std::vector<std::size_t> StockNow(const Merchant& merchant, const ClientView& view, const OwnStash& own) {
+    return StockOf(merchant, view.generation ? StockSeedOfMatch(view.matchId, *view.generation) : StockSeedOfTrip(TripOf(own.save, std::nullopt)));
+}
+
+// The shop's rows: the page of the offers there are the picked one is on, the picked one marked (nullptr: none).
+void ShowOffers(const Merchant* merchant, const MerchantVisit& visit, Ui::UiBindings& bindings) {
+    const std::size_t picked = visit.picked;
+    const std::size_t count = merchant != nullptr ? visit.stock.size() : 0;
     const std::size_t page = picked / kOfferRows.size();
     const std::size_t pages = PageCount(count, kOfferRows.size());
     Ui::UiList list;
@@ -2145,7 +2152,7 @@ void ShowOffers(const Merchant* merchant, const std::size_t picked, Ui::UiBindin
         bindings.Set(std::string(kOfferRows[row]), at < count);
         if (at >= count) continue;
         Ui::UiListItem item;
-        item.fields["name"] = merchant->offers[at].name;
+        item.fields["name"] = merchant->offers[visit.stock[at]].name;
         item.fields["picked"] = at == picked;
         list.items.push_back(std::move(item));
     }
@@ -2156,11 +2163,18 @@ void ShowOffers(const Merchant* merchant, const std::size_t picked, Ui::UiBindin
 }
 
 // Where what was given went: each item, its count (a stack's) and the slots it went to.
-std::string GivenText(const PW::GameRules& rules, const present::UiLines& lines, const MerchantOffer& offer, const GiveResult& given) {
+std::string GivenText(const PW::GameRules& rules, const present::UiLines& lines, const MerchantOffer& offer, const PW::TradePlan& given) {
     std::string text;
-    for (std::size_t i = 0; i < offer.items.size() && i < given.given.size(); ++i) {
+    for (std::size_t i = 0; i < offer.items.size(); ++i) {
+        std::vector<PW::ItemIn> places;
+        for (const auto& onto : given.places[i].onto) {
+            const PW::HeldEntry& stack = *given.after.Find(onto.stack);
+            places.push_back({stack.in, stack.slot});
+        }
+        if (given.places[i].place) places.push_back(*given.places[i].place);
         std::string slots;
-        for (const std::string& slot : given.given[i].slots) {
+        for (const PW::ItemIn& place : places) {
+            const std::string& slot = given.after.AllSlotsOf(place.holder)[place.slot - 1].name;
             std::string label = present::SlotLabel(lines, slot).value_or(slot);
             slots = slots.empty() ? std::move(label) : Tell(lines, UiLine::MerchantGivenSlot, {{"before", slots}, {"slot", std::move(label)}});
         }
@@ -2198,34 +2212,68 @@ K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::Res<Clien
 
 // GamePage.Enter.Shop: the merchant's name, its offers (the first picked) and no result yet.
 K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> shop, K::ResMut<MerchantVisit> visit, K::Res<InterfaceLines> lines,
-                          OverlayRoots roots) {
+                          K::Res<ClientView> view, K::ResMut<OwnStash> own, OverlayRoots roots) {
+    visit->stock.clear();
     visit->picked = 0;
     visit->focusedRow.reset();
     visit->result.clear();
     visit->asked = 0;  // the answer to one asked before the shop was closed is not this visit's to say
     const Merchant* merchant = VisitedMerchant(*shop, *visit);
+    if (merchant == nullptr) {
+        visit->result = Tell(lines->lines, UiLine::MerchantNothing);
+    } else {
+        // A save that does not read is as a new player's here; the offers that need it say so when they are asked for.
+        static_cast<void>(ReadOwn(own.Get()));
+        visit->stock = StockNow(*merchant, *view, own.Read());
+        if (visit.Read().stock.empty() && !merchant->offers.empty()) visit->result = Tell(lines->lines, UiLine::MerchantNothingNow);
+    }
     Ui::UiBindings bindings;
     bindings.Set("title", merchant != nullptr ? merchant->name : visit.Read().merchant);
-    ShowOffers(merchant, 0, bindings);
-    bindings.Set("result", merchant != nullptr ? std::string() : Tell(lines->lines, UiLine::MerchantNothing));
+    ShowOffers(merchant, visit.Read(), bindings);
+    bindings.Set("result", visit.Read().result);
     PutOverlay(roots, *overlay, "shop", std::move(bindings));
     return {};
 }
 
-// The offer asked into the World: what of the player's it goes to is judged on the last picture (where each item goes is
-// said once it is there), and not asked for when it does not fit.
+std::string RefusedText(const PW::GameRules& rules, const present::UiLines& lines, const MerchantOffer& offer, const OfferRefusal& why) {
+    const CannotPay* pay = std::get_if<CannotPay>(&why);
+    if (pay == nullptr) return Tell(lines, UiLine::MerchantTaken);
+    const PW::ItemPrice& price = (*offer.cost)[pay->part];
+    return Tell(lines, UiLine::MerchantCannotPay,
+                {{"item", rules.items[price.definition].name.text}, {"held", std::to_string(pay->held)}, {"count", std::to_string(price.count)}});
+}
+
+// The offer asked into the World: whether the player may take it, can pay and has room is judged on the last picture (where
+// each item goes is said once it is there), and not asked for otherwise. counts: whether what may be taken only so often is
+// counted here (not where the game takes nothing from the save: what is given there stays there).
 void AskOffer(const PW::GameRules& rules, const present::UiLines& lines, const Merchant& merchant, const MerchantOffer& offer, const ClientView& view,
-              OwnStash& own, MerchantVisit& visit) {
+              const std::uint32_t handSlot, const bool counts, OwnStash& own, MerchantVisit& visit) {
     if (own.requests->Waiting(visit.asked)) return;
-    const GiveResult fits = GiveOffer(rules, view.carried, offer);
-    if (fits.refused) {
+    const PW::ItemTree held(rules, view.ownPlayer, rules.characters.Player().equipmentSlots, 0, view.held);
+    const std::uint32_t taken = counts ? TimesTaken(own.save, {merchant.id, offer.id, TripOf(own.save, view.generation)}) : 0;
+    if (const std::optional<OfferRefusal> why = WhyNotTaken(offer, taken, held)) {
+        visit.result = RefusedText(rules, lines, offer, *why);
+        return;
+    }
+    const PW::HeldEntry* hand = held.In(view.ownPlayer, handSlot);
+    OfferTrade trade = TradeOf(offer, held, hand != nullptr ? hand->id : 0);
+    const PW::TradeDecision fits = PW::PlanTrade(held, trade.parts, trade.items);
+    const PW::TradePlan* plan = std::get_if<PW::TradePlan>(&fits);
+    if (plan == nullptr) {
         visit.result = merchant.noRoom.text;
         return;
     }
-    std::vector<PW::CarriedItem> items;
-    for (const PW::PickupContent& item : offer.items) items.push_back({rules.items[item.definition].id, {}, item.rounds, item.count});
-    visit.asked = AskGive(own, view, std::move(items));
-    visit.givenText = GivenText(rules, lines, offer, fits);
+    if (offer.limit && counts) {
+        std::variant<std::uint64_t, std::string> asked = AskLimited(own, view, lines, std::move(trade.items), std::move(trade.parts), merchant, offer);
+        if (std::string* words = std::get_if<std::string>(&asked)) {
+            visit.result = std::move(*words);
+            return;
+        }
+        visit.asked = std::get<std::uint64_t>(asked);
+    } else {
+        visit.asked = AskGive(own, view, std::move(trade.items), std::move(trade.parts));
+    }
+    visit.givenText = GivenText(rules, lines, offer, *plan);
 }
 
 // Shop: a row clicked or focused (the arrows) picks its offer, ◀ / ▶ the first of another page, as in the lobby; 受け取る,
@@ -2234,6 +2282,7 @@ void AskOffer(const PW::GameRules& rules, const present::UiLines& lines, const M
 K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::ResMut<OwnStash> own, K::ResMut<MerchantVisit> visit,
                             K::Res<ClientControls> controls, K::Res<OwnHurt> hurt,
                             K::ResMut<GamePageRequest> page,
+                            K::Res<GameOrigin> origin, K::Query<K::Read<HeldView>> hands,
                             K::Query<K::Write<Ui::UiBindings>, K::Read<Ui::UiRootState>> roots) {
     if (controls->escapePressed || hurt->now) {
         page->Request(GamePage::Playing);
@@ -2265,14 +2314,15 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
             page->Request(GamePage::Talk);
             continue;
         }
-        if (merchant == nullptr) continue;
+        if (merchant == nullptr || visit.Read().stock.empty()) continue;
         // A row clicked has taken the focus, which picked its offer above.
         const bool take = id == "pvp.offer" || (id == "pvp.offer_row" && shown->activated && shown->activated == action->node);
         if (id == "pvp.offer_prev" || id == "pvp.offer_next") {
-            const std::size_t pages = PageCount(merchant->offers.size(), kOfferRows.size());
+            const std::size_t pages = PageCount(v.stock.size(), kOfferRows.size());
             v.picked = Turned(v.picked / kOfferRows.size(), pages, id == "pvp.offer_next") * kOfferRows.size();
         } else if (take) {
-            AskOffer(*rules, lines->lines, *merchant, merchant->offers[v.picked], *view, own.Get(), v);
+            const HeldView* hand = hands.Get<HeldView>(view->ownPlayer);
+            AskOffer(*rules, lines->lines, *merchant, merchant->offers[v.stock[v.picked]], *view, hand != nullptr ? hand->slot : 0, origin->takesCarried, own.Get(), v);
         } else {
             continue;
         }
@@ -2280,7 +2330,7 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
     }
     if (!changed) return {};
     if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) {
-        ShowOffers(merchant, visit.Read().picked, *bindings);
+        ShowOffers(merchant, visit.Read(), *bindings);
         bindings->Set("result", visit.Read().result);
     }
     return {};
@@ -2460,6 +2510,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
             view.departure = ClientView::Departure{record->gate, cutscene != nullptr ? cutscene->timeline : std::string{}};
         }
         view.carried = PW::CarriedOf(world, view.ownPlayer);
+        if (const auto* rules = world.Resource<PW::GameRules>()) view.held = PW::ItemTree::OfPlayer(*rules, world, world, world, view.ownPlayer).Entries();
         const auto* over = world.Get<PW::RoundOver>(view.ownPlayer);
         if (over != nullptr) view.roundOver = over->result;
         // Only where the authority runs is the round counted: another Client is told by the settlement.

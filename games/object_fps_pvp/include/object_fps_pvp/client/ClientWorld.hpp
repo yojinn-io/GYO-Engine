@@ -132,6 +132,7 @@
 #include "object_fps_pvp/present/SoundCues.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
+#include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/OnOff.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Quests.hpp"
@@ -412,6 +413,7 @@ struct ClientView final {
     std::uint64_t startTick = 0;                    // the step the match began on this leg (world::MatchInfo::startTick)
     std::optional<std::uint64_t> limitTick;         // the first step after the leg's time limit (world::LimitTick; none: no limit)
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
+    std::vector<world::HeldEntry> held;             // ... by the ids a request names them by, as world::ItemTree::OfPlayer reads them
     std::vector<world::CarriedRefusal> refused;     // this user's entries the World's entry refused (world::CarriedAtEntry)
     std::uint64_t matchId = 0;                      // the Match's id (world::MatchInfo::matchId; 0: not known yet)
     std::optional<std::uint32_t> generation;        // the Match World this one mirrors (net's NetReplicaState; none: not known yet)

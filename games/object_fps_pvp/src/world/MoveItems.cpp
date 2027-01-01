@@ -291,7 +291,7 @@ Base::Result<MoveOutcome, K::KernelError> Give(MoveStep& step, const ItemTree& o
     if (const ItemRefusal* refused = std::get_if<ItemRefusal>(&decision)) return MoveOutcome{*refused};
     if (std::holds_alternative<NotHeld>(decision)) return MoveOutcome{RefusalOf(step, own, request.parts, NotHeld{})};
     for (const ItemPart& part : request.parts) step.itemStep.Remove(part.item, SomeOf(*own.Find(part.item), part));
-    for (const Brought& brought : std::get<std::vector<Brought>>(decision)) {
+    for (const Brought& brought : std::get<TradePlan>(decision).brought) {
         const auto placing = PlanBring(own, brought.what, brought.count, {});
         const BringPlan* plan = std::get_if<BringPlan>(&placing);
         GYO_ASSERT(plan != nullptr && plan->left == 0);  // as on the copy: where an item goes does not depend on ids

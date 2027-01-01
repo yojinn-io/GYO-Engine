@@ -13,6 +13,7 @@
 #include "client/GameOrigin.hpp"
 #include "client/InventoryScreen.hpp"
 #include "client/ItemRequestsSent.hpp"
+#include "client/MerchantVisit.hpp"
 #include "client/MonsterView.hpp"
 #include "client/OwnQuests.hpp"
 #include "client/OwnStash.hpp"
@@ -61,6 +62,7 @@
 
 #include "gyo_test/LoopbackListener.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
+#include "object_fps_pvp/client/Trade.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/present/Skies.hpp"
 #include "object_fps_pvp/present/SkyCourse.hpp"
@@ -164,6 +166,8 @@ std::optional<BL::BootLogoOptions> setupBootLogo;
 std::function<PC::ClientContent::Loaded()> setupLoad;
 // A test's change to the presentation the Setup loads (none: as shipped).
 std::function<void(PC::PresentationContent&)> setupPresentation;
+// The merchants it plays with in place of the content's.
+std::shared_ptr<const PC::MerchantContent> setupMerchants;
 // Where the Setup's assets are read from (none: the shipped content root).
 std::optional<std::string> setupContentRoot;
 // Where the Setup's asset jobs run (none: on its asset threads).
@@ -480,7 +484,7 @@ struct Setup final {
         } else {
             given->game = content;
             given->presentation = this->presentation;
-            given->merchants = OwnMerchantsOf(*content);
+            given->merchants = setupMerchants ? setupMerchants : OwnMerchantsOf(*content);
             given->quests = ShippedQuests();
         }
         this->content = given;
@@ -13212,9 +13216,9 @@ struct MerchantShopStage {
     std::string path;
     std::unique_ptr<Setup> setup;
     explicit MerchantShopStage(std::shared_ptr<const PW::GameContent> content = ShippedContent(),
-                               std::shared_ptr<const PC::MerchantContent> merchants = nullptr) {
+                               std::shared_ptr<const PC::MerchantContent> merchants = nullptr, const std::optional<PC::PlayerSave>& start = EmptyHanded()) {
         path = PC::SavePath(directory.Utf8());
-        REQUIRE(PC::WriteSave(path, EmptyHanded()).has_value());
+        if (start) REQUIRE(PC::WriteSave(path, *start).has_value());
         setup = std::make_unique<Setup>(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
                                         std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content));
         if (merchants) setup->content->merchants = std::move(merchants);
@@ -23581,4 +23585,312 @@ TEST_CASE("client: own quests: a save that does not read, or not settled yet, ta
         CHECK_MESSAGE(AskQuest(setup).step == PC::DeliveryStep::Refused, "[qb-unread]");
         CHECK_MESSAGE(FileText(stage.path) == "{ not a save", "[qb-unread] not written over");
     }
+}
+
+// A merchant's rules in a game (pvp-merchant-rules declaration 3.2 to 3.8): what of its offers is there, what they cost, and
+// how often one is taken on a trip, which the save counts before the World is asked.
+namespace {
+
+PC::Merchant MerchantWith(const std::string& offers, const std::string& id = "outfitter") {
+    const auto game = ShippedContent();
+    std::string error;
+    auto merchant = PW::ParseMerchant(R"({"version": 1, "id": ")" + id + R"(", "name": "商人",)"
+                                      R"( "greeting": {"line": "o.greeting", "text": "hello"}, "no_room": {"line": "o.no_room", "text": "no room"},)"
+                                      R"( "offers": [)" + offers + "]}",
+                                      PW::ItemTables{game->weapons, game->items}, error);
+    REQUIRE_MESSAGE(merchant.has_value(), error);
+    return std::move(*merchant);
+}
+// "kit": 30 nails for nothing, once a trip. "rounds": 10 rifle rounds for 25 nails, any number of times. "guns": more than a
+// player without a pack has room for, once a trip.
+PC::Merchant KitAndRounds() {
+    return MerchantWith(R"({"id": "kit", "name": "kit", "limit": 1, "items": [{"item": "nail_ammo", "count": 30}]},)"
+                        R"({"id": "rounds", "name": "rounds", "cost": [{"item": "nail_ammo", "count": 25}], "items": [{"item": "rifle_ammo", "count": 10}]},)"
+                        R"({"id": "guns", "name": "guns", "limit": 1, "items": [{"item": "nailer_v2", "rounds": 1}, {"item": "nailer_v2", "rounds": 1}, {"item": "nailer_v2", "rounds": 1}]})");
+}
+// Of ten offers each there half the time, the names of those that are for this seed, as OffersShown shows its first page.
+constexpr int kHalves = 10;
+PC::Merchant Halves(const std::string& id = "outfitter") {
+    std::string offers;
+    for (int i = 0; i < kHalves; ++i) {
+        const std::string n = std::to_string(i);
+        offers += (i == 0 ? "" : ",") + (R"({"id": "h)" + n + R"(", "name": ")" + n + R"(", "chance": 50, "items": [{"item": "nail_ammo", "count": 1}]})");
+    }
+    return MerchantWith(offers, id);
+}
+std::string FirstOf(const PC::Merchant& merchant, const std::uint64_t seed) {
+    std::string out;
+    for (const std::size_t at : PC::StockOf(merchant, seed)) {
+        if (std::ranges::count(out, ',') == 2) break;
+        out += out.empty() ? "[" + merchant.offers[at].name + "]" : ", " + merchant.offers[at].name;
+    }
+    return out;
+}
+std::shared_ptr<const PC::MerchantContent> Content(std::vector<PC::Merchant> merchants) {
+    return std::make_shared<const PC::MerchantContent>(PC::MerchantContent{std::move(merchants)});
+}
+// The merchants of the games begun while it is there (setupMerchants).
+struct WithMerchants final {
+    explicit WithMerchants(std::vector<PC::Merchant> merchants) { setupMerchants = Content(std::move(merchants)); }
+    ~WithMerchants() { setupMerchants.reset(); }
+    WithMerchants(const WithMerchants&) = delete;
+    WithMerchants& operator=(const WithMerchants&) = delete;
+};
+
+// The shop opened wherever the player stands.
+void OpenShop(Setup& setup, const std::string& merchant = "outfitter") {
+    REQUIRE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).playing; }, 2000));
+    setup.Client().ResourceMut<PC::MerchantVisit>()->merchant = merchant;
+    setup.Client().ResourceMut<PC::GamePageRequest>()->Request(PC::GamePage::Shop);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400), Canvas(setup));
+}
+// The offer at the row of the page asked for, and what the shop says of it in the end.
+std::string Take(Setup& setup, const std::string& row) {
+    ClickAt(setup, ElementCentre(setup, row));
+    ClickAt(setup, ElementCentre(setup, "offer"));
+    REQUIRE(FramesUntil(setup, [&] { return !StashWaits(setup); }, 200));
+    setup.Frames(3);
+    return setup.Binding("result");
+}
+constexpr const char* kTakenAlready = "出撃から戻ると、また受け取れます";
+
+const PC::Merchant& Outfitter(Setup& setup) { return setup.content->merchants->merchants.front(); }
+// The kit asked for as the shop does it: counted first.
+std::variant<std::uint64_t, std::string> AskKit(Setup& setup, std::vector<PW::ItemPart> parts = {}) {
+    const PC::Merchant& merchant = Outfitter(setup);
+    return PC::AskLimited(OwnStashOf(setup), ViewOf(setup), setup.Client().Resource<PC::InterfaceLines>()->lines, {{"nail_ammo", "", 0, 30}}, std::move(parts), merchant,
+                          merchant.offers.front());
+}
+std::uint32_t KitsTaken(const PC::PlayerSave& save) {
+    for (const PC::TakenOffer& taken : save.merchants.taken) {
+        if (taken.offer == "kit") return taken.count;
+    }
+    return 0;
+}
+
+} // namespace
+
+TEST_CASE("client: merchant: a price is paid of what is carried, an offer is taken so many times a trip, and the shop says which of the two it is") {
+    MerchantShopStage stage(ShippedContent(), Content({KitAndRounds()}));
+    Setup& setup = *stage.setup;
+    const std::string before = FileText(stage.path);
+    const auto held = [&] { return PW::CarriedOf(setup.Solo(), PW::OwnPlayer(setup.Solo())); };
+    CHECK_MESSAGE(Take(setup, "offer_row_1") == "釘が足りません（0 / 25）", "[pvp-merchant-page] " << setup.Binding("result"));
+    CHECK_MESSAGE(Take(setup, "offer_row_0") == "釘 ×30 → 所持品 1", "[pvp-merchant-page] " << setup.Binding("result"));
+    CHECK_MESSAGE(KitsTaken(OwnStashOf(setup).save) == 1, "[pvp-merchant-limit]");
+    CHECK_MESSAGE(Take(setup, "offer_row_0") == kTakenAlready, "[pvp-merchant-limit] " << setup.Binding("result"));
+    CHECK_MESSAGE((held() == std::vector<PW::CarriedItem>{{"nail_ammo", "pocket_1", 0, 30}}), "[pvp-merchant-limit] given once");
+    CHECK_MESSAGE(Take(setup, "offer_row_1") == "ライフル弾 ×10 → 所持品 2", "[pvp-merchant-page] " << setup.Binding("result"));
+    CHECK_MESSAGE((held() == std::vector<PW::CarriedItem>{{"nail_ammo", "pocket_1", 0, 5}, {"rifle_ammo", "pocket_2", 0, 10}}), "[pvp-merchant-page] paid");
+    CHECK_MESSAGE(OwnStashOf(setup).save.stash == EmptyHanded().stash, "[pvp-trade-once] what was paid is not in the stash");
+    CHECK_MESSAGE(Take(setup, "offer_row_1") == "釘が足りません（5 / 25）", "[pvp-merchant-page] " << setup.Binding("result"));
+    CHECK_MESSAGE(Take(setup, "offer_row_2") == "no room", "[pvp-merchant-limit] " << setup.Binding("result"));
+    CHECK_MESSAGE((OwnStashOf(setup).save.merchants == PC::SaveMerchants{3, {{"outfitter", "kit", 1}}}), "[pvp-merchant-limit] what has no room, or is not paid, is not counted");
+    CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-save-merchants] nothing written yet");
+
+    SUBCASE("given up: the items and the count are gone together") {
+        TapEscape(setup);
+        LeaveSolo(setup, "部屋に戻る");
+        CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-save-merchants] as it was");
+    }
+    SUBCASE("written with what is carried") {
+        TapEscape(setup);
+        PC::AskOwnSave(OwnStashOf(setup));
+        REQUIRE(FramesUntil(setup, [&] { return FileText(stage.path) != before; }, 60));
+        const PC::PlayerSave written = ReadBack(stage.directory);
+        CHECK_MESSAGE((written.merchants == PC::SaveMerchants{3, {{"outfitter", "kit", 1}}} && written.body.items == held()), "[pvp-save-merchants] both: " << FileText(stage.path));
+    }
+    SUBCASE("refused by the World: not taken") {
+        OwnStashOf(setup).save.merchants = {};
+        REQUIRE(std::holds_alternative<std::uint64_t>(AskKit(setup, {{9'999'999, 1}})));
+        CHECK_MESSAGE(KitsTaken(OwnStashOf(setup).save) == 1, "[pvp-merchant-limit] counted as it is asked");
+        REQUIRE(FramesUntil(setup, [&] { return !StashWaits(setup); }, 60));
+        CHECK_MESSAGE(OwnStashOf(setup).save.merchants == PC::SaveMerchants{}, "[pvp-merchant-limit] and not once it is refused");
+    }
+}
+
+TEST_CASE("client: merchant: a single player's stock is of the trip: the same each time the shop is opened, for a player without a save too, and drawn by the games of the save") {
+    const PC::Merchant merchant = Halves();
+    std::optional<PC::PlayerSave> start;
+    std::uint64_t games = 0;
+    SUBCASE("no save yet") {}
+    SUBCASE("three games") { start = EmptyHanded(); }
+    SUBCASE("four games") {
+        start = EmptyHanded();
+        start->record.games = 4;
+    }
+    if (start) games = start->record.games;
+    MerchantShopStage stage(ShippedContent(), Content({merchant}), start);
+    Setup& setup = *stage.setup;
+    const std::string there = FirstOf(merchant, PC::StockSeedOfTrip(games));
+    CHECK_MESSAGE(OffersShown(setup) == there, "[pvp-merchant-stock-same] " << OffersShown(setup) << " for " << there);
+    TapEscape(setup);
+    OpenShop(setup);
+    CHECK_MESSAGE(OffersShown(setup) == there, "[pvp-merchant-stock-same] again: " << OffersShown(setup));
+}
+
+TEST_CASE("client: merchant: with none of its offers there the shop says so, and gives nothing") {
+    // One in a hundred: the first trip without it.
+    const PC::Merchant merchant = MerchantWith(R"({"id": "a", "name": "a", "chance": 1, "items": [{"item": "nail_ammo", "count": 1}]})");
+    PC::PlayerSave start = EmptyHanded();
+    while (!PC::StockOf(merchant, PC::StockSeedOfTrip(start.record.games)).empty()) ++start.record.games;
+    MerchantShopStage stage(ShippedContent(), Content({merchant}), start);
+    Setup& setup = *stage.setup;
+    CHECK_MESSAGE(setup.Binding("result") == "今回は品切れです", "[pvp-merchant-page] " << setup.Binding("result"));
+    CHECK_MESSAGE(OffersShown(setup).empty(), "[pvp-merchant-page] " << OffersShown(setup));
+    ClickAt(setup, ElementCentre(setup, "offer"));
+    setup.Frames(5);
+    CHECK_MESSAGE((!StashWaits(setup) && NailsCarried(setup).empty()), "[pvp-merchant-page] nothing asked");
+}
+
+TEST_CASE("client: merchant: where the game takes nothing of the save an offer is taken any number of times, and the save is not written") {
+    bool overNet = false;
+    SUBCASE("single player") {}
+    SUBCASE("a Match") { overNet = true; }
+    const WithMerchants merchants({KitAndRounds()});
+    HeldStage stage(overNet, StashStart(), SafehouseEntering(sim::CarriedEntry::None));
+    Setup& setup = *stage.setup;
+    const std::string file = MarkFile(stage.path);
+    OpenShop(setup);
+    for (const std::uint32_t nails : {30U, 60U}) {
+        CHECK_MESSAGE(Take(setup, "offer_row_0").starts_with("釘 ×30"), "[pvp-merchant-practice] " << setup.Binding("result"));
+        CHECK_MESSAGE(TallyOf(PW::CarriedOf(stage.World(), stage.own)).nails == nails, "[pvp-merchant-practice]");
+    }
+    CHECK_MESSAGE(FileText(stage.path) == file, "[pvp-merchant-practice] not written: " << FileText(stage.path));
+}
+
+TEST_CASE("client: merchant: in a Match an offer is taken so many times a trip: out in the raid too, and again once home from it; the stock is of the leg") {
+    const PC::Merchant halves = Halves("halves");
+    const WithMerchants merchants({KitAndRounds(), halves});
+    StashGame stage;
+    Setup& setup = stage.setup;
+    // As any other Client of this Match works it out: by its id and which of its Worlds this is.
+    const auto stockIsTheLegs = [&] {
+        const std::uint64_t seed = PC::StockSeedOfMatch(stage.game.Match().Resource<PW::MatchInfo>()->matchId, stage.game.Match().Resource<N::NetWorldLink>()->generation);
+        OpenShop(setup, "halves");
+        CHECK_MESSAGE(OffersShown(setup) == FirstOf(halves, seed), "[pvp-merchant-stock-same] " << OffersShown(setup) << " for " << FirstOf(halves, seed));
+        TapEscape(setup);
+        return seed;
+    };
+    const auto takes = [&](const bool given, const std::string& where) {
+        CAPTURE(where);
+        const std::uint32_t nails = stage.There().nails;
+        OpenShop(setup);
+        const std::string said = Take(setup, "offer_row_0");
+        CHECK_MESSAGE((said == kTakenAlready) == !given, "[pvp-merchant-limit] " << said);
+        CHECK_MESSAGE(stage.There().nails == nails + (given ? 30 : 0), "[pvp-merchant-limit]");
+        CHECK_MESSAGE(KitsTaken(ReadBack(stage.directory)) == 1, "[pvp-merchant-limit] " << stage.game.File());
+        TapEscape(setup);
+    };
+    const std::uint64_t home = stockIsTheLegs();
+    takes(true, "home");
+    takes(false, "home, again");
+    // Cut off and joined again: the same World, the same stock.
+    stage.game.CutOff();
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup.Client()).playing; }, 3000), setup.Screen().status);
+    CHECK_MESSAGE(stockIsTheLegs() == home, "[pvp-merchant-stock-same] joined again");
+    takes(false, "joined again");
+    const PC::PlayerSave before = ReadBack(stage.directory);
+    static_cast<void>(stage.game.IntoTheRaid());
+    stage.game.Reached(before);
+    CHECK_MESSAGE(stockIsTheLegs() != home, "[pvp-merchant-stock-same] another leg, another stock");
+    takes(false, "the raid");
+    stage.game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return stage.game.On("safehouse") && Received(stage.directory); }, 4000), setup.Screen().status);
+    if (!Canvas(setup).empty()) PressOn(setup, Canvas(setup));
+    takes(true, "home from the raid");
+}
+
+TEST_CASE("client: merchant: in a Match, wherever a game stops between an offer counted, asked and answered, the player has it once at most, and not at all only if it was counted for nothing") {
+    const WithMerchants merchants({KitAndRounds()});
+    StashGame stage;
+    Setup& setup = stage.setup;
+    const Tally before = stage.There();
+    const PC::PlayerSave save = ReadBack(stage.directory);
+    const auto given = [&] { return (stage.There().nails - before.nails) / 30; };
+    // What a game begun again reads is the file: never less than what was given.
+    const auto counted = [&] { CHECK_MESSAGE(KitsTaken(ReadBack(stage.directory)) >= given(), "[pvp-merchant-limit-crash] given " << given() << ": " << stage.game.File()); };
+    bool arrives = false;
+    const auto joinAgain = [&] {
+        N::MemoryLinkImpairment lost;
+        lost.lossPer10000 = 10000;
+        (arrives ? setup.first.first : setup.first.second).SetOutgoingImpairment(lost);
+        REQUIRE(std::holds_alternative<std::uint64_t>(AskKit(setup)));
+        for (int i = 0; i < 10; ++i) {
+            counted();
+            setup.Frame();
+        }
+        REQUIRE_MESSAGE(given() == (arrives ? 1U : 0U), "the premise: whether the Match has it");
+        stage.game.CutOff();
+        counted();
+        CutLink(setup, false);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+            counted();
+            return setup.Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup.Client()).playing && !StashWaits(setup);
+        }, 3000), setup.Screen().status);
+        CHECK_MESSAGE((given() == 1 && KitsTaken(ReadBack(stage.directory)) == 1), "[pvp-merchant-limit-crash] once: " << given());
+    };
+    SUBCASE("answered") {
+        REQUIRE(std::holds_alternative<std::uint64_t>(AskKit(setup)));
+        for (int i = 0; i < 60 && StashWaits(setup); ++i) {
+            counted();
+            setup.Frame();
+        }
+        CHECK_MESSAGE((given() == 1 && KitsTaken(ReadBack(stage.directory)) == 1), "[pvp-merchant-limit-crash]");
+    }
+    SUBCASE("cut off, it did not get there") { joinAgain(); }
+    SUBCASE("cut off, only its answer was lost") {
+        arrives = true;
+        joinAgain();
+    }
+    SUBCASE("refused: in the file it is not taken") {
+        REQUIRE(std::holds_alternative<std::uint64_t>(AskKit(setup, {{9'999'999, 1}})));
+        CHECK(KitsTaken(ReadBack(stage.directory)) == 1);
+        REQUIRE(FramesUntil(setup, [&] { return !StashWaits(setup); }, 60));
+        CHECK_MESSAGE(ReadBack(stage.directory) == save, "[pvp-merchant-limit] " << stage.game.File());
+    }
+    SUBCASE("refused, and told so only to the next World: in the file it is not taken") {
+        N::MemoryLinkImpairment lost;
+        lost.lossPer10000 = 10000;
+        setup.first.first.SetOutgoingImpairment(lost);
+        REQUIRE(std::holds_alternative<std::uint64_t>(AskKit(setup, {{9'999'999, 1}})));
+        setup.Frames(10);
+        stage.game.CutOff();
+        CHECK_MESSAGE(KitsTaken(ReadBack(stage.directory)) == 1, "[pvp-merchant-limit] not known yet");
+        CutLink(setup, false);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup.Client()).playing && !StashWaits(setup); }, 3000), setup.Screen().status);
+        setup.Frames(3);
+        CHECK_MESSAGE((given() == 0 && ReadBack(stage.directory).merchants == PC::SaveMerchants{}), "[pvp-merchant-limit] " << stage.game.File());
+    }
+    SUBCASE("the screen changed before it is sent: in the file it is not taken") {
+        REQUIRE(std::holds_alternative<std::uint64_t>(AskKit(setup)));
+        setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
+        REQUIRE(PC::ChangeScreen(*setup.client).has_value());
+        CHECK_MESSAGE(ReadBack(stage.directory) == save, "[pvp-merchant-limit] " << stage.game.File());
+    }
+    SUBCASE("the Match's receipt not in the save yet: how many games it has is not known, and nothing is asked") {
+        PC::PlayerSave unsettled = save;
+        unsettled.body.match->received = false;
+        REQUIRE(PC::WriteSave(PC::SavePath(stage.directory.Utf8()), unsettled).has_value());
+        const auto asked = AskKit(setup);
+        REQUIRE(std::holds_alternative<std::string>(asked));
+        CHECK_MESSAGE(std::get<std::string>(asked).starts_with("前の対戦の持ち物がまだ確定していません"), "[pvp-merchant-limit] " << std::get<std::string>(asked));
+        CHECK_MESSAGE((!StashWaits(setup) && ReadBack(stage.directory) == unsettled), "[pvp-merchant-limit]");
+    }
+}
+
+TEST_CASE("client: merchant: in a Match, a gun sold is gone: not on the player, not in the stash, and the save is not written") {
+    StashGame stage;
+    Setup& setup = stage.setup;
+    const std::string file = stage.game.File();
+    const Tally there = stage.There();
+    const K::EntityId gun = PW::ItemInSlot(stage.game.Match(), stage.Own(), 1);
+    REQUIRE(gun != 0);
+    const std::uint32_t rounds = stage.game.Match().Get<PW::Magazine>(gun)->rounds;
+    static_cast<void>(PC::AskGive(OwnStashOf(setup), ViewOf(setup), {{"rifle_ammo", "", 0, 7}}, {{gun, 0}}));
+    REQUIRE(FramesUntil(setup, [&] { return !StashWaits(setup); }, 60));
+    setup.Frames(5);
+    CHECK_MESSAGE((stage.There() == Tally{there.guns - 1, there.nails - rounds + 7}), "[pvp-trade-once] sold with the rounds in it, for 7");
+    CHECK_MESSAGE(stage.game.File() == file, "[pvp-trade-once] " << stage.game.File());
 }
