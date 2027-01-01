@@ -119,7 +119,7 @@ GYO::Model ◄──────── GYO::AnimationModel ──► GYO::Asset�
 - `clips`：Profile 的每支片段（`CompiledProfile::clips` 的順序）在呼叫端片段池裡的序號。名字 → 序號由呼叫端的 `ResolveClip` 決定；它回的失敗（例 `UnknownClip`）原樣傳回。序號超出池是 Programmer Error。
 - `keyed`：每支片段、每個節點的屬性位元（`kKeyedTranslation`、`kKeyedRotation`、`kKeyedScale`）：那個節點的軌道在這個屬性上有沒有關鍵影格。`Model::SampleClip` 會把沒有關鍵影格的屬性填成靜止值，所以「這條規則有沒有動到這個屬性」要另外記（宣告第 2.6 節第 2 點）。
 - `masks`：Profile 用到的每個遮罩名（`CompiledProfile::masks` 的順序）的逐節點權重。
-- `edges`：Profile 的每一層，遮罩的**邊界**是哪些節點：這一層的 Override 規則用到的任何一個遮罩，在那個節點的權重和父節點不同。例：從脊椎開始的 `UpperBody` 只有脊椎一個；軟邊的遮罩，權重每變一次就有一個。沒有邊界的層是空的。照層算、不照當下播的規則算：只看當下的話，淡出的規則離開的那一刻，它的邊界會換一種混法而跳一下。根節點沒有父節點，不算。
+- `edges`：Profile 的每一層，遮罩的**邊界**是哪些節點：這一層的 Override 規則用到的任何一個遮罩，在那個節點的權重和父節點不同。例：從脊椎開始的 `UpperBody` 只有脊椎一個；軟邊的遮罩，權重每變一次就有一個。沒有邊界的層是空的。照層算、不照當下播的規則算：只看當下的話，淡出的規則離開的那一刻，它的邊界會換一種混法而跳一下。根節點沒有父節點，不算。Additive 規則的遮罩也不算：疊加在身體裡算的是每個節點的差（第 7.3 節），不需要知道遮罩從哪裡開始。
 - 檢查的順序（回第一個不合的）：`MaskWeights` 逐個遮罩依序看名字重複（`DuplicateMask`）、權重數不是一個節點一個、權重不在 0～1（`BadMask`）；接著 Profile 的每個遮罩名在不在 `MaskWeights` 裡（`UnknownMask`）；最後逐支片段：`resolve` 的失敗、`nodeCount` 不是骨架的節點數（`IncompatibleSkeleton`，在載入時報，不走到 `SampleClip` 的 assert）。
 - 前提：池裡的片段都通過 `Model::Validate`（軌道的節點在範圍內、每個關鍵影格一個值）。
 
