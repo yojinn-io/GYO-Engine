@@ -30,9 +30,7 @@ std::string IndexFor(const std::string& path) {
         if (std::holds_alternative<data::OneFile>(kind.files.source)) continue; // read whatever the others are: never asked about here
         if (path.starts_with(FolderOf(IndexOf(kind.files)))) return IndexOf(kind.files);
     }
-    // The editor makes one with a new map, and has no page of them.
-    const data::ContentList expeditions = ExpeditionFiles();
-    return path.starts_with(FolderOf(IndexOf(expeditions))) ? IndexOf(expeditions) : std::string();
+    return {};
 }
 
 } // namespace

@@ -31,6 +31,7 @@ public:
     [[nodiscard]] std::string Text(const std::string& id);
     // Refuses one that is scaled (ScaleRefusal). Without its textures: a Client draws the store's copy, which has them.
     [[nodiscard]] Model::ModelData Fbx(const std::string& id);
+    [[nodiscard]] bool Has(const std::string& id) const { return entries_.contains(id); }
     [[nodiscard]] const std::string& PathOf(const std::string& id) const { return EntryOf(id).path; }
 
 private:

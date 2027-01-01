@@ -75,9 +75,9 @@ add_test(NAME object_fps_pvp.logic COMMAND gyo_object_fps_pvp_logic_tests)
 set_tests_properties(object_fps_pvp.logic PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The content the game's World and Client tests play (PVP_CONTENT_ROOT): the shipped content with the files of data/content
-# in place of the shipped ones -- the weapons, the items, the loot tables, the expeditions, the sounds and the controls,
-# whose values are their authors' to change, not a test's to know, and the monster of the shipped scene, without the
-# brain that would hunt every test's player. The lists stay the shipped ones, but for the expeditions': a new weapon or
+# in place of the shipped ones -- the weapons, the items, the loot tables, the expeditions, the sounds, the controls and
+# the props, whose values are their authors' to change, not a test's to know, and the monster of the shipped scene, without
+# the brain that would hunt every test's player. The lists stay the shipped ones, but for the expeditions': a new weapon or
 # item is there, as shipped, a new expedition is not. What is checked of the shipped data itself reads it where it is
 # (PVP_SHIPPED_ROOT). The list of the files is written to a file of its own: the content is laid out again
 # when one goes, too. The editor's drafts are no content: _editor is left out by the pattern, not from the list after it,
@@ -105,7 +105,7 @@ add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTest
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
     world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/PlayerActionTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/OutsideRequestTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/EffectTests.cpp world/UseItemTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHistoryTests.cpp world/LagCompensationTests.cpp world/BodyHitTests.cpp world/WalkTests.cpp
-    world/CharacterKindTests.cpp world/MonsterTests.cpp world/MonsterLootTests.cpp world/MonsterGivesTests.cpp world/MonsterMindTests.cpp world/MonsterNoticeTests.cpp world/MonsterRouteTests.cpp world/MonsterPatrolTests.cpp world/MonsterPlacesTests.cpp world/MonsterStrikeTests.cpp world/MonsterLandingTests.cpp world/MonsterAreaTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/SceneBindingTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp world/MonsterModelTests.cpp
+    world/CharacterKindTests.cpp world/MonsterBoltTests.cpp world/MonsterCircleTests.cpp world/MonsterTests.cpp world/MonsterLootTests.cpp world/MonsterGivesTests.cpp world/MonsterMeleeTests.cpp world/MonsterMindTests.cpp world/MonsterModelTests.cpp world/MonsterNoticeTests.cpp world/MonsterRouteTests.cpp world/MonsterPatrolTests.cpp world/MonsterPlacesTests.cpp world/MonsterStrikeTests.cpp world/MonsterLandingTests.cpp world/MonsterAreaTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/PropTests.cpp world/SceneFieldTests.cpp world/SceneBindingTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} GYO::Json GYO::Navigation doctest::doctest)
@@ -133,9 +133,9 @@ else()
 endif()
 # In five entries, cut as the Client's below: of three, the first took over its 300 s on a slow run of the Windows runner
 # (#784, 2027-01-01). By the cases' time on a macOS machine and the time each of the three took on that runner, each is
-# 101 to 112 s there (864 cases; 881 now), so under 170 s in such a run. Each starts with a file's first case, but the second:
+# 101 to 112 s there (864 cases; 945 now), so under 170 s in such a run. Each starts with a file's first case, but the second:
 # world/ContentCheckTests.cpp alone is a third of the whole. A case marked skip is not counted by --first and --last.
-gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:59" "60:160" "161:410" "411:516" "517:")
+gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:60" "61:162" "163:415" "416:564" "565:")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
 gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)
@@ -240,7 +240,7 @@ endif()
 # --duration=true gives each case's time).
 gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:18" "19:21" "22:80" "81:108" "109:172" "173:200" "201:214" "215:245" "246:279"
     "280:289" "290:296" "297:321" "322:341" "342:369" "370:382" "383:396" "397:402" "403:408"
-    "409:424" "425:449" "450:473" "474:513" "514:")
+    "409:424" "425:449" "450:473" "474:515" "516:")
 
 # The Client program: the window and the GPU device open, the content loads, 30 frames are drawn and shown, and it
 # closes its window and exits with 0 -- the lobby (main), and the Client with --connect (no Match: it shows that it

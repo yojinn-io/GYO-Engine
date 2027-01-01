@@ -5,6 +5,7 @@
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/Effects.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/Flights.hpp"
 #include "object_fps_pvp/world/FixtureShape.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
@@ -15,6 +16,7 @@
 #include "object_fps_pvp/world/MonsterStrike.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/Props.hpp"
 #include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/LootChests.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
@@ -2669,11 +2671,13 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.privateAssets = content.privateAssets;
     rules.monsterSpawns = content.monsterSpawns;
     rules.brains = content.brains;
+    rules.flights = FlightKindsOf(content.characters);
     rules.characterDigest = content.characterDigest;
     rules.defaultWeapon = content.defaultWeapon;
     rules.arenaDigest = ArenaDigest(content.arenas[arena]);
     rules.sceneDigest = SceneDigest(content.scenes[arena]);
     rules.portalRooms = content.scenes[arena].portalRooms;
+    rules.propGroups = content.scenes[arena].propGroups;
     return rules;
 }
 
@@ -2789,7 +2793,7 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
                 const std::vector<UnreadRecord>& unreadSpawns, GameContent& content) {
     ContentRead& read = reading.Result();
     const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns, content.characters.kinds,
-                             content.brains};
+                             content.brains, PropModelsUnder(reading.Root())};
     std::set<std::string> met;
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent& scene = content.scenes.emplace_back();
@@ -2835,7 +2839,8 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
 
 // Everything a World is made with. withClientContent: the merchants and the quests too, which the Client alone reads.
 // False: the reading stopped.
-bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<std::string>& list, GameContent& content) {
+bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<std::string>& list, std::vector<std::string>& expeditionPaths,
+             GameContent& content) {
     // The arenas first: they name the scenes. The weapons before the characters: each weapon's third_person names an
     // equipment of the players' profile.
     sim::LineTexts lines;
@@ -2860,14 +2865,18 @@ bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<
     auto rules = LoadRules(root, error);
     if (!rules) return reading.Stop(error);
     content.rules = std::move(*rules);
-    return ReadExpeditions(reading, content.arenas, content.rules.stages, content.expeditions);
+    ExpeditionsRead expeditions = ReadExpeditions(reading, content.arenas, content.rules.stages);
+    content.expeditions = std::move(expeditions.expeditions);
+    expeditionPaths = std::move(expeditions.paths);
+    return true;
 }
 
 ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const bool withClientContent) {
     GameContent content;
     content.kinds = kinds;
     std::vector<std::string> list;
-    (void)ReadAll(reading, withClientContent, list, content);
+    std::vector<std::string> expeditionPaths;
+    (void)ReadAll(reading, withClientContent, list, expeditionPaths, content);
     if (withClientContent) ReadClientSettings(reading);
     std::optional<std::set<std::string>> scenes;
     if (!list.empty() && content.arenas.size() == list.size()) {
@@ -2878,7 +2887,10 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
     }
     reading.Finish(scenes);
     ContentRead read = std::move(reading.Result());
-    if (read.problems.empty()) read.content = std::move(content);
+    if (read.problems.empty()) {
+        read.warnings = ExpeditionWarnings(reading.Root(), expeditionPaths, content);
+        read.content = std::move(content);
+    }
     return read;
 }
 
@@ -2888,7 +2900,7 @@ ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKin
     ContentRead read = ReadContent(ContentReading(root, replaced), kinds, true);
     if (read.content) {
         ContentReading reading(root, replaced);
-        read.warnings = NavWarnings(reading, *read.content);
+        for (ContentProblem& nav : NavWarnings(reading, *read.content)) read.warnings.push_back(std::move(nav));
         for (ContentProblem& route : RouteWarnings(ContentReading(root, replaced), *read.content)) read.warnings.push_back(std::move(route));
     }
     return read;
@@ -3306,8 +3318,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     RegisterMonsterRoutes(setup);
     // Their moods, after those: every authority number and wire id before them stays.
     RegisterMonsterMoods(setup);
-    // Their patrols, last, for the same reason.
+    // Their patrols, for the same reason.
     RegisterMonsterPatrols(setup);
+    // What they throw, last, for the same reason.
+    RegisterFlights(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];

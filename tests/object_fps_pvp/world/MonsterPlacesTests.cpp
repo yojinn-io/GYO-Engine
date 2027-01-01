@@ -55,10 +55,9 @@ std::string Searcher(const std::string& ring, const std::string& steps, const do
 
 bool Same(const Math::Vec3& a, const Math::Vec3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
 
-struct PlacesMatch : RouteMatch {
-    K::EntityId monster = 0;
+struct PlacesMatch : OneMonster<RouteMatch> {
     PlacesMatch(const std::string& objects, const std::string& brain, const std::vector<Math::Aabb>& boxes = {}, const Math::Vec3& from = kAway)
-        : RouteMatch(objects, boxes, boxes, from), monster(Out()) {
+        : OneMonster(objects, boxes, boxes, from) {
         std::string error;
         auto read = sim::ParseBrain(brain, error);
         REQUIRE_MESSAGE(read.has_value(), error);
@@ -70,20 +69,6 @@ struct PlacesMatch : RouteMatch {
     const Nav::NavMesh& Surface() { return World().Resource<PW::WalkableGround>()->surfaces.front(); }
     const PW::MonsterPatrol& Patrol() { return *World().Get<PW::MonsterPatrol>(monster); }
     std::optional<Math::Vec3> Picked() { return Patrol().pick ? Patrol().pick->at : std::nullopt; }
-    const Math::Vec3& Feet() { return Stood(monster).feet; }
-    std::string Does() { return Doing(monster); }
-    void Tell(const std::optional<Math::Vec3>& place) {
-        World().GetMut<PW::MonsterBrain>(monster)->lastKnown = place;
-        World().GetMut<PW::MonsterBrain>(monster)->heard = true;
-    }
-    template <class Done>
-    bool Until(const Done& done, const double seconds) {
-        for (std::uint64_t step = 0; step <= Ticks(seconds); ++step) {
-            if (done()) return true;
-            Run(1);
-        }
-        return false;
-    }
     // It is on its way, and not nearly there.
     bool Goes() { return Does() == "go" && Picked() && OverGround(Feet(), *Picked()) > 1.5F; }
     // Each place it picks while it runs for so long, but where it stood as it found none; and where it stood.

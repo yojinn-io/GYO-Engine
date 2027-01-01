@@ -28,7 +28,9 @@ struct BodyModel {
 
 using Model::BonesOf;
 using Model::RestNodes;
-// Its height at rest, from its lowest vertex to its highest, skinned as render skins it (model.zh-Hant.md 2.1).
+// Every vertex of each mesh of the model at rest, where render draws it (model.zh-Hant.md 2.1).
+[[nodiscard]] std::vector<std::vector<Math::Vec3>> RestPositions(const Model::ModelData& model);
+// Its height at rest, from its lowest vertex to its highest.
 [[nodiscard]] float RestHeight(const Model::ModelData& model);
 
 // Why the game does not take a model: a node of it is scaled, or a clip scales one. nullopt: every scale is 1. A model is as
