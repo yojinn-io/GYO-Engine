@@ -262,6 +262,15 @@ TEST_CASE("world: a World has every surface its arena names") {
     CHECK_MESSAGE((surfaces[0].PolygonCount() > 0U && surfaces[0].PolygonCount() == surfaces[1].PolygonCount()), "[mp-nav-every]");
 }
 
+TEST_CASE("world: every shipped arena loads: its map is whole and nobody starts in a wall") {
+    const auto content = ContentAsShipped();
+    for (std::size_t arena = 0; arena < content->arenas.size(); ++arena) {
+        auto product = LocalOn(arena, TestJobs(), nullptr, PVP_SHIPPED_ROOT, content);
+        UntilSettled(*product);
+        CHECK_MESSAGE(LoadOf(*product).stage == PW::MapStage::Done, "[pvp-shipped-loads] " << content->arenas[arena].id << ": " << LoadOf(*product).failure);
+    }
+}
+
 TEST_CASE("world: a surface that is missing, is not one or is another map's fails with its reason, and the World keeps generating") {
     const auto failure = [](const MapCopy& copy) {
         auto product = LocalOn(ArenaIndex("pvp_training_v1"), TestJobs(), nullptr, copy.root.string());

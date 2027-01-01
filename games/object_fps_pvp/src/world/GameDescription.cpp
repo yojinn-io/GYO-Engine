@@ -1,5 +1,6 @@
 #include "world/GameDescription.hpp"
 
+#include "world/AssetKinds.hpp"
 #include "world/Overloaded.hpp"
 #include "world/Placeables.hpp"
 #include "world/Records.hpp"
@@ -7,6 +8,7 @@
 #include "gyo/GameConfig.hpp"
 
 #include "engine/base/Assert.hpp"
+#include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
 
 #include <cmath>
@@ -106,6 +108,13 @@ void WriteTrue(Json::Writer& writer, const std::string_view key, const bool said
 
 void WriteSaid(Json::Writer& writer, const std::string_view key, const std::string_view text) {
     if (!text.empty()) WriteText(writer, key, text);
+}
+
+void WriteNames(Json::Writer& writer, const std::string_view key, const std::vector<std::string>& names) {
+    writer.Key(key);
+    writer.BeginArray();
+    for (const std::string& name : names) writer.String(name);
+    writer.EndArray();
 }
 
 void WriteFields(Json::Writer& writer, const std::vector<FieldNote>& fields);
@@ -223,7 +232,10 @@ void WriteLists(Json::Writer& writer) {
                                   WriteText(writer, "member", files.member);
                               },
                               [](const data::OneFile&) { GYO_ASSERT(false && "no field names a file that is all of its kind"); },
-                              [&](const CatalogAssets& assets) { WriteText(writer, "catalog_type", assets.type); }},
+                              [&](const CatalogAssets& assets) {
+                                  WriteText(writer, "catalog_type", assets.type);
+                                  if (!assets.kinds.empty()) WriteNames(writer, "asset_kind", assets.kinds);
+                              }},
                    list.source);
         writer.EndObject();
     }
@@ -329,6 +341,87 @@ void WriteRecord(Json::Writer& writer, const RecordNote& record) {
     writer.EndObject();
 }
 
+void WritePlace(Json::Writer& writer, const AssetPlace& place) {
+    WriteText(writer, "path", place.path);
+    WriteText(writer, "id", place.id);
+}
+
+void WriteEvents(Json::Writer& writer, const std::vector<AssetEvent>& events) {
+    writer.Key("events");
+    writer.BeginArray();
+    for (const AssetEvent& event : events) {
+        writer.BeginObject();
+        WriteText(writer, "event", event.event);
+        WriteTrue(writer, "once", event.once);
+        WriteWords(writer, "label", event.label);
+        if (event.help) WriteWords(writer, "help", *event.help);
+        writer.EndObject();
+    }
+    writer.EndArray();
+}
+
+void WriteAsset(Json::Writer& writer, const AssetKind& kind) {
+    writer.BeginObject();
+    WriteText(writer, "name", kind.name);
+    WriteWords(writer, "label", kind.label);
+    if (kind.help) WriteWords(writer, "help", *kind.help);
+    WriteText(writer, "holds", kind.holds);
+    if (kind.owner) WriteWords(writer, "owner", *kind.owner);
+    WritePlace(writer, kind.place);
+    if (!kind.canAdd) {
+        writer.Key("new");
+        writer.Bool(false);
+    }
+    if (kind.pictures) {
+        writer.Key("pictures");
+        writer.BeginObject();
+        WritePlace(writer, *kind.pictures);
+        writer.EndObject();
+    }
+    if (!kind.moves.empty()) WriteNames(writer, "moves", kind.moves);
+    if (kind.markers) {
+        writer.Key("markers");
+        writer.BeginObject();
+        WritePlace(writer, kind.markers->place);
+        WriteEvents(writer, kind.markers->events);
+        writer.EndObject();
+    }
+    if (kind.sounds) {
+        writer.Key("sounds");
+        writer.BeginObject();
+        WritePlace(writer, kind.sounds->place);
+        WriteNames(writer, "groups", kind.sounds->groups);
+        WriteEvents(writer, kind.sounds->events);
+        writer.Key("from");
+        writer.BeginObject();
+        WriteText(writer, "path", kind.sounds->from);
+        WriteText(writer, "markers", kind.sounds->markersMember);
+        WriteText(writer, "sounds", kind.sounds->soundsMember);
+        writer.EndObject();
+        writer.EndObject();
+    }
+    writer.EndObject();
+}
+
+// What a map is made of, for the editor to open a new one: ParseScene, ParseArena and ParseExpedition read these once the
+// places are filled in. Its expedition is what the room's list shows, by its name.
+constexpr std::string_view kNewMap = R"({
+  "files": [
+    {"path": "scenes/{id}.json", "register": {"type": "text", "id": "object_fps_pvp.scene.{id}"},
+     "content": {"version": 1, "id": "{id}", "objects": []}},
+    {"path": "maps/{id}.json", "register": {"type": "text", "id": "object_fps_pvp.arena.{id}"},
+     "index": {"file": "maps/arenas.json", "member": "arenas"},
+     "content": {"version": 5, "id": "{id}", "width": "{width}", "depth": "{depth}", "map": "object_fps_pvp.map.{id}",
+                 "scene": "scenes/{id}.json", "kill_height": -10, "spawns": "{spawns}"}},
+    {"path": "expeditions/{id}.json", "register": {"type": "text", "id": "object_fps_pvp.expedition.{id}"},
+     "index": {"file": "expeditions/expeditions.json", "member": "expeditions"},
+     "content": {"version": 4, "id": "{id}", "name": "{name}", "legs": [{"arena": "{id}", "stage": "field"}],
+                 "after_last": "leave", "after_failure": "leave"}}
+  ],
+  "terrain": {"map": "object_fps_pvp.map.{id}", "region": "object_fps_pvp.map.{id}.{file}", "folder": "maps/{id}",
+              "source": "maps-src/{id}", "cell": 0.5}
+})";
+
 } // namespace
 
 std::string DescribeGame() {
@@ -380,12 +473,23 @@ std::string DescribeGame() {
     writer.BeginArray();
     for (const RecordNote& record : ContentRecords()) WriteRecord(writer, record);
     writer.EndArray();
+    writer.Key("assets");
+    writer.BeginObject();
+    writer.Key("kinds");
+    writer.BeginArray();
+    for (const AssetKind& kind : AssetKinds()) WriteAsset(writer, kind);
+    writer.EndArray();
+    writer.EndObject();
     // Where a field that is listened to finds how loud its group is.
     writer.Key("sound_groups");
     writer.BeginObject();
     WriteText(writer, "record", present::SoundRecord().files.name);
     WriteText(writer, "field", present::kSoundGroupsField);
     writer.EndObject();
+    const auto newMap = Json::Parse(kNewMap);
+    GYO_ASSERT(newMap.has_value());
+    writer.Key("new_map");
+    Json::WriteValue(writer, newMap->Root());
     writer.EndObject();
     const bool written = writer.Finish().has_value();
     GYO_ASSERT(written && "the game's own words and numbers are JSON");

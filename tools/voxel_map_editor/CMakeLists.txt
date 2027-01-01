@@ -6,15 +6,13 @@
 # (GYO::VoxelMap), the navigation data's the navigation Module: the tool writes, the Module reads back. Files go
 # through engine/io, JSON through the json Module, PNG through the image Module; no window, no ImGui, no game. The
 # operations (the shell Module's table) are the core's: the command line, the window and tests call them.
+# The grid and the map it is baked into are a library of their own, which the editor of a game links too.
+add_subdirectory(terrain)
 add_library(gyo_voxel_map_editor_core STATIC
     src/BoxImport.cpp
     src/Document.cpp
     src/Editing.cpp
-    src/FileAccess.cpp
     src/GoxImport.cpp
-    src/GridDocument.cpp
-    src/MapBuild.cpp
-    src/MergeBoxes.cpp
     src/NavBake.cpp
     src/NavCells.cpp
     src/NavFiles.cpp
@@ -24,7 +22,6 @@ add_library(gyo_voxel_map_editor_core STATIC
     src/NavTexts.cpp
     src/NavTiles.cpp
     src/Operations.cpp
-    src/Orientation.cpp
     src/Synthetic.cpp
     src/Tools.cpp
     src/Visibility.cpp
@@ -32,7 +29,7 @@ add_library(gyo_voxel_map_editor_core STATIC
 target_include_directories(gyo_voxel_map_editor_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(gyo_voxel_map_editor_core PUBLIC cxx_std_20)
 target_link_libraries(gyo_voxel_map_editor_core
-    PUBLIC GYO::Base GYO::Math GYO::VoxelMap GYO::Navigation GYO::Shell GYO::Json
+    PUBLIC gyo_voxel_map_terrain GYO::Base GYO::Math GYO::VoxelMap GYO::Navigation GYO::Shell GYO::Json
     PRIVATE GYO::IO GYO::Image GYO::Asset GYO::Recast
 )
 # The Recast Plugin has no unit a product carries: the bake links it, so the build has to add it.
