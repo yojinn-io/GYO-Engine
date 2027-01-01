@@ -3,6 +3,8 @@
 // The box a scene's fixture is (world/Fixtures.hpp: the fixtures themselves, and how a scene says them). Apart from the
 // scene's reading, for a Client's picture: it shows a fixture by its box alone, whatever it is.
 
+#include "object_fps_pvp/world/SceneSolid.hpp"
+
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/physics_3d/Shapes.hpp"
@@ -26,5 +28,6 @@ void HashValue(K::Hasher&, const FixtureShape&);
 // The box and where it stands: its centre half its height above `at`, turned about +Y by the yaw (as a target's).
 [[nodiscard]] GYO::Engine::Physics3d::Cuboid FixtureBox(const FixtureShape& shape);
 [[nodiscard]] GYO::Engine::Transform::Transform FixturePose(const FixtureShape& shape);
+[[nodiscard]] SceneSolid FixtureSolid(const FixtureShape& shape);
 
 } // namespace object_fps_pvp::world

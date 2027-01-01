@@ -45,7 +45,7 @@ struct Choice final {
 
 struct Case;
 
-// A step of the way a Field::when goes: a member, and where the record is that its value names.
+// A step of the way a Field::when or a route's member goes: a member, and where the record is that its value names.
 struct Step final {
     std::string member;
     std::string list; // empty: the value is an object, or the last step
@@ -60,6 +60,8 @@ struct Field final {
     LocalText help;
     std::string unit;
     bool optional = false;
+    // Boolean, an optional one: what the game takes where it is not written. None: it is not said.
+    std::optional<bool> unwritten;
     // The value a new one starts with, as JSON text.
     std::optional<std::string> initial;
     // Number, Integer, Angle, both of a Span; of a List how many. above itself is not taken.
@@ -130,6 +132,18 @@ inline constexpr std::string_view kUsedEvent = "used";
 // Of a kind that is on or off the first actions are these: turn over, turn on, turn off.
 inline constexpr std::size_t kOnOffActions = 3;
 
+// The points a kind's things go to from where they stand, which are drawn on the map. Its members are ways as a Field::when
+// is; but for the radius they stay in the thing's own data.
+struct RouteFields final {
+    std::string points; // a List of a Group, whose first Position is where the point is
+    std::string at;     // that Position
+    std::optional<std::size_t> most;
+    std::string loop;   // a Choice: with this value the last point leads to the start, with any other one goes back
+    std::string loopValue;
+    std::string on;           // a Boolean: whether it is gone at all
+    std::vector<Step> radius; // a number: how far about the start one goes that has no points
+};
+
 struct Kind final {
     std::string kind; // the scene file's "set"
     LocalText label;
@@ -150,6 +164,7 @@ struct Kind final {
     std::string starts;
     // Number fields, each how far from where a thing of it is something of it reaches. Drawn around a chosen one.
     std::vector<std::string> rings;
+    std::optional<RouteFields> route;
 
     // '.' goes into a group.
     [[nodiscard]] const Field* FindField(std::string_view path) const noexcept;
@@ -185,6 +200,7 @@ struct RecordKind final {
     std::string registerType;        // how a new one is registered in the catalog; empty as newFile is
     std::string registerId;
     bool referencedFirst = false;    // the index has one before those that refer to it
+    bool hasPage = true;             // else it is read, for what refers to it and for a when, and never shown
     std::vector<Field> fields;
 
     [[nodiscard]] bool IsOneFile() const noexcept { return !file.empty(); }
@@ -273,6 +289,30 @@ struct SoundingFiles final {
     [[nodiscard]] bool Has(std::string_view path) const { return path == markers.path || path == sounds.path || path == from; }
 };
 
+// What the game reads of a map, for one that is opened new. The paths and the ids are written with {id}, the texts with
+// {id} and {name} too. A value that is "{width}", "{depth}" or "{spawns}" alone stands for the two sizes in metres and for
+// the places to start at, each {"position": [x, y, z], "yaw"}.
+struct NewMap final {
+    struct File final {
+        std::string path;
+        std::string registerType;
+        std::string registerId;
+        std::string index; // the list its name goes to the end of, and the member there; empty: none
+        std::string member;
+        std::string content; // JSON
+    };
+    struct Terrain final {
+        std::string map;    // what the baked map is registered as
+        std::string region; // and a part of it: {file} is its file's name without the end
+        std::string folder; // of the baked map
+        std::string source; // of what it is baked from
+        double cell = 0;    // in metres
+    };
+    // In the order they are written in: each after those it names.
+    std::vector<File> files;
+    Terrain terrain;
+};
+
 struct PlayerSource final {
     std::string file;
     std::string height; // '.' walks into an object
@@ -292,6 +332,7 @@ struct Description final {
     // One that holds what this editor does not know is not here. Empty also for a game from before them.
     std::vector<AssetKind> assets;
     std::optional<SoundGroups> soundGroups; // none: every sound is as loud as it says itself
+    std::optional<NewMap> newMap; // none: no map can be opened new
     // Where a text is in one language only: it is shown in that one.
     std::vector<std::string> untranslated;
 

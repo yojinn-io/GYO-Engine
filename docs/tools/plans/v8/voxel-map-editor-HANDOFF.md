@@ -2,7 +2,7 @@
 
 更新：2026-11-05。Owner：工具 `voxel_map_editor`、Engine（`GYO::VoxelMesh`）、framework（3D 預覽元件，owner 是架構會話）、`object_fps_pvp`（arena v2、step-up）。分工見 [voxel-map-editor.md](voxel-map-editor.md)。
 
-本文件是 `v8-tool-voxel-map-editor` 的記錄器：每批開始、里程碑、停止時，和工作在同一個變更中更新。人看的計畫在 [voxel-map-editor.md](voxel-map-editor.md)。這條線 2026-11-05 移出工具線（工具線 [HANDOFF](HANDOFF.md) 的 `v8-tool-voxel-map-editor-moved-out`）。2026-11-05 以前的決定與紀錄原本寫在工具線的 HANDOFF，同日搬到這裡（`v8-tool-voxel-handoff-split`）。
+本文件是 `v8-tool-voxel-map-editor` 的記錄器：每批開始、里程碑、停止時，和工作在同一個變更中更新。人看的計畫在 [voxel-map-editor.md](voxel-map-editor.md)。這條線 2026-11-05 移出工具線（工具線 HANDOFF（冷庫 `docs/tools/plans/v8/HANDOFF.md`） 的 `v8-tool-voxel-map-editor-moved-out`）。2026-11-05 以前的決定與紀錄原本寫在工具線的 HANDOFF，同日搬到這裡（`v8-tool-voxel-handoff-split`）。
 
 ## 現況（每次停下來時更新）
 

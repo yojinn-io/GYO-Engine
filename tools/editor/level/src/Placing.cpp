@@ -2,6 +2,8 @@
 
 #include "editor/foundation/JsonRead.hpp"
 
+#include "engine/base/Assert.hpp"
+#include "engine/json/Writer.hpp"
 #include "engine/math/geometry/Intersection.hpp"
 
 #include <algorithm>
@@ -22,6 +24,12 @@ constexpr float kTouch = 0.002F;
 constexpr float kHeld = 0.1F;
 // How near a wall a thing's back is drawn to it, in metres.
 constexpr double kWallReach = 0.3;
+constexpr double kPlaces = 1e4;
+constexpr double kAnglePlaces = 1e7;
+
+double Rounded(const double value, const double places) {
+    return std::round(value * places) / places + 0.0; // no -0.0
+}
 
 std::optional<double> NumberIn(const Json::ObjectView& data, const std::string& member) {
     const auto value = data.Find(member);
@@ -59,6 +67,27 @@ float Apart(const ObjectBox& box, const Math::Vec3 right, const Math::Vec3 forwa
 
 Math::Vec3 ToVec3(const Three& three) {
     return {static_cast<float>(three[0]), static_cast<float>(three[1]), static_cast<float>(three[2])};
+}
+
+Three AsWritten(Three at) {
+    for (double& number : at) number = Rounded(number, kPlaces);
+    return at;
+}
+
+Placement AsWritten(Placement place) {
+    place.at = AsWritten(place.at);
+    if (place.yaw) place.yaw = Rounded(*place.yaw, kAnglePlaces);
+    return place;
+}
+
+std::string TextOfPlace(const Three& at) {
+    std::string text;
+    Json::Writer writer(text);
+    writer.BeginArray();
+    for (const double number : at) writer.Double(number);
+    writer.EndArray();
+    GYO_ASSERT(writer.Finish().has_value());
+    return text;
 }
 
 double OnGrid(const double value, const double step) {

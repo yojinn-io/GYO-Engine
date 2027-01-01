@@ -1,6 +1,6 @@
 # Engine 的啟動 Logo（`engine/modules/boot_logo`）
 
-更新：2026-12-05（BL-5 改寫：作者的圖讀不到改成告知、只畫背景，`v8-arch-gyo2-boot-logo-unreadable`，#433 寫死必填的修正 B4；**BL-5 的最終文字在合併前核准**）；2026-11-29（最長等 30 秒，`v8-arch-gyo2-boot-logo-max-wait`；使用者：「現在就加上。最長30秒」）；2026-11-28（新頁，`v8-arch-gyo2-boot-logo`）。由來：[事前宣告](boot-logo-declaration.zh-Hant.md)修訂 1（使用者 2026-11-28 動工前核准「照建議，核准」）與修訂 2（Logo 顯示的階段還沒進入正式遊戲，使用者選 A：「就選 A，開始」）。**Design Invariants 的最終文字在合併前核准定**。
+更新：2026-12-05（BL-5 改寫：作者的圖讀不到改成告知、只畫背景，`v8-arch-gyo2-boot-logo-unreadable`，#433 寫死必填的修正 B4；**BL-5 的最終文字在合併前核准**）；2026-11-29（最長等 30 秒，`v8-arch-gyo2-boot-logo-max-wait`；使用者：「現在就加上。最長30秒」）；2026-11-28（新頁，`v8-arch-gyo2-boot-logo`）。由來：事前宣告（冷庫 `docs/architecture/target/v2/boot-logo-declaration.zh-Hant.md`）修訂 1（使用者 2026-11-28 動工前核准「照建議，核准」）與修訂 2（Logo 顯示的階段還沒進入正式遊戲，使用者選 A：「就選 A，開始」）。**Design Invariants 的最終文字在合併前核准定**。
 
 Owner：架構。程式：`engine/modules/boot_logo/`（`GYO::Engine::BootLogo`，target `GYO::BootLogo`，登記單位 `BootLogoModule`）。行為測試：`tests/common/boot_logo/`（ctest `boot_logo.module`）、Object_PvP 的開始畫面（`tests/object_fps_pvp/client/ClientTests.cpp`「the start screen …」）。
 

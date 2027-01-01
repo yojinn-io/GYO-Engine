@@ -59,11 +59,9 @@
 #include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/SoundAreas.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
-#include "object_fps_pvp/world/WearItems.hpp"
 
 #include "gyo_test/LoopbackListener.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
-#include "object_fps_pvp/client/Stash.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/present/Skies.hpp"
 #include "object_fps_pvp/present/SkyCourse.hpp"
@@ -4574,7 +4572,7 @@ TEST_CASE("client: single player: no game that uses the save is entered with a m
     const std::string path = PC::SavePath(directory.Utf8());
     PC::PlayerSave save = EnteringSave();
     save.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, false};
-    // The field takes the carried list; as shipped, the training ground reads nothing of it and the safehouse shows a copy.
+    // The field takes the carried list; as shipped, the training ground reads nothing of it.
     bool takes = true;
     bool uses = true;
     std::string map = "pvp_training_v1";
@@ -6941,13 +6939,13 @@ TEST_CASE("client: inventory: the merchant's pack, gun and boxes go to the field
     const auto merchants = OwnMerchantsOf(*content);
     const PW::GameRules rules = PW::GameRulesOf(*content, PW::RuleTables{}, 0);
     REQUIRE(!merchants->merchants.empty());
+    std::vector<PW::CarriedItem> carried;
     for (const PC::MerchantOffer& offer : merchants->merchants.front().offers) {
-        const auto given = PC::GiveOfferToSave(path, rules, offer);
-        REQUIRE((given.has_value() && !given->refused));
+        const PC::GiveResult given = PC::GiveOffer(rules, carried, offer);
+        REQUIRE(!given.refused);
+        carried = given.carried;
     }
-    const auto start = PC::ReadSave(path);
-    REQUIRE(start.has_value());
-    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = start->body.items},
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = carried},
                 directory.Utf8());
     PlaySolo(setup);
     K::World& solo = setup.Solo();
@@ -10766,14 +10764,6 @@ PC::PlayerSave MultiSaveKnown() {
     return save;
 }
 
-// Whether the Client says a list to wear while act runs, by its log (a World keeps no message its readers have read).
-template <class Act>
-bool WearSaid(Act&& act) {
-    const LogNotes notes("worn: the save's list said");
-    act();
-    return !notes.lines.empty();
-}
-
 PC::PlayerSave ReadBack(const TempDirectory& directory) {
     auto save = PC::ReadSave(PC::SavePath(directory.Utf8()));
     REQUIRE_MESSAGE(save.has_value(), (save ? std::string() : GYO::Engine::Base::Describe(save.error())));
@@ -10971,20 +10961,15 @@ TEST_CASE("client: training: a multiplayer game on the training stage reads and 
     const std::string before = FileText(path);
     const auto training = ShippedContent()->FindStage("training");
     REQUIRE(training.has_value());
-    std::unique_ptr<Setup> setup;
-    // From the game's first frame on.
-    const bool said = WearSaid([&] {
-        setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
-                                        std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
-                                        [stage = *training](PW::WorldOptions& options) {
-                                            HandInMatch()(options);
-                                            options.stage = stage;
-                                        });
-        REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::ClientView>()->mismatch.same; }, 2000));
-        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 400), "[pvp-train-client-no-hand-in] seated");
-        setup->Frames(64 * 2);
-    });
-    CHECK_MESSAGE(!said, "[pvp-wear-not-said] nor said to be worn");
+    const auto setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                               std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                               [stage = *training](PW::WorldOptions& options) {
+                                                   HandInMatch()(options);
+                                                   options.stage = stage;
+                                               });
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::ClientView>()->mismatch.same; }, 2000));
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 400), "[pvp-train-client-no-hand-in] seated");
+    setup->Frames(64 * 2);
     CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->pending.empty(), "[pvp-train-client-no-hand-in] nothing handed in");
     CHECK_MESSAGE(MatchItems(*setup) == 0, "[pvp-train-client-no-hand-in] empty-handed at the Match");
     CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items.empty(), "[pvp-train-client-no-hand-in] no carried list read");
@@ -11133,9 +11118,9 @@ TEST_CASE("client: multiplayer: a receipt that cannot be written leaves the game
     CHECK(!ReadBack(directory).body.match->received);
 }
 
-// The Match has the carried list and the save still has it too (quest-core declaration 2.6): what the player does with
-// the stash meanwhile must neither make an item twice nor lose one once the game is joined again and over.
-TEST_CASE("client: multiplayer: a receipt that could not be written, then a move of the stash: the game joined again and over, each item is there once") {
+// The Match has the carried list and the save still has it too (quest-core declaration 2.6): no item is there twice nor
+// lost once the game is joined again and over.
+TEST_CASE("client: multiplayer: a receipt that could not be written: the game joined again and over, each item is there once") {
     TempDirectory directory;
     PC::PlayerSave start;
     start.body.items = PlayerLoadout();
@@ -11143,12 +11128,6 @@ TEST_CASE("client: multiplayer: a receipt that could not be written, then a move
     WriteStart(directory, start);
     auto setup = MultiSetup(directory);
     REQUIRE(LoseReceipt(*setup, directory).left);
-    const std::string path = PC::SavePath(directory.Utf8());
-    const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0);
-    PC::StashMove moved;
-    SUBCASE("a carried weapon put away") { moved = PC::PutAwayInSave(path, rules, 0).value(); }
-    SUBCASE("a stashed stack taken out") { moved = PC::TakeOutOfSave(path, rules, 0).value(); }
-    CHECK_MESSAGE((moved.refused && moved.refused->code == PC::StashRefusalCode::Unsettled), "[qc-unsettled-stash] refused");
     // The Client started again: the game of the save's entry is joined first ([ks-start-resumes]), read from the save as
     // it is now. The memory link has no address to keep in the entry: the connection is given.
     setup->Client().ResourceMut<PC::ScreenRequest>()->next =
@@ -13266,37 +13245,6 @@ struct MerchantShopStage {
 
 } // namespace
 
-TEST_CASE("client: merchant: a save that does not read is not written; the shop says why") {
-    // Where the players wear a copy of the save's items, the shop writes the save itself.
-    MerchantShopStage stage(SafehouseEntering(sim::CarriedEntry::Worn));
-    {
-        std::ofstream broken(stage.path, std::ios::binary);
-        broken << "{ not a save";
-    }
-    const std::string before = FileText(stage.path);
-    PressOn(*stage.setup, "shop");
-    CHECK_MESSAGE(FileText(stage.path) == before, "[mc-save-unreadable] not written");
-    CHECK_MESSAGE(!stage.setup->Binding("result").empty(), "[mc-save-unreadable] the result says why");
-    CHECK_MESSAGE(stage.setup->Binding("result").find("→") == std::string::npos, "[mc-save-unreadable] " << stage.setup->Binding("result"));
-}
-
-TEST_CASE("client: merchant: while what the player carries is a Match's the shop gives nothing and says why; the receipt written, it does") {
-    MerchantShopStage stage(SafehouseEntering(sim::CarriedEntry::Worn));
-    PC::PlayerSave save = EmptyHanded();
-    save.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, false};
-    REQUIRE(PC::WriteSave(stage.path, save).has_value());
-    const std::string before = FileText(stage.path);
-    PressOn(*stage.setup, "shop");
-    CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-mark-body-locked] not written");
-    CHECK_MESSAGE(stage.setup->Binding("result") == "前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください", "[pvp-mark-body-locked] " << stage.setup->Binding("result"));
-    save.body.match->received = true;
-    REQUIRE(PC::WriteSave(stage.path, save).has_value());
-    ClickAt(*stage.setup, ElementCentre(*stage.setup, "offer"));
-    const auto given = PC::ReadSave(stage.path);
-    REQUIRE(given.has_value());
-    CHECK_MESSAGE(!given->body.items.empty(), "[pvp-mark-body-locked] " << stage.setup->Binding("result"));
-}
-
 TEST_CASE("client: merchant: one the data does not have says so in its talk; its shop lists nothing and gives nothing") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
@@ -13385,7 +13333,7 @@ TEST_CASE("client: merchant: more offers than a page's three are on the next pag
     CHECK_MESSAGE(OffersShown(setup) == "[1], 2, 3", "[mc-shop-page-prev] " << OffersShown(setup));
 }
 
-TEST_CASE("client: merchant: where the player does not wear the save's items the offer goes to the player in the World, all of it or none, and the save is not written") {
+TEST_CASE("client: merchant: the offer goes to the player in the World, all of it or none, and the save is not written") {
     std::shared_ptr<const PW::GameContent> content = ShippedContent();
     SUBCASE("the stage takes them") {}
     SUBCASE("it takes nothing") { content = SafehouseEntering(sim::CarriedEntry::None); }
@@ -13474,22 +13422,13 @@ TEST_CASE("client: merchant: in a multiplayer safehouse the offer goes to the Ma
     CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[mc-shop-multi] the game goes on");
 }
 
-// What the player of a safehouse wears (client/WornSave.hpp; pvp-safehouse-body declaration 4.4): the save's carried items,
-// from when it comes in.
-TEST_CASE("client: worn save: a single player comes into the safehouse with the save's items on; nothing there writes the save") {
+TEST_CASE("client: safehouse: a single player comes in with the save's items; that writes nothing") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     PC::PlayerSave start = EmptyHanded();
     start.body.items = {{"nailer_v2", "primary", 5, 0}, {"nail_ammo", "pocket_2", 0, 40}, {"pack_basic", "backpack", 0, 0, {{"patchwood_ak", "pack_3", 7, 0}}}};
     REQUIRE(PC::WriteSave(path, start).has_value());
-    std::shared_ptr<const PW::GameContent> content = ShippedContent();
-    bool copy = false;
-    SUBCASE("the shipped safehouse") {}
-    SUBCASE("one whose players wear a copy") {
-        copy = true;
-        content = SafehouseEntering(sim::CarriedEntry::Worn);
-    }
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, content);
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
     SoloSafehouse(setup);
     K::World& solo = setup.Solo();
     const K::EntityId own = PW::OwnPlayer(solo);
@@ -13499,63 +13438,6 @@ TEST_CASE("client: worn save: a single player comes into the safehouse with the 
     CHECK_MESSAGE(FramesUntil(setup, [&] { return solo.Get<PW::ActiveItem>(own)->slot == 1U; }), "[pvp-wear-enter] the gun in hand");
     setup.Frames(10);
     CHECK_MESSAGE(FileText(path) == before, "[pvp-wear-no-write] the save as it was");
-    if (!copy) return;
-    // The copy emptied behind the Client's back, as by a list the net did not take: said again.
-    std::vector<K::EntityId> worn;
-    for (const K::EntityId id : solo.Entities()) {
-        if (solo.Get<PW::ItemIn>(id) != nullptr) worn.push_back(id);
-    }
-    REQUIRE(worn.size() == 4);
-    for (const K::EntityId id : worn) solo.Despawn(id);
-    REQUIRE(PW::CarriedOf(solo, own).empty());
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(solo, own) == start.body.items; }, 200), "[pvp-wear-resend] worn again");
-    CHECK_MESSAGE(FileText(path) == before, "[pvp-wear-no-write] the save as it was");
-}
-
-TEST_CASE("client: worn save: an item the game does not know stays in the save, the others are worn") {
-    TempDirectory directory;
-    const std::string path = PC::SavePath(directory.Utf8());
-    PC::PlayerSave start = EmptyHanded();
-    start.body.items = {{"railgun", "primary", 5, 0}, {"nailer_v2", "secondary", 9, 0}, {"nail_ammo", "pocket_2", 0, 40}};
-    REQUIRE(PC::WriteSave(path, start).has_value());
-    const std::string before = FileText(path);
-    // Where the players wear a copy: elsewhere no list is said at all.
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, SafehouseEntering(sim::CarriedEntry::Worn));
-    SoloSafehouse(setup);
-    K::World& solo = setup.Solo();
-    const K::EntityId own = PW::OwnPlayer(solo);
-    REQUIRE(own != 0);
-    const std::vector<PW::CarriedItem> known(start.body.items.begin() + 1, start.body.items.end());
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(solo, own) == known; }), "[pvp-wear-unknown] the items it knows");
-    setup.Frames(10);
-    CHECK_MESSAGE(!WearSaid([&] { setup.Frames(64 * 3); }), "[pvp-wear-unknown] not said again for the one that is not worn");
-    CHECK_MESSAGE(PW::CarriedOf(solo, own) == known, "[pvp-wear-unknown] and still those");
-    CHECK_MESSAGE(FileText(path) == before, "[pvp-wear-unknown] the save as it was");
-}
-
-TEST_CASE("client: worn save: a save that does not read: the player comes in empty-handed, the game goes on") {
-    TempDirectory directory;
-    std::filesystem::create_directories(directory.path);
-    const std::string path = PC::SavePath(directory.Utf8());
-    {
-        std::ofstream broken(path, std::ios::binary);
-        broken << "{ not a save";
-    }
-    // Where the players wear a copy; into the shipped safehouse nobody comes with such a save ([sv-solo-unreadable-stays]).
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, SafehouseEntering(sim::CarriedEntry::Worn));
-    const bool said = WearSaid([&] {
-        SoloSafehouse(setup);
-        setup.Frames(30);
-    });
-    CHECK_MESSAGE(!said, "[pvp-wear-unreadable] no list to say");
-    // It was read as the player came in, and why it does not read was logged then: not again every frame.
-    {
-        const LogNotes notes("the save was not written (the items worn)");
-        setup.Frames(10);
-        CHECK_MESSAGE(notes.Last().empty(), "[pvp-wear-unreadable] read once: " << notes.Last());
-    }
-    CHECK_MESSAGE(PW::CarriedOf(setup.Solo(), PW::OwnPlayer(setup.Solo())).empty(), "[pvp-wear-unreadable] empty-handed");
-    CHECK_MESSAGE(FileText(path) == "{ not a save", "[pvp-wear-unreadable] not written");
 }
 
 namespace {
@@ -13682,8 +13564,7 @@ std::unique_ptr<Setup> SetOffWithPageOpen(TempDirectory& directory, const TestCu
 TEST_CASE("client: inventory: single player: the search's column shows only what the search revealed") {
     TempDirectory directory;
     REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), StashStart()).has_value());
-    // A safehouse whose players do not wear the save's items (where they do, the page is the save's and searches nothing)
-    // and may search.
+    // A safehouse whose players take nothing of the save in, and may search.
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
     PW::RuleTables& rulesThere = std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id)->layer.tables;
     rulesThere.entry.carried = sim::CarriedEntry::None;
@@ -13812,7 +13693,7 @@ void PutMore(K::World& match, const K::EntityId pack, const K::EntityId id = 7'4
 
 } // namespace
 
-// A stage that lets nothing be dropped or taken, none of the save's worn there (pvp-stage-item-rules declaration 4, J8):
+// A stage that lets nothing be dropped or taken, none of the save's taken there (pvp-stage-item-rules declaration 4, J8):
 // the screen offers neither, and a drag to the ground is refused in the rule's words.
 namespace {
 
@@ -13930,7 +13811,7 @@ TEST_CASE("client: a chest whose data names it a fridge is searched under that t
     TempDirectory directory;
     REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), StashStart()).has_value());
     auto content = std::make_shared<PW::GameContent>(*ChestContent(ChestObject(601, {0.0F, 0.0F, 0.0F}, "known_crate", 12, "fridge")));
-    // A safehouse whose players do not wear the save's items, and may search: in the shipped one E searches nothing.
+    // A safehouse whose players take nothing of the save in, and may search: in the shipped one E searches nothing.
     PW::StageContent& safehouse = *std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id);
     safehouse.layer.tables.entry.carried = sim::CarriedEntry::None;
     safehouse.layer.tables.playerActions.dropAndTakeItems = true;
@@ -14984,7 +14865,7 @@ TEST_CASE("client: stash: a single player opens it at the stash chest, puts away
     K::World& solo = setup.Solo();
     const ItemNotes notes;
     const auto refused = [&] { return PageBinding<std::string>(setup, "inv_refused").value_or("(none)"); };
-    // The page: the inventory's screen over the save, the pockets and the worn pack on the left (no weapon slot), the stash
+    // The page: the inventory's screen, the pockets and the worn pack on the left (no weapon slot), the stash
     // on the right; the world goes on.
     CHECK_MESSAGE(RowsOf(setup, "inv_gear") == "[バックパック|バックパック]", "[st-page-open] " << RowsOf(setup, "inv_gear"));
     CHECK_MESSAGE(RowsOf(setup, "inv_pack") == PackRows("ネイラー（12）", "釘 ×40"), "[st-page-open] " << RowsOf(setup, "inv_pack"));
@@ -15223,23 +15104,6 @@ TEST_CASE("client: stash: a pack of two pages opens at its first and turns; an i
     CHECK_MESSAGE(stage.Now() == before, "[pvp-wear-tab] a page turned moves nothing");
 }
 
-TEST_CASE("client: stash: a save that does not read: the lists empty, the page says why; nothing is written") {
-    StashPageStage stage(StashStart(), SafehouseEntering(sim::CarriedEntry::Worn));
-    {
-        std::ofstream broken(stage.path, std::ios::binary);
-        broken << "{ not a save";
-    }
-    // The page read again: Esc, then E.
-    TapEscape(*stage.setup);
-    REQUIRE(FramesUntil(*stage.setup, [&] { return Prompt(*stage.setup) == kStashPrompt; }));
-    TapE(*stage.setup);
-    REQUIRE(FramesUntil(*stage.setup, [&] { return StashShown(*stage.setup); }, 400));
-    CHECK_MESSAGE(FileText(stage.path) == "{ not a save", "[st-page-unreadable] not written");
-    CHECK_MESSAGE(!PageBinding<std::string>(*stage.setup, "inv_result").value_or("").empty(), "[st-page-unreadable] the result says why");
-    CHECK_MESSAGE(OwnRowsOf(*stage.setup) == CarriedRows("", ""), "[st-page-unreadable] " << OwnRowsOf(*stage.setup));
-    CHECK_MESSAGE(RowsOf(*stage.setup, "inv_opened").empty(), "[st-page-unreadable] " << RowsOf(*stage.setup, "inv_opened"));
-}
-
 // The safehouse's ways between the stash and the hand (pvp-safehouse-body declaration 4.4, J2, J3, J14), the save as given.
 namespace {
 
@@ -15273,7 +15137,9 @@ struct HeldStage {
         if (multi) {
             setup = SafehouseGame(directory, content, save);
             setup->Shown();
-            REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+            // Where nothing is taken there is no receipt.
+            const bool takes = content->rules.stages[SafehouseStage()].layer.tables.entry.Takes();
+            REQUIRE(FramesUntil(*setup, [&] { return takes ? Received(directory) : PW::OwnPlayer(setup->Sim()) != 0; }, 2000));
             own = PW::OwnPlayer(setup->Sim());
             REQUIRE(own != 0);
             REQUIRE(TurnTo(*setup, World(), own, 0.0F));
@@ -15358,14 +15224,124 @@ TEST_CASE("client: stash: another item at the place by now: the page says the on
     CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-stash-gone-said] not written");
 }
 
-TEST_CASE("client: stash: where the stage takes nothing of the save the stash page moves nothing") {
-    StashPageStage stage(PackedStart(), SafehouseEntering(sim::CarriedEntry::None));
+TEST_CASE("client: stash: where the stage takes nothing of the save the page shows the stash and moves nothing, and says so") {
+    bool overNet = false;
+    SUBCASE("single player") {}
+    SUBCASE("a Match") { overNet = true; }
+    HeldStage stage(overNet, StashStart(), SafehouseEntering(sim::CarriedEntry::None));
+    Setup& setup = *stage.setup;
     const std::string before = FileText(stage.path);
-    SUBCASE("out") { DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_opened_cell", 0), RowCentre(*stage.setup, "inv_pack_cell", 2)); }
-    SUBCASE("away") { DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_pack_cell", 0), RowCentre(*stage.setup, "inv_opened_cell", 0)); }
-    CHECK_MESSAGE(FramesUntil(*stage.setup, [&] { return PageBinding<std::string>(*stage.setup, "inv_refused") == "ここでは使えません"; }),
-                  "[pvp-stash-any-stage] " << *PageBinding<std::string>(*stage.setup, "inv_refused"));
+    // What the player has there it got there.
+    const std::vector<PW::CarriedItem> box{{"nail_ammo", "pocket_1", 0, 7}};
+    K::EntityId next = 7'000'001;
+    Equip(stage.World(), stage.own, next, box);
+    stage.OpenStash();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return OwnRowsOf(setup) == CarriedRows("", "釘 ×7"); }, 60), "[pvp-stash-any-stage] " << OwnRowsOf(setup));
+    CHECK_MESSAGE(RowsOf(setup, "inv_opened") == "[|釘 ×30]", "[pvp-stash-any-stage] the stash is shown: " << RowsOf(setup, "inv_opened"));
+    const auto refused = [&](const std::string& what) {
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "ここでは使えません"; }, 60), "[pvp-stash-any-stage] " << what);
+        setup.Frames(10);
+        CHECK_MESSAGE((PW::CarriedOf(stage.World(), stage.own) == box && RowsOf(setup, "inv_opened") == "[|釘 ×30]"), "[pvp-stash-any-stage] nothing moves: " << what);
+    };
+    // A move of one's own is done, and clears what was said.
+    const auto between = [&](const std::size_t from, const std::size_t to) {
+        DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", from), RowCentre(setup, "inv_pocket_cell", to));
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PW::ItemInSlot(stage.World(), stage.own, kPocket1 + static_cast<std::uint32_t>(to)) != 0; }, 60), "[pvp-stash-any-stage] one's own");
+        CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_refused") == "", "[pvp-stash-any-stage] one's own");
+    };
+    DragFromTo(setup, RowCentre(setup, "inv_opened_cell", 0), RowCentre(setup, "inv_pocket_cell", 2));
+    refused("out");
+    between(0, 3);
+    between(3, 0);
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_opened_cell", 5));
+    refused("away");
+    between(0, 3);
+    between(3, 0);
+    ClickAt(setup, RowCentre(setup, "inv_pocket_cell", 0));
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_drop_shown") == true; }));
+    TapKey(setup, I::KeyCode::X);
+    refused("X");
+    stage.Leave();
+    setup.Frames(20);
     CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-stash-any-stage] the save not written");
+}
+
+// The safehouse's items are in the World and the stash, no list between them (pvp-save-safehouse-taken declaration 7, L7).
+TEST_CASE("client: stash: any order of moves, put-aways, take-outs and gifts, asked one on another, loses nothing and makes nothing") {
+    // A pack worn with a gun in it, one in a pocket with a box in it, one in the stash; the rest of the pockets nearly full.
+    PC::PlayerSave start = StashStart();
+    start.body.items = {{"patchwood_ak", "primary", 7, 0},
+                        {"nail_ammo", "pocket_1", 0, 40},
+                        {"pack_basic", "pocket_2", 0, 0, {{"rifle_ammo", "pack_1", 0, 9}}},
+                        {"nail_ammo", "pocket_4", 0, 55},
+                        {"pack_basic", "backpack", 0, 0, {{"nailer_v2", "pack_4", 3, 0}}}};
+    start.stash = {{"nail_ammo", 0, 25}, {"rifle_ammo", 0, 13}, {"pack_basic", 0, 0}, {"nailer_v2", 12, 0}, {"nail_ammo", 0, 58}};
+    HeldStage stage(false, start);
+    Setup& setup = *stage.setup;
+    stage.CheckHeld("come in");
+    PC::ClientExchange& exchange = *setup.client->Buffer().Find<PC::ClientExchange>();
+    const object_fps_pvp::present::UiLines& lines = setup.Client().Resource<PC::InterfaceLines>()->lines;
+    std::mt19937 random(5);
+    const auto below = [&](const std::size_t n) { return static_cast<std::size_t>(random() % n); };
+    std::size_t asked = 0;
+    std::size_t done = 0;
+    std::size_t refused = 0;
+    std::size_t parted = 0;
+    std::size_t offered = 0;
+    std::size_t gifts = 0;
+    while (asked < 200) {
+        CAPTURE(asked);
+        const PC::PlayerSave before = stage.Now();
+        // Up to three at once: the later ones are of items the earlier ones may have moved.
+        for (std::size_t n = 1 + below(3); n > 0; --n, ++asked) {
+            std::vector<K::EntityId> items;
+            std::vector<K::EntityId> holders{stage.own};
+            for (const K::EntityId id : stage.World().Keys<PW::ItemIn>()) {
+                items.push_back(id);
+                if (stage.World().Resource<PW::GameRules>()->items[stage.World().Get<PW::Item>(id)->definition].id == "pack_basic") holders.push_back(id);
+            }
+            const K::EntityId holder = holders[below(holders.size())];
+            const std::uint32_t slot = static_cast<std::uint32_t>(below(holder == stage.own ? 10 : 19));
+            const PC::ClientView& view = *setup.Client().Resource<PC::ClientView>();
+            PC::OwnStash& stash = OwnStashOf(setup);
+            const std::size_t kind = below(10);
+            if (kind == 0 && offered < 5) {
+                static_cast<void>(PC::AskGive(stash, view, {{"nail_ammo", "", 0, 20}}));
+                ++offered;
+            } else if (kind <= 3 && !items.empty()) {
+                static_cast<void>(PC::AskPutAway(stash, view, lines, items[below(items.size())]));
+            } else if (kind <= 6 && !stash.save.stash.empty()) {
+                const std::size_t place = below(stash.save.stash.size());
+                // Most of them onto what is there: a stack takes what it has room for.
+                const PW::ItemIn onto = kind != 4 && !items.empty() ? *stage.World().Get<PW::ItemIn>(items[below(items.size())]) : PW::ItemIn{holder, slot};
+                static_cast<void>(PC::AskTakeOut(stash, view, lines, place, stash.save.stash[place].item, onto.holder, onto.slot));
+            } else if (!items.empty()) {
+                const K::EntityId item = items[below(items.size())];
+                exchange.AskItemOps({kind == 7 ? PW::ItemOp{PW::ItemOpKind::Split, item, holder, slot, 5} : PW::ItemOp{PW::ItemOpKind::Move, item, holder, slot, 0}});
+            }
+        }
+        std::set<std::uint64_t> answered;
+        REQUIRE(FramesUntil(setup, [&] {
+            for (const PC::StashAnswer& answer : OwnStashOf(setup).answers) {
+                if (!answered.insert(answer.result.request).second) continue;
+                if (answer.asked.request.op.kind == PW::ItemOpKind::Give && !answer.result.refused) {
+                    stage.began["nail_ammo"][1] += 20;
+                    ++gifts;
+                }
+                refused += answer.result.refused ? 1U : 0U;
+                parted += !answer.result.refused && answer.result.left != 0 ? 1U : 0U;
+            }
+            return !exchange.Stash().Waiting();
+        }, 120));
+        setup.Frames(4);
+        const PC::PlayerSave now = stage.Now();
+        REQUIRE_MESSAGE(CountsOf(now) == stage.began, "[pvp-wear-conserved]");
+        REQUIRE_MESSAGE(PW::PlanCarried(*stage.World().Resource<PW::GameRules>(), 1, now.body.items).refused.empty(), "[pvp-wear-conserved] the next stage takes it all");
+        done += now != before ? 1U : 0U;
+    }
+    stage.CheckHeld("200 asked");
+    CHECK_MESSAGE((done > 40 && refused > 0 && parted > 0 && gifts > 0),
+                  "[pvp-wear-conserved] the premise: rounds that moved something " << done << ", refused " << refused << ", in part " << parted << ", gifts " << gifts);
 }
 
 TEST_CASE("client: stash: where the stage takes the carried items the page moves them between the World and the stash; the file is written as it closes") {
@@ -15531,7 +15507,7 @@ TEST_CASE("client: stash: in a multiplayer safehouse the page moves items betwee
     CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[st-page-multi] the game goes on");
 }
 
-TEST_CASE("client: worn save: a gun from the stash into the pack, 装備 in Tab, the gun in hand; back into the pack, the fists; and into the stash again") {
+TEST_CASE("client: stash: a gun from the stash into the pack, 装備 in Tab, the gun in hand; back into the pack, the fists; and into the stash again") {
     bool overNet = false;
     SUBCASE("single player") {}
     SUBCASE("a Match") { overNet = true; }
@@ -15571,41 +15547,6 @@ TEST_CASE("client: worn save: a gun from the stash into the pack, 装備 in Tab,
     stage.CheckHeld("put away");
     CHECK_MESSAGE((stage.Now().body.items == start.body.items && stage.Now().stash == std::vector<PC::StashedItem>{{"patchwood_ak", 30, 0}, {"nailer_v2", 9, 0}}),
                   "[pvp-wear-way] both guns in the stash");
-}
-
-TEST_CASE("client: worn save: the connection lost, and the game joined again from the lobby: the player wears the save as it is by then, nothing lost or made twice") {
-    TempDirectory directory;
-    // One of its items the rules refuse: what is worn is not the save's list, so writing it back would show.
-    const PC::PlayerSave start = MultiSave();
-    WriteStart(directory, start);
-    const std::string before = FileText(PC::SavePath(directory.Utf8()));
-    const auto content = SafehouseEntering(sim::CarriedEntry::Worn, HoldContent(30.0));
-    Setup setup(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, QuickReconnect, nullptr, content, 0, content,
-                [stage = SafehouseStage()](PW::WorldOptions& options) {
-                    HandInMatch()(options);
-                    options.stage = stage;
-                });
-    K::World& match = GameWorld(*setup.match);
-    const auto wears = [&](const std::vector<PW::CarriedItem>& carried) { return PW::WornList(*match.Resource<PW::GameRules>(), 1, carried); };
-    REQUIRE(FramesUntil(setup, [&] { return PlayerOf(match, 1) != 0 && PC::StatusOf(setup.Client()).playing; }, 2000));
-    const K::EntityId player = PlayerOf(match, 1);
-    REQUIRE(wears(start.body.items) != start.body.items);
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(match, player) == wears(start.body.items); }, 200), "[pvp-wear-resume] worn");
-    // No hand-in, so no entry in the save to join again by (ResumeMatch): the lobby.
-    CutLink(setup, true);
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 400), "[pvp-wear-resume] the connection lost");
-    CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[pvp-wear-resume] the save as it was");
-    const auto away = PC::PutAwayInSave(PC::SavePath(directory.Utf8()), *match.Resource<PW::GameRules>(), std::vector<std::size_t>{0}, start.body.items[0].item);
-    REQUIRE((away.has_value() && !away->refused));
-    CutLink(setup, false);
-    setup.Client().ResourceMut<PC::ScreenRequest>()->next = GameScreen();
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup.Client()).playing; }, 2000),
-                    "[pvp-wear-resume] " << setup.Screen().status);
-    CHECK_MESSAGE(PlayerOf(match, 1) == player, "[pvp-wear-resume] the same player");
-    const std::vector<PW::CarriedItem> now = wears(away->save.body.items);
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(match, player) == now; }, 400), "[pvp-wear-resume] worn as the save is now");
-    CHECK_MESSAGE(MatchItems(setup) == now.size(), "[pvp-wear-resume] each once: " << MatchItems(setup));
-    CHECK_MESSAGE((ReadBack(directory).body.items == away->save.body.items && ReadBack(directory).stash == away->save.stash), "[pvp-wear-resume] nothing written back");
 }
 
 TEST_CASE("client: stash: what the merchant gives with no pack worn is in sight at the stash, in the pockets") {
@@ -15770,25 +15711,6 @@ TEST_CASE("client: stash: a pack is put away only empty, changed in Tab for anot
     stage.Leave();
     stage.OpenStash();
     CHECK_MESSAGE((FirstCellAt(setup, "inv_pocket_cell") == kPocketOpened && FirstCellAt(setup, "inv_pack_cell") == kPackOpened), "[pvp-pack-still] the stash");
-}
-
-TEST_CASE("client: worn save: another list in the file by now: a move refused shows and wears it, and nothing is selected any more") {
-    HeldStage stage(false, StashStart(), SafehouseEntering(sim::CarriedEntry::Worn));
-    Setup& setup = *stage.setup;
-    stage.OpenTab();
-    ClickAt(setup, RowCentre(setup, "inv_pocket_cell", 0));
-    REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_drop_shown") == true; }));
-    // Written behind the page: the nails' place in the list is a gun's now.
-    PC::PlayerSave behind = StashStart();
-    behind.body.items = {{"nailer_v2", "primary", 12, 0}, {"patchwood_ak", "secondary", 7, 0}};
-    REQUIRE(PC::WriteSave(stage.path, behind).has_value());
-    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pocket_cell", 2));
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "選んだ物がありません"; }), "[pvp-wear-behind] refused");
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(stage.World(), stage.own) == behind.body.items; }), "[pvp-wear-behind] worn: the list another by now");
-    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_drop_shown") == false, "[pvp-wear-behind] the gun is not selected for the nails");
-    TapKey(setup, I::KeyCode::X);
-    setup.Frames(3);
-    CHECK_MESSAGE(ReadBack(stage.directory) == behind, "[pvp-wear-behind] X puts nothing away");
 }
 
 // A name longer than the overlay's row is cut at the row's end (gyo.ui has no overflow): the driver has its own line,
@@ -16369,7 +16291,7 @@ TEST_CASE("client: single player: a game that takes the carried items gives up t
     CHECK_MESSAGE(out.record == (PC::PlayerRecord{2, 5}), "[pvp-mark-solo-after] " << out.record.games << ", " << out.record.deaths);
 }
 
-TEST_CASE("client: gateway: a room's game that uses the carried items gives up the last match as the room starts; the stash and the merchant can be used after") {
+TEST_CASE("client: gateway: a room's game that uses the carried items gives up the last match as the room starts; what is carried is settled after") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     std::string map = "kiriyu_extraction_250m";
@@ -16397,10 +16319,7 @@ TEST_CASE("client: gateway: a room's game that uses the carried items gives up t
     after.body.match.reset();
     if (received) after.record.deaths += 1;
     CHECK_MESSAGE(SaveAt(path) == after, "[pvp-mark-match-after] only the match and, once received, one more death: " << FileText(path));
-    const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0);
-    const auto merchants = OwnMerchantsOf(*ShippedContent());
-    CHECK_MESSAGE(PC::GiveOfferToSave(path, rules, merchants->merchants.front().offers.front()).has_value(), "[pvp-mark-match-after] the merchant can be used");
-    CHECK_MESSAGE(!PC::TakeOutOfSave(path, rules, 0).value().refused, "[pvp-mark-match-after] the stash can be used");
+    CHECK_FALSE_MESSAGE(PC::Unsettled(SaveAt(path)), "[pvp-mark-match-after] the stash is not locked");
 }
 
 TEST_CASE("client: multiplayer: a game entered without a room gives up another match the save still names as it writes its own") {
@@ -17170,7 +17089,7 @@ TEST_CASE("client: rooms: a stage's time limit and what it takes are the same wh
             CAPTURE(game.rules.stages[stage].id);
             CAPTURE(game.rules.teamRules[teamRules].id);
             CHECK_MESSAGE(together.timeLimit.seconds == alone.timeLimit.seconds, "[pvp-map-rules-one]");
-            CHECK_MESSAGE((together.entry.Takes() == alone.entry.Takes() && together.entry.Wears() == alone.entry.Wears()), "[pvp-map-rules-one]");
+            CHECK_MESSAGE(together.entry.Takes() == alone.entry.Takes(), "[pvp-map-rules-one]");
         }
     }
 }
@@ -17950,14 +17869,12 @@ struct Hideout final : TestContentRoot {
     }
 };
 
-// In the hideout, played: the gun fires and spends nothing; Tab is the save's page, a drop refused in words, X into the
-// stash; what is worn follows.
-void UseHideout(Setup& setup, K::World& authority, const K::EntityId own, const std::string& path) {
+// In the hideout, played, with what the save carried: the gun fires, a round spent; in Tab nothing is dropped, by a drag or
+// by X, and the page says why.
+void UseHideout(Setup& setup, K::World& authority, const K::EntityId own) {
     CHECK_MESSAGE((setup.Screen().stage == "hideout" && setup.Screen().arena == "hideout"), "[pvp-act-hideout] " << setup.Screen().stage);
-    const PC::PlayerSave before = SaveAt(path);
-    const auto worn = [&] { return PW::CarriedOf(authority, own) == PW::WornList(*authority.Resource<PW::GameRules>(), 1, SaveAt(path).body.items); };
-    REQUIRE_MESSAGE(FramesUntil(setup, worn, 400), "[pvp-act-hideout] the save's items worn");
     REQUIRE(FramesUntil(setup, [&] { return authority.Get<PW::ActiveItem>(own)->Ready(TickOf(authority)) && authority.Get<PW::ActiveItem>(own)->slot == 1U; }, 400));
+    std::vector<PW::CarriedItem> held = PW::CarriedOf(authority, own);
     I::MouseButtonInput trigger;
     trigger.button = I::MouseButton::Left;
     trigger.state = I::ButtonState::Pressed;
@@ -17967,17 +17884,17 @@ void UseHideout(Setup& setup, K::World& authority, const K::EntityId own, const 
     setup.Next().buttons.push_back(trigger);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return authority.Get<PW::PlayerCombat>(own)->shots == 1U; }, 60), "[pvp-act-hideout-fire]");
     setup.Frames(20);
-    CHECK_MESSAGE(HeldMagazine(authority, own).rounds == before.body.items.front().rounds, "[pvp-act-hideout-fire] no round spent");
+    held.front().rounds -= 1;
+    CHECK_MESSAGE(PW::CarriedOf(authority, own) == held, "[pvp-act-hideout-fire] a round spent, of its own gun");
     OpenInventoryPage(setup);
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 1), OffPage(setup));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "ここでは捨てられない"; }, 60), "[pvp-act-hideout-page]");
     ClickAt(setup, RowCentre(setup, "inv_pocket_cell", 1));
-    REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_drop_shown") == true; }));
-    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_drop_label") == "倉庫へ", "[pvp-act-hideout-page] X says where it goes");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused")->empty(); }, 60), "[pvp-act-hideout-page] what was said goes as one is chosen");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_drop_shown") == false, "[pvp-act-hideout-page] X is not offered");
     TapKey(setup, I::KeyCode::X);
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return SaveAt(path).body.items.size() + 1 == before.body.items.size(); }, 60), "[pvp-act-hideout-page] into the stash");
-    CHECK_MESSAGE(SaveAt(path).stash != before.stash, "[pvp-act-hideout-page] into the stash");
-    CHECK_MESSAGE(FramesUntil(setup, worn, 400), "[pvp-act-hideout-page] and off the player");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "ここでは捨てられない"; }, 60), "[pvp-act-hideout-page] X");
+    CHECK_MESSAGE(PW::CarriedOf(authority, own) == held, "[pvp-act-hideout-page] nothing dropped");
     TapEscape(setup);
     REQUIRE(Canvas(setup).empty());
 }
@@ -17991,7 +17908,7 @@ TEST_CASE("client: hideout: a single player plays an author's own safehouse, wri
     const Hideout hideout("kiriyu_extraction_250m");
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, hideout.game);
     SoloSafehouse(setup, "隠れ家");
-    UseHideout(setup, setup.Solo(), PW::OwnPlayer(setup.Solo()), path);
+    UseHideout(setup, setup.Solo(), PW::OwnPlayer(setup.Solo()));
     const K::EntityId own = IntoRaid(setup, kDeployPrompt, "hideout");
     CHECK_MESSAGE(setup.Screen().arena == "kiriyu_extraction_250m", "[pvp-act-hideout-raid] " << setup.Screen().arena);
     setup.Solo().GetMut<PW::PlayerBody>(own)->feet.y = setup.Solo().Resource<PW::GameRules>()->arena.killHeight - 1.0F;
@@ -18002,7 +17919,6 @@ TEST_CASE("client: hideout: a single player plays an author's own safehouse, wri
 TEST_CASE("client: hideout: in a Match, with a team: an author's own safehouse is used, set off from, and come home to after a failed raid") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
-    const std::string path = PC::SavePath(directory.Utf8());
     const Hideout hideout(ShippedContent()->arenas[BareArena()].id);
     const PW::GameContent& content = *hideout.game;
     auto progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{*content.FindExpedition("hideout"), 0, {}});
@@ -18012,11 +17928,15 @@ TEST_CASE("client: hideout: in a Match, with a team: an author's own safehouse i
                     options.stage = stage;
                     options.expedition = progress;
                 });
-    setup.afterMatchFrame = [&] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup.match, *progress))); };
+    setup.afterMatchFrame = [&] {
+        if (progress->leg == 0) OtherHandsIn(setup);
+        REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup.match, *progress)));
+    };
     OtherFollows(setup, hideout.game, Leg{*content.FindArena("hideout"), *content.FindStage("hideout")}, *content.FindTeamRules("cooperation"),
                  std::make_shared<LegsTold>());
     setup.Shown();
-    UseHideout(setup, GameWorld(*setup.match), PW::OwnPlayer(setup.Sim()), path);
+    REQUIRE(FramesUntil(setup, [&] { return Received(directory) && PC::StatusOf(setup.Client()).playing; }, 2000));
+    UseHideout(setup, GameWorld(*setup.match), PW::OwnPlayer(setup.Sim()));
     GameWorld(*setup.match).ResourceMut<PW::LegEnd>()->ended = true;
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().stage == "raid" && Received(directory); }, 4000), "[pvp-act-hideout-raid] " << setup.Screen().stage);
     // The other's test Client follows, but hands nothing in (as in CoopGame): connected and never seated, its ready is not waited for.
@@ -18286,9 +18206,9 @@ TEST_CASE("client: extraction: cooperation: where a failure ends the expedition,
     }
 }
 
-TEST_CASE("client: extraction: cooperation: the settlement comes while the safehouse is played: worn, and its box shown") {
+TEST_CASE("client: extraction: cooperation: the settlement comes while a home that takes nothing is played: written, and its box shown") {
     TempDirectory directory;
-    CoopGame game(directory, CoopGame::RaidThenHome(), 0, QuickReconnect, std::nullopt, 0, SafehouseEntering(sim::CarriedEntry::Worn, HoldContent(30.0)));
+    CoopGame game(directory, CoopGame::RaidThenHome(), 0, QuickReconnect, std::nullopt, 0, SafehouseEntering(sim::CarriedEntry::None, HoldContent(30.0)));
     Setup& setup = *game.setup;
     CutLink(setup, true);
     game.Match().ResourceMut<EndRounds>()->users.push_back(1);
@@ -18306,7 +18226,7 @@ TEST_CASE("client: extraction: cooperation: the settlement comes while the safeh
     game.Match().ResourceMut<PW::SeatedPlayers>()->settledBefore = settled;
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !ReadBack(directory).body.match; }, 400), "[pvp-extract-coop-while-played] asked for again");
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 400), "[pvp-extract-coop-while-played] the box: " << Canvas(setup));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == PlayerLoadout(); }, 400), "[pvp-extract-coop-while-played] worn");
+    CHECK_MESSAGE(ReadBack(directory).body.items == PlayerLoadout(), "[pvp-extract-coop-while-played] what it took out: " << game.File());
 }
 
 TEST_CASE("client: next leg: a player goes on with what it holds: the save as it was; out of the raid it is written, and handed in anew at home") {
@@ -20620,21 +20540,6 @@ TEST_CASE("client: hud: without the ring's settings neither a reload nor a hold 
     CHECK_MESSAGE((Around(setup) == "CX" && CardRows(setup) == kPackPrompt), "[pvp-focus-card-no-settings] a hold: " << Around(setup));
 }
 
-TEST_CASE("client: hud: where no reload is done none is asked for") {
-    TempDirectory directory;
-    PC::PlayerSave save = RaidSave();
-    save.body.items.front().rounds = 0;
-    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), save).has_value());
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, SafehouseEntering(sim::CarriedEntry::Worn));
-    SoloSafehouse(setup);
-    setup.Frames(30);
-    const auto* held = setup.Client().Get<PC::HeldView>(PW::OwnPlayer(setup.Solo()));
-    REQUIRE((held != nullptr && held->rounds == 0U && held->carried.value_or(0) > 0));
-    CHECK_MESSAGE(CardRows(setup).empty(), "[pvp-hud-card-safehouse] " << CardRows(setup));
-    static_cast<void>(IntoRaid(setup));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return CardRows(setup) == "[R] 装填"; }, 60), "[pvp-hud-card-safehouse] in the raid: " << CardRows(setup));
-}
-
 TEST_CASE("client: hud: the pause keeps the hurt and none of the marker, ring and card; dead, none of all; a hit that leaves little HP reddens the edge 3 s; joined again, no hit is shown again") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
@@ -20809,7 +20714,7 @@ TEST_CASE("client: play: a game that cannot begin closes the window with why, an
 
 namespace {
 
-// A safehouse whose players do not wear the save's items, and may search: in the shipped one E searches nothing.
+// A safehouse whose players take nothing of the save in, and may search: in the shipped one E searches nothing.
 std::shared_ptr<const PW::GameContent> SearchedSafehouse() {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
     PW::RuleTables& rulesThere = std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id)->layer.tables;
@@ -23342,6 +23247,15 @@ TEST_CASE("client: ambience: the title screen's goes on through the pages up to 
     }
 }
 
+TEST_CASE("client: ambience: without the section in audio/sfx.json no place has any") {
+    const Ambient ambient(std::nullopt);
+    setupPresentation = [](PC::PresentationContent& presentation) { presentation.sound.ambience.reset(); };
+    const auto setup = SoundingSetup(SoloIn(0), {{0, Place{kWind, 1.0F}}});
+    setup->Shown();
+    // (one that plays is there within these: ComesToPlay waits no longer)
+    CHECK_MESSAGE(!ComesToPlay(*setup, 1), "[pvp-ambience-no-section]");
+}
+
 TEST_CASE("client: ambience: another place's comes as the last one's goes; a place without one is silent") {
     const Ambient ambient(Place{kWind, 0.5F});
     const auto setup = SoundingSetup(PC::ScreenChange{}, {{kCorners, Place{kHum, 1.0F}}});
@@ -23397,7 +23311,10 @@ TEST_CASE("client: ambience: a change of volume goes on from where the one befor
     auto* const ambience = setup->client->Buffer().Find<PC::Ambience>();
     ambience->ChangeVolume(0.5F, 0.1);
     setup->Frames(2);
-    CHECK_MESSAGE(Listen(*setup, 3.0).back() == doctest::Approx(kHumLevel * 0.5).epsilon(0.01), "[pvp-ambience-leaving] the one that goes is gone");
+    // Early on the one that goes is most of what is heard: it takes its 2 s, not the 0.1 s of what is changed.
+    const std::vector<int> leaving = Listen(*setup, 3.0);
+    CHECK_MESSAGE(leaving.at(GYO::Engine::Audio::kSampleRate * 3 / 10) > kWindLevel * 0.7, "[pvp-ambience-leaving] it goes as it did: " << leaving.at(GYO::Engine::Audio::kSampleRate * 3 / 10));
+    CHECK_MESSAGE(leaving.back() == doctest::Approx(kHumLevel * 0.5).epsilon(0.01), "[pvp-ambience-leaving] the one that goes is gone");
     CHECK(AmbiencePlaying(*setup) == Plays{2});
 
     ambience->ChangeVolume(0.0F, 10.0);
@@ -23456,6 +23373,12 @@ TEST_CASE("client: ambience: a game connected to is silent until the Match has i
     setup->holdMatch = false;
     REQUIRE_MESSAGE(ComesToPlay(*setup, 1), "[pvp-ambience-joined]");
     CHECK_MESSAGE(setup->Screen().arena.empty(), "the premise: the screen was never told its arena");
+    REQUIRE(Listen(*setup, 1.0).back() == doctest::Approx(kHumLevel).epsilon(0.01));
+    setup->client->Buffer().Find<PC::Ambience>()->ChangeVolume(0.0F, 0.1);
+    setup->Frames(5);
+    (void)Listen(*setup, 0.5);
+    setup->Frames(5);
+    CHECK_MESSAGE(Listen(*setup, 0.5).back() == 0, "[pvp-ambience-once] what changes the volume after that stays");
 }
 
 TEST_CASE("client: ambience: a game joined again plays on what it played, or nothing, whatever the attempts") {
@@ -23502,6 +23425,7 @@ TEST_CASE("client: ambience: a game joined again from the start has the title sc
     const auto setup = StartSetup(directory, std::nullopt, {}, Sounding({{0, Place{kHum, 1.0F}}}, HoldContent(30.0)));
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
     CHECK_MESSAGE(SoundsSubmitted(*setup->client) == 0, "[pvp-ambience-splash] nothing under the logo");
+    CHECK_MESSAGE(setup->client->Buffer().Find<PC::Ambience>()->HasPlace(), "[pvp-ambience-start] the reconnection's page has it already");
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame; }, 100));
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400));
     REQUIRE_MESSAGE(ComesToPlay(*setup, 1), "[pvp-ambience-start]");

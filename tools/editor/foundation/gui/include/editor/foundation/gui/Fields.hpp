@@ -58,15 +58,16 @@ struct FieldsShown final {
     // Of a record: its id, which a new line's is made of, and the field it is in, which is only shown.
     std::string id{};
     std::string idField{};
-    bool goes = false; // to what a reference names, when it is clicked
+    // Whether one can go to what a reference into this list names. None: from here one goes nowhere.
+    std::function<bool(const std::string& list)> goes{};
     // Of a reference to a sound, by its place: why it cannot be heard now, a word; empty when it can. None: nothing is heard here.
     std::function<std::string(std::string_view member, const Field& field)> notHeard{};
     std::optional<ChancesShown> chances{}; // none: such a list has its weights
-    // One of the fields has a place of its own: the others are drawn by one call, and it by another. What is wrong with it is
-    // given to that one alone.
+    // Fields that have a place of their own: each is drawn by another call, which is given what is wrong with it.
+    std::vector<std::string> elsewhere{};
+    // That call: of one field alone.
     struct Apart final {
         std::string field;
-        bool isIt = false; // this call's
         // Where it has no value: what is said for that, and whether it can be given one.
         std::optional<std::string> unset{};
         bool canBeGiven = true;
@@ -112,7 +113,8 @@ struct FieldEdits final {
 // does not allow is a problem that is said. One it cannot be edited as, and a member the description does not have, are
 // shown as written. Where several things do not have the same value that is said in its place, and what is given then is
 // every one's; one that has nothing there, or what cannot be read, is given nothing it was not asked for. Lists and ranges
-// that differ are only shown. A field that does not belong where it is has a row only while it is there. A problem at no row
+// that differ are only shown. A yes or no that says what it is unwritten is that where it is not written, one with what the
+// others have written. A field that does not belong where it is has a row only while it is there. A problem at no row
 // is said under them all.
 [[nodiscard]] FieldEdits DrawFields(const Speech& speech, const FieldsShown& shown);
 // One number or yes-or-no of a thing in a column of a table, at the column's right end: bold and over what the file has once
