@@ -38,7 +38,7 @@ std::string KindText(const std::string& speed) {
 
 // Stands where it was put. It says by its state what it perceived: struck comes before startled.
 std::string WatchText(const std::string& id, const std::string& think, const std::string& hearing, const std::string& zones = "") {
-    return R"({"version": 4, "id": ")" + id + R"(", "think_seconds": )" + think + R"(, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8})" + zones + R"(]}, "hearing": )" + hearing +
+    return R"({"version": 5, "id": ")" + id + R"(", "think_seconds": )" + think + R"(, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8})" + zones + R"(]}, "hearing": )" + hearing +
            R"(, "states": [
         {"name": "still", "do": {"action": "stand"},
          "to": [{"state": "struck", "when": [{"is": "hurt"}]}, {"state": "startled", "when": [{"is": "heard"}]}]},
@@ -46,13 +46,13 @@ std::string WatchText(const std::string& id, const std::string& think, const std
         {"name": "struck", "do": {"action": "stand"}}]})";
 }
 // Another temper of the same parts: it never comes nearer, only turns to whom it sees, and goes home once it is weak.
-const std::string kSentryBrain = R"({"version": 4, "id": "sentry", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
+const std::string kSentryBrain = R"({"version": 5, "id": "sentry", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
     {"name": "guard", "choices": [
         {"name": "turn", "score": 1, "do": {"action": "face_target"}},
         {"name": "flee", "score": {"base": 0, "add": [{"of": "health_share", "from": [0.6, 0], "to": [0.4, 2]}]}, "do": {"action": "go", "to": "home"}}]}]})";
 
 // Goes where it heard something and home again, and is all but blind.
-const std::string kErrandBrain = R"({"version": 4, "id": "errand", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 1, "states": [
+const std::string kErrandBrain = R"({"version": 5, "id": "errand", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 1, "states": [
     {"name": "wait", "do": {"action": "go", "to": "home"}, "to": [{"state": "go", "when": [{"is": "heard"}]}]},
     {"name": "go", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "wait", "when": [{"is": "arrived"}]}]}]})";
 
@@ -331,7 +331,7 @@ TEST_CASE("world: minds: a brain that names a mood its character has not is refu
         folder.BareArena();
         folder.Kind("walker", KindText("2.5"), kHits);
         folder.Characters({"player", "walker"});
-        folder.Write("brains/stalker.json", R"({"version": 4, "id": "still", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
+        folder.Write("brains/stalker.json", R"({"version": 5, "id": "still", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
             {"name": "calm", "mood": "calm", "do": {"action": "stand"}, "to": [{"state": "up", "when": [{"is": "heard"}]}]},
             {"name": "up", "mood": ")" + mood + R"(", "do": {"action": "stand"}}]})");
         folder.Write("spawns/walker.json", R"({"version": 3, "id": "hooded_spirit", "character": "walker", "brain": "still"})");

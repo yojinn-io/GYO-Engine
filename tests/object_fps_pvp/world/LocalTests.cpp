@@ -6,9 +6,15 @@
 
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
+#include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
 #include "engine/physics_3d/Collider.hpp"
+
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
 
 using namespace object_fps_pvp::test;
 
@@ -101,6 +107,66 @@ TEST_CASE("world: a Local World's player begins where it is asked to when it has
     const auto [usual, saidUsual] = began(std::nullopt);
     CHECK(near(usual.feet, spawn));
     CHECK_MESSAGE((saidUsual.at && near(*saidUsual.at, spawn) && !saidUsual.moved), "[pvp-play-start] nothing asked, nothing moved");
+}
+
+TEST_CASE("world: a Local World asked for so much time left starts with that much of its limit, everything else as at any start") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    auto& stage = content->rules.stages.front().layer;
+    stage.kinds |= content->rules.stages[*content->FindStage("raid")].layer.kinds; // a table counts where its kind is named
+    stage.tables.timeLimit.seconds = 10.0;
+    struct Began final {
+        std::uint64_t left = 0;
+        std::uint64_t gone = 0;
+        std::uint64_t before = 0; // the step that starts it less the start it says
+        std::vector<std::uint32_t> monsters; // the HP of each
+    };
+    const auto began = [&](const std::optional<double> timeLeft) {
+        auto product = BuildLocal(1, 9, {}, content, std::nullopt, timeLeft);
+        K::World& world = GameWorld(*product);
+        // Loading takes nothing of it: the player is not ready for longer than some of the times asked for.
+        for (int i = 0; i < 128; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
+        REQUIRE(world.Resource<PW::MatchInfo>()->phase != PW::MatchPhase::Playing);
+        PW::PlayerInput ready;
+        ready.present = 1;
+        ready.Hold(PW::kHoldReady, true);
+        world.Insert(PlayerOf(world, 9), ready);
+        // The next step starts it, whichever frame has one.
+        const std::uint64_t starting = TickOf(world) + 1;
+        for (int i = 0; i < 4 && world.Resource<PW::MatchInfo>()->phase != PW::MatchPhase::Playing; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
+        const PW::MatchInfo& info = *world.Resource<PW::MatchInfo>();
+        REQUIRE(info.phase == PW::MatchPhase::Playing);
+        const auto limit = PW::LimitTick(*world.Resource<PW::GameRules>(), info, 1'000'000'000 / 64);
+        REQUIRE(limit.has_value());
+        Began now{*limit - TickOf(world), TickOf(world) - info.startTick, starting - info.startTick, {}};
+        for (const K::EntityId monster : world.Keys<PW::MonsterHealth>()) now.monsters.push_back(world.Get<PW::MonsterHealth>(monster)->hp);
+        return now;
+    };
+    const Began whole = began(std::nullopt);
+    // The frame it starts in may have run a step after it.
+    const auto isAbout = [](const std::uint64_t left, const std::uint64_t asked) { return left <= asked && left + 2 >= asked; };
+    CHECK_MESSAGE((isAbout(whole.left, 640) && whole.gone <= 2), "[pvp-play-time-left] nothing asked: all of it: " << whole.left);
+    CHECK_MESSAGE(whole.before == 0, "[pvp-play-time-left] nothing asked: from the step it starts in, none of it gone: " << whole.before);
+    REQUIRE_FALSE(whole.monsters.empty());
+    for (const auto& [asked, left] : std::vector<std::pair<double, std::uint64_t>>{{1.5, 96}, {10.0, 640}, {1e300, 640}}) {
+        CAPTURE(asked);
+        const Began now = began(asked);
+        CHECK_MESSAGE(isAbout(now.left, left), "[pvp-play-time-left] " << now.left);
+        CHECK_MESSAGE(now.before == 640 - left, "[pvp-play-time-left] to the step: " << now.before);
+        CHECK_MESSAGE(now.left + now.gone == 640, "[pvp-play-time-left] of the same limit: " << now.gone);
+        CHECK_MESSAGE(now.monsters == whole.monsters, "[pvp-play-time-left] the monsters are there, whole");
+    }
+}
+
+TEST_CASE("world: how much of its limit is over as a match starts is in its digest") {
+    const auto hashed = [](const std::uint64_t over) {
+        PW::MatchStart start;
+        start.over = over;
+        K::Hasher h;
+        HashValue(h, start);
+        return std::vector<std::byte>(h.Data().begin(), h.Data().end());
+    };
+    CHECK(hashed(1) == hashed(1));
+    CHECK_MESSAGE(hashed(1) != hashed(2), "[pvp-play-time-left]");
 }
 
 TEST_CASE("world: where a Local World's player is asked to begin is in its digest, every number of it") {

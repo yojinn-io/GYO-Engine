@@ -38,16 +38,16 @@ constexpr double kWindup = 0.8, kRecovery = 0.6, kCooldown = 2.0;
 constexpr std::uint32_t kDamage = 25'000;
 
 // Stands, and strikes whoever is near enough; it sees all round, but its attack goes only where it is turned.
-const std::string kPost = R"({"version": 4, "id": "post", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
+const std::string kPost = R"({"version": 5, "id": "post", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
     {"name": "guard", "choices": [
         {"name": "strike", "score": 1, "when": [{"is": "target_within", "metres": 1.5}, {"is": "attack_ready", "attack": "slam"}],
          "do": {"action": "attack", "attack": "slam"}},
         {"name": "wait", "score": 0, "do": {"action": "stand"}}]}]})";
 // Strikes on without asking whether it may.
-const std::string kEager = R"({"version": 4, "id": "eager", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
+const std::string kEager = R"({"version": 5, "id": "eager", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
     {"name": "strike", "do": {"action": "attack", "attack": "slam"}}]})";
 // Of two attacks it takes the quick one before it, and the wide one when what it sees is not there.
-const std::string kTwofold = R"({"version": 4, "id": "twofold", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
+const std::string kTwofold = R"({"version": 5, "id": "twofold", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
     {"name": "guard", "choices": [
         {"name": "jab", "score": 2, "when": [{"is": "attack_ready", "attack": "jab"}], "do": {"action": "attack", "attack": "jab"}},
         {"name": "sweep", "score": 1, "when": [{"is": "attack_ready", "attack": "sweep"}], "do": {"action": "attack", "attack": "sweep"}},
