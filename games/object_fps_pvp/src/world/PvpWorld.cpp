@@ -23,7 +23,6 @@
 #include "object_fps_pvp/world/UseItems.hpp"
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WalkableGround.hpp"
-#include "object_fps_pvp/world/WearItems.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
 #include "sim/Records.hpp"
 #include "world/ContentReading.hpp"
@@ -32,6 +31,7 @@
 #include "world/DespawnHeld.hpp"
 #include "world/Hurting.hpp"
 #include "world/ItemStates.hpp"
+#include "world/NavCheck.hpp"
 #include "world/RouteCheck.hpp"
 #include "world/Wielding.hpp"
 
@@ -777,8 +777,7 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
                     timing.reloadEndTick = now + sim::TicksFor(magazine.reloadSeconds, step);
                 } else if (trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) {
                     if (rounds > 0) {
-                        // What is worn is a copy: only a change of the save changes its rounds.
-                        if (!rules->tables.entry.Wears()) --rounds;
+                        --rounds;
                         Fire(timing, combat, wielded->rules, now, step);
                     } else if (input.Pressed(kPressFire)) {
                         // The trigger pulled on an empty magazine: a click, once a press (held, an automatic does not
@@ -1503,18 +1502,6 @@ K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns
             continue;
         }
         state.pending[handIn->peer] = PendingHandIn{user, request, handIn->message.items};
-    }
-    return {};
-}
-
-// Match, Main/Update after SeatPlayers: the list a Client says its player wears (WearCarried), for the user of a connection
-// that controls a player; one of a connection that no longer does (a newer one of the user took over) is not taken.
-K::SystemResult TakeWornLists(K::MessageReader<N::FromPeer<WearCarried>> lists, K::Res<SeatedPlayers> seated, K::Res<O::WorldGeneration> generation,
-                              K::ResMut<WornLists> worn) {
-    // They wait, unread, with the connections SeatPlayers holds while the World generates.
-    if (generation->Generating()) return {};
-    for (const N::FromPeer<WearCarried>* list : lists.Read()) {
-        if (seated->byPeer.contains(list->peer)) worn->byUser[list->userId] = list->message.items;
     }
     return {};
 }
@@ -2689,21 +2676,25 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
 
 namespace {
 
-// The arenas (list: their files). False: the reading stopped.
+// The arenas (list: their files), but for what they owe the characters: they are read to their end there. False: the
+// reading stopped.
 bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameContent& content) {
-    GYO::Engine::IO::FS::NativeFileSystem fs;
-    std::string error;
-    const std::string maps = reading.Root() + "/maps/";
-    auto listText = ReadContentText(fs, maps + "arenas.json", error);
-    if (!listText) return reading.Stop(error);
-    auto files = sim::ParseArenaList(*listText, error);
-    if (!files) return reading.Stop(maps + "arenas.json: " + error);
-    list = std::move(*files);
-    for (const std::string& name : list) {
-        auto arenaText = ReadContentText(fs, maps + name, error);
-        if (!arenaText) return reading.Stop(error);
-        auto arena = sim::ParseArena(*arenaText, error);
-        if (!arena) return reading.Stop(maps + name + ": " + error);
+    const auto files = reading.List(sim::ArenaFiles(), sim::ParseArenaList);
+    if (reading.Wrong()) return reading.Stop();
+    for (const ContentReading::File& file : *files) list.push_back(file.name);
+    for (const ContentReading::File& file : *files) {
+        data::Refusal refusal;
+        auto arena = sim::ParseArena(*file.text, refusal);
+        if (arena && content.FindArena(arena->id)) {
+            refusal = {.member = "id",
+                       .message = data::Words{"同じIDのマップがあります", "Another map has this id"},
+                       .detail = "another installed arena has the id '" + arena->id + "'"};
+            arena.reset();
+        }
+        if (!arena) {
+            reading.Refuse(file.path, std::move(refusal));
+            return reading.Stop();
+        }
         content.arenas.push_back(std::move(*arena));
     }
     return true;
@@ -2734,11 +2725,14 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
         const sim::ArenaContent& arena = content.arenas[a];
         for (std::size_t s = 0; s < arena.spawns.size(); ++s) {
             if (!sim::SpawnInBounds(arena, arena.spawns[s], content.characters.Player().bodySize.radius)) {
-                return reading.Stop(root + "/maps/" + list[a] + ": spawn " + std::to_string(s) + " of arena '" + arena.id +
-                                    "' is outside the bounds for the character's radius");
+                reading.Refuse("maps/" + list[a], {.member = "spawns[" + std::to_string(s) + "]",
+                                                   .detail = "spawn " + std::to_string(s) + " of arena '" + arena.id +
+                                                             "' is outside the bounds for the character's radius"});
+                return reading.Stop();
             }
         }
     }
+    for (const std::string& name : list) reading.Read("maps/" + name);
     // Each default weapon: a weapon of the table without a magazine (it is no item: nothing keeps its rounds).
     for (std::size_t kind = 0; kind < content.characters.kinds.size(); ++kind) {
         const character::CharacterDefinition& character = content.characters.kinds[kind];
@@ -2831,10 +2825,7 @@ bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<
     auto rules = LoadRules(root, error);
     if (!rules) return reading.Stop(error);
     content.rules = std::move(*rules);
-    auto expeditions = LoadExpeditions(root, content.arenas, content.rules.stages, error);
-    if (!expeditions) return reading.Stop(error);
-    content.expeditions = std::move(*expeditions);
-    return true;
+    return ReadExpeditions(reading, content.arenas, content.rules.stages, content.expeditions);
 }
 
 ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const bool withClientContent) {
@@ -2860,7 +2851,11 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
 
 ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced) {
     ContentRead read = ReadContent(ContentReading(root, replaced), kinds, true);
-    if (read.content) read.warnings = RouteWarnings(ContentReading(root, replaced), *read.content);
+    if (read.content) {
+        ContentReading reading(root, replaced);
+        read.warnings = NavWarnings(reading, *read.content);
+        for (ContentProblem& route : RouteWarnings(ContentReading(root, replaced), *read.content)) read.warnings.push_back(std::move(route));
+    }
     return read;
 }
 
@@ -3247,14 +3242,6 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // so their authority numbers and wire ids stay.
     A::AuthorityEntry(setup).Component<PartHealth>("PartHealth", {.rollback = A::RollbackChoice::NoRollback});
     if (networked) N::NetEntry(setup).Replicate<PartHealth>("PartHealth", PartHealthCodec());
-    // What the players wear of the save (pvp-safehouse-body declaration 4.3), after all of the above: every authority number
-    // and wire id before it stays.
-    RegisterWearItems(setup);
-    if (networked) {
-        K::SystemOptions wear = FrameSystem("TakeWornLists", update, N::OnServer());
-        wear.mounts.front().after = {SeatPlayersSystem{}};
-        r.AddSystem<&TakeWornLists>(std::move(wear));
-    }
     // Which kind each character is, after every other registration, as the parts' own HP: written once, at its spawn, so
     // there is nothing to roll back.
     A::AuthorityEntry(setup).Component<CharacterKindId>("CharacterKindId", {.rollback = A::RollbackChoice::NoRollback});

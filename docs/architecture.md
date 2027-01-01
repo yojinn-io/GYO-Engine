@@ -45,8 +45,8 @@ them, and the orchestration layer checks those of the units a Product carries.
 
 Where a new piece goes is decided by the documents the [entry](architecture/README.md#layers-and-dependencies) names:
 [runtime-composition](architecture/target/runtime-composition.zh-Hant.md) section 4 and
-[naming](architecture/target/naming.zh-Hant.md) Design Invariant 4 (a name in the engine refers only to the engine's own
-concepts). The Framework layer this section once described was removed with its code.
+rules N5 and N6 of [rebuild-naming](architecture/target/v2/rebuild-naming.zh-Hant.md) (a name in the engine refers only
+to the engine's own concepts). The Framework layer this section once described was removed with its code.
 
 The owner of a data format follows from what the format describes. A format that describes one asset belongs to the engine
 (user, 2026-11-04); a format that says what things mean to one product belongs to that product. A document that needs
@@ -80,6 +80,22 @@ The repository root is the one entry of the build (`CMakeLists.txt`, `build/cmak
   ([private animations](creating_games.md#private-animations)) assembles its games in `build/target-private/<game>/bin`.
 
 Tools have more to declare (variants, required games): [tool registration](tool_projects.md).
+
+### Linux packages
+
+SDL is built from source and needs the development packages of the system libraries it uses. CI installs these on Ubuntu 24.04
+(`.github/actions/native-setup/action.yml`) and compiles with GCC 14; other distributions and compilers are not tested:
+
+```sh
+sudo apt-get install -y git python3 gcc-14 g++-14 ninja-build pkg-config \
+    libasound2-dev libpulse-dev libudev-dev libx11-dev libxext-dev \
+    libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+    libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev \
+    libdrm-dev libgbm-dev libegl1-mesa-dev libgl1-mesa-dev libdbus-1-dev
+export CC=gcc-14 CXX=g++-14
+```
+
+CMake must be 3.30 or later, which is newer than the version packaged with Ubuntu 24.04. Running a game also needs a Vulkan driver.
 
 ## Content assembly
 
