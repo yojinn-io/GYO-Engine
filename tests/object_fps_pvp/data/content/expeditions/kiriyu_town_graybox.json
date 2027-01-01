@@ -1,0 +1,8 @@
+{
+  "version": 4,
+  "id": "kiriyu_town_graybox",
+  "name": "霧生・町（試験場）",
+  "legs": [ { "arena": "kiriyu_town_graybox", "stage": "field" } ],
+  "after_last": "leave",
+  "after_failure": "leave"
+}
