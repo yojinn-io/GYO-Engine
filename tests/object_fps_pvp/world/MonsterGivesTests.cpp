@@ -65,7 +65,7 @@ const PW::GameContent& Givers() {
         // A spawn for each attack: its brain stands, and deals that one when it may.
         for (const auto& [attack, character] :
              std::vector<std::pair<std::string, std::string>>{{"jab", "biter"}, {"bite", "biter"}, {"pound", "pounder"}, {"grip", "statue"}, {"touch", "toucher"}}) {
-            folder.Write("brains/" + attack + ".json", R"({"version": 4, "id": ")" + attack + R"(", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]},
+            folder.Write("brains/" + attack + ".json", R"({"version": 5, "id": ")" + attack + R"(", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]},
                 "hearing": 0, "states": [{"name": "guard", "choices": [{"name": "deal", "score": 1, "when": [{"is": "attack_ready", "attack": ")" + attack +
                 R"("}], "do": {"action": "attack", "attack": ")" + attack + R"("}}, {"name": "wait", "score": 0, "do": {"action": "stand"}}]}]})");
             folder.Write("spawns/" + attack + ".json",

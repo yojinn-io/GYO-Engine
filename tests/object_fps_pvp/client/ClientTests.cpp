@@ -20660,6 +20660,41 @@ TEST_CASE("client: play: where there is no room the game begins at a spawn, and 
     CHECK_MESSAGE(FileText(request.answer) == PC::PlayAnswerText({"fixed", *start.at, true}), "[pvp-play-moved] the expedition, not the map: " << FileText(request.answer));
 }
 
+TEST_CASE("client: play: asked for with time left, the round is that near its end: the sky and the time shown") {
+    const TestSkies skies;
+    TempDirectory directory;
+    PC::PlayRequest request = RequestAt(directory, FreePlace());
+    request.timeLeft = 90.0;
+    auto setup = PlaySetup(directory, request, RoundUnder("round", 100.0));
+    UntilAnswered(*setup, request);
+    CHECK_MESSAGE(GoneOf(*setup) == doctest::Approx(0.1).epsilon(0.02), "[pvp-play-time-left] " << GoneOf(*setup));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return HudWord(*setup, "time_left") == "1:30"; }, 60), "[pvp-play-time-left] " << HudWord(*setup, "time_left"));
+    const auto size = SkyNumbersOf(setup->Client())["size"];
+    REQUIRE(size.size() == 1);
+    CHECK_MESSAGE(size[0] == doctest::Approx(1.0 + 100.0 * GoneOf(*setup)).epsilon(0.02), "[pvp-play-time-left] the sky's " << size[0]);
+}
+
+TEST_CASE("client: play: the time left is the first game's: the leg after it has its whole time") {
+    TempDirectory directory;
+    const auto shipped = RaidLimit(900.0);
+    const std::size_t raid = *shipped->FindStage("raid");
+    auto content = std::make_shared<PW::GameContent>(
+        *WithExpedition(shipped, {Leg{*shipped->FindArena("pvp_training_v1"), raid}, Leg{BareArena(), raid}}, 1).first);
+    content->expeditions.erase(content->expeditions.begin(), content->expeditions.end() - 1);
+    PC::PlayRequest request = RequestAt(directory, FreePlace());
+    request.timeLeft = 60.0;
+    auto setup = PlaySetup(directory, request, content);
+    UntilAnswered(*setup, request);
+    const auto left = [&] {
+        const PC::ClientView& view = ViewOf(*setup);
+        return view.limitTick ? *view.limitTick - view.tick : 0;
+    };
+    REQUIRE_MESSAGE((left() > 0 && left() <= 60 * 64), "[pvp-play-time-left] " << left());
+    setup->Solo().GetMut<PW::PlayerBody>(PW::OwnPlayer(setup->Solo()))->feet.y = setup->Solo().Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().leg == 1; }, 600));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).started && left() > 800 * 64; }, 4000), "[pvp-play-time-left] " << left());
+}
+
 TEST_CASE("client: play: 中止 on the loading screen closes the window, with nothing gone wrong and no answer") {
     TempDirectory directory;
     std::filesystem::create_directories(directory.path);
@@ -20695,6 +20730,12 @@ TEST_CASE("client: play: a game that cannot begin closes the window with why, an
     auto noMap = std::make_shared<PW::GameContent>(*AllOnField());
     noMap->arenas[*noMap->FindArena("pvp_training_v1")].map = "object_fps_pvp.map.no_such_map";
     CHECK_MESSAGE(closed(RequestAt(directory, FreePlace()), noMap).find("map did not load") != std::string::npos, "[pvp-play-no-map]");
+
+    PC::PlayRequest noLimit = RequestAt(directory, FreePlace());
+    noLimit.timeLeft = 20.0;
+    auto endless = std::make_shared<PW::GameContent>(*AllOnField());
+    for (PW::StageContent& stage : endless->rules.stages) stage.layer.tables.timeLimit.seconds.reset();
+    CHECK_MESSAGE(closed(noLimit, endless).find("time limit") != std::string::npos, "[pvp-play-no-limit]");
 
     // The answer's directory is a file.
     std::ofstream(directory.path / "taken") << "x";

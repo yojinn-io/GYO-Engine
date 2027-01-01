@@ -136,6 +136,7 @@
     {"word": "build.gone", "ja": "選択したビルドが使えません", "en": "The selected build cannot be used"},
     {"word": "play.play", "ja": "テストプレイ", "en": "Playtest"},
     {"word": "play.what", "ja": "画面の中央に見えている場所からゲームを始めます（{key}）", "en": "Starts the game from the place in the middle of the view ({key})"},
+    {"word": "play.near_end", "ja": "時間切れの{seconds}秒前からテストプレイします。\n画面の中央に見えている場所から始まります。\nこのマップのルールに制限時間がないときは、制限時間のあるルールを使います", "en": "Playtest from {seconds} seconds before the time runs out.\nThe game starts from the place in the middle of the view.\nWhere the map's rules have no time limit, those of one that has are used"},
     {"word": "play.starting", "ja": "ゲームを準備中…", "en": "Starting the game…"},
     {"word": "play.no_room", "ja": "ここには立てません。立てる地面が画面の中央に来るように、視点を動かしてください", "en": "Nobody can stand here. Move the view until there is ground to stand on in the middle"},
     {"word": "play.moved", "ja": "そこには立てないので、出現位置から始めました", "en": "There is no room to stand there, so the game started at a spawn point"},

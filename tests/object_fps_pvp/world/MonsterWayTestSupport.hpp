@@ -22,11 +22,11 @@
 namespace object_fps_pvp::test {
 
 // Thinks so seldom that it does what the test says (Send).
-inline const std::string kPuppetBrain = R"({"version": 4, "id": "puppet", "think_seconds": 1000, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 0, "states": [
+inline const std::string kPuppetBrain = R"({"version": 5, "id": "puppet", "think_seconds": 1000, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 0, "states": [
     {"name": "go", "do": {"action": "go", "to": "last_known"}}]})";
 
 // Goes to its posts, and rests at each once and then again.
-inline const std::string kTwiceBrain = R"({"version": 4, "id": "twice", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 0,
+inline const std::string kTwiceBrain = R"({"version": 5, "id": "twice", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 0,
     "behaviours": {"patrol": true}, "wander": {"radius_metres": 5, "least_metres": 2, "way_metres": 10}, "states": [
     {"name": "calm", "do": {"action": "stand"}, "to": [{"state": "stroll", "when": [{"is": "has", "behaviour": "patrol"}]}, {"state": "stroll", "when": [{"is": "hurt"}]}]},
     {"name": "stroll", "do": {"action": "go", "to": "post"}, "to": [{"state": "rest", "when": [{"is": "arrived"}]}]},
