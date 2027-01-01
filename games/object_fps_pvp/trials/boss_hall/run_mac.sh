@@ -67,7 +67,7 @@ play)
   echo "the copy: $COPY" ;;
 pictures)
   rm -rf $WORK/out $WORK/png; mkdir -p $WORK/out
-  run "boss hall: walked*" walked & walked=$!
+  run "boss hall: walked" walked & walked=$!
   run "boss hall: pictures" pictures & pictures=$!
   wait $walked; wait $pictures; grep -ohE "WALK .*" $WORK/walked.log; grep -oE "boss_hall.*" $WORK/pictures.log
   mkdir -p $WORK/png
@@ -77,7 +77,7 @@ played)
 tall)
   mkdir -p $WORK/out; run "boss hall: tall" tall; grep -oE "TALL .*" $WORK/tall.log ;;
 walked)
-  run "boss hall: walked*" walked; grep -oE "WALK .*" $WORK/walked.log ;;
+  run "boss hall: walked" walked; grep -oE "WALK .*" $WORK/walked.log ;;
 time) run "boss hall: time" time; grep -oE "(TIME|device) .*" $WORK/time.log ;;
 *) echo "build, play, pictures, played, walked, tall or time"; exit 2 ;;
 esac

@@ -64,27 +64,19 @@ inline const Size* SizeOf(const K::World& w) {
     return size == std::end(kSizes) ? nullptr : size;
 }
 
-// What is solid behind the player: a door of the rooms (0 to kRooms - 1), what shuts the way in, or nothing.
-inline constexpr int kNothing = -1, kGateSolid = kRooms;
-
-// The World a player walks in. Once a step, between its rounds.
-inline void HoldShut(K::World& w, const int solid) {
-    constexpr K::EntityId kFirst = 3'900'001;
+// The World a player walks in: what shuts the way in is solid, or not there. Once a step, between its rounds.
+inline void HoldShut(K::World& w, const bool solid) {
+    constexpr K::EntityId kShutter = 3'900'001;
     const Size* size = SizeOf(w);
-    if (size == nullptr) return;
-    for (int i = 0; i <= kGateSolid; ++i) {
-        const K::EntityId id = kFirst + static_cast<K::EntityId>(i);
-        if ((i == solid) == (w.Get<P::Collider>(id) != nullptr)) continue;
-        if (i != solid) {
-            w.Despawn(id);
-            continue;
-        }
-        const bool gate = i == kGateSolid;
-        T::Transform at;
-        at.translation = kMiddle + M::Vec3{0.0F, 2.0F, gate ? 0.1F - size->radius : OnTheRooms(static_cast<float>(i + 1) * kDeep, size->radius)};
-        w.Insert(id, at);
-        w.Insert(id, P::Collider{P::Shape{P::Cuboid{gate ? M::Vec3{kHalfWide, 2.0F, 0.6F} : M::Vec3{kPanel, 2.0F, 0.06F}}}});
+    if (size == nullptr || solid == (w.Get<P::Collider>(kShutter) != nullptr)) return;
+    if (!solid) {
+        w.Despawn(kShutter);
+        return;
     }
+    T::Transform at;
+    at.translation = kMiddle + M::Vec3{0.0F, 2.0F, 0.1F - size->radius};
+    w.Insert(kShutter, at);
+    w.Insert(kShutter, P::Collider{P::Shape{P::Cuboid{M::Vec3{kHalfWide, 2.0F, 0.6F}}}});
 }
 
 // ... and its player is back where they began.
@@ -134,7 +126,7 @@ enum class Part : int { Screen = 0, Front = 1, Case = 2, Floor = 3, Dark = 4, Wa
 inline constexpr float kPlaster = 0, kWood = 1, kBoards = 0, kPaper = 1, kLit = 2;
 
 // What is heard of it, and where.
-enum class Sound { Slide, Slam };
+enum class Sound { Slide };
 struct Heard final {
     Sound sound{};
     M::Vec3 at{};
@@ -221,7 +213,8 @@ private:
     MD::Mesh mesh_;
 };
 
-enum class State { Asleep, Round, Held, Waking, Awake };
+// Asleep: the rooms, and the red eyes on the wall too. Waking: the eyes go white round the wall, and have all come as it stands.
+enum class State { Asleep, Waking, Awake };
 
 // One Frame World's: Host only, between its rounds.
 class Hall final {
@@ -276,26 +269,31 @@ public:
     // How many doors are behind the player; how far along the rooms the eyes have come, far before them: there are none.
     [[nodiscard]] int Passed() const { return passed_; }
     [[nodiscard]] float Front() const { return front_; }
-    // What the player cannot go back through.
-    [[nodiscard]] int Solid() const { return shut_ ? kGateSolid : passed_ > 0 && (!stay_ || passed_ == kRooms) ? passed_ - 1 : kNothing; }
-    // How tall the doll is made, in metres: as it stands before it falls. What is solid of it, and how near wakes it, stay as they are.
+    // How long ago they were on the wall; 0: they are not yet.
+    [[nodiscard]] float Scanned() const { return scan_; }
+    // How tall the doll is made, in metres: as it stands before it falls. What is solid of it stays as it is.
     void Tall(const float metres) { tall_ = metres; }
-    // Whether the doors the player has passed stay open. Before anything has begun, or with the start over (Frame).
-    void Stay(const bool stay) { stay_ = stay; }
     // What is to be heard since this was asked last.
     [[nodiscard]] std::vector<Heard> TakeHeard() { return std::exchange(heard_, {}); }
     [[nodiscard]] State Now() const { return state_; }
     [[nodiscard]] std::size_t Monitors() const { return monitors_; }
     [[nodiscard]] std::size_t Triangles() const { return triangles_; }
     [[nodiscard]] std::size_t Meshes() const { return hall_.size(); }
-    [[nodiscard]] std::string Name() const { return std::to_string(static_cast<int>(size_.radius * 2)) + " m " + (shut_ ? "SHUT " : "OPEN ") + Doing() + (stay_ ? "" : ", DOORS SHUT") + ", DOLL " + std::to_string(static_cast<int>(tall_)) + " m"; }
+    [[nodiscard]] std::string Name() const { return std::to_string(static_cast<int>(size_.radius * 2)) + " m " + (shut_ ? "SHUT " : "OPEN ") + Doing() + ", DOLL " + std::to_string(static_cast<int>(tall_)) + " m"; }
+    // ... and as the player reads it.
+    [[nodiscard]] std::string Stage() const {
+        switch (state_) {
+        case State::Asleep: return scan_ > 0.0F ? "紅色掃描" : front_ > kNone ? "追逐" : "和室";
+        case State::Waking: return "醒來";
+        case State::Awake: return "已醒";
+        }
+        return "-";
+    }
     [[nodiscard]] std::string Doing() const {
         switch (state_) {
-        case State::Asleep: return Scan() > 0.0F ? "0 SCAN" : passed_ < kRooms ? "0 ROOM " + std::to_string(passed_ + 1) + (among_ ? " HURT" : front_ > kNone ? " EYES" : "") : "0 ASLEEP";
-        case State::Round: return "1 ROUND " + std::to_string(static_cast<int>(since_ / kNumbers.round * 100.0F)) + "%";
-        case State::Held: return "2 ALL EYES";
-        case State::Waking: return "3 WAKING";
-        case State::Awake: return "4 AWAKE";
+        case State::Asleep: return scan_ > 0.0F ? "1 SCAN" : (passed_ < kRooms ? "0 ROOM " + std::to_string(passed_ + 1) : "0 HALL") + (among_ ? " HURT" : front_ > kNone ? " EYES" : "");
+        case State::Waking: return "2 WAKING " + std::to_string(static_cast<int>(since_ / Wakes() * 100.0F)) + "%";
+        case State::Awake: return "3 AWAKE";
         }
         return "-";
     }
@@ -347,7 +345,7 @@ private:
         house.Board({-kDoor, kLintel, heap}, {2 * kDoor, 0, 0}, {0, 0, inner - heap}, {0, -1, 0}, Part::Dark);
         house.Board({-kDoor, kCeiling, heap}, {2 * kDoor, 0, 0}, {0, kLintel - kCeiling, 0}, {0, 0, 1}, Part::Dark);
         house.Board({-kDoor, 0.01F, heap}, {2 * kDoor, 0, 0}, {0, 0, -kShell - heap}, {0, 1, 0}, Part::Floor);
-        for (const float x : {-kMouth[0], kMouth[0]}) Lantern(house, x, kMouth[1] - size_.radius, kLantern[3] * kLastLantern);
+        for (const float x : {-kMouth[0], kMouth[0]}) Lantern(house, x, kMouth[1] - size_.radius - kHeapDeep, kLantern[3] * kLastLantern);
         for (int i = 0; i < kRooms; ++i) Room(parts[static_cast<std::size_t>(kSectors + 1 + i)], i);
         for (MeshOfHall& part : parts) {
             if (part.Empty()) continue;
@@ -481,8 +479,18 @@ private:
     }
 
     [[nodiscard]] float Walls() const { return std::max(0.0F, 2.0F * lit_ - 1.0F); }
-    // Where the front of the red eyes is, 0 to 100 and as much as they are wide; 0: there are none.
-    [[nodiscard]] float Scan() const { return scan_ < kNumbers.scan ? scan_ / kNumbers.scan * (100.0F + kNumbers.scanWide) : 0.0F; }
+    // How far from the way in the front of the red eyes is on each side of the wall, in hundredths of all of it: they meet at 50, and the
+    // last of them goes in there. 0: there are none.
+    [[nodiscard]] float Scan() const {
+        const float t = scan_ / kNumbers.scan, slow = kNumbers.slow;
+        const float at = 50.0F * (t < 1.0F ? t * (slow + (1.0F - slow) * t) : 1.0F + (2.0F - slow) * (t - 1.0F));
+        return at < 50.0F + kNumbers.scanWide ? at : 0.0F;
+    }
+    // How far along the rooms there are no red eyes any more.
+    [[nodiscard]] float Tail() const { return scan_ > 0.0F ? scan_ / kNumbers.clears * (kWall + kNumbers.inside + 2.0F) : kNone; }
+    // Waking: how far round the wall the white eyes have come, 0 to 1, and how long all of it takes.
+    [[nodiscard]] float White() const { return std::min(1.0F, since_ / (kNumbers.before > 0.0F ? kNumbers.before : length_)); }
+    [[nodiscard]] float Wakes() const { return kNumbers.before + length_; }
     void To(const State state) {
         state_ = state;
         since_ = 0;
@@ -497,6 +505,7 @@ private:
         open_ = {};
         front_ = kNone;
         among_ = false;
+        arriving_ = kNumbers.arrives;
         behind_ = 99;
         blind_ = dark;
         // The player is not back before some frames later: until then where the eye is says nothing.
@@ -515,14 +524,14 @@ private:
         // In the first frames of a game the camera is not with the player yet, and can be anywhere.
         here_ = here_ || (std::abs(eye.x) < kRoomHalf && std::abs(along - kStart) < 1.5F);
         if (here_ && wait_ <= 0.0F) {
-            Rooms(along, step);
-            // Whoever came in is scanned, once; then the way in is shut behind them, when they are not in it.
-            const bool in = far < size_.radius - kNumbers.inside && passed_ == kRooms && behind_ > kNumbers.hush;
-            if (scan_ > 0.0F || in) scan_ += step;
-            if (scan_ >= kNumbers.scan && in) shut_ = true;
+            const bool in = passed_ == kRooms && far < size_.radius - kNumbers.inside;
+            Rooms(along, in, step);
+            // On to the wall once the player is in; when none are left in the rooms the way in is shut, and not while the player is in it.
+            if (scan_ > 0.0F || (in && front_ >= kWall)) scan_ += step;
+            if (scan_ >= kNumbers.clears && in) shut_ = true;
         }
         fallen_ = shut_ ? std::min(fallen_ + step, kNumbers.dark) : 0.0F;
-        lit_ = shut_ && fallen_ >= kNumbers.dark ? std::min(1.0F, lit_ + step / kNumbers.lights) : 0.0F;
+        lit_ = state_ != State::Asleep ? std::min(1.0F, lit_ + step / kNumbers.lights) : 0.0F;
         const auto put = [&w](const K::EntityId id, const T::Transform& at) {
             *w.GetMut<T::Transform>(id) = at;
             *w.GetMut<T::GlobalTransform>(id) = T::GlobalTransform{T::ToMatrix(at)};
@@ -551,17 +560,15 @@ private:
         }
         switch (state_) {
         case State::Asleep:
-            if (Ready() && shut_ && lit_ >= 1.0F && far < size_.wakesAt) To(State::Round);
+            if (Ready() && scan_ >= kNumbers.scan) To(State::Waking);
             break;
-        case State::Round: if (since_ >= kNumbers.round) To(State::Held); break;
-        case State::Held: if (since_ >= kNumbers.held) To(State::Waking); break;
-        case State::Waking: if (since_ >= length_) To(State::Awake); break;
+        case State::Waking: if (since_ >= Wakes()) To(State::Awake); break;
         case State::Awake: break;
         }
     }
 
     // The doors and what comes after the player, of the rooms.
-    void Rooms(const float along, const float step) {
+    void Rooms(const float along, const bool in, const float step) {
         const auto door = [this](const int i, const float high) { return kMiddle + M::Vec3{0.0F, high, OnTheRooms(static_cast<float>(i + 1) * kDeep, size_.radius)}; };
         behind_ += step;
         if (passed_ < kRooms) {
@@ -571,52 +578,42 @@ private:
                 heard_.push_back({Sound::Slide, door(passed_, 1.0F)});
             }
             if (opening_ && along > from + kDeep + kNumbers.past) {
-                if (!stay_ || passed_ + 1 == kRooms) heard_.push_back({Sound::Slam, door(passed_, 1.0F)});
                 ++passed_;
                 opening_ = false;
                 behind_ = 0;
-                if (passed_ == kRooms) front_ = kNone;
-                among_ = false;
             }
         }
         for (int i = 0; i < kRooms; ++i) {
             float& open = open_[static_cast<std::size_t>(i)];
-            open = (i == passed_ && opening_) || (stay_ && i < std::min(passed_, kRooms - 1)) ? std::min(1.0F, open + step / kNumbers.opens) : std::max(0.0F, open - step / kNumbers.shuts);
+            if (i < passed_ || (i == passed_ && opening_)) open = std::min(1.0F, open + step / kNumbers.opens);
         }
-        if (passed_ >= kRooms) return;
-        if (front_ <= kNone && passed_ == kNumbers.eyesFrom && behind_ > kNumbers.eyesAfter) front_ = stay_ ? 0.0F : static_cast<float>(passed_) * kDeep;
-        // (Who ran past the next door before they came has them from there.)
-        if (front_ <= kNone && passed_ > kNumbers.eyesFrom) front_ = stay_ ? 0.0F : static_cast<float>(passed_) * kDeep - 1.0F;
+        if (front_ <= kNone && (passed_ > kNumbers.eyesFrom || (passed_ == kNumbers.eyesFrom && behind_ > kNumbers.eyesAfter))) front_ = 0.0F;
         if (front_ <= kNone) return;
-        const float next = static_cast<float>(passed_ + 1) * kDeep;
-        const float faster = stay_ ? std::clamp((along - front_ - kNumbers.leash) * kNumbers.catches, 0.0F, kNumbers.floods) : 0.0F;
-        front_ = std::max(std::min({front_ + (kNumbers.creeps + faster) * step, std::max(front_, along + kNumbers.over), opening_ ? 1e9F : std::max(front_, next)}), stay_ ? 0.0F : along - kNumbers.leash);
-        among_ = along < front_ - 0.1F;
+        // Not through a door that is shut, and little farther than the player: there is something to run out of. Who is in does not wait for them.
+        const float last = passed_ < kRooms && !opening_ ? static_cast<float>(passed_ + 1) * kDeep : kWall + kNumbers.inside;
+        float speed = kNumbers.creeps + std::clamp((along - front_ - kNumbers.leash) * kNumbers.catches, 0.0F, kNumbers.floods);
+        if (in) {
+            speed = std::max(speed, (kWall - front_) / std::max(arriving_, 0.05F));
+            arriving_ -= step;
+        }
+        front_ = std::max(front_, std::min({front_ + speed * step, along + kNumbers.over, last}));
+        among_ = !in && along < front_ - 0.1F && along > Tail();
     }
 
     // How bright each eighth of the wall is, as boss_hall.hlsl's ShownBy has its screens on the whole.
     [[nodiscard]] std::array<double, 8> Glow() const {
         std::array<double, 8> glow{};
-        if (Scan() > 0.0F) {
-            for (std::size_t i = 0; i < 8; ++i) {
-                const float turn = (static_cast<float>(i) + 0.5F) * kPi / 4;
-                glow[i] = std::max(0.0F, 1.0F - std::abs(Scan() - kNumbers.scanWide / 2 - OnTheBar({std::cos(turn), 0, std::sin(turn)})) / 12.5F);
-            }
-            return glow;
-        }
         for (std::size_t i = 0; i < 8; ++i) {
             const float turn = (static_cast<float>(i) + 0.5F) * kPi / 4;
             const float place = OnTheBar({std::cos(turn), 0, std::sin(turn)});
             const float flicker = 0.03F * std::sin(seconds_ * 7.0F + static_cast<float>(i) * 2.3F);
             switch (state_) {
-            case State::Asleep:
-            case State::Awake: glow[i] = 0.34F + flicker; break;
-            case State::Round: glow[i] = std::clamp((since_ / kNumbers.round * 100.0F - place + 6.25F) / 12.5F, 0.0F, 1.0F); break;
-            case State::Held: glow[i] = 1.0; break;
-            case State::Waking: glow[i] = 1.0F + 2.0F * flicker; break;
+            case State::Asleep: break;
+            case State::Waking: glow[i] = std::clamp((White() * 106.25F - place + 6.25F) / 12.5F, 0.0F, 1.0F) * (1.0F + 2.0F * flicker); break;
+            case State::Awake: glow[i] = since_ < kNumbers.held ? 1.0F + 2.0F * flicker : 0.34F + flicker; break;
             }
+            if (Scan() > 0.0F) glow[i] = std::max(glow[i], static_cast<double>(std::max(0.0F, 1.0F - std::abs(Scan() - kNumbers.scanWide / 2 - std::min(place, 100.0F - place)) / 12.5F)));
         }
-        for (double& one : glow) one *= Walls();
         return glow;
     }
 
@@ -625,20 +622,23 @@ private:
         const auto made = [&](const bool doll) {
             R::Material3d material;
             material.shader = shader_;
-            const bool all = state_ == State::Held || state_ == State::Waking;
+            const bool all = state_ == State::Awake && since_ < kNumbers.held;
+            // Red as long as red eyes are on the wall, and white by when the last of them is gone.
+            const float white = state_ == State::Asleep ? 0.0F : Scan() > 0.0F ? std::clamp((Scan() - 50.0F) / kNumbers.scanWide, 0.0F, 1.0F) : 1.0F;
+            const auto between = [white](const double red, const double clear) { return red + (clear - red) * static_cast<double>(white); };
             material.parameters = std::vector<R::NamedParameter>{
                 {"glow_a", {g[0], g[1], g[2], g[3]}},
                 {"glow_b", {g[4], g[5], g[6], g[7]}},
                 {"middle", {kMiddle.x, kMiddle.y, kMiddle.z}},
                 {"seconds", {seconds_}},
-                {"bar", {state_ == State::Round ? since_ / kNumbers.round * 102.0F : 0.0F}},
-                {"phase", {all ? 2.0 : state_ == State::Round ? 1.0 : 0.0}},
-                {"stare", {state_ == State::Asleep && Scan() <= 0.0F ? 0.0 : 1.0}},
-                {"shake", {state_ == State::Waking ? kNumbers.shake : 0.0F}},
+                {"bar", {state_ == State::Waking ? White() * 102.0F : 0.0F}},
+                {"phase", {all ? 2.0 : state_ == State::Waking ? 1.0 : 0.0}},
+                {"stare", {scan_ > 0.0F ? 1.0 : 0.0}},
+                {"shake", {state_ == State::Waking || all ? kNumbers.shake : 0.0F}},
                 {"lamp", {kNumbers.lamp * std::min(1.0F, 2.0F * lit_)}},
                 {"scan", {Scan()}},
                 {"scan_wide", {kNumbers.scanWide}},
-                {"tint", Scan() > 0.0F ? std::vector<double>{1.0, 0.05, 0.03} : std::vector<double>{0.86, 0.90, 1.0}},
+                {"tint", {between(1.0, 0.86), between(0.05, 0.90), between(0.03, 1.0)}},
                 {"lit", {Walls()}},
                 {"shut", {fallen_ / kNumbers.dark}},
                 {"rooms", {kHeapDeep, kDeep, kRooms, kRoomHalf}},
@@ -646,9 +646,10 @@ private:
                 {"open_b", {open_[4], open_[5], open_[6], 0.0}},
                 {"door", {kPanel, kDoorHigh, kCeiling}},
                 {"front", {front_}},
+                {"tail", {Tail()}},
                 {"room_lamp", {kNumbers.room}},
                 {"lantern", {kLantern[0], kLantern[1], kLantern[2], kLantern[3]}},
-                {"mouth", {kMouth[0], kMouth[1], passed_ == kRooms ? kNumbers.mouth * std::clamp(behind_ / 0.35F, 0.0F, 1.0F) : 0.0F}},
+                {"mouth", {kMouth[0], kMouth[1], passed_ == kRooms ? kNumbers.mouth * std::clamp(behind_ / 0.35F, 0.0F, 1.0F) * std::clamp(1.0F - fallen_ / 1.0F, 0.0F, 1.0F) : 0.0F}},
                 {"lanterns", {kNumbers.lantern, kNumbers.lastLantern, kLastLantern}},
                 {"seen", {1.0F - std::clamp(blind_ / kNumbers.back, 0.0F, 1.0F)}},
                 {"doll", {doll ? 1.0 : 0.0}},
@@ -679,7 +680,7 @@ private:
     void Pose(K::World& w, const MD::ModelData& death, const MD::ModelData& idle) {
         const MD::AnimationClip& clip = Longest(death);
         length_ = clip.duration;
-        const float at = state_ == State::Waking ? length_ - since_ : state_ == State::Awake ? 0.0F : length_;
+        const float at = state_ == State::Waking ? std::min(length_, Wakes() - since_) : state_ == State::Awake ? 0.0F : length_;
         std::vector<MD::LocalTransform> local(death.nodes.size());
         MD::SampleClip(death.nodes, clip, at, MD::Wrap::Clamp, local);
         if (state_ == State::Awake) {
@@ -712,14 +713,14 @@ private:
     float seconds_ = 0, since_ = 0, length_ = 4.3F;
     float fallen_ = 0;  // how long the gate has been falling
     float lit_ = 0;     // how much of the hall is on
-    float scan_ = 0;    // how long ago the scan began
+    float scan_ = 0;    // how long ago the red eyes came to the wall
     int passed_ = 0;       // how many doors are behind the player
     float tall_ = kNumbers.dollHeight, lowest_ = 0, tallest_ = 1;  // the doll: as asked; of its file
-    bool stay_ = true;      // the doors passed stay open
     bool opening_ = false;  // the next one is open, or opens
     std::array<float, kRooms> open_{};
-    float behind_ = 99;    // how long ago the last one shut
+    float behind_ = 99;    // how long ago the player came through the last of them
     float front_ = kNone;  // how far along the rooms the red eyes have come
+    float arriving_ = kNumbers.arrives;  // in how long they are at the wall at the latest, once the player is in
     std::vector<Heard> heard_;
     float blind_ = 0;   // for how long less than all is seen
     float wait_ = 0;    // for how long the player is on the way back

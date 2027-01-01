@@ -33,14 +33,12 @@ namespace Ui = GYO::Engine::Ui;
 
 // What the two Worlds tell each other, and the program.
 struct Hung final {
-    std::atomic<int> solid = kNothing;
-    std::atomic<bool> back = false, among = false, died = false;
-    bool stay = true;            // the doors passed stay open (N), in whichever size
+    std::atomic<bool> solid = false, back = false, among = false, died = false;
     std::size_t tall = 0;        // which of kDollHeights (H), in whichever size
     bool words = true;           // what is set is written on the screen (J)
     std::string name;            // what happens in the hall, for the overlay; empty: no hall is played
     const Hall* hall = nullptr;  // the one played now
-    std::array<int, 2> heard{};  // how often each Sound was asked for since the program began
+    std::array<int, 1> heard{};  // how often each Sound was asked for since the program began
 };
 
 // What is set and how far the player is from the doll, in the picture's corner and, as it changes, in the log: who tells how it
@@ -68,7 +66,7 @@ inline void Write(K::World& w, const Hung& hung, const Size& size, const float f
     words.Set("show", hung.words);
     words.Set("hall", "大廳：直徑 " + std::to_string(static_cast<int>(2 * size.radius)) + " 公尺（B 換）");
     words.Set("doll", "Boss：" + std::to_string(static_cast<int>(tall)) + " 公尺，頭頂 " + Metres(tall * kHead) + " 公尺（H 換）");
-    words.Set("doors", std::string("身後的門：") + (hung.stay ? "不關" : "關") + "（N 換）");
+    words.Set("stage", "現在：" + hung.hall->Stage());
     words.Set("far", "離 Boss：" + Metres(far) + " 公尺");
     if (w.Get<Ui::UiBindings>(kWords)->values != words.values) *w.GetMut<Ui::UiBindings>(kWords) = std::move(words);
 }
@@ -76,7 +74,7 @@ inline void Note(const Hung& hung, const Size& size, const float far, const std:
     const float tall = kDollHeights[hung.tall];
     GYO::Engine::Base::Log(GYO::Engine::Base::LogLevel::Info, "boss_hall",
                            "set (" + what + "): hall " + std::to_string(static_cast<int>(2 * size.radius)) + " m, doll " + std::to_string(static_cast<int>(tall)) + " m (head " +
-                               Metres(tall * kHead) + " m), doors " + (hung.stay ? "stay open" : "shut") + ", " + Metres(far) + " m from it, words " + (hung.words ? "shown" : "hidden") +
+                               Metres(tall * kHead) + " m), " + Metres(far) + " m from it, words " + (hung.words ? "shown" : "hidden") +
                                ", at " + Metres(static_cast<float>(static_cast<double>(elapsed) / 1e9)) + " s, " + hung.name);
 }
 
@@ -123,7 +121,7 @@ inline std::shared_ptr<Hung> Hang(O::WorldDescription& solo, O::WorldDescription
     frame.build = [inner = std::move(frame.build), hung, content = std::move(content), save = std::move(save)](O::WorldSetup& setup) {
         inner(setup);
         // Another screen, or another game: nothing of the last one's.
-        hung->solid = kNothing;
+        hung->solid = false;
         hung->back = hung->among = hung->died = false;
         hung->name.clear();
         hung->hall = nullptr;
@@ -137,7 +135,7 @@ inline std::shared_ptr<Hung> Hang(O::WorldDescription& solo, O::WorldDescription
             return {};
         });
         const auto* screens = std::as_const(setup.ProductBuffer()).Find<PC::ScreenDirector>();
-        setup.ExchangeIn([hung, content, save, screens, hall = std::make_shared<Hall>(), again = false, other = false, doors = false, grow = false, hide = false, noted = false](K::World& w) mutable -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+        setup.ExchangeIn([hung, content, save, screens, hall = std::make_shared<Hall>(), stage = std::string(), again = false, other = false, grow = false, hide = false, noted = false](K::World& w) mutable -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             const auto* keys = w.Resource<I::ButtonInput<I::KeyCode>>();
             const auto* time = w.Resource<GYO::Engine::WorldTime::RealTime>();
             const auto pressed = [keys](const I::KeyCode key, bool& was) {
@@ -146,21 +144,18 @@ inline std::shared_ptr<Hung> Hang(O::WorldDescription& solo, O::WorldDescription
                 was = is;
                 return fresh;
             };
-            const bool change = pressed(I::KeyCode::N, doors);
-            hung->stay = hung->stay != change;
-            hall->Stay(hung->stay);
             const bool grown = pressed(I::KeyCode::H, grow), hidden = pressed(I::KeyCode::J, hide);
             hung->words = hung->words != hidden;
             if (grown) hung->tall = (hung->tall + 1) % std::size(kDollHeights);
             hall->Tall(kDollHeights[hung->tall]);
             const bool restart = pressed(I::KeyCode::V, again);
-            hall->Frame(w, time != nullptr ? static_cast<float>(static_cast<double>(time->delta) / 1e9) : 0.0F, restart || change);
+            hall->Frame(w, time != nullptr ? static_cast<float>(static_cast<double>(time->delta) / 1e9) : 0.0F, restart);
             if (hung->died.exchange(false)) hall->Died();
             if (hall->TakeBack()) hung->back = true;
             hung->among = hall->Among();
-            hung->solid = hall->Solid();
+            hung->solid = hall->Shut();
             for (const Heard& one : hall->TakeHeard()) {
-                constexpr std::array<std::pair<const char*, float>, 2> kSounds{{{"slide", 0.7F}, {"slam", 1.3F}}};
+                constexpr std::array<std::pair<const char*, float>, 1> kSounds{{{"slide", 0.7F}}};
                 const auto& [clip, volume] = kSounds[static_cast<std::size_t>(one.sound)];
                 ++hung->heard[static_cast<std::size_t>(one.sound)];
                 w.ResourceMut<HallSounds>()->now.push_back({{.clip = std::string("object_fps_pvp.trial.boss_hall.") + clip, .volume = volume, .maximumDistance = 60.0F, .group = 0}, one.at});
@@ -171,8 +166,9 @@ inline std::shared_ptr<Hung> Hang(O::WorldDescription& solo, O::WorldDescription
                 const M::Vec3 from = w.Get<T::Transform>(PC::kCamera)->translation - kMiddle;
                 const float far = std::hypot(from.x, from.z);
                 Write(w, *hung, *size, far);
-                const char* const what = !std::exchange(noted, true) ? "begun" : grown ? "H" : change ? "N" : restart ? "V" : hidden ? "J" : nullptr;
+                const char* const what = !std::exchange(noted, true) ? "begun" : grown ? "H" : restart ? "V" : hidden ? "J" : nullptr;
                 if (what != nullptr) Note(*hung, *size, far, time != nullptr ? time->elapsed : 0, what);
+                if (std::string now = hall->Stage(); std::exchange(stage, now) != now) Note(*hung, *size, far, time != nullptr ? time->elapsed : 0, "stage " + now);
             }
             // The other size: begun as the level editor's play is, once this one's has answered (before, it would close the window).
             const auto* sim = w.Resource<PC::ClientView>();

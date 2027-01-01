@@ -24,7 +24,7 @@ cbuffer Hall : GYO_MATERIAL_PARAMETERS_REGISTER
     float top;         // how high the heap goes
     float roof;
     float lit;         // how much of the hall is on: 0 none of it
-    float scan;        // the front of the red eyes that go round the dark wall, 0 to 100 and more; 0 none
+    float scan;        // how far from the way in the red eyes have come on each side of the dark wall: they meet at 50; 0 none
     float scan_wide;
     float3 tint;       // of what the screens throw
     float shut;        // how far what shuts the way in has come, where it is on
@@ -33,11 +33,12 @@ cbuffer Hall : GYO_MATERIAL_PARAMETERS_REGISTER
     float4 open_b;
     float3 door;       // a panel's width, how high they are; the rooms' ceiling
     float front;       // how far along the rooms the red eyes have come; far before them: there are none
+    float tail;        // ... and up to where there are none any more
     float room_lamp;   // how bright their lamps are
     float seen;        // how much of all is seen
     float4 lantern;    // by each door ahead: aside from the middle, before the door, half the width, the height
     float3 lanterns;   // how bright; the last ones times this; and their height times this
-    float3 mouth;      // the two in the hall: aside from the way in, before the wall, how bright
+    float3 mouth;      // the two past the last door: aside from the way, past it, how bright
 };
 
 #ifdef GYO_STAGE_VERTEX
@@ -85,18 +86,29 @@ float4 EyePicture(float2 corner, float2 at, float level)
 // As numbers.hpp's AlongTheRooms.
 float AlongTheRooms(float3 at) { return at.z - middle.z + radius + rooms.x + rooms.z * rooms.y; }
 static const float3 kRed = float3(1.0f, 0.045f, 0.025f);
+// How far the red eyes have to come to a place: along the rooms and under the heap, and from the wall on out of the way in to every side.
+float WayTo(float3 at)
+{
+    const float along = AlongTheRooms(at);
+    const float wall = rooms.z * rooms.y + rooms.x;
+    return along <= wall ? along : wall + length(float2(max(abs(at.x - middle.x) - 1.9f, 0.0f), along - wall));
+}
+// How much a screen is of the red eyes on the wall: they come from the way in to both sides, as high as it is.
+float RedOn(int seed, float place)
+{
+    if (scan <= 0.0f || place < -0.5f) return 0.0f;
+    const float past = (scan - min(place, 100.0f - place) + (Own(seed, 4) - 0.5f) * 1.5f) / scan_wide;
+    return past > 0.0f && past < 1.0f ? smoothstep(0.0f, 0.08f, past) * (1.0f - past * past) : 0.0f;
+}
 
 // What a screen shows now: x an eye, y snow, z a dull glow (each how bright).
 float3 ShownBy(int seed, float place, float asleep)
 {
     if (asleep > 1.5f) return float3(0.0f, 0.0f, 0.0f);
     const bool always = place < -0.5f;  // what shuts the way in: on while the hall is dark
-    if (!always && scan > 0.0f)
-    {
-        const float past = (scan - place + (Own(seed, 4) - 0.5f) * 1.5f) / scan_wide;
-        return float3(past > 0.0f && past < 1.0f ? smoothstep(0.0f, 0.08f, past) * (1.0f - past * past) : 0.0f, 0.0f, 0.0f);
-    }
-    if (!always && Own(seed, 11) >= lit) return float3(0.0f, 0.0f, 0.0f);
+    const float red = RedOn(seed, place);
+    if (red > 0.0f) return float3(red, 0.0f, 0.0f);
+    if (!always && phase < 0.5f && Own(seed, 11) >= lit) return float3(0.0f, 0.0f, 0.0f);
     if (phase > 1.5f) return float3(1.0f, 0.0f, 0.0f);
     if (phase > 0.5f)
     {
@@ -214,23 +226,26 @@ float3 RoomsAt(float3 at, float3 normal)
         const float far2 = dot(towards, towards);
         sum += lit * Through(from, towards, i, here) * saturate((dot(normal, towards) / sqrt(far2) + 0.25f) / 1.25f) / (0.6f + 0.55f * far2);
     }
-    const float red = smoothstep(front + 4.5f, front - 0.3f, along) * step(-50.0f, front) * step(along, rooms.z * rooms.y);
+    const float red = smoothstep(front + 4.5f, front - 0.3f, along) * smoothstep(tail - 1.5f, tail + 1.5f, along) * step(-50.0f, front) * step(along, rooms.z * rooms.y + rooms.x);
     return float3(1.0f, 0.70f, 0.40f) * (2.6f * sum + (here >= 0 && float(here) < rooms.z ? 0.05f * LampOf(here) : 0.0f)) + float3(1.0f, 0.60f, 0.27f) * (1.5f * low) + kRed * (0.07f * red);
 }
-// What the screens that shut the way in throw, and the two lanterns before it: these only round about the way in.
+// What comes out of the way in: of the screens that shut it, of the two lanterns past the last door (these only near it), and of the
+// red eyes that come through it.
 float3 GateAt(float3 at, float3 normal)
 {
     float low = 0.0f;
     [loop]
     for (int side = -1; side <= 1 && mouth.z > 0.0f; side += 2)
     {
-        const float3 to = middle + float3(float(side) * mouth.x, lantern.w * lanterns.z * 0.6f, mouth.y - radius) - at;
+        const float3 to = middle + float3(float(side) * mouth.x, lantern.w * lanterns.z * 0.6f, mouth.y - radius - rooms.x) - at;
         const float c = dot(to, to);
         low += mouth.z * saturate((dot(normal, to) / sqrt(c) + 0.35f) / 1.35f) / (0.35f + 0.8f * c) * smoothstep(81.0f, 16.0f, c);
     }
     const float3 gate = middle + float3(0.0f, 1.8f, 1.2f - radius) - at;
     const float b = dot(gate, gate);
-    return float3(1.0f, 0.60f, 0.27f) * (1.5f * low) + float3(0.86f, 0.90f, 1.0f) * (0.9f * shut * saturate((dot(normal, gate) / sqrt(b) + 0.3f) / 1.3f) / (1.0f + 0.12f * b));
+    const float wall = rooms.z * rooms.y + rooms.x;
+    const float red = smoothstep(wall - 4.0f, wall, front) * (1.0f - smoothstep(wall - 6.0f, wall, tail));
+    return float3(1.0f, 0.60f, 0.27f) * (1.5f * low) + kRed * (0.8f * red * saturate((dot(normal, gate) / sqrt(b) + 0.3f) / 1.3f) / (1.0f + 0.12f * b)) + float3(0.86f, 0.90f, 1.0f) * (0.9f * shut * saturate((dot(normal, gate) / sqrt(b) + 0.3f) / 1.3f) / (1.0f + 0.12f * b));
 }
 
 // The light the screens throw into the hall: eight lights before the wall, each as bright as its eighth of it.
@@ -290,9 +305,10 @@ float Cloud(float2 at, int which)
 // it is on the surface, in metres; right, up: those of the eyes on it, for who looks back; ahead: how on goes along the rooms.
 float3 Crept(float3 light, float3 away, float along, float2 on, float3 right, float3 up, float2 ahead, float pixel, int surface)
 {
-    if (front < -50.0f || along > front + 1.5f || along > rooms.z * rooms.y + 0.05f) return light;
+    if (front < -50.0f || along > front + 1.5f || along < tail - 1.5f) return light;
     const float ragged = (Cloud(on * 1.3f, surface) - 0.5f) * 1.7f + (Cloud(on * 5.0f, surface + 1) - 0.5f) * 0.5f;
-    light = lerp(light, kRed * 0.0025f, 0.94f * smoothstep(0.0f, 0.35f, front - along + ragged));
+    const float gone = smoothstep(0.35f, 0.0f, along - tail + ragged);
+    light = lerp(light, kRed * 0.0025f, 0.94f * smoothstep(0.0f, 0.35f, front - along + ragged) * (1.0f - gone));
     const float2 towards = clamp(float2(dot(-away, right), dot(-away, up)) * float2(0.30f, 0.16f), float2(-0.25f, -0.12f), float2(0.25f, 0.12f));
     [loop]
     for (int layer = 0; layer < 3; ++layer)
@@ -307,7 +323,7 @@ float3 Crept(float3 light, float3 away, float along, float2 on, float3 right, fl
         const float2 centre = cell + 0.5f + (float2(Own(seed, 13), Own(seed, 14)) - 0.5f) * 0.24f;
         const float2 off = (at - centre) * size;
         // It opens when all of it is under the stain, some sooner.
-        const float lids = smoothstep(0.25f, 0.85f, front - along + dot(off, ahead) - Own(seed, 15) * 1.6f);
+        const float lids = smoothstep(0.25f, 0.85f, front - along + dot(off, ahead) - Own(seed, 15) * 1.6f) * (1.0f - gone);
         if (lids <= 0.0f) continue;
         const float half = size.x * (0.30f + 0.06f * Own(seed, 16));
         const float lean = (Own(seed, 17) - 0.5f) * 0.7f;
@@ -375,11 +391,20 @@ float4 main(Mesh3DVarying input) : SV_Target0
                   + tint * wall * fresnel * worn * (0.3f + 0.7f * under) * smoothstep(0.92f * top, 0.2f * top, reach * mirrored.y) * 0.16f * step(far, radius + 1.0f);
             const float beside = rooms.w - abs(from.x);
             if (along < rooms.z * rooms.y) light *= 0.45f + 0.55f * smoothstep(0.0f, 0.5f, beside);
-            light = Crept(light, away, along, float2(-from.x, -along), float3(-1.0f, 0.0f, 0.0f), float3(0.0f, 0.0f, -1.0f), float2(0.0f, 1.0f), metre, 1);
+            light = Crept(light, away, WayTo(at), float2(-from.x, -along), float3(-1.0f, 0.0f, 0.0f), float3(0.0f, 0.0f, -1.0f), float2(0.0f, 1.0f), metre, 1);
         }
         else if (part == kDark)
         {
             light = float3(0.0055f, 0.005f, 0.006f) * (0.15f * lit + GlowAt(at, normal, 0.2f)) + 0.030f * GateAt(at, normal);
+            // Under the heap they go on over its sides and its ceiling.
+            const float along = AlongTheRooms(at);
+            if (at.y < 3.45f && abs(at.x - middle.x) < 2.15f && along > rooms.z * rooms.y - 0.05f)
+            {
+                const bool above = normal.y < -0.5f;
+                const float sideways = normal.x < 0.0f ? -1.0f : 1.0f;
+                light = above ? Crept(light, away, along, float2(at.x - middle.x, -along), float3(-1.0f, 0.0f, 0.0f), float3(0.0f, 0.0f, -1.0f), float2(0.0f, 1.0f), metre, 5)
+                              : Crept(light, away, along, float2(sideways * at.z, at.y), float3(0.0f, 0.0f, sideways), float3(0.0f, 1.0f, 0.0f), float2(-sideways, 0.0f), metre, sideways > 0.0f ? 2 : 3);
+            }
         }
         else if (part == kWall)
         {
@@ -459,8 +484,8 @@ float4 main(Mesh3DVarying input) : SV_Target0
             const int make = int(Own(seed, 9) * 3.99f);
             const float3 plastic = (make == 0 ? float3(0.24f, 0.21f, 0.15f) : make == 1 ? float3(0.13f, 0.13f, 0.14f) : make == 2 ? float3(0.055f, 0.045f, 0.036f) : float3(0.30f, 0.26f, 0.19f)) * tone;
             const float3 around = (GlowAt(at, normal, 0.35f) * 0.45f + 0.016f * lit) * high;
-            const bool red = scan > 0.0f && place > -0.5f;
-            const float3 shine = red ? tint : float3(1.0f, 1.0f, 1.0f);
+            const bool red = RedOn(seed, place) > 0.0f;
+            const float3 shine = red ? kRed : float3(1.0f, 1.0f, 1.0f);
             const float own = shown.x * 0.35f + shown.y * 0.30f + shown.z * 0.08f;
             if (part == kCase)
             {
@@ -496,7 +521,7 @@ float4 main(Mesh3DVarying input) : SV_Target0
                 {
                     picture = EyeOn(seed, float2(uv.x * 1.22f, uv.y * 1.22f * aspect + 0.05f), towards, pixel * 1.22f, 1.0f) * float3(1.75f, 1.6f, 1.75f) * shown.x + float3(0.0035f, 0.0035f, 0.005f);
                     // One eye in red: the brightest of the three it is drawn in.
-                    if (red) picture = tint * (1.5f * max(picture.r, max(picture.g, picture.b)));
+                    if (red) picture = kRed * (1.5f * max(picture.r, max(picture.g, picture.b)));
                 }
                 if (shown.y > 0.0f)
                 {

@@ -8,8 +8,8 @@
   "bindings": [
     {"id": "show", "type": "boolean", "preview": true},
     {"id": "hall", "type": "string", "preview": "大廳：直徑 35 公尺（B 換）"},
-    {"id": "doll", "type": "string", "preview": "Boss：8 公尺，頭頂 6.7 公尺（H 換）"},
-    {"id": "doors", "type": "string", "preview": "身後的門：不關（N 換）"},
+    {"id": "doll", "type": "string", "preview": "Boss：12 公尺，頭頂 10.0 公尺（H 換）"},
+    {"id": "stage", "type": "string", "preview": "現在：紅色掃描"},
     {"id": "far", "type": "string", "preview": "離 Boss：17.5 公尺"}
   ],
   "actions": [],
@@ -21,7 +21,7 @@
          "rect": {"anchor_max": [1, 0], "pivot": [0, 0], "position": [14, 8], "size_delta": [-28, 35]}},
         {"type": "text", "id": "doll", "text": {"binding": "doll"}, "point_size": 24, "text_color": {"color": "ink"}, "horizontal_align": "left", "vertical_align": "center",
          "rect": {"anchor_max": [1, 0], "pivot": [0, 0], "position": [14, 43], "size_delta": [-28, 35]}},
-        {"type": "text", "id": "doors", "text": {"binding": "doors"}, "point_size": 24, "text_color": {"color": "ink"}, "horizontal_align": "left", "vertical_align": "center",
+        {"type": "text", "id": "stage", "text": {"binding": "stage"}, "point_size": 24, "text_color": {"color": "ink"}, "horizontal_align": "left", "vertical_align": "center",
          "rect": {"anchor_max": [1, 0], "pivot": [0, 0], "position": [14, 78], "size_delta": [-28, 35]}},
         {"type": "text", "id": "far", "text": {"binding": "far"}, "point_size": 24, "text_color": {"color": "ink"}, "horizontal_align": "left", "vertical_align": "center",
          "rect": {"anchor_max": [1, 0], "pivot": [0, 0], "position": [14, 113], "size_delta": [-28, 35]}},
