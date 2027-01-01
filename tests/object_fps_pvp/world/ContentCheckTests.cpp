@@ -447,6 +447,13 @@ TEST_CASE("world: check: an expedition is checked after all it names; two of one
     Same(Problems(content.Read({content.With(kTrips, "\"pvp_training_v1.json\"", "\"pvp_training_v1.json\", \"gone.json\"")})),
          {std::string(kTrips) + " expeditions[1]"}, "one that is not there");
 
+    // The reading stops at the first that is wrong: what comes after it is not right, it waits.
+    const PW::ContentRead after = content.Read({content.With(kTrips, "\"pvp_training_v1.json\"", "\"pvp_training_v1.json\", \"inn.json\""),
+                                                content.With(kTrip, "\"training\"", "\"no_stage\""),
+                                                {"expeditions/inn.json", ContentFolder::ReadText(content.folder.root / kTrip)}});
+    Same(Problems(after), {std::string(kTrip) + " "}, "after one that is wrong");
+    Same(Unread(after), {std::string("expeditions/inn.json < ") + kTrip}, "after one that is wrong");
+
     // The rules are read before it, and are not all of one file.
     constexpr const char* kStage = "stages/training.json";
     content.folder.Write(kStage, content.With(kStage, "\"entry\": \"rules/entry_empty.json\",", "").text);
