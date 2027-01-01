@@ -70,6 +70,17 @@ void ModelFiles::AddEntries(const std::string& catalogText, const std::string& r
     }
 }
 
+void ModelFiles::NeedEach() {
+    for (const auto& [id, entry] : entries_) {
+        const std::string path = entry.root + "/" + entry.path;
+        const auto uri = IO::FS::NativeFileUri(path);
+        if (!uri) throw std::runtime_error(path + ": " + Base::Describe(uri.error()));
+        const auto found = fs_.Exists(*uri);
+        if (!found) throw std::runtime_error(path + ": " + Base::Describe(found.error()));
+        if (!*found) throw std::runtime_error(path + ": the catalog lists it as '" + id + "', and it is not there");
+    }
+}
+
 const ModelFiles::Entry& ModelFiles::EntryOf(const std::string& id) const {
     const auto found = entries_.find(id);
     if (found == entries_.end()) throw std::runtime_error("asset_catalog.json has no '" + id + "'");

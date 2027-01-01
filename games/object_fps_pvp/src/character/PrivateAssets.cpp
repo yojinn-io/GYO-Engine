@@ -53,7 +53,7 @@ bool ReadPrivateAssets(const std::string& root, std::optional<PrivateAssets>& as
 
 std::optional<std::string> PackTrouble(const std::string& pack) {
     try {
-        static_cast<void>(ModelFiles(pack));
+        ModelFiles(pack).NeedEach();
         return std::nullopt;
     } catch (const std::runtime_error& failure) {
         return failure.what();

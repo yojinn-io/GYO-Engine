@@ -21,7 +21,7 @@ struct PrivateAssets final {
 [[nodiscard]] bool ReadPrivateAssets(const std::string& root, std::optional<PrivateAssets>& assets, data::FileRefusal& refusal);
 
 // Why the private animations' own content root (which a build puts in the content) cannot be read; nullopt: its catalog
-// reads. It is this machine's to put right, and no file's of the content.
+// reads, and each file of it is there. It is this machine's to put right, and no file's of the content.
 [[nodiscard]] std::optional<std::string> PackTrouble(const std::string& pack);
 
 // For a log: "private animations 3f9a1c27", "no private animations".

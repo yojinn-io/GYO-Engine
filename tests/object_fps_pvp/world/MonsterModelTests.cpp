@@ -375,10 +375,13 @@ TEST_CASE("world: monster models: the check without playing looks for private cl
     CHECK_MESSAGE(without.problems.empty(), "[mm-pack-none] " << wrongIn(without));
     CHECK_MESSAGE(without.checked == std::vector<std::string>{path}, "[mm-pack-none]");
     REQUIRE_MESSAGE(without.warnings.size() == 1, "[mm-pack-notice]");
-    CHECK_MESSAGE(without.warnings[0].path == path, "[mm-pack-notice]");
+    CHECK_MESSAGE(without.warnings[0].path + " " + without.warnings[0].what.member == path + " private", "[mm-pack-notice]");
     CHECK_MESSAGE((!without.warnings[0].what.message->ja.empty() && !without.warnings[0].what.message->en.empty()), "[mm-pack-notice]");
     REQUIRE(without.content.has_value());
     CHECK_MESSAGE(Walker(*without.content).monster == nullptr, "[mm-pack-none] as it is played there");
+    const PW::ContentRead elsewhere = PW::CheckGameContent(folder.root.string(), PW::SceneKinds(), {{path, hidden.model}, {"effects/effects.json", "not a list"}});
+    CHECK_MESSAGE(wrongIn(elsewhere) == "effects/effects.json ", "[mm-pack-notice] " << wrongIn(elsewhere));
+    CHECK_MESSAGE(elsewhere.warnings.size() == 1, "[mm-pack-notice] said whatever is wrong in another file");
     CHECK_MESSAGE(check(with(R"("clip": "hurt")", R"("clip": "ouch")"), false).problems.empty(), "[mm-pack-none] a clip's name is not known to be wrong");
 
     const PW::ContentRead carried = check(hidden.model, true);
@@ -412,6 +415,12 @@ TEST_CASE("world: monster models: the check without playing looks for private cl
     }
     // A pack that is gone or does not read is no file's fault: nothing is held back for it, and it is said.
     const std::string none = without.warnings[0].what.message->ja;
+    std::filesystem::rename(pack / "monsters/clips.fbx", pack / "monsters/elsewhere.fbx");
+    const PW::ContentRead half = check(hidden.model, true);
+    CHECK_MESSAGE(half.problems.empty(), "[mm-pack-half] " << wrongIn(half));
+    REQUIRE_MESSAGE(half.warnings.size() == 1, "[mm-pack-half]");
+    CHECK_MESSAGE(half.warnings[0].what.detail.find("pack/monsters/clips.fbx") != std::string::npos, "[mm-pack-half] " << half.warnings[0].what.detail);
+    std::filesystem::rename(pack / "monsters/elsewhere.fbx", pack / "monsters/clips.fbx");
     for (const char* const text : {"", "not a catalog"}) {
         CAPTURE(text);
         if (*text == 0) std::filesystem::rename(pack, folder.root / "elsewhere");

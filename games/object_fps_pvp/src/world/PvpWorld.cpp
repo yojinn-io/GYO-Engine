@@ -77,7 +77,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -85,6 +87,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace object_fps_pvp::world {
@@ -2738,7 +2741,8 @@ void WarnOfNoClips(ContentReading& reading, const std::vector<character::Monster
                              "Its animations were not checked: the folder of the private animations cannot be read"};
     for (const character::MonsterModelFile& model : models) {
         if (!model.isPrivate.value_or(false)) continue;
-        SceneProblem what{.message = trouble ? unread : none,
+        SceneProblem what{.member = "private",
+                          .message = trouble ? unread : none,
                           .detail = "the clips of '" + model.id + "' were not read: " + trouble.value_or("the check was not told where the private ones are")};
         std::string said = reading.Root() + "/" + model.path + ": " + what.detail;
         reading.Result().warnings.push_back({.path = model.path, .what = std::move(what), .error = std::move(said)});

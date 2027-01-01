@@ -25,6 +25,8 @@ class ModelFiles final {
 public:
     explicit ModelFiles(std::string root, const std::optional<std::string>& pack = {});
 
+    // Throws when a file of the catalogs is not there. What is in them is not read.
+    void NeedEach();
     // From the root.
     [[nodiscard]] std::string TextAt(const std::string& path);
     [[nodiscard]] std::string Text(const std::string& id);
