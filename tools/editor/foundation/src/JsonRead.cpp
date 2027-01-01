@@ -234,6 +234,11 @@ Result<void> Optional(const Json::ObjectView& object, const std::string_view key
 }
 
 Result<void> Optional(const Json::ObjectView& object, const std::string_view key, const std::string_view where,
+                      std::optional<bool>& into) {
+    return ReadOptional(object, key, where, "true or false", &Json::Value::AsBool, into);
+}
+
+Result<void> Optional(const Json::ObjectView& object, const std::string_view key, const std::string_view where,
                       std::optional<double>& into) {
     return ReadOptional(object, key, where, "a number", &Json::Value::AsDouble, into);
 }

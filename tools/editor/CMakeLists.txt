@@ -42,6 +42,7 @@ add_library(gyo_editor_level STATIC
     level/src/Operations.cpp
     level/src/Picking.cpp
     level/src/Placing.cpp
+    level/src/Routes.cpp
     level/src/Scene.cpp
 )
 target_include_directories(gyo_editor_level
@@ -96,10 +97,14 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     add_library(gyo_editor_level_gui STATIC
         level/gui/src/Hand.cpp
         level/gui/src/LevelWindow.cpp
+        level/gui/src/Lines.cpp
         level/gui/src/LinkPanels.cpp
         level/gui/src/MapView.cpp
         level/gui/src/Models.cpp
+        level/gui/src/Mouse.cpp
         level/gui/src/Picture.cpp
+        level/gui/src/Route.cpp
+        level/gui/src/RoutePanel.cpp
         level/gui/src/Wires.cpp)
     target_include_directories(gyo_editor_level_gui
         PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/gui/include"

@@ -211,7 +211,7 @@ void EditorWindow::ReadData() {
     data_.reset();
     if (!project_->description.records.empty()) data_.emplace(project_, *workspace_);
     if (data_) data_->GoTo(place);
-    else if (ShowsData()) shown_ = Part::Maps;
+    if (!HasDataPages() && ShowsData()) shown_ = Part::Maps;
 }
 
 void EditorWindow::ReadAssets() {
@@ -264,7 +264,7 @@ void EditorWindow::ShareRecords() {
 }
 
 void EditorWindow::Show(const Part part) {
-    if (part == shown_ || (part == Part::Data && !data_) || (part == Part::Assets && !assets_)) return;
+    if (part == shown_ || (part == Part::Data && !HasDataPages()) || (part == Part::Assets && !assets_)) return;
     if (map_ && shown_ == Part::Maps) map_->LookAway();
     if (part == Part::Assets) assets_->LookAgain();
     if (ShowsAssets()) preview_.Stop(GYO::Engine::Time::Now()); // nothing there would stop it
@@ -487,11 +487,14 @@ void EditorWindow::BeginSave(const SharedSave::Clock::time_point now) {
 void EditorWindow::HearGame(const SharedSave::Clock::time_point now) {
     // What the game says of the data's files is said there.
     const auto isData = [&](const Problem& problem) { return data_ && data_->Has(problem.path); };
+    const auto without = [](CheckAnswer& answer, const auto& those) {
+        for (Problems* const said : {&answer.problems, &answer.warnings}) std::erase_if(*said, those);
+    };
     if (const auto answer = check_.Poll(now)) {
         Result<CheckAnswer> ofMap = *answer;
         Result<CheckAnswer> ofData = *answer;
-        if (ofMap) std::erase_if(ofMap->problems, isData);
-        if (ofData && map_) std::erase_if(ofData->problems, std::not_fn(isData));
+        if (ofMap) without(*ofMap, isData);
+        if (ofData && map_) without(*ofData, std::not_fn(isData));
         if (map_) map_->Hear(ofMap);
         if (data_) data_->Hear(ofData);
     }
@@ -505,7 +508,7 @@ void EditorWindow::HearGame(const SharedSave::Clock::time_point now) {
     if (data_) data_->Saved(*outcomes);
     if (assets_) assets_->Saved();
     for (auto& [path, outcome] : *outcomes) {
-        if (outcome && outcome->answer && *outcome->answer) std::erase_if((*outcome->answer)->problems, isData);
+        if (outcome && outcome->answer && *outcome->answer) without(**outcome->answer, isData);
     }
     if (map_) map_->Saved(*outcomes);
 }
@@ -826,7 +829,7 @@ void EditorWindow::DrawBar(const gui::Speech& speech, Frame& frame) {
 }
 
 void EditorWindow::DrawWorkspaces(const gui::Speech& speech) {
-    if (!data_ && !assets_) { // there is nothing to choose
+    if (!HasDataPages() && !assets_) { // there is nothing to choose
         ImGui::AlignTextToFramePadding();
         gui::Colored(color::kGreen, speech("window.map"));
         return;
@@ -836,7 +839,7 @@ void EditorWindow::DrawWorkspaces(const gui::Speech& speech) {
         if (gui::ChoiceButton(speech(word) + "###" + word, shown_ == part, color)) Show(part);
     };
     workspace("window.map", color::kGreen, Part::Maps);
-    if (data_) workspace("window.data", color::kBlue, Part::Data);
+    if (HasDataPages()) workspace("window.data", color::kBlue, Part::Data);
     if (assets_) workspace("window.assets", color::kOrange, Part::Assets);
     if (!ShowsData()) return;
     const auto arrow = [&](const char* icon, const char* word, const bool can) {
@@ -1049,6 +1052,10 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
                 ImGui::EndDisabled();
             } else if (map_) {
                 map_->DrawProperties(speech, data_ ? data_->Referred() : gui::Referred{});
+                if (data_ && map_->Chosen().empty() && !map_->ChosenLink()) {
+                    // Of the map itself.
+                    if (const auto use = data_->DrawFieldsOf(speech, map_->Document().Map().file)) GoTo({.path = use->path, .member = use->member});
+                }
             }
             ImGui::EndChild();
         }

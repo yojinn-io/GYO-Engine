@@ -1,11 +1,11 @@
 # The editor (tools/editor). The foundation: the contract with a game (contract/, whose examples the game's tests read
 # too), a value's checks and a new thing's values, opening a project, asking the game's program (InspectProbe.cpp stands
 # for it) and playing (PlayTests.cpp), saving and undo. The objects of a map (LevelTests.cpp) and what connects them
-# (LinksTests.cpp). The assets (AssetsTests.cpp). The game's data other than its maps (ChancesTests.cpp;
+# (LinksTests.cpp) and takes them along (RoutesTests.cpp). The assets (AssetsTests.cpp). The game's data other than its maps (ChancesTests.cpp;
 # RecordDescriptionTests.cpp and RecordsTests.cpp, contract/data; DocumentsTests.cpp; with a map, TogetherTests.cpp). What a
 # window stands on (ViewTests.cpp), and in the gui variant the window (WindowTests.cpp; WindowGpuTests.cpp on a GPU). No
 # game is linked.
-add_executable(gyo_editor_tests AssetsTests.cpp BatchTests.cpp ChancesTests.cpp DescriptionTests.cpp DocumentsTests.cpp LevelTests.cpp LinksTests.cpp PlayTests.cpp ProjectTests.cpp RecordDescriptionTests.cpp RecordsTests.cpp SaveAllTests.cpp SavingTests.cpp TestMain.cpp TogetherTests.cpp ViewTests.cpp)
+add_executable(gyo_editor_tests AssetsTests.cpp BatchTests.cpp ChancesTests.cpp DescriptionTests.cpp DocumentsTests.cpp LevelTests.cpp LinksTests.cpp PlayTests.cpp ProjectTests.cpp RecordDescriptionTests.cpp RecordsTests.cpp RoutesTests.cpp SaveAllTests.cpp SavingTests.cpp TestMain.cpp TogetherTests.cpp ViewTests.cpp)
 target_link_libraries(gyo_editor_tests PRIVATE gyo_editor_foundation_gui gyo_editor_assets gyo_editor_data gyo_editor_level GYO::Audio GYO::Image GYO::Json GYO::Model doctest::doctest)
 target_compile_definitions(gyo_editor_tests PRIVATE
     GYO_EDITOR_CONTRACT="${CMAKE_CURRENT_SOURCE_DIR}/contract"

@@ -8,6 +8,7 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/SoundCues.hpp"
+#include "object_fps_pvp/world/Expeditions.hpp"
 #include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
 
@@ -22,15 +23,19 @@ namespace sim = object_fps_pvp::sim;
 
 // The tests' own data must not fall behind in silence: a file the game no longer reads, or one no list names any more (its
 // shipped file renamed or gone), stops here.
-TEST_CASE("world: content: each weapon, item, loot table and monster of the tests' own is read, and is the one the tests play") {
+TEST_CASE("world: content: each weapon, item, loot table, monster and expedition of the tests' own is read, and is the one the tests play") {
     const std::filesystem::path own = std::filesystem::path(PVP_TEST_DATA_DIR) / "content";
     const PW::GameContent& content = *ShippedContent();
     std::string error;
-    std::size_t weapons = 0, items = 0, tables = 0, spawns = 0, settings = 0;
+    std::size_t weapons = 0, items = 0, tables = 0, spawns = 0, trips = 0, settings = 0;
     const auto itemFiles = sim::ParseItemList(ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "items" / "items.json"), error);
     REQUIRE_MESSAGE(itemFiles.has_value(), error);
     const std::string lootList = ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "loot" / "loot.json");
     const std::string spawnList = ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "spawns" / "spawns.json");
+    // Listed by the tests themselves: which there are, and which is first, is as much their authors' to change.
+    const auto tripFiles = PW::ParseExpeditionList(ContentFolder::ReadText(own / "expeditions" / "expeditions.json"), error);
+    REQUIRE_MESSAGE(tripFiles.has_value(), "[pvp-own-content-read] " << error);
+    CHECK_MESSAGE(content.expeditions.size() == tripFiles->size(), "[pvp-own-content-played]");
     for (const auto& file : std::filesystem::recursive_directory_iterator(own)) {
         if (!file.is_regular_file() || file.path().extension() != ".json") continue;
         const std::string path = file.path().lexically_relative(own).generic_string();
@@ -61,6 +66,22 @@ TEST_CASE("world: content: each weapon, item, loot table and monster of the test
             REQUIRE_MESSAGE(played != content.monsterSpawns.end(), "[pvp-own-content-played] no monster has its file's name");
             CHECK_MESSAGE(*played == *spawn, "[pvp-own-content-played]");
             ++spawns;
+        } else if (path.starts_with("expeditions/")) {
+            if (path == "expeditions/expeditions.json") continue;
+            const auto read = PW::ParseExpedition(text, error);
+            REQUIRE_MESSAGE(read.has_value(), "[pvp-own-content-read] " << error);
+            const auto trip = PW::ResolveExpedition(*read, content.arenas, content.rules.stages, error);
+            REQUIRE_MESSAGE(trip.has_value(), "[pvp-own-content-read] " << error);
+            const auto listed = std::find(tripFiles->begin(), tripFiles->end(), path.substr(std::string("expeditions/").size()));
+            REQUIRE_MESSAGE(listed != tripFiles->end(), "[pvp-own-content-played] expeditions.json does not list it");
+            const auto at = static_cast<std::size_t>(listed - tripFiles->begin());
+            REQUIRE_MESSAGE(at < content.expeditions.size(), "[pvp-own-content-played]");
+            const PW::ExpeditionContent& played = content.expeditions[at];
+            const bool isOne = played.id == trip->id && played.name == trip->name && played.afterLast == trip->afterLast && played.afterFailure == trip->afterFailure &&
+                               std::equal(played.legs.begin(), played.legs.end(), trip->legs.begin(), trip->legs.end(),
+                                          [](const auto& a, const auto& b) { return a.arena == b.arena && a.stage == b.stage; });
+            CHECK_MESSAGE(isOne, "[pvp-own-content-played]");
+            ++trips;
         } else if (path == object_fps_pvp::present::kSoundSettingsFile || path == object_fps_pvp::present::kControlsFile) {
             const bool isRead = path == object_fps_pvp::present::kControlsFile ? object_fps_pvp::present::ParseControlsSettings(text, error).has_value()
                                                                               : object_fps_pvp::present::ParseSoundSettings(text, error).has_value();
@@ -80,8 +101,8 @@ TEST_CASE("world: content: each weapon, item, loot table and monster of the test
             ++tables;
         }
     }
-    CHECK_MESSAGE((weapons > 0 && items > 0 && tables > 0 && spawns > 0 && settings == 2),
-                  "[pvp-own-content-played] " << weapons << " weapons, " << items << " items, " << tables << " tables, " << spawns << " monsters, " << settings << " settings");
+    CHECK_MESSAGE((weapons > 0 && items > 0 && tables > 0 && spawns > 0 && trips > 0 && settings == 2),
+                  "[pvp-own-content-played] " << weapons << " weapons, " << items << " items, " << tables << " tables, " << spawns << " monsters, " << trips << " expeditions, " << settings << " settings");
 }
 
 TEST_CASE("world: the character digest follows the body model's id, the body, the movement, the skeleton, the clips, the profile, the masks, the animation rules and the hit shapes") {
@@ -206,6 +227,8 @@ TEST_CASE("world: the arena digest follows the arena's own values -- map, bounds
     CHECK(changed([](auto& a) { a.scene = "scenes/other.json"; }) == base);
     // Its sky is the picture's: another one is still the same arena to play on.
     CHECK_MESSAGE(changed([](auto& a) { a.sky = "other"; }) == base, "[pvp-sky-digest]");
+    // So is its ambience the sound's.
+    CHECK_MESSAGE(changed([](auto& a) { a.ambience = object_fps_pvp::data::Ambience{"other", 1.0F}; }) == base, "[pvp-ambience-digest]");
     // Its surfaces are the authority's: a Client without them plays on it.
     CHECK_MESSAGE(changed([](auto& a) { a.nav.reset(); }) == base, "[mp-nav-digest]");
 }

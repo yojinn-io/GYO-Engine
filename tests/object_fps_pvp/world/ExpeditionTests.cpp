@@ -1,6 +1,6 @@
 // The game's expeditions (world/Expeditions.hpp; safehouse research #414, section 6.4.4; safehouse phase 1 declaration,
-// E1, T; map-is-map declaration 4): what a room chooses as its map, read from the content; the shipped ones. A leg is an
-// arena and a stage: any team rule plays it.
+// E1, T; map-is-map declaration 4): what a room chooses as its map, read from the content; the shipped ones and the tests'
+// own. A leg is an arena and a stage: any team rule plays it.
 #include <doctest/doctest.h>
 
 #include "WorldTestSupport.hpp"
@@ -157,49 +157,46 @@ TEST_CASE("world: expeditions: content with two expeditions of one id, or an exp
     }
 }
 
-TEST_CASE("world: expeditions: the shipped ones are the safehouse's, the first, then the other arenas in their order, one leg each, then leave; the training ground's on the training stage, the safehouse's on the safehouse stage, then the extraction map on the raid stage, then the safehouse again; last, the one that tests carrying") {
-    const PW::GameContent& content = *ShippedContent();
-    const auto training = content.FindStage("training");
-    const auto field = content.FindStage("field");
-    const auto safehouse = content.FindStage("safehouse");
-    const auto raid = content.FindStage("raid");
-    REQUIRE((training && field && safehouse && raid));
-    const auto stageOf = [&](const std::string& id) {
-        if (id == "pvp_training_v1") return *training;
-        return id == "safehouse_team" ? *safehouse : *field;
-    };
-    REQUIRE_MESSAGE(content.expeditions.size() == content.arenas.size(), "[pvp-exp-shipped]");
-    // What a new player is offered, alone or making a room (pvp-extraction-loop declaration 2.4a).
-    CHECK_MESSAGE(content.expeditions.front().id == "safehouse_team", "[pvp-default-map] " << content.expeditions.front().id);
-    for (std::size_t i = 0; i < content.arenas.size(); ++i) {
+// Which ones ship, their legs and where they end are their authors' to change: that they read, with every map and stage
+// they name there, is what is held of them.
+TEST_CASE("world: expeditions: every shipped one reads and is found by its id") {
+    const PW::GameContent& content = *ContentAsShipped();
+    REQUIRE_FALSE(content.expeditions.empty());
+    for (std::size_t i = 0; i < content.expeditions.size(); ++i) {
         const PW::ExpeditionContent& expedition = content.expeditions[i];
-        CAPTURE(expedition.id);
-        // The safehouse's arena is the last one.
-        const std::size_t arena = i == 0 ? content.arenas.size() - 1 : i - 1;
-        CHECK_MESSAGE(expedition.id == content.arenas[arena].id, "[pvp-exp-shipped] " << expedition.id);
-        REQUIRE(!expedition.legs.empty());
-        CHECK(expedition.legs[0].arena == arena);
-        // The training ground does not touch the save; the safehouse is a stage of its own; every other map is a field
-        // (map-is-map declaration 4).
-        CHECK_MESSAGE(expedition.legs[0].stage == stageOf(expedition.id), "[pvp-stage-shipped] " << expedition.id);
-        CHECK(content.FindExpedition(expedition.id) == std::optional<std::size_t>{i});
-        if (expedition.id == "safehouse_team") continue;
+        CHECK_MESSAGE(content.FindExpedition(expedition.id) == std::optional<std::size_t>{i}, "[pvp-exp-shipped] " << expedition.id);
+    }
+    CHECK_FALSE(content.FindExpedition("no_such_trip").has_value());
+}
+
+// The ones the tests play (data/content).
+TEST_CASE("world: expeditions: the training ground's is on the training stage, the safehouse's goes to the extraction map and back") {
+    const PW::GameContent& content = *ShippedContent();
+    // The training ground does not touch the save (map-is-map declaration 4).
+    const auto ground = content.FindExpedition("pvp_training_v1");
+    REQUIRE_MESSAGE(ground.has_value(), "[pvp-exp-shipped]");
+    {
+        const PW::ExpeditionContent& expedition = content.expeditions[*ground];
+        CHECK_MESSAGE(expedition.legs[0].arena == content.FindArena("pvp_training_v1"), "[pvp-exp-shipped]");
+        CHECK_MESSAGE(expedition.legs[0].stage == content.FindStage("training"), "[pvp-stage-shipped]");
         CHECK(expedition.legs.size() == 1);
         CHECK(expedition.afterLast == PW::AfterLast::Leave);
-        CHECK_MESSAGE(!expedition.afterFailure.has_value(), "[pvp-res-failure-shipped] " << expedition.id);
+        CHECK_MESSAGE(!expedition.afterFailure.has_value(), "[pvp-res-failure-shipped]");
     }
-    // The safehouse's (pvp-extraction-loop declaration 2.2): out to the extraction map, on the raid stage, then the
-    // safehouse again.
+    // The safehouse is a stage of its own; out to the extraction map, on the raid stage, then the safehouse again
+    // (pvp-extraction-loop declaration 2.2).
     const auto trip = content.FindExpedition("safehouse_team");
-    const auto extraction = content.FindArena("kiriyu_extraction_250m");
-    REQUIRE((trip && extraction));
-    const PW::ExpeditionContent& legs = content.expeditions[*trip];
-    REQUIRE_MESSAGE(legs.legs.size() == 2, "[pvp-legs-shipped]");
-    CHECK_MESSAGE(legs.legs[1].arena == *extraction, "[pvp-legs-shipped]");
-    CHECK_MESSAGE(legs.legs[1].stage == *raid, "[pvp-legs-shipped]");
-    CHECK_MESSAGE(legs.afterLast == PW::AfterLast::First, "[pvp-legs-shipped]");
-    CHECK_MESSAGE(legs.afterFailure == std::optional<std::size_t>{0}, "[pvp-res-failure-shipped] back to the safehouse");
-    CHECK_FALSE(content.FindExpedition("no_such_trip").has_value());
+    REQUIRE_MESSAGE(trip.has_value(), "[pvp-exp-shipped]");
+    {
+        const PW::ExpeditionContent& expedition = content.expeditions[*trip];
+        REQUIRE_MESSAGE(expedition.legs.size() == 2, "[pvp-legs-shipped]");
+        CHECK_MESSAGE(expedition.legs[0].arena == content.FindArena("safehouse_team"), "[pvp-exp-shipped]");
+        CHECK_MESSAGE(expedition.legs[0].stage == content.FindStage("safehouse"), "[pvp-stage-shipped]");
+        CHECK_MESSAGE(expedition.legs[1].arena == content.FindArena("kiriyu_extraction_250m"), "[pvp-legs-shipped]");
+        CHECK_MESSAGE(expedition.legs[1].stage == content.FindStage("raid"), "[pvp-legs-shipped]");
+        CHECK_MESSAGE(expedition.afterLast == PW::AfterLast::First, "[pvp-legs-shipped]");
+        CHECK_MESSAGE(expedition.afterFailure == std::optional<std::size_t>{0}, "[pvp-res-failure-shipped] back to the safehouse");
+    }
 }
 
 // ---- E2-a: the leg after each leg (safehouse-phase2 declaration).
