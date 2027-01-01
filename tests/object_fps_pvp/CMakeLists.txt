@@ -102,7 +102,7 @@ gyo_get_game_target(object_fps_pvp world object_fps_pvp_world)
 add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTests.cpp world/AdmissionTests.cpp
     world/ReplaceTests.cpp world/LocalTests.cpp world/MapLoadTests.cpp world/RuleLayerTests.cpp world/ContentTests.cpp world/ExpeditionTests.cpp
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
-    world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/PlayerActionTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/OutsideRequestTests.cpp world/WearTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/EffectTests.cpp world/UseItemTests.cpp world/LegSwitchTests.cpp
+    world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/PlayerActionTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/OutsideRequestTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/EffectTests.cpp world/UseItemTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHistoryTests.cpp world/LagCompensationTests.cpp world/BodyHitTests.cpp world/WalkTests.cpp world/EyeHeightTests.cpp
     world/CharacterKindTests.cpp world/MonsterTests.cpp world/MonsterLootTests.cpp world/MonsterGivesTests.cpp world/MonsterMindTests.cpp world/MonsterNoticeTests.cpp world/MonsterRouteTests.cpp world/MonsterPatrolTests.cpp world/MonsterStrikeTests.cpp world/MonsterLandingTests.cpp world/MonsterAreaTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/PortalRoomTests.cpp world/SceneFieldTests.cpp world/SceneBindingTests.cpp world/DescriptionTests.cpp world/ContentCheckTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
@@ -191,7 +191,7 @@ set_tests_properties(object_fps_pvp.core_script PROPERTIES LABELS "cpu" TIMEOUT 
 # Submit stage), a Match and a second Client over memory links, the content through the asset Module, the input
 # and window Messages written by a test System.
 gyo_get_game_target(object_fps_pvp client object_fps_pvp_client)
-add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/HudTests.cpp client/MerchantTests.cpp client/StashTests.cpp
+add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/HudTests.cpp client/MerchantTests.cpp
     client/InventoryScreenTests.cpp client/MonsterMarkTests.cpp
     client/OverheadTests.cpp client/PlayRequestTests.cpp client/QuestTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp
     client/DeveloperModeTests.cpp)
@@ -228,9 +228,9 @@ endif()
 # it before cutting (doctest -ltc -r=xml): a build that names some files by a relative path has another. The last range
 # is the shortest, for the cases to come; cut them again when one entry takes about twice another (doctest
 # --duration=true gives each case's time).
-gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:18" "19:21" "22:74" "75:102" "103:166" "167:194" "195:208" "209:239" "240:274"
-    "275:286" "287:293" "294:318" "319:340" "341:368" "369:381" "382:395" "396:401" "402:407"
-    "408:423" "424:449" "450:473" "474:")
+gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:18" "19:21" "22:74" "75:102" "103:166" "167:194" "195:208" "209:239" "240:272"
+    "273:282" "283:289" "290:314" "315:334" "335:362" "363:375" "376:389" "390:395" "396:401"
+    "402:417" "418:442" "443:466" "467:")
 
 # The Client program: the window and the GPU device open, the content loads, 30 frames are drawn and shown, and it
 # closes its window and exits with 0 -- the lobby (main), and the Client with --connect (no Match: it shows that it

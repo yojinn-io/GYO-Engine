@@ -382,6 +382,59 @@ TEST_CASE("one a catalog cannot take stays with what needs it; every entry of a 
     CHECK(Away(none).empty());
 }
 
+TEST_CASE("the files a clip sounds by go into the game together or stay together, though the game reads none of them") {
+    const Given given("batch-sounding");
+    const std::string folder = "weapons/nailer/held/";
+    const std::string held = folder + "nailer_held.json";
+    const Part events{folder + "events.json", R"({"version": 2, "clips": []})"};
+    const Part sounds{folder + "sounds.json", R"({"version": 2, "events": {}})"};
+    const std::string silent = R"({"version": 1, "scale": 1.0})";
+    const auto naming = [](const std::string& scale, const std::string& sound) {
+        return R"({"version": 1, "scale": )" + scale + R"(, "events": "example.events.nailer", "event_sounds": ")" + sound + "\"}";
+    };
+    const std::string named = naming("1.0", "example.sounds.nailer");
+    const auto from = [&](const std::string& text, const std::optional<std::string>& there) { return Part{held, text, false, there}; };
+    given.example.Write(held, silent);
+    given.Register("example.held.nailer", "text", held);
+
+    Batch batch = given.Of({from(named, silent), events, sounds, given.But(kNailer, "16.125", "20")});
+    CHECK(Held(batch).empty());
+    // The game says what it does not read, also when something else stops it.
+    CheckAnswer stopped{{kNailer}, {ErrorIn(kNailer, "rules")}};
+    stopped.unlisted = {held, events.path, sounds.path};
+    CHECK(batch.Judge({}, stopped));
+    CHECK(Held(batch) == Said{kNailer + " save.draft_errors"});
+    Said written;
+    for (const Part& one : batch.Writes()) {
+        written.push_back(one.path);
+        if (one.path != "asset_catalog.json") continue;
+        for (const char* const id : {"example.events.nailer", "example.sounds.nailer"}) CHECK(one.text->find(id) != std::string::npos);
+    }
+    CHECK(written == Said{events.path, sounds.path, "asset_catalog.json", held});
+
+    // One of them that waits for another file keeps the others.
+    Batch waits = given.Of({from(named, silent), events, sounds});
+    CheckAnswer unread;
+    unread.unlisted = {held, sounds.path};
+    unread.unread = {{events.path, {}, kSmith}};
+    CHECK(waits.Judge({}, unread));
+    CHECK(Held(waits) == Said{events.path + " save.draft_not_reached " + kSmith, held + " save.draft_waits " + events.path, sounds.path + " save.draft_waits " + events.path});
+
+    // Nobody checks the file that names them: it may say nothing else that is new, nor name what is not there.
+    const std::string why = held + " save.draft_more_than_sounds";
+    for (const Part& wrong : {from(naming("2.0", "example.sounds.nailer"), silent), from(naming("1.0", "example.sounds.smith"), silent), from(named, std::nullopt)}) {
+        CHECK(Held(given.Of({wrong, events, sounds})) == Said{events.path + " save.draft_waits " + held, why, sounds.path + " save.draft_waits " + held});
+    }
+    CHECK(Held(given.Of({from(named, silent), events})) == Said{events.path + " save.draft_waits " + held, held + " save.draft_waits " + sounds.path});
+    // New ones that nothing names, as when the draft that names them cannot be read.
+    CHECK(Held(given.Of({events, sounds})) == Said{events.path + " save.draft_waits " + held, sounds.path + " save.draft_waits " + held});
+    CHECK(Held(given.Of({from(silent, silent), events})) == Said{events.path + " save.draft_waits " + held, held + " save.draft_waits " + events.path});
+    CHECK(Held(given.Of({from(silent, named)})).empty()); // silent again
+    given.example.Write(sounds.path, "{}"); // one that goes is not registered on its way out
+    const Batch goes = given.Of({{sounds.path, std::nullopt}});
+    CHECK((goes.Writes().size() == 1 && Away(goes) == Said{sounds.path}));
+}
+
 TEST_CASE("one no index has does not wait for the index of others, and a draft that stays puts nothing in order") {
     const Given given("batch-stays");
     const Batch odd = given.Of({{"loot/odd.json", Table("odd", R"("item": "pack")")}}, {given.Tables({"kit.json", "crate.json"})});

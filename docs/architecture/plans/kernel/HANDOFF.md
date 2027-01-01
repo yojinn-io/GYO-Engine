@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # Kernel 研究線：交接
 
 ## 現況

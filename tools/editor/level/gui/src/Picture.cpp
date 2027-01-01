@@ -2,8 +2,6 @@
 
 #include "Models.hpp"
 
-#include "editor/foundation/gui/FlyView.hpp"
-
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/render/RenderTargets.hpp"
 
@@ -13,15 +11,12 @@
 namespace editor::level::gui {
 
 namespace Base = GYO::Engine::Base;
-namespace C = GYO::Engine::Camera;
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
 namespace {
-
-constexpr R::Color8 kSky{176, 196, 212, 255};
 
 R::Mesh3d MeshOf(const Piece& piece) {
     R::Mesh3d mesh;
@@ -87,39 +82,9 @@ struct PictureSystems final {
         return {};
     }
 
-    // The camera, on a render target of the view's size: made anew when that changes.
-    static K::SystemResult PlaceCamera(
-        K::ResMut<Picture> resource, K::ResMut<R::RenderTargets> targets,
-        K::Spawn<K::Bundle<C::Camera, C::Camera3d, C::CameraTarget, C::Projection, C::ComputedCamera, C::CameraView, T::Transform,
-                           T::GlobalTransform, R::ClearColorConfig>>
-            spawn,
-        K::Query<K::Write<C::Camera>, K::Write<C::CameraTarget>, K::Write<T::Transform>> cameras) {
-        Picture& picture = resource.Get();
-        const auto& eye = picture.eye;
-        if (const auto old = std::exchange(picture.oldTarget_, std::nullopt)) targets.Get().Release(*old);
-        if (eye && (!picture.target_ || picture.targetSize_ != eye->size.physicalSize)) {
-            picture.oldTarget_ = picture.target_;
-            picture.targetSize_ = eye->size.physicalSize;
-            picture.target_ = targets.Get().Create(R::SourceTargetDesc{
-                R::TargetSize{static_cast<std::uint32_t>(picture.targetSize_.x), static_cast<std::uint32_t>(picture.targetSize_.y)}});
-        }
-        if (!picture.target_) return {};
-        C::Camera camera;
-        camera.active = eye.has_value();
-        if (!picture.camera_) {
-            const T::Transform at = eye ? eye->at : T::Transform{};
-            auto id = spawn.New(camera, C::Camera3d{}, *picture.target_, C::Projection{editor::gui::Projection()}, C::ComputedCamera{},
-                                C::CameraView{}, at, T::GlobalTransform{T::ToMatrix(at)},
-                                R::ClearColorConfig{R::ClearColorConfig::Mode::Custom, kSky});
-            if (!id) return Base::Err(std::move(id).error());
-            picture.camera_ = *id;
-            return {};
-        }
-        if (!cameras.Contains(*picture.camera_)) return {}; // spawned this frame
-        cameras.GetMut<C::Camera>(*picture.camera_)->active = camera.active;
-        *cameras.GetMut<C::CameraTarget>(*picture.camera_) = *picture.target_;
-        if (eye) *cameras.GetMut<T::Transform>(*picture.camera_) = eye->at;
-        return {};
+    static K::SystemResult PlaceCamera(K::ResMut<Picture> picture, K::ResMut<R::RenderTargets> targets, editor::gui::CameraPicture::Spawn spawn,
+                                       editor::gui::CameraPicture::Cameras cameras) {
+        return picture.Get().Place(targets.Get(), spawn, cameras);
     }
 };
 

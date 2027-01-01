@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # asset 處理（來源→處理→部署）事前宣告（`v8-arch-gyo2-asset-processing`）
 
 ## 0. 狀態與根據

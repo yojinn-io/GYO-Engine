@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 小宣告：安全屋第二期——S0 Match 換 World 的試做、E2 遠征的換段（`v8-product-safehouse-spike`、`v8-product-expedition-legs`）
 
 任務卡（安全屋第二期）2026-12-09。作者 Opus 5.5／high。上層：主會話（架構師）。一條功能線、S0 與 E2 各一個 PR（基底 `gyo2`）；本份是兩批共用的宣告，先以 draft PR 交動工前核准。

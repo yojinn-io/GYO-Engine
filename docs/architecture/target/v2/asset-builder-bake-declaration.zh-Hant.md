@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 子宣告：AB-bake（`v8-arch-gyo2-asset-builder`）
 
 總宣告：[asset-builder-declaration.zh-Hant.md](asset-builder-declaration.zh-Hant.md) 第 4.12 節與 Q-AB-3（使用者 12-12 選 D）。這份只寫 AssetBuilder 的 `bake`：作者從 AssetBuilder 觸發 #399 的組裝，並看到每一項的結果。

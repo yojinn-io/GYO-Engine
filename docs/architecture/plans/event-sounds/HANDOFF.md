@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-event-sounds -->
 # 動畫事件 → 聲音（`gyo.event_sounds`）：交接
 
 ## 代號對照

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-target-v2 -->
 # 物品套用 executor 重構——事前宣告（`v8-arch-gyo2-item-executor-refactor`）
 
 任務卡 2026-12-13（主會話開；上層與回報對象 `local_cb825af5`）。來源：#483（物品漏斗純函式化）合併前核准頁第 5 節「記下、不改」，使用者 2026-12-12 決定開這張卡（HANDOFF `v8-arch-gyo2-1212-483-merge-approval-3-5`，原話「3 件都確認，開重構待開卡，第 4 節補前提」）；觸發條件「#506 合併後，且 #483 已合併」2026-12-13 都已成立（`v8-arch-gyo2-1213-merge-498-483-509`、`v8-arch-gyo2-1213-merge-506`）。待開卡那一列在 [feature-lines.zh-Hant.md](feature-lines.zh-Hant.md) 背包線。
