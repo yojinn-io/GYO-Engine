@@ -22973,9 +22973,10 @@ TEST_CASE("client: safehouse carried: a gun out of the stash, into a free slot o
                       "[pvp-stash-hand-seen] changed for the one in hand, no fists between: " << changed.weapons << " " << changed.taken << " " << changed.sounds);
     }
     stage.Whole(total, "[pvp-stash-hand-seen]");
+    if (lossy) CHECK_MESSAGE(setup.first.first.Outgoing().injectedLosses > 0, "[pvp-stash-hand-seen] the premise: datagrams lost");
 }
 
-// The other side of it: a gun known in part never holds the hand for longer than it takes to know.
+// The other side of it: what becomes of the gun in the frame this player first has it.
 TEST_CASE("client: safehouse carried: a gun on its way into the hand is taken back, dropped, or the connection goes: the hand is the Match's soon after") {
     const auto run = [](const int perStep) {
         CAPTURE(perStep);
@@ -22984,13 +22985,10 @@ TEST_CASE("client: safehouse carried: a gun on its way into the hand is taken ba
         K::World& match = stage.game.Match();
         setup.Frames(120 * perStep);
         AskOut(setup, 1, "nailer_v2", stage.Own(), 1);
-        // Its timing is here, what it is is not.
-        REQUIRE_MESSAGE(FramesUntil(setup, [&] {
-            K::World& sim = setup.Sim();
-            return std::ranges::any_of(sim.Keys<PW::WeaponTiming>(), [&](const K::EntityId id) { return sim.Get<PW::Item>(id) == nullptr && sim.Get<PW::ActiveItem>(id) == nullptr; });
-        }, 60 * perStep), "the premise: seen in part");
-        const K::EntityId gun = PW::HeldWeapon(match, stage.Own());
-        REQUIRE(gun != 0);
+        const auto gunSeen = [&] { return PW::ItemInSlot(setup.Sim(), stage.Own(), 1); };
+        const K::EntityId before = gunSeen();
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return gunSeen() != 0 && gunSeen() != before; }, 60 * perStep), "the premise: seen for the first time");
+        const K::EntityId gun = gunSeen();
         const auto agrees = [&] {
             const auto* seen = setup.Client().Get<PC::HeldView>(setup.Client().Resource<PC::ClientView>()->ownPlayer);
             const PW::ActiveItem& hand = *match.Get<PW::ActiveItem>(stage.Own());
