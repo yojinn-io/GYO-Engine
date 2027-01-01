@@ -72,6 +72,7 @@ TEST_CASE("what the game checked and found right goes into its file, and no draf
     Problem warning = ErrorIn(kScene);
     warning.severity = Severity::Warning;
     answer.problems.push_back(warning);
+    answer.warnings = {warning};
     // The file is replaced, not written into: another name of the old one still has the old text.
     fs::create_hard_link(fixture.file, fixture.root / "before.json");
     const SaveOutcome outcome = Need(fixture.Save(fixture.Request(), answer));

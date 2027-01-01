@@ -1,6 +1,6 @@
 # GYO：CI、配布チャネル、リリース手順
 
-[繁體中文](releasing.zh-Hant.md) · [全体構造](architecture.md) · [描画の検証](rendering_architecture.ja.md#r09)
+[繁體中文](releasing.zh-Hant.md) · [全体構造](architecture.md) · 描画の検証（コールドストア `docs/rendering_architecture.ja.md` 第 9 節）
 
 この文書は現在の CI とリリースの流れを説明します。記述の根拠は `.github/workflows/*.yml`、`.github/actions/native-setup`、`build/ci/common/*.py`、`CMakePresets.json`、`build/acceptance/*/checks.json`、`config/games.csv`、`config/tools.csv` です。食い違いを見つけた場合はコードが正であり、この文書を直します。
 

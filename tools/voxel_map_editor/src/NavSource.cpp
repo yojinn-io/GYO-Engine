@@ -5,11 +5,15 @@
 #include "voxel_map_editor/ChunkedMap.hpp"
 
 #include "engine/base/Sha256.hpp"
+#include "engine/math/linear/Vec3d.hpp"
 #include "engine/voxel_map/VoxelMap.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <map>
 #include <optional>
+#include <string>
 #include <utility>
 
 // What a bake is made from: the author's files and the map.
@@ -20,7 +24,10 @@ namespace VM = GYO::Engine::VoxelMap;
 using namespace JsonRules;
 using namespace NavParts;
 
-constexpr std::int64_t kNavSettingsVersion = 1;
+constexpr std::int64_t kNavSettingsVersion = 2;
+constexpr std::int64_t kNavBodiesVersion = 1;
+// A side this near to a line between voxels is on it: a turn's rounding is no reason to take one more, all along the box.
+constexpr double kTurnRounding = 0.001;
 
 Check Metres(const Json::Value& value, const std::string& path, double& out) {
     constexpr double kLimit = 65536.0;
@@ -36,10 +43,10 @@ Check PositiveMetres(const Json::Value& value, const std::string& path, double& 
     return std::nullopt;
 }
 
-Check Version(const Json::ObjectView& root) {
+Check Version(const Json::ObjectView& root, const std::int64_t expected) {
     std::int64_t version = 0;
     if (Check broken = Integer(Get(root, "version"), "version", version)) return broken;
-    if (version != kNavSettingsVersion) return Broken("version 1 is expected", "version");
+    if (version != expected) return Broken("version " + std::to_string(expected) + " is expected", "version");
     return std::nullopt;
 }
 
@@ -55,10 +62,99 @@ Check Corner(const Json::Value& value, const std::string& path, Math::Vec3d& out
     return std::nullopt;
 }
 
+Check ReadBoxes(const Json::Value& value, const std::string& path, std::vector<Math::Aabbd>& out) {
+    const auto boxes = value.AsArray();
+    if (!boxes || boxes->Size() == 0) return Broken("one box or more is expected", path);
+    for (const Json::Value item : *boxes) {
+        const std::string at = At(path, out.size());
+        std::optional<Json::ObjectView> object;
+        Math::Aabbd box;
+        if (Check broken = ExactObject(item, {"min", "max"}, at, "a box", object)) return broken;
+        if (Check broken = Corner(Get(*object, "min"), Field(at, "min"), box.minimum)) return broken;
+        if (Check broken = Corner(Get(*object, "max"), Field(at, "max"), box.maximum)) return broken;
+        if (!(box.minimum.x < box.maximum.x && box.minimum.y < box.maximum.y && box.minimum.z < box.maximum.z)) {
+            return Broken("min is below max on every axis", at);
+        }
+        out.push_back(box);
+    }
+    return std::nullopt;
+}
+
+struct Pose final {
+    Math::Vec3d at;
+    // About +Y, in radians: +Z goes towards +X.
+    double yaw = 0.0;
+};
+
+Check ReadPoses(const Json::Value& value, const std::string& path, std::vector<Pose>& out) {
+    const auto poses = value.AsArray();
+    if (!poses || poses->Size() == 0) return Broken("one pose or more is expected", path);
+    for (const Json::Value item : *poses) {
+        const std::string at = At(path, out.size());
+        std::optional<Json::ObjectView> object;
+        Pose pose;
+        if (Check broken = ExactObject(item, {"at", "yaw"}, at, "a pose", object)) return broken;
+        if (Check broken = Corner(Get(*object, "at"), Field(at, "at"), pose.at)) return broken;
+        if (Check broken = Metres(Get(*object, "yaw"), Field(at, "yaw"), pose.yaw)) return broken;
+        out.push_back(pose);
+    }
+    return std::nullopt;
+}
+
+// The box round a box where it stands.
+Math::Aabbd Turned(const Math::Aabbd& box, const Pose& pose) {
+    const double sine = std::sin(pose.yaw), cosine = std::cos(pose.yaw);
+    const Math::Vec3d &low = box.minimum, &high = box.maximum;
+    const auto [left, right] = std::minmax({low.x * cosine + low.z * sine, low.x * cosine + high.z * sine, high.x * cosine + low.z * sine,
+                                            high.x * cosine + high.z * sine});
+    const auto [back, front] = std::minmax({low.z * cosine - low.x * sine, low.z * cosine - high.x * sine, high.z * cosine - low.x * sine,
+                                            high.z * cosine - high.x * sine});
+    return {{pose.at.x + left, pose.at.y + low.y, pose.at.z + back}, {pose.at.x + right, pose.at.y + high.y, pose.at.z + front}};
+}
+
+// Out to whole voxels: what an object covers a part of, a body is kept off.
+Math::Aabbd OnVoxels(const Math::Aabbd& box, const NavVoxel& voxel) {
+    Math::Aabbd out;
+    const auto side = [](const double low, const double high, const double unit, double& from, double& to) {
+        from = std::floor((low + kTurnRounding) / unit) * unit;
+        // (One thinner than the rounding still stands in the way.)
+        to = std::max(std::ceil((high - kTurnRounding) / unit) * unit, from + unit);
+    };
+    side(box.minimum.x, box.maximum.x, voxel.size, out.minimum.x, out.maximum.x);
+    side(box.minimum.y, box.maximum.y, voxel.height, out.minimum.y, out.maximum.y);
+    side(box.minimum.z, box.maximum.z, voxel.size, out.minimum.z, out.maximum.z);
+    return out;
+}
+
+// One object: its boxes, or a shape's, at each of its poses.
+Check ReadSolid(const Json::Value& value, const std::string& path, const std::map<std::string, std::vector<Math::Aabbd>, std::less<>>& shapes, NavSettings& out) {
+    std::optional<Json::ObjectView> solid;
+    // (Its id in the scene is for whoever reads the file.)
+    if (Check broken = ExactObject(value, {"poses"}, path, "a solid", solid, {"object", "boxes", "shape"})) return broken;
+    std::vector<Pose> poses;
+    if (Check broken = ReadPoses(Get(*solid, "poses"), Field(path, "poses"), poses)) return broken;
+    const auto boxes = solid->Find("boxes"), shape = solid->Find("shape");
+    if (boxes.has_value() == shape.has_value()) return Broken("a solid has boxes or a shape, one of them", path);
+    std::vector<Math::Aabbd> own;
+    if (boxes) {
+        if (Check broken = ReadBoxes(*boxes, Field(path, "boxes"), own)) return broken;
+    } else {
+        std::string name;
+        if (Check broken = Name(*shape, Field(path, "shape"), name)) return broken;
+        const auto found = shapes.find(name);
+        if (found == shapes.end()) return Broken("shapes has no '" + name + "'", Field(path, "shape"));
+        own = found->second;
+    }
+    for (const Pose& pose : poses) {
+        for (const Math::Aabbd& box : own) out.solids.push_back(OnVoxels(Turned(box, pose), out.voxel));
+    }
+    return std::nullopt;
+}
+
 Check ReadSettings(const Json::Value& value, NavSettings& out) {
     std::optional<Json::ObjectView> root;
-    if (Check broken = ExactObject(value, {"version", "bodies", "voxel", "solids"}, "", "the settings", root)) return broken;
-    if (Check broken = Version(*root)) return broken;
+    if (Check broken = ExactObject(value, {"version", "bodies", "voxel", "solids"}, "", "the settings", root, {"shapes"})) return broken;
+    if (Check broken = Version(*root, kNavSettingsVersion)) return broken;
     const auto bodies = Get(*root, "bodies").AsArray();
     if (!bodies || bodies->Size() == 0) return Broken("the names of one body or more are expected", "bodies");
     for (const Json::Value item : *bodies) {
@@ -72,19 +168,20 @@ Check ReadSettings(const Json::Value& value, NavSettings& out) {
     if (Check broken = ExactObject(Get(*root, "voxel"), {"size", "height"}, "voxel", "voxel", voxel)) return broken;
     if (Check broken = PositiveMetres(Get(*voxel, "size"), "voxel.size", out.voxel.size)) return broken;
     if (Check broken = PositiveMetres(Get(*voxel, "height"), "voxel.height", out.voxel.height)) return broken;
+    std::map<std::string, std::vector<Math::Aabbd>, std::less<>> shapes;
+    if (const auto written = root->Find("shapes")) {
+        const auto each = written->AsObject();
+        if (!each) return Broken("shapes is an object", "shapes");
+        for (const Json::Member shape : *each) {
+            if (!IsName(shape.key)) return Broken("a name is 1 to 64 characters of a-z, 0-9, '_' and '.'", Field("shapes", shape.key));
+            if (Check broken = ReadBoxes(shape.value, Field("shapes", shape.key), shapes[std::string(shape.key)])) return broken;
+        }
+    }
     const auto solids = Get(*root, "solids").AsArray();
     if (!solids) return Broken("solids is an array", "solids");
+    std::size_t next = 0;
     for (const Json::Value item : *solids) {
-        const std::string path = At("solids", out.solids.size());
-        std::optional<Json::ObjectView> box;
-        Math::Aabbd solid;
-        if (Check broken = ExactObject(item, {"min", "max"}, path, "a solid", box)) return broken;
-        if (Check broken = Corner(Get(*box, "min"), Field(path, "min"), solid.minimum)) return broken;
-        if (Check broken = Corner(Get(*box, "max"), Field(path, "max"), solid.maximum)) return broken;
-        if (!(solid.minimum.x < solid.maximum.x && solid.minimum.y < solid.maximum.y && solid.minimum.z < solid.maximum.z)) {
-            return Broken("min is below max on every axis", path);
-        }
-        out.solids.push_back(solid);
+        if (Check broken = ReadSolid(item, At("solids", next++), shapes, out)) return broken;
     }
     return std::nullopt;
 }
@@ -92,7 +189,7 @@ Check ReadSettings(const Json::Value& value, NavSettings& out) {
 Check ReadBodies(const Json::Value& value, std::vector<Nav::NavBody>& out) {
     std::optional<Json::ObjectView> root;
     if (Check broken = ExactObject(value, {"version", "bodies"}, "", "the body table", root)) return broken;
-    if (Check broken = Version(*root)) return broken;
+    if (Check broken = Version(*root, kNavBodiesVersion)) return broken;
     const auto bodies = Get(*root, "bodies").AsArray();
     if (!bodies) return Broken("bodies is an array", "bodies");
     for (const Json::Value item : *bodies) {

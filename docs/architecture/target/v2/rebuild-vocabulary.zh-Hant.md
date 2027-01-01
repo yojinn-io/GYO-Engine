@@ -205,7 +205,7 @@ v3 和 v2 的差別：
 
 - 定義裡關於程式的事實，核對的是 `gyo2@051d686c` 的 `engine/ecs/kernel/include/engine/kernel/`（`Product.hpp`、`World.hpp`、`Registry.hpp`、`Declarations.hpp`、`Params.hpp`）與 `engine/ecs/entity_store`；決定性區的等級核對的是 `docs/architecture/target/determinism.md`。逐字比對的只有這些標頭；其他模組（audio、io、os、threads、time）的型別名只確認存在。
 - 詞是從型別名與文件裡找的，可能有漏。之後發現新的相撞，補進這張表並標日期。
-- [概念層重構稿](rebuild-concept.zh-Hant.md)與[命名規範](rebuild-naming.zh-Hant.md)用的是 v1、v2 的詞（「X（舊）」、「App」），還沒照 v3 改。
+- 概念層重構稿（冷庫 `docs/architecture/target/v2/rebuild-concept.zh-Hant.md`）與[命名規範](rebuild-naming.zh-Hant.md)用的是 v1、v2 的詞（「X（舊）」、「App」），還沒照 v3 改。
 
 ---
 
@@ -248,7 +248,7 @@ v3 和 v2 的差別：
 |---|---|---|
 | Event | (i) `AnimationEvent`、`InputEvent`、`FileChangeEvent`；(ii) 舊 Kernel 設計：World 裡的事件緩衝；(iii) 這一版 Bevy：緩衝的叫 `Message`（`bevy_ecs/src/message/mod.rs:100`），`Event` 留給觸發式的（`bevy_ecs/src/event/mod.rs:89`） | 不加限定指 (ii)，照程式定義 |
 | Snapshot | (i) PvP wire 的 `WorldSnapshot`、`SnapshotFrame`；(ii) 舊 Kernel 設計：回滾用、驗證用的快照 | 寫法同 v2，定義改成用途 |
-| Registry、登記表 | (i) 舊 Kernel 設計的 `Registry.hpp`；(ii) 建置的 `GyoGameRegistry.cmake`、共用解析 `GyoRegistryCsv.cmake`、`games.csv`（2026-11-23 前叫 `GyoAppRegistry.cmake`、`projects.csv`，`v8-arch-gyo2-build-games-dir`）；(iii) `LoaderRegistry`（沒帶過來）；(iv) [判斷機制](rebuild-judgment-rules.zh-Hant.md)第 5 節的登記表 | (i) 照程式定義 |
+| Registry、登記表 | (i) 舊 Kernel 設計的 `Registry.hpp`；(ii) 建置的 `GyoGameRegistry.cmake`、共用解析 `GyoRegistryCsv.cmake`、`games.csv`（2026-11-23 前叫 `GyoAppRegistry.cmake`、`projects.csv`，`v8-arch-gyo2-build-games-dir`）；(iii) `LoaderRegistry`（沒帶過來）；(iv) 判斷機制（冷庫 `docs/architecture/target/v2/rebuild-judgment-rules.zh-Hant.md`）第 5 節的登記表 | (i) 照程式定義 |
 | Layer | (i) 舊 AGENTS §6 的架構層；(ii) 舊 AGENTS §2「層の区別」；(iii) `CompositeLayer`（`RenderTypes.hpp:98`） | 同 v2 |
 | Module | (i) engine 的模組；(ii) Go module；(iii) C++20 module。使用者 2026-11-14 給了 Module 與 Plugin 的分法（第 0 節）；2026-11-16 改成「誰維護、介面是誰的」（第 0 節末） | 照第 0 節末的定義 |
 | Stage | (i) 打包的 stage 目錄；(ii) `ShaderStage`（`ShaderTypes.hpp:18`）；(iii) 舊 Kernel 設計：schedule 裡固定順序的一段；(iv) 舊設計的動詞：`StageMembershipRequests`；Bevy 沒有 stage，用 `SystemSet` | (iii) 寫「stage（舊）」 |
@@ -325,7 +325,7 @@ v3 和 v2 的差別：
 
 ### B.3 v1、v2 的經過
 
-- 出處：[判斷舊設計的機制](rebuild-judgment-rules.zh-Hant.md) 第 2 題（名字）。底稿是盤點 (b) 第 4 節的 20 個詞。
+- 出處：判斷舊設計的機制（冷庫 `docs/architecture/target/v2/rebuild-judgment-rules.zh-Hant.md`） 第 2 題（名字）。底稿是盤點 (b) 第 4 節的 20 個詞。
 - v1 由主會話（Fable）寫。別模型檢查（Opus／high，一次）：blocker 8、should 14、nit 8，全部採用。v1 被指出的主要錯誤：在名字這一層偷判了內容與歸屬（例：「決定性不算在 Kernel 裡」、替 main 與 runner 分職責、用還沒判過的舊設計定義 App）。v2 把這些都拿掉。
 - v1 的準則 4「角色後綴不當型別名」在 v2 拿掉：它出自舊命名條文第 5 條（`docs/architecture/target/naming.zh-Hant.md:18`），來源是側邊會話轉述、沒有原話，理由也是內容主張。2026-11-14 使用者也只轉入那份條文的第 1～4 條。
 - v2 的檢查：檢查者抽查舊程式與 AGENTS 18 處、Bevy 13 處；Bevy 的 Scene 一處 v1 寫錯，v2 已改。v2 新增的出處（audio、os、io、time）由主會話用 `git grep` 核對。
