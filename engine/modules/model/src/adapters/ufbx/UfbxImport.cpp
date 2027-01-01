@@ -32,6 +32,12 @@ Base::Err<ImportFailure> Fail(const FbxLoaderCode code, const char* message, std
 
 std::string Text(const ufbx_string value) { return {value.data, value.length}; }
 
+// The file name of a texture, or of a video (a texture's bytes).
+template <class File>
+std::string PathOf(const File& file) {
+    return Text(file.relative_filename.length > 0 ? file.relative_filename : file.filename);
+}
+
 std::string Describe(const ufbx_error& error) {
     std::array<char, 1024> text{};
     ufbx_format_error(text.data(), text.size(), &error);
@@ -146,8 +152,7 @@ private:
                                       static_cast<float>(color.value_vec4.w)};
             }
             if (const ufbx_texture* texture = color.texture) {
-                material.baseColorTexture =
-                    texture->relative_filename.length > 0 ? Text(texture->relative_filename) : Text(texture->filename);
+                material.baseColorTexture = PathOf(*texture);
             }
             model_.materials.push_back(std::move(material));
         }
@@ -349,12 +354,9 @@ private:
     std::vector<std::uint32_t> nodeIndex_;
 };
 
-} // namespace
-
-Base::Result<ModelData, ImportFailure> ImportFbx(const std::span<const std::byte> bytes, const ImportOptions& options) {
-    const ufbx_load_opts opts = LoadOptions(options);
+Base::Result<ScenePtr, ImportFailure> LoadScene(const std::span<const std::byte> bytes, const ufbx_load_opts& opts) {
     ufbx_error error{};
-    const ScenePtr scene(ufbx_load_memory(bytes.data(), bytes.size(), &opts, &error));
+    ScenePtr scene(ufbx_load_memory(bytes.data(), bytes.size(), &opts, &error));
     if (!scene) {
         const bool notFbx =
             error.type == UFBX_ERROR_UNRECOGNIZED_FILE_FORMAT || error.type == UFBX_ERROR_EMPTY_FILE;
@@ -365,7 +367,36 @@ Base::Result<ModelData, ImportFailure> ImportFbx(const std::span<const std::byte
         return Fail(FbxLoaderCode::NotFbx, "not an FBX file",
                     "read as file format " + std::to_string(static_cast<int>(scene->metadata.file_format)));
     }
-    return Importer(*scene, options).Run();
+    return scene;
+}
+
+} // namespace
+
+Base::Result<ModelData, ImportFailure> ImportFbx(const std::span<const std::byte> bytes, const ImportOptions& options) {
+    const auto scene = LoadScene(bytes, LoadOptions(options));
+    if (!scene) return Base::Err(scene.error());
+    return Importer(**scene, options).Run();
+}
+
+Base::Result<FbxFacts, ImportFailure> ReadFacts(const std::span<const std::byte> bytes, const std::size_t memoryLimit) {
+    ufbx_load_opts opts = LoadOptions({.meshes = false, .memoryLimit = memoryLimit});
+    opts.ignore_embedded = false;
+    const auto loaded = LoadScene(bytes, opts);
+    if (!loaded) return Base::Err(loaded.error());
+    const ufbx_scene& scene = **loaded;
+    FbxFacts facts;
+    for (const ufbx_material* material : scene.materials) {
+        std::vector<FbxPicture>& pictures = facts.pictures.emplace_back();
+        for (const ufbx_material_texture& slot : material->textures) {
+            // One made of layers is every picture it is made of.
+            for (const ufbx_texture* texture : slot.texture->file_textures) pictures.push_back({Text(slot.material_prop), PathOf(*texture)});
+        }
+    }
+    for (const ufbx_video* video : scene.videos) {
+        if (video->content.size > 0) facts.embedded.push_back(PathOf(*video));
+    }
+    facts.isAnimated = std::ranges::any_of(scene.anim_curves, [](const ufbx_anim_curve* curve) { return curve->keyframes.count > 0; });
+    return facts;
 }
 
 } // namespace GYO::Engine::Model::Detail

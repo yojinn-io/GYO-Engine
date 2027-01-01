@@ -7,11 +7,12 @@
 
 #include "engine/base/Error.hpp"
 #include "engine/base/Result.hpp"
+#include "engine/model/FbxFacts.hpp"
 #include "engine/model/FbxLoader.hpp"
 #include "engine/model/ModelData.hpp"
 
 // The one adapter of ufbx (Design Invariant MD-1): the rest of the Module sees
-// only this function, in its own words.
+// only these functions, in its own words.
 
 namespace GYO::Engine::Model::Detail {
 
@@ -35,5 +36,9 @@ struct ImportOptions final {
 // once. The result is not yet checked against Validate.
 [[nodiscard]] Base::Result<ModelData, ImportFailure> ImportFbx(std::span<const std::byte> bytes,
                                                                const ImportOptions& options);
+
+// Reads the file again for what ImportFbx leaves out, with the same rules; no
+// geometry. memoryLimit: ImportOptions'.
+[[nodiscard]] Base::Result<FbxFacts, ImportFailure> ReadFacts(std::span<const std::byte> bytes, std::size_t memoryLimit);
 
 } // namespace GYO::Engine::Model::Detail

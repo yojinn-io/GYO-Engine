@@ -148,7 +148,7 @@ ProfileSlots FindSlots(const Animation::CompiledProfile& profile, const sim::Bod
 } // namespace
 
 std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const CharacterDefinition& kind, const std::string_view characterText,
-                                             const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal) {
+                                             const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal, data::GivenFiles* const given) {
     return data::ReadOrRefuse(refusal.what, [&] {
         // A weapon does not go with this kind: that is wrong in the weapon's file.
         const auto refuse = [&refusal](const sim::WeaponDefinition& weapon, const std::string& member, const std::string& value, const std::string& why) {
@@ -156,7 +156,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const Char
             throw data::FieldRefused("third_person." + member, "third_person " + member + " '" + value + "'" + why);
         };
         std::string error;
-        ModelFiles files(root);
+        ModelFiles files(root, given);
         CharacterRig rig;
         // character.json: the body model.
         const auto characterDocument = data::ParseDocument(characterText);

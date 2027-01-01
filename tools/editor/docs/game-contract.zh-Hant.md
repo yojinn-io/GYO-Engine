@@ -152,7 +152,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 gyo_<product>-inspect check <問的檔> <答的檔>
 ```
 
-**問** `gyo.check_request`：`content` 是內容根；`replace` 是一串 `{"path", "file"}`：讀 `path` 時，改讀 `file`。收哪些檔、沒有人提到的檔怎麼辦，見 `data-contract` 第 4 節。
+**問** `gyo.check_request`：`content` 是內容根；`replace` 是一串 `{"path", "file"}`：讀 `path` 時，改讀 `file`，一個位元組都不變（模型是二進位的檔）；`file` 的檔名沒有意義。收哪些檔、沒有人提到的檔怎麼辦，見 `data-contract` 第 4 節。
 
 **答** `gyo.check_answer`：
 

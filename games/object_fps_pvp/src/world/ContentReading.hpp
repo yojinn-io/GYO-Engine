@@ -39,7 +39,7 @@ public:
     };
     using ParseList = std::optional<std::vector<std::string>> (*)(std::string_view text, std::string& error);
 
-    explicit ContentReading(std::string root, std::span<const ReplacedFile> replaced = {}) : root_(std::move(root)), replaced_(replaced) {}
+    explicit ContentReading(std::string root, std::span<const ReplacedFile> replaced = {}) : root_(std::move(root)), replaced_(replaced), given_(replaced) {}
 
     [[nodiscard]] const std::string& Root() const noexcept { return root_; }
     [[nodiscard]] ContentRead& Result() noexcept { return read_; }
@@ -50,6 +50,10 @@ public:
 
     // The file was read to its end.
     void Read(const std::string& path);
+    // The replaced files, for a reader that finds its own (character::LoadCharacters),
+    [[nodiscard]] data::GivenFiles& Given() noexcept { return given_; }
+    // which is done: those it took were read to their end, and no other will be.
+    void ReadGiven();
     // The file is wrong, or was not read to its end because of another. A file has one problem: the first.
     void Refuse(const std::string& path, data::Refusal refusal);
     [[nodiscard]] bool Wrong() const noexcept { return !read_.problems.empty(); }
@@ -65,6 +69,8 @@ public:
 private:
     std::string root_;
     std::span<const ReplacedFile> replaced_;
+    data::GivenFiles given_;
+    bool readGiven_ = false;
     GYO::Engine::IO::FS::NativeFileSystem files_;
     ContentRead read_;
     // By the index: what it lists; nullopt: it does not read.

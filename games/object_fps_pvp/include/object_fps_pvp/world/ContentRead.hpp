@@ -3,6 +3,7 @@
 // The game's content as it is read (world::LoadGameContent), with everything that keeps it from being read: what the level
 // editor is answered of files it has not saved yet (world/ContentCheck.hpp).
 
+#include "object_fps_pvp/data/GivenFiles.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
@@ -42,17 +43,13 @@ struct ContentRead final {
     std::vector<ContentProblem> warnings;
     // Each replaced file is in one of these, or in unread: read to its end, whether or not it is right;
     std::vector<std::string> checked;
-    // one that no list and no map names, or of the raw material (world/AssetKinds.hpp), which nothing here reads;
+    // one that no list and no map names, or of the raw material (world/AssetKinds.hpp) that nothing here reads;
     std::vector<std::string> unlisted;
     // one of no kind this reads.
     std::vector<std::string> unknown;
 };
 
-// A text read in place of the file at this path (from the root), which need not be there.
-struct ReplacedFile final {
-    std::string path;
-    std::string text;
-};
+using data::ReplacedFile;
 
 // Reads the content as LoadGameContent does, and what only a Client reads: the sounds, the controls, the merchants and the quests.
 [[nodiscard]] ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced);

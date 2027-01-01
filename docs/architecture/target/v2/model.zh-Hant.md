@@ -63,6 +63,15 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
 
 「父在子之前」照 Jolt（`Skeleton.h:57`：多數演算法要求父關節在子之前）；ozz-animation 也這樣要求。好處是 `ComputeModelSpace` 一趟由前往後就好。
 
+### 2.3 量法（`Measure.hpp`）
+
+只說模型裡有什麼，不說可不可以；門檻與要說的話由呼叫者定（AGENTS §1 第 1、9 條）。都是純函式，輸入要先過 `Validate`。
+
+- `RestNodes(model)`：每個節點靜止時在模型空間的矩陣。
+- `BonesOf(model)`：哪些節點是骨頭：skin 動到的，和夾在兩個這種節點中間的。
+- `FindScaled(model, tolerance)`：縮放離 1 超過 `tolerance` 的地方：先是靜止時的節點（照節點的順序），再是每個片段的節點（照片段的順序，取第一個超過的 key）。`factor` 是三軸裡離 1 最遠的。
+- `RestDifference(model, other)`：兩邊都有的骨頭（同名），靜止時各在自己模型空間的哪裡。
+
 ## 3. 模型的 Data Contract（`model`／`fbx`）
 
 **誰產生、誰讀**：任何能輸出 FBX 的軟體（Blender、Maya、Script），一樣有效；遊戲經 asset 讀原始檔。工具要驗證自己的輸出就呼叫同一個 loader（只連 `GYO::Model`）。
@@ -105,6 +114,14 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
 
 - **Version**：FBX 沒有 GYO 的版本欄，版本記在這一節（今天第 3 版）。放寬（多收：例 morph、多一個設定）時版本加一、`format` 名不變；收窄或改變已收內容的意思，用新的 `format` 名登記另一個 loader（AS-9）。同 image、audio。**例外**：全部內容都在同一個 repo、同一次合併換掉時，可以不取新名，只把版本加一，因為沒有哪一份舊內容會被新的意思讀到。第 3 版（正面朝 +Z）是這樣做的，使用者 2026-12-31 決定。
 - **範例**：`tests/common/model/contract/skinned_bar.fbx`（107 KB；`make_skinned_bar.py` 用 Blender 4.5 從零做的：5 根骨頭、蒙皮的長方柱（中段權重 0.3／0.3、未正規化）、有 5 個影響的三角形、兩個材質分區的 `Pair`、一個帶貼圖名的材質、兩個片段，場景寫在腳本開頭）。貼圖指在 FBX 旁的 `textures/paint.png`（檔案本身不寫）；腳本從中性的 `/tmp/gyo_model_contract/` 匯出再複製進來，FBX 裡的絕對路徑才不帶本機的使用者名稱。Blender 對骨架的每根骨頭都輸出 cluster，所以長方柱的 skin 有 5 個 joint；每個 FBX 網格有自己的 skin deformer，所以三個網格各一副 skin。PvP 的 4 個 FBX 在本機從 master 取出載過一次（dev_log），**不進 Engine 的測試**：Engine 不讀產品的資產（AGENTS §1-8）。
+
+### 3.1 檔裡還有什麼（`FbxFacts.hpp`）
+
+`ReadFbxFacts(bytes)` 給要把外面的檔收進來的人：loader 丟掉、但是收檔時要看的事。錯誤碼和 loader 的規則 1、2 相同。
+
+- `pictures`：每個材質（順序和 `ModelData::materials` 相同）的每一張圖：哪個屬性、檔裡寫的路徑（寫法和 `baseColorTexture` 相同，不改 `\`）。疊成一張的，每一張都列。
+- `embedded`：位元組放在檔裡的圖，不論有沒有材質用到。
+- `isAnimated`：檔裡有 key。不屬於任何片段的也算，這種在 `ModelData` 裡看不出來。
 
 ## 4. 骨骼動畫第 1 層（`Animation.hpp`、`Retarget.hpp`、`Mask.hpp`）
 

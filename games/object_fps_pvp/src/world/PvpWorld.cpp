@@ -2735,12 +2735,13 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
     }
     const std::optional<std::vector<character::MonsterModelFile>> models = ReadMonsterModels(reading);
     if (!models) return reading.Stop();
-    auto characters = character::LoadCharacters(root, content.weapons, {*models, content.privateAssets.has_value()}, refusal);
+    auto characters = character::LoadCharacters(root, content.weapons, {*models, content.privateAssets.has_value()}, refusal, &reading.Given());
     if (!characters) {
         reading.Refuse(refusal.path, std::move(refusal.what));
         return reading.Stop();
     }
     content.characters = std::move(*characters);
+    reading.ReadGiven();
     for (const character::MonsterModelFile& model : *models) reading.Read(model.path);
     for (const character::CharacterDefinition& kind : content.characters.kinds) {
         if (auto wrong = character::AddLines(lines, kind)) {

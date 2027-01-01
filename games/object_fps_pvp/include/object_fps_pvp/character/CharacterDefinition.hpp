@@ -5,6 +5,7 @@
 // the model and its animation are the rig's (character/CharacterRig.hpp), which a kind may go without.
 
 #include "object_fps_pvp/character/MonsterModelFile.hpp"
+#include "object_fps_pvp/data/GivenFiles.hpp"
 #include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/sim/BodyParts.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
@@ -196,8 +197,10 @@ struct MonsterModels final {
 // weapons (LoadCharacterRig), and every model of monsters, whether or not one has it (LoadMonsterModel). nullopt with refusal, of a model (two of one id, or an attack that no kind with it has, when any has it), of the list, a weapon or a kind's folder: a character.json
 // (ParseCharacter), a rig or a hitbox.json not read, a kind without a model with a shape that is not a box (only boxes are
 // drawn), or a solid_part that is not one shape.
+// given: read in place of the models and of what the catalog names with them (ModelFiles).
 [[nodiscard]] std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
-                                                           const MonsterModels& models, data::FileRefusal& refusal);
+                                                           const MonsterModels& models, data::FileRefusal& refusal,
+                                                           data::GivenFiles* given = nullptr);
 // ... with error: the refusal's path under root, and its detail.
 [[nodiscard]] std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
                                                            std::string& error, const MonsterModels& models = {});

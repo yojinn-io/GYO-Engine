@@ -49,6 +49,8 @@ struct AssetKind final {
     std::optional<data::Words> owner{};
     AssetPlace place;
     bool canAdd = true;
+    // Whether LoadGameContent reads it, and so a check; the editor is not told.
+    bool isChecked = false;
     std::optional<AssetPlace> pictures{};
     // The kinds its clips are played on, all at once.
     std::vector<std::string> moves{};
@@ -59,5 +61,7 @@ struct AssetKind final {
 [[nodiscard]] const std::vector<AssetKind>& AssetKinds();
 // A file that is written as one of a kind is, or one of those that go with it.
 [[nodiscard]] bool IsAssetFile(std::string_view path);
+// One of a kind that a check reads where something uses it.
+[[nodiscard]] bool IsCheckedAsset(std::string_view path);
 
 } // namespace object_fps_pvp::world

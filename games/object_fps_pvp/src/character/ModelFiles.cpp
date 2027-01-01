@@ -9,6 +9,7 @@
 #include "engine/model/Retarget.hpp"
 
 #include <cstddef>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 
@@ -28,9 +29,11 @@ std::vector<std::byte> ReadBytes(IO::FS::NativeFileSystem& fs, const std::string
     return std::move(*bytes);
 }
 
+std::string TextOf(const std::vector<std::byte>& bytes) { return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()); }
+
 } // namespace
 
-ModelFiles::ModelFiles(std::string root) : root_(std::move(root)) {
+ModelFiles::ModelFiles(std::string root, data::GivenFiles* const given) : root_(std::move(root)), given_(given) {
     const std::string text = TextAt("asset_catalog.json");
     const auto document = data::ParseDocument(text);
     const auto catalog = data::AsObject(document.Root(), "asset_catalog.json");
@@ -57,17 +60,21 @@ const ModelFiles::Entry& ModelFiles::EntryOf(const std::string& id) const {
     return found->second;
 }
 
-std::string ModelFiles::TextAt(const std::string& path) {
-    const std::vector<std::byte> bytes = ReadBytes(fs_, root_ + "/" + path);
-    return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+std::vector<std::byte> ModelFiles::Bytes(const std::string& path) {
+    const std::string* const given = given_ == nullptr ? nullptr : given_->Take(path);
+    if (given == nullptr) return ReadBytes(fs_, root_ + "/" + path);
+    const auto bytes = std::as_bytes(std::span(*given));
+    return {bytes.begin(), bytes.end()};
 }
 
-std::string ModelFiles::Text(const std::string& id) { return TextAt(EntryOf(id).path); }
+std::string ModelFiles::TextAt(const std::string& path) { return TextOf(ReadBytes(fs_, root_ + "/" + path)); }
+
+std::string ModelFiles::Text(const std::string& id) { return TextOf(Bytes(EntryOf(id).path)); }
 
 Model::ModelData ModelFiles::Fbx(const std::string& id) {
     const Entry& entry = EntryOf(id);
     const std::string path = root_ + "/" + entry.path;
-    const std::vector<std::byte> bytes = ReadBytes(fs_, path);
+    const std::vector<std::byte> bytes = Bytes(entry.path);
     Model::FbxLoader loader;
     Model::FbxSettings settings;
     settings.textures = false;

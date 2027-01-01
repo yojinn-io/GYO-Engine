@@ -153,7 +153,7 @@ HealthBar ReadHealthBar(const Json::ObjectView& character) {
 // By the model's id; nullptr: its clips are private, and this build has none.
 using LoadedModels = std::map<std::string, std::shared_ptr<const MonsterModel>>;
 
-LoadedModels LoadModels(const std::string& root, const MonsterModels& models, data::FileRefusal& refusal) {
+LoadedModels LoadModels(const std::string& root, const MonsterModels& models, data::GivenFiles* const given, data::FileRefusal& refusal) {
     LoadedModels loaded;
     for (const MonsterModelFile& file : models.files) {
         refusal.path = file.path;
@@ -161,7 +161,7 @@ LoadedModels LoadModels(const std::string& root, const MonsterModels& models, da
         if (!added) throw data::FieldRefused("id", "another monster model has the id '" + file.id + "'");
         if (file.isPrivate.value_or(false) && !models.withPrivate) continue;
         data::Refusal wrong;
-        auto model = LoadMonsterModel(root, file, wrong);
+        auto model = LoadMonsterModel(root, file, wrong, given);
         if (!model) throw data::FieldRefused(wrong.member, wrong.detail);
         place->second = std::make_shared<const MonsterModel>(std::move(*model));
     }
@@ -200,7 +200,8 @@ MonsterRig RigOf(const CharacterDefinition& kind, std::shared_ptr<const MonsterM
 }
 
 CharacterDefinition LoadCharacter(IO::FS::NativeFileSystem& fs, const std::string& root, const std::string& name, const bool player,
-                                  const std::vector<sim::WeaponDefinition>& weapons, const LoadedModels& models, data::FileRefusal& refusal) {
+                                  const std::vector<sim::WeaponDefinition>& weapons, const LoadedModels& models, data::GivenFiles* const given,
+                                  data::FileRefusal& refusal) {
     const std::string dir = root + "/characters/" + name + "/";
     std::string error;
     const std::string text = ReadText(fs, dir + "character.json");
@@ -210,7 +211,7 @@ CharacterDefinition LoadCharacter(IO::FS::NativeFileSystem& fs, const std::strin
     kind->name = name;
     const bool model = kind->blocks.empty();
     if (model) {
-        auto rig = LoadCharacterRig(root, *kind, text, weapons, refusal);
+        auto rig = LoadCharacterRig(root, *kind, text, weapons, refusal, given);
         if (!rig) throw data::FieldRefused(refusal.what.member, refusal.what.detail);
         kind->rig = std::make_shared<const CharacterRig>(std::move(*rig));
     }
@@ -403,18 +404,18 @@ const CharacterDefinition& CharacterTable::Of(const std::size_t kind) const {
 }
 
 std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
-                                             const MonsterModels& models, data::FileRefusal& refusal) {
+                                             const MonsterModels& models, data::FileRefusal& refusal, data::GivenFiles* const given) {
     return data::ReadOrRefuse(refusal.what, [&] {
         std::string error;
         IO::FS::NativeFileSystem fs;
-        const LoadedModels loaded = LoadModels(root, models, refusal);
+        const LoadedModels loaded = LoadModels(root, models, given, refusal);
         refusal.path = "characters/characters.json";
         const sim::CharacterList list = Taken(sim::ParseCharacterList(ReadText(fs, root + "/characters/characters.json"), error), error);
         CharacterTable table;
         table.player = list.player;
         for (std::size_t i = 0; i < list.names.size(); ++i) {
             refusal.path = "characters/" + list.names[i];
-            table.kinds.push_back(LoadCharacter(fs, root, list.names[i], i == list.player, weapons, loaded, refusal));
+            table.kinds.push_back(LoadCharacter(fs, root, list.names[i], i == list.player, weapons, loaded, given, refusal));
         }
         CheckAttackNames(models, table.kinds, refusal);
         return table;

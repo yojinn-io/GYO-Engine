@@ -76,10 +76,10 @@ struct CheckAnswer final {
 [[nodiscard]] std::string WriteCheckRequest(const CheckRequest& request);
 [[nodiscard]] Result<CheckAnswer> ParseCheckAnswer(std::string_view text);
 
-// The text a content file would have.
+// What a content file would have in it.
 struct Candidate final {
     std::string path; // a content path
-    std::string text;
+    std::string text; // its bytes: a model's are no text
 };
 
 // Asks what the game says with the candidates in their files' places, none of them for what is on the disk, and waits.

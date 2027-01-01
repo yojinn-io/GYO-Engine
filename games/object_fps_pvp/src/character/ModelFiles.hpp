@@ -4,10 +4,12 @@
 // its models and texts by their ids, and the clips put onto a body.
 
 #include "object_fps_pvp/character/BodyModel.hpp"
+#include "object_fps_pvp/data/GivenFiles.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 
 #include "engine/io/fs/NativeFileSystem.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -19,9 +21,10 @@ namespace object_fps_pvp::character {
 
 // The files under a content root, by path and by the ids of its asset_catalog.json (the game's Data Contract with the asset
 // Module). Each reader throws std::runtime_error naming the file.
+// given: read in place of those the catalog names.
 class ModelFiles final {
 public:
-    explicit ModelFiles(std::string root);
+    explicit ModelFiles(std::string root, data::GivenFiles* given = nullptr);
 
     // From the root.
     [[nodiscard]] std::string TextAt(const std::string& path);
@@ -36,8 +39,10 @@ private:
         bool meshes = true;
     };
     [[nodiscard]] const Entry& EntryOf(const std::string& id) const;
+    [[nodiscard]] std::vector<std::byte> Bytes(const std::string& path);
 
     std::string root_;
+    data::GivenFiles* given_;
     GYO::Engine::IO::FS::NativeFileSystem fs_;
     std::map<std::string, Entry> entries_;
 };

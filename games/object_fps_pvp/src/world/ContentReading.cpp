@@ -134,6 +134,11 @@ void ContentReading::Read(const std::string& path) {
     if (given && std::ranges::find(read_.checked, path) == read_.checked.end()) read_.checked.push_back(path);
 }
 
+void ContentReading::ReadGiven() {
+    for (const std::string& path : given_.Taken()) Read(path);
+    readGiven_ = true;
+}
+
 void ContentReading::Refuse(const std::string& path, data::Refusal refusal) {
     if (refusal.because) {
         // A list may name a file twice.
@@ -169,6 +174,12 @@ void ContentReading::Finish(const std::optional<std::set<std::string>>& scenes) 
     for (const ReplacedFile& file : replaced_) {
         const std::string& path = file.path;
         if (std::ranges::find(read_.checked, path) != read_.checked.end()) continue;
+        // What stopped the reading names it, or came before it.
+        if (!readGiven_ && (given_.Taken().contains(path) || IsCheckedAsset(path))) {
+            GYO_ASSERT(!stoppedAt_.empty() && "the models are read unless something stops the reading");
+            read_.unread.push_back({.path = path, .object = {}, .because = stoppedAt_});
+            continue;
+        }
         // Nothing reads one here, also when nothing stops the reading: this has nothing to say of it. One of a weapon's is
         // in the weapons' folder all the same, so it is not left to wait for a weapon that is wrong.
         if (IsAssetFile(path)) {

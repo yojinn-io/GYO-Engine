@@ -2,7 +2,8 @@
 # data, triangle meshes with their skins, animation clips), the pure functions
 # of skeletal animation's first layer (a clip's pose at a time, blending,
 # additive motion, the instants a time crosses, two-bone IK,
-# retargeting, model space) and the loader of the "model" type (FBX). It is the
+# retargeting, model space), measures of a model and the loader of the "model"
+# type (FBX), with what else an FBX file says of itself. It is the
 # engine's only adapter for ufbx and for MikkTSpace (the tangents of normal
 # mapping): their headers and calls appear only under src/adapters/ufbx/ and
 # src/adapters/mikktspace/ (Design Invariant MD-1 of
@@ -13,6 +14,7 @@ add_library(gyo_model STATIC
     src/Animation.cpp
     src/FbxLoader.cpp
     src/Mask.cpp
+    src/Measure.cpp
     src/ModelData.cpp
     src/Retarget.cpp
     src/Tangents.cpp

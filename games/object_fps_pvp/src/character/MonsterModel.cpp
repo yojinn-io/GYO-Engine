@@ -119,9 +119,10 @@ float Share(const double part, const double whole) { return whole > 0.0 ? static
 
 } // namespace
 
-std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const MonsterModelFile& file, data::Refusal& refusal) {
+std::optional<MonsterModel> LoadMonsterModel(const std::string& root, const MonsterModelFile& file, data::Refusal& refusal,
+                                             data::GivenFiles* const given) {
     return data::ReadOrRefuse(refusal, [&] {
-        ModelFiles files(root);
+        ModelFiles files(root, given);
         MonsterModel model;
         model.fadeSeconds = file.fadeSeconds;
         model.bodyAssetId = file.model;

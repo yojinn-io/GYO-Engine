@@ -85,7 +85,79 @@ float Apart(const C::CharacterDefinition& kind, const Pose& a, const Pose& b) {
 }
 constexpr float kSame = 1e-4F;
 constexpr std::size_t kSwipe = 1;
+
+// A monster on the disk, asked about with files given in place of its own.
+struct AskedOf final {
+    ContentFolder folder;
+
+    explicit AskedOf(const SmallMonster& monster) { monster.Write(folder); }
+    [[nodiscard]] PW::ContentRead operator()(const std::vector<PW::ReplacedFile>& given) const {
+        return PW::CheckGameContent(folder.root.string(), PW::SceneKinds(), given);
+    }
+};
+std::string Waits(const PW::ContentRead& read) {
+    std::string said;
+    for (const PW::ContentUnread& one : read.unread) said += one.path + " < " + one.because + "; ";
+    return said;
+}
 } // namespace
+
+TEST_CASE("world: check: a monster is checked on the model, the clips and the events given in place of its own") {
+    const SmallMonster right;
+    SmallMonster broken;
+    broken.body = "no model";
+    const AskedOf ask(broken);
+    const std::string file = "monster_models/walker.json";
+    const PW::ReplacedFile body{"monsters/walker.fbx", right.body};
+    REQUIRE_MESSAGE(ask({}).problems.size() == 1, "[as-replace-model] the one on the disk is wrong");
+
+    const PW::ContentRead good = ask({body, {"monsters/clips.fbx", right.clips}, {"monsters/events.json", right.events}});
+    CHECK_MESSAGE(good.problems.empty(), "[as-replace-model] " << (good.problems.empty() ? "" : good.problems.front().error));
+    CHECK_MESSAGE((good.checked == std::vector<std::string>{"monsters/clips.fbx", "monsters/events.json", "monsters/walker.fbx"}), "[as-replace-checked]");
+    CHECK_MESSAGE(Waits(good).empty(), "[as-replace-checked] " << Waits(good));
+
+    // Each of them wrong: what names it is, and it was not read to its end.
+    const auto wrong = [&](const PW::ReplacedFile& given, const std::string& why) {
+        std::vector<PW::ReplacedFile> all{given};
+        if (given.path != body.path) all.push_back(body);
+        const PW::ContentRead read = ask(all);
+        REQUIRE_MESSAGE(read.problems.size() == 1, "[as-replace-wrong] " << given.path);
+        CHECK_MESSAGE(read.problems.front().path == file, "[as-replace-wrong] " << read.problems.front().path);
+        CHECK_MESSAGE(read.problems.front().error.find(why) != std::string::npos, "[as-replace-wrong] " << read.problems.front().error);
+        CHECK_MESSAGE(Waits(read).find(given.path + " < " + file) != std::string::npos, "[as-replace-wrong] " << Waits(read));
+        CHECK_MESSAGE(read.unlisted.empty(), "[as-replace-wrong] " << given.path);
+    };
+    std::string scaled = right.body;
+    const std::string place = R"(P: "Lcl Translation")";
+    scaled.replace(scaled.find(place), place.size(), R"(P: "Lcl Scaling", "Lcl Scaling", "", "A",2,2,2 )" + place);
+    wrong({body.path, scaled}, "scale 2");
+    wrong({"monsters/clips.fbx", SmallFbx(SmallBones(), {SmallWalk()}, false)}, "no clip 'idle'");
+    wrong({"monsters/events.json", SmallMonster::Events(R"({"seconds": 1, "event": "hit"})")}, "not between");
+}
+
+TEST_CASE("world: check: the player's model and clips are checked as given; behind what is wrong before them they wait") {
+    const ContentFolder folder;
+    const std::string model = "characters/player/models/Player_V20.fbx", clip = "characters/player/animations/boxing_guard.fbx";
+    const auto shipped = [&folder](const std::string& path) { return PW::ReplacedFile{path, ContentFolder::ReadText(folder.root / path)}; };
+    const auto ask = [&folder](const std::vector<PW::ReplacedFile>& given) { return PW::CheckGameContent(folder.root.string(), PW::SceneKinds(), given); };
+    const PW::ReplacedFile spare{"characters/player/animations/spare.fbx", "{"};
+
+    // What no character has is not looked at.
+    const PW::ContentRead good = ask({shipped(clip), shipped(model), spare});
+    CHECK_MESSAGE(good.problems.empty(), "[as-replace-player] " << (good.problems.empty() ? "" : good.problems.front().error));
+    CHECK_MESSAGE((good.checked == std::vector<std::string>{clip, model}), "[as-replace-player]");
+    CHECK_MESSAGE(good.unlisted == std::vector<std::string>{spare.path}, "[as-replace-spare]");
+
+    const PW::ContentRead bad = ask({{model, "{"}, shipped(clip), spare});
+    REQUIRE(bad.problems.size() == 1);
+    CHECK_MESSAGE(bad.problems.front().path == "characters/player", "[as-replace-player] " << bad.problems.front().path);
+    const std::string because = " < characters/player; ";
+    CHECK_MESSAGE(Waits(bad) == model + because + clip + because + spare.path + because, "[as-replace-waits] " << Waits(bad));
+
+    const PW::ContentRead behind = ask({{"weapons/weapons.json", "{"}, shipped(model)});
+    CHECK_MESSAGE(Waits(behind) == model + " < weapons/weapons.json; ", "[as-replace-waits] " << Waits(behind));
+    CHECK_MESSAGE(behind.unlisted.empty(), "[as-replace-waits] it has something to say, later");
+}
 
 TEST_CASE("world: monster models: the file's moves are on the model, as large as it is made, its front to +Z") {
     const C::CharacterDefinition& kind = Walker(Small());

@@ -102,7 +102,8 @@ struct CharacterRig final : BodyModel {
 // (Animation::Compile, AnimationModel::BuildMasks, AnimationModel::Bind), or naming a dimension, parameter, clock or
 // variant the game does not give or leaving out one it gives.
 [[nodiscard]] std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const CharacterDefinition& kind, std::string_view characterText,
-                                                           const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal);
+                                                           const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal,
+                                                           data::GivenFiles* given = nullptr);
 
 // What posing a body takes besides the body's fades, sized for the character once (MakeBodyPoser) and reused: posing
 // then allocates nothing but the model-space matrices the first time.
