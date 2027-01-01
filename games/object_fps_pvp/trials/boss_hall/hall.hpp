@@ -1,0 +1,406 @@
+#pragma once
+
+// The look trial of a round hall of stacked monitors with the doll in the middle (v8-product-pvp-boss-hall-trial): its
+// picture put into a Frame World whose map is the trial's, and what happens in it. Only a picture: no health, no attack, no
+// other player's sight of it; each Client would play its own.
+
+#include "heap.hpp"
+#include "object_fps_pvp/world/ArenaLoad.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
+
+#include "client/FrameEntities.hpp"
+
+#include "engine/base/Log.hpp"
+#include "engine/image/ImageData.hpp"
+#include "engine/input/Input.hpp"
+#include "engine/kernel/Kernel.hpp"
+#include "engine/math/linear/Quaternion.hpp"
+#include "engine/model/Animation.hpp"
+#include "engine/model/ModelData.hpp"
+#include "engine/render/Drawables.hpp"
+#include "engine/render/Pipeline3d.hpp"
+#include "engine/transform/Transform.hpp"
+#include "engine/world_asset/AssetRequests.hpp"
+#include "engine/world_asset/AssetView.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace BossHall {
+
+namespace A = GYO::Engine::Asset;
+namespace IM = GYO::Engine::Image;
+namespace K = GYO::Kernel;
+namespace M = GYO::Engine::Math;
+namespace MD = GYO::Engine::Model;
+namespace R = GYO::Engine::Render;
+namespace T = GYO::Engine::Transform;
+namespace WA = GYO::Engine::WorldAsset;
+namespace PC = object_fps_pvp::client;
+namespace PW = object_fps_pvp::world;
+
+// What is to be settled by looking: the numbers of the play.
+struct Numbers final {
+    float wakesAt = 8.0F;        // metres from the middle
+    float round = 5.0F;          // seconds of the eyes' way round the wall
+    float held = 0.5F;           // ... all of them open, before it moves
+    float calm = 0.8F;           // ... from its last pose of waking to its idle one
+    float dollHeight = 6.0F;     // metres
+    float brightness = 1.15F;    // of the screens
+    float split = 0.022F;        // of the eyes' three colours
+    float lamp = 1.0F;
+};
+
+// Where the hall's middle is in the trial's map (make_content.py's MIDDLE).
+inline constexpr M::Vec3 kMiddle{24.0F, 0.0F, 28.0F};
+inline constexpr const char* kArena = "boss_hall";
+
+enum class Part : int { Screen = 0, Front = 1, Case = 2, Floor = 3, Dark = 4 };
+
+class MeshOfHall final {
+public:
+    // Four corners in the order of their uvs (-1,-1), (1,-1), (1,1), (-1,1); seen from the side normal points to.
+    void Quad(const std::array<V3, 4>& corners, const std::array<std::array<float, 2>, 4>& uvs, const V3& normal, const std::array<float, 4>& own) {
+        const auto first = static_cast<std::uint32_t>(mesh_.positions.size());
+        for (std::size_t i = 0; i < 4; ++i) {
+            mesh_.positions.push_back(M::Vec3{corners[i][0], corners[i][1], corners[i][2]} + kMiddle);
+            mesh_.normals.push_back({normal[0], normal[1], normal[2]});
+            mesh_.uvs.push_back({uvs[i][0], uvs[i][1]});
+            mesh_.tangents.push_back(own);
+        }
+        // Model space's front face: (b - a) x (c - a) against the normal.
+        const V3 turned = Cross(Along(corners[1], corners[0], -1), Along(corners[2], corners[0], -1));
+        const bool against = turned[0] * normal[0] + turned[1] * normal[1] + turned[2] * normal[2] < 0;
+        for (const std::uint32_t i : against ? std::array<std::uint32_t, 6>{0, 1, 2, 0, 2, 3} : std::array<std::uint32_t, 6>{0, 2, 1, 0, 3, 2}) mesh_.indices.push_back(first + i);
+    }
+    void Add(const Monitor& m) {
+        const float w = m.width / 2, h = m.height / 2;
+        const auto at = [&](const float x, const float y, const float z) { return Along(Along(Along(m.at, m.right, x * w), m.up, y * h), m.normal, z); };
+        const float place = OnTheBar(m.at);
+        const auto own = [&](const Part part) {
+            return std::array<float, 4>{static_cast<float>(m.seed), place, static_cast<float>(static_cast<int>(part) + 8 * m.dead), m.height / m.width};
+        };
+        constexpr std::array<std::array<float, 2>, 4> kWhole{{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}};
+        // The glass, a little behind its frame, and lower than the middle of it is above.
+        constexpr float kX = 0.80F, kY = 0.76F, kUp = 0.08F;
+        const float in = -0.045F * m.width;
+        Quad({at(-kX, -kY + kUp, in), at(kX, -kY + kUp, in), at(kX, kY + kUp, in), at(-kX, kY + kUp, in)}, kWhole, m.normal, own(Part::Screen));
+        // The frame: four boards round the opening, and the four sides of the opening.
+        const std::array<std::array<float, 2>, 4> outer{{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}};
+        const std::array<std::array<float, 2>, 4> inner{{{-kX, -kY + kUp}, {kX, -kY + kUp}, {kX, kY + kUp}, {-kX, kY + kUp}}};
+        const float deep = -m.depth;
+        constexpr float kTaper = 0.72F;
+        for (std::size_t i = 0; i < 4; ++i) {
+            const auto& o1 = outer[i];
+            const auto& o2 = outer[(i + 1) % 4];
+            const auto& i1 = inner[i];
+            const auto& i2 = inner[(i + 1) % 4];
+            Quad({at(o1[0], o1[1], 0), at(o2[0], o2[1], 0), at(i2[0], i2[1], 0), at(i1[0], i1[1], 0)}, {o1, o2, i2, i1}, m.normal, own(Part::Front));
+            // i: the bottom, the right, the top, the left.
+            const V3 out = i == 0 ? Along({0, 0, 0}, m.up, -1) : i == 1 ? m.right : i == 2 ? m.up : Along({0, 0, 0}, m.right, -1);
+            const V3 lip = Unit(Along(Along({0, 0, 0}, out, -1), m.normal, 0.5F));
+            Quad({at(i1[0], i1[1], 0), at(i2[0], i2[1], 0), at(i2[0], i2[1], in), at(i1[0], i1[1], in)}, {i1, i2, i2, i1}, lip, own(Part::Front));
+            if (m.dead == 2) continue;
+            Quad({at(o1[0], o1[1], 0), at(o2[0], o2[1], 0), at(o2[0] * kTaper, o2[1] * kTaper, deep), at(o1[0] * kTaper, o1[1] * kTaper, deep)}, {o1, o2, o2, o1}, out, own(Part::Case));
+        }
+        if (m.dead != 2 && m.loose) {
+            Quad({at(-kTaper, -kTaper, deep), at(kTaper, -kTaper, deep), at(kTaper, kTaper, deep), at(-kTaper, kTaper, deep)}, kWhole, Along({0, 0, 0}, m.normal, -1), own(Part::Case));
+        }
+    }
+    // A rectangle of the building itself, cut so that no piece is large (its light is worked out per pixel, its box is culled whole).
+    void Board(const V3& corner, const V3& along, const V3& up, const V3& normal, const Part part) {
+        const V3 b = Along(corner, along, 1), c = Along(b, up, 1), d = Along(corner, up, 1);
+        Quad({corner, b, c, d}, {{{corner[0], corner[2]}, {b[0], b[2]}, {c[0], c[2]}, {d[0], d[2]}}}, normal, {0, 0, static_cast<float>(static_cast<int>(part)), 1});
+    }
+    [[nodiscard]] bool Empty() const { return mesh_.positions.empty(); }
+    [[nodiscard]] std::size_t Triangles() const { return mesh_.indices.size() / 3; }
+    [[nodiscard]] M::Aabb Box() const {
+        M::Aabb box{mesh_.positions.front(), mesh_.positions.front()};
+        for (const M::Vec3& p : mesh_.positions) {
+            box.minimum = {std::min(box.minimum.x, p.x), std::min(box.minimum.y, p.y), std::min(box.minimum.z, p.z)};
+            box.maximum = {std::max(box.maximum.x, p.x), std::max(box.maximum.y, p.y), std::max(box.maximum.z, p.z)};
+        }
+        return box;
+    }
+    [[nodiscard]] std::shared_ptr<R::HandedModel> Take() {
+        MD::ModelData model;
+        model.nodes.push_back(MD::Node{});
+        model.meshes.push_back(std::move(mesh_));
+        return std::make_shared<R::HandedModel>(std::make_shared<const MD::ModelData>(std::move(model)));
+    }
+
+private:
+    MD::Mesh mesh_;
+};
+
+enum class State { Asleep, Round, Held, Waking, Awake, Falling };
+
+// One Frame World's: Host only, between its rounds.
+class Hall final {
+public:
+    Numbers numbers;
+
+    // Once a frame: seconds, since the last one; again: starts it over (awake: it falls first).
+    void Frame(K::World& w, const float seconds, const bool again) {
+        const auto* rules = w.Resource<PW::GameRules>();
+        if (rules == nullptr || rules->arena.id != kArena) return;
+        const auto* requests = w.Resource<WA::AssetRequests>();
+        const auto* view = w.Resource<WA::AssetView>();
+        const auto* load = w.Resource<PW::MapLoad>();
+        if (requests == nullptr || view == nullptr || load == nullptr) return;
+        if (shader_.Id().Empty()) {
+            shader_ = requests->Load<R::ShaderData>(A::AssetId("object_fps_pvp.trial.boss_hall.shader"));
+            eyes_ = requests->Load<IM::ImageData>(A::AssetId("object_fps_pvp.sky.kiriyu_black_hole.eyes"));
+            skin_ = requests->Load<IM::ImageData>(A::AssetId("object_fps_pvp.trial.boss_hall.skin"));
+            death_ = requests->Load<MD::ModelData>(A::AssetId("object_fps_pvp.trial.boss_hall.death"));
+            idle_ = requests->Load<MD::ModelData>(A::AssetId("object_fps_pvp.trial.boss_hall.idle"));
+        }
+        if (load->stage != PW::MapStage::Done) return;
+        if (hall_.empty()) Build(w);
+        const MD::ModelData* death = view->Get(death_);
+        const MD::ModelData* idle = view->Get(idle_);
+        if (doll_.empty() && death != nullptr && idle != nullptr) BuildDoll(w, *death, *idle);
+        const float step = std::min(seconds, 0.1F);
+        seconds_ += step;
+        Go(w, step, again);
+        Draw(w);
+        if (!doll_.empty() && death != nullptr && idle != nullptr) Pose(w, *death, *idle);
+    }
+
+    [[nodiscard]] bool Ready() const { return !doll_.empty(); }
+    [[nodiscard]] State Now() const { return state_; }
+    [[nodiscard]] std::size_t Monitors() const { return monitors_; }
+    [[nodiscard]] std::size_t Triangles() const { return triangles_; }
+    [[nodiscard]] std::size_t Meshes() const { return hall_.size(); }
+    [[nodiscard]] std::string Name() const {
+        switch (state_) {
+        case State::Asleep: return "0 ASLEEP";
+        case State::Round: return "1 ROUND " + std::to_string(static_cast<int>(since_ / numbers.round * 100.0F)) + "%";
+        case State::Held: return "2 ALL EYES";
+        case State::Waking: return "3 WAKING";
+        case State::Awake: return "4 AWAKE";
+        case State::Falling: return "5 FALLING";
+        }
+        return "-";
+    }
+
+private:
+    static constexpr int kSectors = 12;
+    static constexpr K::EntityId kFirst = 3'910'001;
+
+    void Spawn(K::World& w, const K::EntityId id, R::Mesh3d mesh, const M::Aabb& box) {
+        w.Insert(id, T::Transform{});
+        w.Insert(id, T::GlobalTransform{T::ToMatrix(T::Transform{})});
+        w.Insert(id, R::Aabb{box});
+        w.Insert(id, R::MeshMaterial3d{});
+        w.Insert(id, R::NotShadowCaster{});
+        w.Insert(id, std::move(mesh));
+    }
+
+    void Build(K::World& w) {
+        // A monitor with the others of its part of the ring, so that what is behind the viewer is left out whole.
+        std::array<MeshOfHall, kSectors + 1> parts;
+        const std::vector<Monitor> all = AllMonitors();
+        monitors_ = all.size();
+        for (const Monitor& m : all) {
+            const float turn = std::atan2(m.at[2], m.at[0]) / (2 * kPi) + 1.0F;
+            parts[static_cast<std::size_t>(turn * kSectors) % kSectors].Add(m);
+        }
+        MeshOfHall& house = parts[kSectors];
+        constexpr float kShell = kRadius + 2.2F, kTop = 16.0F, kDoor = 2.1F, kLintel = 3.4F;
+        house.Board({-kShell, 0.01F, -kShell}, {2 * kShell, 0, 0}, {0, 0, 2 * kShell}, {0, 1, 0}, Part::Floor);
+        house.Board({-kShell, kTop, -kShell}, {2 * kShell, 0, 0}, {0, 0, 2 * kShell}, {0, -1, 0}, Part::Dark);
+        constexpr int kSides = 48;
+        for (int i = 0; i < kSides; ++i) {
+            const auto on = [](const int k) {
+                const float t = (static_cast<float>(k) - 0.5F) / kSides * 2 * kPi - kPi / 2;
+                return V3{std::cos(t) * kShell, 0, std::sin(t) * kShell};
+            };
+            V3 from = on(i);
+            const V3 along = Along(on(i + 1), from, -1), normal = Unit({-(from[0] + along[0] / 2), 0, -(from[2] + along[2] / 2)});
+            if (i < 2 || i == kSides - 1) from[1] = kLintel;  // over the door
+            house.Board(from, along, {0, kTop - from[1], 0}, normal, Part::Dark);
+        }
+        // The way in.
+        constexpr float kFar = -25.5F, kNear = -kRadius + 0.6F;
+        house.Board({-kDoor, 0, kFar}, {0, 0, kNear - kFar}, {0, kLintel, 0}, {1, 0, 0}, Part::Dark);
+        house.Board({kDoor, 0, kFar}, {0, 0, kNear - kFar}, {0, kLintel, 0}, {-1, 0, 0}, Part::Dark);
+        house.Board({-kDoor, 0, kFar}, {2 * kDoor, 0, 0}, {0, kLintel, 0}, {0, 0, 1}, Part::Dark);
+        house.Board({-kDoor, kLintel, kFar}, {2 * kDoor, 0, 0}, {0, 0, kNear - kFar}, {0, -1, 0}, Part::Dark);
+        house.Board({-kDoor, 0.01F, kFar}, {2 * kDoor, 0, 0}, {0, 0, -kShell - kFar}, {0, 1, 0}, Part::Floor);
+        for (MeshOfHall& part : parts) {
+            if (part.Empty()) continue;
+            triangles_ += part.Triangles();
+            const M::Aabb box = part.Box();
+            R::Mesh3d mesh;
+            mesh.model = part.Take();
+            const K::EntityId id = kFirst + hall_.size();
+            Spawn(w, id, std::move(mesh), box);
+            hall_.push_back(id);
+        }
+        GYO::Engine::Base::Log(GYO::Engine::Base::LogLevel::Info, "boss_hall", std::to_string(monitors_) + " monitors, " + std::to_string(triangles_) + " triangles in " + std::to_string(hall_.size()) + " meshes");
+    }
+
+    static const MD::AnimationClip& Longest(const MD::ModelData& model) {
+        return *std::ranges::max_element(model.clips, {}, [](const MD::AnimationClip& c) { return c.duration; });
+    }
+
+    void BuildDoll(K::World& w, const MD::ModelData& death, const MD::ModelData& idle) {
+        for (std::size_t i = 0; i < idle.nodes.size(); ++i) {
+            for (std::size_t j = 0; j < death.nodes.size(); ++j) {
+                if (death.nodes[j].name == idle.nodes[i].name) fromIdle_.emplace_back(i, j);
+            }
+        }
+        // As tall as asked, by how it stands before it falls.
+        std::vector<MD::LocalTransform> local(death.nodes.size());
+        std::vector<M::Matrix4> nodes(death.nodes.size());
+        MD::SampleClip(death.nodes, Longest(death), 0.0F, MD::Wrap::Clamp, local);
+        MD::ComputeModelSpace(death.nodes, local, nodes);
+        M::Vec3 low{1e9F, 1e9F, 1e9F}, high{-1e9F, -1e9F, -1e9F};
+        for (const MD::Mesh& mesh : death.meshes) {
+            for (const R::Vertex3D& v : mesh.skin != MD::kNoSkin ? R::SkinVertices(death, mesh, nodes) : std::vector<R::Vertex3D>{}) {
+                low = {std::min(low.x, v.position.x), std::min(low.y, v.position.y), std::min(low.z, v.position.z)};
+                high = {std::max(high.x, v.position.x), std::max(high.y, v.position.y), std::max(high.z, v.position.z)};
+            }
+        }
+        const float scale = numbers.dollHeight / (high.y - low.y);
+        T::Transform at;
+        at.translation = kMiddle + M::Vec3{0.0F, -low.y * scale, 0.0F};
+        at.rotation = M::MakeQuaternionFromAxisAngle({0, 1, 0}, kPi);  // to the door
+        at.scale = {scale, scale, scale};
+        for (std::uint32_t m = 0; m < death.meshes.size(); ++m) {
+            R::Mesh3d mesh;
+            mesh.model = death_;
+            mesh.mesh = m;
+            const K::EntityId id = kFirst + 100 + m;
+            w.Insert(id, at);
+            w.Insert(id, T::GlobalTransform{T::ToMatrix(at)});
+            w.Insert(id, R::MeshMaterial3d{});
+            w.Insert(id, R::NotShadowCaster{});
+            w.Insert(id, R::NoFrustumCulling{});
+            w.Insert(id, R::SkinPose{});
+            w.Insert(id, std::move(mesh));
+            doll_.push_back(id);
+        }
+        GYO::Engine::Base::Log(GYO::Engine::Base::LogLevel::Info, "boss_hall",
+                               "the doll: " + std::to_string(death.meshes.size()) + " meshes, " + std::to_string(death.nodes.size()) + " nodes (" + std::to_string(fromIdle_.size()) + " of the idle's " +
+                                   std::to_string(idle.nodes.size()) + "), " + std::to_string(Longest(death).duration) + " s, from " + std::to_string(high.y - low.y) + " to " + std::to_string(numbers.dollHeight) +
+                                   " m tall, " + std::to_string((high.x - low.x) * scale) + " wide, " + std::to_string((high.z - low.z) * scale) + " deep");
+    }
+
+    void To(const State state) {
+        state_ = state;
+        since_ = 0;
+    }
+
+    void Go(K::World& w, const float step, const bool again) {
+        since_ += step;
+        const auto* camera = w.Get<T::Transform>(PC::kCamera);
+        const float far = camera != nullptr ? std::hypot(camera->translation.x - kMiddle.x, camera->translation.z - kMiddle.z) : 1e9F;
+        if (again) To(state_ == State::Awake ? State::Falling : State::Asleep);
+        switch (state_) {
+        case State::Asleep:
+            // After it was started over, the player has to go away first: it would begin at once.
+            armed_ = armed_ || far > numbers.wakesAt + 1.0F;
+            if (Ready() && armed_ && far < numbers.wakesAt) {
+                armed_ = false;
+                To(State::Round);
+            }
+            break;
+        case State::Round: if (since_ >= numbers.round) To(State::Held); break;
+        case State::Held: if (since_ >= numbers.held) To(State::Waking); break;
+        case State::Waking: if (since_ >= length_) To(State::Awake); break;
+        case State::Awake: break;
+        case State::Falling: if (since_ >= length_) To(State::Asleep); break;
+        }
+    }
+
+    // How bright each eighth of the wall is, as boss_hall.hlsl's ShownBy has its screens on the whole.
+    [[nodiscard]] std::array<double, 8> Glow() const {
+        std::array<double, 8> glow{};
+        for (std::size_t i = 0; i < 8; ++i) {
+            const float turn = (static_cast<float>(i) + 0.5F) * kPi / 4;
+            const float place = OnTheBar({std::cos(turn), 0, std::sin(turn)});
+            const float flicker = 0.03F * std::sin(seconds_ * 7.0F + static_cast<float>(i) * 2.3F);
+            switch (state_) {
+            case State::Asleep:
+            case State::Awake: glow[i] = 0.34F + flicker; break;
+            case State::Round: glow[i] = std::clamp((since_ / numbers.round * 100.0F - place + 6.25F) / 12.5F, 0.0F, 1.0F); break;
+            case State::Held: glow[i] = 1.0; break;
+            case State::Waking: glow[i] = 1.0F + 2.0F * flicker; break;
+            case State::Falling: glow[i] = std::max(0.0F, 0.34F * (1.0F - since_ / length_)); break;
+            }
+        }
+        return glow;
+    }
+
+    void Draw(K::World& w) {
+        const std::array<double, 8> g = Glow();
+        const auto made = [&](const bool doll) {
+            R::Material3d material;
+            material.shader = shader_;
+            const bool all = state_ == State::Held || state_ == State::Waking;
+            material.parameters = std::vector<R::NamedParameter>{
+                {"glow_a", {g[0], g[1], g[2], g[3]}},
+                {"glow_b", {g[4], g[5], g[6], g[7]}},
+                {"middle", {kMiddle.x, kMiddle.y, kMiddle.z}},
+                {"seconds", {seconds_}},
+                {"bar", {state_ == State::Round ? since_ / numbers.round * 102.0F : 0.0F}},
+                {"phase", {all ? 2.0 : state_ == State::Round ? 1.0 : 0.0}},
+                {"stare", {state_ == State::Asleep || state_ == State::Falling ? 0.0 : 1.0}},
+                {"shake", {state_ == State::Waking ? 1.0 : 0.0}},
+                {"lamp", {numbers.lamp}},
+                {"doll", {doll ? 1.0 : 0.0}},
+                {"split", {numbers.split}},
+                {"brightness", {numbers.brightness * (state_ == State::Falling ? std::max(0.0F, 1.0F - since_ / length_) : 1.0F)}},
+            };
+            R::MaterialTexture texture;
+            texture.image = doll ? skin_ : eyes_;
+            texture.format = doll ? R::TextureFormat::Rgba8UnormSrgb : R::TextureFormat::Rgba8Unorm;
+            material.textures.push_back(std::move(texture));
+            material.cull = doll ? R::CullMode::None : R::CullMode::Back;
+            return std::make_shared<const R::Material3d>(std::move(material));
+        };
+        const auto hall = made(false), doll = made(true);
+        for (const K::EntityId id : hall_) w.GetMut<R::MeshMaterial3d>(id)->material = hall;
+        for (const K::EntityId id : doll_) w.GetMut<R::MeshMaterial3d>(id)->material = doll;
+    }
+
+    // The death of the model's own file, backwards while it wakes.
+    void Pose(K::World& w, const MD::ModelData& death, const MD::ModelData& idle) {
+        const MD::AnimationClip& clip = Longest(death);
+        length_ = clip.duration;
+        const float at = state_ == State::Waking ? length_ - since_ : state_ == State::Falling ? since_ : state_ == State::Awake ? 0.0F : length_;
+        std::vector<MD::LocalTransform> local(death.nodes.size());
+        MD::SampleClip(death.nodes, clip, at, MD::Wrap::Clamp, local);
+        if (state_ == State::Awake) {
+            std::vector<MD::LocalTransform> own(idle.nodes.size()), still = local;
+            MD::SampleClip(idle.nodes, Longest(idle), since_, MD::Wrap::Loop, own);
+            for (const auto& [from, to] : fromIdle_) still[to] = own[from];
+            MD::Blend(local, still, std::min(1.0F, since_ / numbers.calm), local);
+        }
+        std::vector<M::Matrix4> nodes(death.nodes.size());
+        MD::ComputeModelSpace(death.nodes, local, nodes);
+        for (const K::EntityId id : doll_) w.GetMut<R::SkinPose>(id)->nodes = nodes;
+    }
+
+    A::Handle<R::ShaderData> shader_;
+    A::Handle<IM::ImageData> eyes_, skin_;
+    A::Handle<MD::ModelData> death_, idle_;
+    std::vector<K::EntityId> hall_, doll_;
+    std::vector<std::pair<std::size_t, std::size_t>> fromIdle_;
+    std::size_t monitors_ = 0, triangles_ = 0;
+    State state_ = State::Asleep;
+    float seconds_ = 0, since_ = 0, length_ = 4.3F;
+    bool armed_ = true;
+};
+
+} // namespace BossHall
