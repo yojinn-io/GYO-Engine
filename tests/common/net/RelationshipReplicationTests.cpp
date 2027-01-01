@@ -1770,16 +1770,19 @@ TEST_CASE("relationship: K3, an item and its holder that come in one tick are ne
 
 namespace {
 
-// The item is not seen at tick 40, and back at 41 with a new private value, a holder and (moved) a new place.
+// The item is not seen at tick 40, and back at 41 with a new private value, a holder, without its seat and (moved) at a
+// new place.
 void HideItemOnce(const bool moved = false) {
     Current().script = [moved](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
         if (tick == 5) {
             Spawn(world, kHolder);
             Spawn(world, kItem);
             (void)world.Insert(kItem, Secret{1});
+            (void)world.Insert(kItem, TestSeat{kHolder});
         }
         if (tick == 41) {
             (void)world.Insert(kItem, Secret{2});
+            (void)world.Remove<TestSeat>(kItem);
             if (moved) (void)world.Insert(kItem, Position{9, 0});
             Put(world, kItem, kHolder);
         }
@@ -1803,6 +1806,7 @@ TEST_CASE("relationship: K3, what waits for a confirmed point that needs no roll
     Rig rig(Options{.k3 = true});
     rig.RunTo(39);
     REQUIRE(SecretOf(rig.Client(), kItem) == 1);
+    REQUIRE(rig.Client().Get<TestSeat>(kItem) != nullptr);
     // Ticks 40 (the item leaves) and 41 (it is back) reach the client in one frame: the confirmed point is 41, where
     // the client has the item as the server does, so nothing is run again.
     const std::uint64_t waited = rig.Replica().relationshipsWaiting;
@@ -1814,6 +1818,7 @@ TEST_CASE("relationship: K3, what waits for a confirmed point that needs no roll
     REQUIRE(Steps().again == again);
     CHECK_MESSAGE(SecretOf(rig.Client(), kItem) == 2, "[nt-k3-whole-no-rollback] the value is written in the frame that decided");
     CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kHolder, 0}), "[nt-k3-whole-no-rollback] the relationship too");
+    CHECK_MESSAGE(rig.Client().Get<TestSeat>(kItem) == nullptr, "[nt-k3-whole-no-rollback] what it came back without is taken off");
 }
 
 TEST_CASE("relationship: K3, a rollback that decides in First decides with its frame's confirmed point [nt-k3-whole-first]") {
