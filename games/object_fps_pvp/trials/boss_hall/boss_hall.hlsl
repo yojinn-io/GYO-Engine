@@ -426,7 +426,8 @@ float4 main(Mesh3DVarying input) : SV_Target0
         }
         else if (part == kDoor)
         {
-            // Paper in a lacquered frame, faded, with a faint pattern, and a round pull towards where it meets the next one.
+            // Paper in a lacquered frame, faded, with a faint pattern, and a round pull where a hand opens it: the middle two beside where they meet,
+            // the outer two beside their posts.
             const float2 q = float2(uv.x, uv.y - door.y * 0.5f);
             const float edge = min(door.x * 0.5f - abs(q.x), door.y * 0.5f - abs(q.y));
             const float old = 0.80f + 0.40f * (Cloud(uv * 1.7f + float(seed), 51) - 0.5f) + 0.12f * (Cloud(uv * 23.0f, 52) - 0.5f);
@@ -434,7 +435,7 @@ float4 main(Mesh3DVarying input) : SV_Target0
             const float rings = abs(frac(length(wave) / 0.025f) - 0.5f);
             const float printed = smoothstep(0.38f, 0.48f, rings) * saturate(1.0f - metre * 160.0f) * smoothstep(1.25f, 0.5f, uv.y);
             float3 own = float3(0.43f, 0.35f, 0.225f) * old * (1.0f - 0.22f * printed) * (0.75f + 0.25f * smoothstep(0.0f, 0.5f, uv.y));
-            const float pull = length(q - float2((seed % 2 == 0 ? 1.0f : -1.0f) * (door.x * 0.5f - 0.085f), -0.12f));
+            const float pull = length(q - float2((seed % 2 == 0 ? -1.0f : 1.0f) * (door.x * 0.5f - 0.085f), -0.12f));
             own = lerp(own, float3(0.05f, 0.036f, 0.018f) * (0.6f + 0.8f * smoothstep(0.018f, 0.030f, pull)), smoothstep(0.034f + metre, 0.034f - metre, pull));
             own = lerp(own, float3(0.012f, 0.008f, 0.007f), smoothstep(0.030f + metre, 0.030f - metre, edge));
             light = own * (RoomsAt(at, normal) + GateAt(at, normal) * step(rooms.z * rooms.y, AlongTheRooms(at)));
