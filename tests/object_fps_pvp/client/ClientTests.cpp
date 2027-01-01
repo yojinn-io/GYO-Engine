@@ -23235,6 +23235,15 @@ TEST_CASE("client: ambience: the title screen's goes on through the pages up to 
     }
 }
 
+TEST_CASE("client: ambience: without the section in audio/sfx.json no place has any") {
+    const Ambient ambient(std::nullopt);
+    setupPresentation = [](PC::PresentationContent& presentation) { presentation.sound.ambience.reset(); };
+    const auto setup = SoundingSetup(SoloIn(0), {{0, Place{kWind, 1.0F}}});
+    setup->Shown();
+    // (one that plays is there within these: ComesToPlay waits no longer)
+    CHECK_MESSAGE(!ComesToPlay(*setup, 1), "[pvp-ambience-no-section]");
+}
+
 TEST_CASE("client: ambience: another place's comes as the last one's goes; a place without one is silent") {
     const Ambient ambient(Place{kWind, 0.5F});
     const auto setup = SoundingSetup(PC::ScreenChange{}, {{kCorners, Place{kHum, 1.0F}}});
@@ -23352,6 +23361,12 @@ TEST_CASE("client: ambience: a game connected to is silent until the Match has i
     setup->holdMatch = false;
     REQUIRE_MESSAGE(ComesToPlay(*setup, 1), "[pvp-ambience-joined]");
     CHECK_MESSAGE(setup->Screen().arena.empty(), "the premise: the screen was never told its arena");
+    REQUIRE(Listen(*setup, 1.0).back() == doctest::Approx(kHumLevel).epsilon(0.01));
+    setup->client->Buffer().Find<PC::Ambience>()->ChangeVolume(0.0F, 0.1);
+    setup->Frames(5);
+    (void)Listen(*setup, 0.5);
+    setup->Frames(5);
+    CHECK_MESSAGE(Listen(*setup, 0.5).back() == 0, "[pvp-ambience-once] what changes the volume after that stays");
 }
 
 TEST_CASE("client: ambience: a game joined again plays on what it played, or nothing, whatever the attempts") {

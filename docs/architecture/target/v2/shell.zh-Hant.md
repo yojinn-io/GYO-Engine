@@ -1,6 +1,6 @@
 # 命令層（shell）Module（`engine/modules/shell`）
 
-更新：2026-12-12（`CallText`，宣告修訂 2 R10；`IntegerOf`、參數的工廠、`ObjectText` 與 DI 定稿案，修訂 3 R16、R19）。2026-12-11（`v8-arch-gyo2-shell`：新建；照 [shell 的事前宣告](shell-declaration.zh-Hant.md)，使用者 2026-12-11 動工前核准修訂 0、Q1＝A〔HANDOFF `v8-arch-gyo2-1211-shell-q1a-start`〕；上層是研究 #492 `research/tool-ops-mcp-research.zh-Hant.md`）。**最終文字在合併前核准時定**。
+更新：2026-12-12（`CallText`，宣告修訂 2 R10；`IntegerOf`、參數的工廠、`ObjectText` 與 DI 定稿案，修訂 3 R16、R19）。2026-12-11（`v8-arch-gyo2-shell`：新建；照 shell 的事前宣告（冷庫 `docs/architecture/target/v2/shell-declaration.zh-Hant.md`），使用者 2026-12-11 動工前核准修訂 0、Q1＝A〔HANDOFF `v8-arch-gyo2-1211-shell-q1a-start`〕；上層是研究 #492 `research/tool-ops-mcp-research.zh-Hant.md`）。**最終文字在合併前核准時定**。
 
 ## 一個例子
 

@@ -131,10 +131,11 @@ if(EXISTS "${object_fps_pvp_editor_contract}")
 else()
     message(STATUS "object_fps_pvp: no tests/editor/contract, the tests of the editor's examples are not built")
 endif()
-# In three entries, cut as the Client's below: as one it took 290 s of its 300 on the Windows runner (802 cases, #739,
-# 2026-12-30). By the cases' time on a macOS machine (813 cases, 74, 78 and 73 s) each is about a third, so under 105 s
-# there. Each starts with a file's first case. A case marked skip is not counted by --first and --last.
-gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:160" "161:530" "531:")
+# In five entries, cut as the Client's below: of three, the first took over its 300 s on a slow run of the Windows runner
+# (#784, 2027-01-01). By the cases' time on a macOS machine and the time each of the three took on that runner, each is
+# 101 to 112 s there (864 cases), so under 170 s in such a run. Each starts with a file's first case, but the second:
+# world/ContentCheckTests.cpp alone is a third of the whole. A case marked skip is not counted by --first and --last.
+gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:59" "60:160" "161:410" "411:499" "500:")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
 gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)
@@ -224,21 +225,22 @@ if(MSVC)
 else()
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-# Twenty-two ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
+# Twenty-three ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
 # ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
 # machine and the time each earlier range took on that runner (615 cases, 2026-12-30, by the times of a Linux host and
 # that runner's of #720: at most 115 s, the last 80 s; the eight of a monster in its area are cut out on their own since,
-# 195:208 with the two of its voice, not timed there yet; the three of the lag compensation are in 1:18, one of an
-# item request in 395:400, eight of the stash's in the last). One run of that runner can take about 1.5 times another: a
-# range is to stay under 200 s in such a run too, so under 133 s by the estimate. The order is by file and line; look at
-# it before cutting (doctest -ltc -r=xml): a build that names some files by a relative path has another. The last range
-# is the shortest, for the cases to come; cut them again when one entry takes about twice another (doctest
+# 195:208 with the two of its voice, not timed there yet; the three of the lag compensation are in 1:18, one of an item
+# request in 395:400; what was 467: is two since the ambience's cases, 92 and 86 s by the estimate, 2027-01-01). One run
+# of that runner can take about 1.5 times another: a range is to stay under 200 s in such a run too, so under 133 s by
+# the estimate. The order is by file and line; look at it before cutting (doctest -ltc -r=xml): a build that names some
+# files by a relative path has another. The last range is the shorter of its two, for the cases to come; cut them again
+# when one entry takes about twice another (doctest
 # --duration=true gives each case's time).
 gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:18" "19:21" "22:74" "75:102" "103:166" "167:194" "195:208" "209:239" "240:272"
     "273:282" "283:289" "290:314" "315:334" "335:362" "363:375" "376:389" "390:395" "396:401"
-    "402:417" "418:442" "443:466" "467:")
+    "402:417" "418:442" "443:466" "467:506" "507:")
 
 # The Client program: the window and the GPU device open, the content loads, 30 frames are drawn and shown, and it
 # closes its window and exits with 0 -- the lobby (main), and the Client with --connect (no Match: it shows that it
