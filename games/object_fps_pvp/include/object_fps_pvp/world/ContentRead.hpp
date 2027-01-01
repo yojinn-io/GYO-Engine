@@ -33,16 +33,16 @@ struct ContentUnread final {
 struct ContentRead final {
     // None with a problem.
     std::optional<GameContent> content;
-    // In the order they were met. The sounds' and the controls' settings stop nothing. A weapon, an effect or an item stops the reading, as do the maps, the monsters' models, the
-    // characters and the monsters' brains; of the loot tables, the merchants, the quests, the monsters' spawns and the scenes each is read,
-    // whatever the others are.
+    // In the order they were met. The sounds' and the controls' settings stop nothing. A weapon, an effect or an item
+    // stops the reading, as do the maps, the monsters' models, the characters, the monsters' brains and the expeditions; of
+    // the loot tables, the merchants, the quests, the monsters' spawns and the scenes each is read, whatever the others are.
     std::vector<ContentProblem> problems;
     std::vector<ContentUnread> unread;
     // What the game plays all the same, but not as its author will have meant it (CheckGameContent, once there is content).
     std::vector<ContentProblem> warnings;
     // Each replaced file is in one of these, or in unread: read to its end, whether or not it is right;
     std::vector<std::string> checked;
-    // one that no list and no map names;
+    // one that no list and no map names, or of the raw material (world/AssetKinds.hpp), which nothing here reads;
     std::vector<std::string> unlisted;
     // one of no kind this reads.
     std::vector<std::string> unknown;

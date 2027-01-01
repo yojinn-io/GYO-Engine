@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio_preview/PreviewPlayer.hpp"
+#include "editor/assets/gui/AssetsWindow.hpp"
 #include "editor/data/gui/DataWindow.hpp"
 #include "editor/foundation/Play.hpp"
 #include "editor/foundation/Project.hpp"
@@ -23,8 +24,8 @@
 #include <vector>
 
 // The editor's window: which game is open, what this computer remembers, and the places of a workspace's parts (the
-// tools' design, section 4.1). The workspaces are the maps' and, for a game that has
-// kinds of data, the data's; what they have open is saved and checked together, here.
+// tools' design, section 4.1). The workspaces are the maps' and, for a game that has kinds of them, the data's and the
+// assets'. What the first two have open is saved and checked together, here; an asset is written when it is changed.
 namespace editor::app {
 
 struct EditorPaths final {
@@ -39,6 +40,7 @@ public:
         GYO::Kernel::MessageWriter<GYO::Engine::Window::ShowFileDialog>& dialogs;
         GYO::Plugins::ImguiToolWindow::DialogTags& tags;
         level::gui::Picture& picture;
+        assets::gui::Stage& stage;
         GYO::Plugins::ImguiToolWindow::CloseGuard& guard;
     };
 
@@ -70,9 +72,13 @@ public:
     [[nodiscard]] level::gui::LevelWindow* Map() noexcept { return map_ ? &*map_ : nullptr; }
     // None for a game without kinds of data.
     [[nodiscard]] data::gui::DataWindow* Data() noexcept { return data_ ? &*data_ : nullptr; }
-    // Which of the two is shown.
-    void Show(bool data);
-    [[nodiscard]] bool ShowsData() const noexcept { return showsData_; }
+    // None for a game without kinds of assets.
+    [[nodiscard]] assets::gui::AssetsWindow* Assets() noexcept { return assets_ ? &*assets_ : nullptr; }
+    enum class Part : std::uint8_t { Maps = 1, Data, Assets };
+    void Show(Part part);
+    [[nodiscard]] bool ShowsData() const noexcept { return shown_ == Part::Data; }
+    [[nodiscard]] bool HasDataPages() const { return data_ && data_->HasPages(); }
+    [[nodiscard]] bool ShowsAssets() const noexcept { return shown_ == Part::Assets; }
     // Everything that is open, together; while one goes on, once more after it.
     void Save();
     [[nodiscard]] bool Saving() const noexcept { return wantsSave_ || (save_ && save_->Going()) || (map_ && map_->Saving()); }
@@ -86,7 +92,11 @@ public:
     [[nodiscard]] const std::optional<Project>& Found() const noexcept { return found_; }
 
 private:
-    enum class Purpose : std::uint8_t { GameFolder = 1, BuildFolder };
+    // What a dialog was asked for.
+    struct Purpose final {
+        enum class Of : std::uint8_t { GameFolder = 1, BuildFolder, Asset } of;
+        std::optional<assets::gui::AssetsWindow::Wish> wish{}; // the assets'
+    };
     struct Refused final {
         bool isNoGame = false;
         std::string detail;
@@ -130,6 +140,7 @@ private:
     [[nodiscard]] Workspace WorkspaceOf(const Project& project) const;
     // The data of the game as it is now, where it was looked at.
     void ReadData();
+    void ReadAssets();
     // The map knows the records as they are, saved or not: its things refer to them, and what they need depends on them.
     void ShareRecords();
     // Where all that is open is kept; of the map alone when one leaves only that.
@@ -149,7 +160,8 @@ private:
     void CloseMap();
     // Settings that were not read are put aside first: they may be a newer editor's.
     void KeepSettings();
-    void AskFolder(Frame& frame, Purpose purpose);
+    void AskFolder(Frame& frame, Purpose::Of of);
+    void AskFile(const gui::Speech& speech, Frame& frame, assets::gui::AssetsWindow::Wish wish);
 
     // The game's files that others changed are read again.
     void LookOutside(Watch::Clock::time_point now);
@@ -211,7 +223,10 @@ private:
     std::optional<Wanted> wanted_;
     std::optional<level::gui::LevelWindow> map_;
     std::optional<data::gui::DataWindow> data_;
-    bool showsData_ = false;
+    std::optional<assets::gui::AssetsWindow> assets_;
+    std::string noAssets_; // why they are not shown, of a game that has kinds of them
+    assets::gui::Pictures pictures_;
+    Part shown_ = Part::Maps;
     std::optional<SharedSave> save_; // the last one
     bool wantsSave_ = false;
     GameCheck check_;

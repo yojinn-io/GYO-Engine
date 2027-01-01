@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <initializer_list>
 #include <set>
 #include <utility>
 
@@ -30,6 +31,9 @@ constexpr std::pair<std::string_view, FieldType> kTypes[] = {
 };
 
 constexpr std::string_view kIdPlace = "{id}";
+constexpr std::string_view kOwnerPlace = "{owner}";
+constexpr std::string_view kFilePlace = "{file}";
+constexpr std::string_view kNamePlace = "{name}";
 constexpr std::uint64_t kMostDecimals = 9;
 
 template <class Fields> // const or not
@@ -40,6 +44,16 @@ auto* FindIn(Fields& fields, const std::string_view name) {
 
 // It is there in every one, whatever the others hold.
 bool IsAlways(const Field& field) { return !field.optional && field.when.empty(); }
+
+// Where it leads is not known yet.
+std::vector<Step> WayOf(const std::string& text) {
+    std::vector<Step> way;
+    for (std::size_t from = 0, dot = 0; dot != std::string::npos; from = dot + 1) {
+        dot = text.find('.', from);
+        way.push_back({text.substr(from, dot == std::string::npos ? dot : dot - from), {}});
+    }
+    return way;
+}
 
 // One this editor only shows: nothing is said about it, not even that it is missing.
 void MakeRaw(Field& field) {
@@ -77,6 +91,8 @@ public:
             if (auto read = ReadKind(value); !read) return Base::Err(std::move(read).error());
         }
         if (auto good = Resolve(); !good) return Base::Err(std::move(good).error());
+        if (auto read = Assets(root); !read) return Base::Err(std::move(read).error());
+        if (auto read = ReadNewMap(root); !read) return Base::Err(std::move(read).error());
         return std::move(result_);
     }
 
@@ -137,7 +153,12 @@ private:
             if (object->Find("catalog_type")) {
                 if (object->Find("index")) return Base::Err(Invalid("has both index and catalog_type", where));
                 if (auto read = Text(*object, "catalog_type", where, list.catalogType); !read) return read;
+                if (object->Find("asset_kind")) {
+                    if (auto read = Strings(*object, "asset_kind", where, list.assetKinds); !read) return read;
+                    if (list.assetKinds.empty()) return Base::Err(Invalid("a list of no kind of assets", where));
+                }
             } else {
+                if (object->Find("asset_kind")) return Base::Err(Invalid("has asset_kind without catalog_type", where));
                 if (auto read = Text(*object, "index", where, list.index); !read) return read;
                 if (auto read = Text(*object, "member", where, list.member); !read) return read;
                 if (auto read = ContentPath(list.index, Join(where, "index")); !read) return read;
@@ -171,6 +192,7 @@ private:
                 continue;
             }
             record.referencedFirst = order.has_value();
+            if (auto flag = detail::Optional(*object, "page", record.name, record.hasPage); !flag) return flag;
             if (object->Find("id")) {
                 if (auto text = Text(*object, "id", record.name, record.id); !text) return text;
             }
@@ -230,6 +252,70 @@ private:
         if (field != nullptr && field->type == FieldType::Raw) return {};
         if (field == nullptr || field->type != FieldType::Group) return Base::Err(Invalid("not a group of the one file of a kind", where));
         result_.soundGroups = std::move(groups);
+        return {};
+    }
+
+    // What each map has one of: without {id} the second would take the first one's.
+    static Result<void> OfEachMap(const Json::ObjectView& object, const std::string_view key, const std::string& where, std::string& into) {
+        if (auto read = Text(object, key, where, into); !read) return read;
+        if (into.find(kIdPlace) == std::string::npos) return Base::Err(Invalid("has no {id}", Join(where, key)));
+        return {};
+    }
+
+    static Result<void> FileOfEachMap(const Json::ObjectView& object, const std::string_view key, const std::string& where, std::string& into) {
+        auto read = OfEachMap(object, key, where, into);
+        return read ? ContentPath(into, Join(where, key)) : read;
+    }
+
+    static Result<NewMap::File> FileOfNewMap(const Json::Value& value, const std::string& where) {
+        const auto object = value.AsObject();
+        if (!object) return Base::Err(Invalid("not an object", where));
+        NewMap::File file;
+        if (auto read = FileOfEachMap(*object, "path", where, file.path); !read) return Base::Err(std::move(read).error());
+        const auto how = detail::RequireObject(*object, "register", where);
+        if (!how) return Base::Err(how.error());
+        if (auto read = Text(*how, "type", Join(where, "register"), file.registerType); !read) return Base::Err(std::move(read).error());
+        if (auto read = OfEachMap(*how, "id", Join(where, "register"), file.registerId); !read) return Base::Err(std::move(read).error());
+        if (object->Find("index")) {
+            const std::string at = Join(where, "index");
+            const auto index = detail::RequireObject(*object, "index", where);
+            if (!index) return Base::Err(index.error());
+            if (auto read = Text(*index, "file", at, file.index); !read) return Base::Err(std::move(read).error());
+            if (auto read = ContentPath(file.index, Join(at, "file")); !read) return Base::Err(std::move(read).error());
+            if (auto read = Text(*index, "member", at, file.member); !read) return Base::Err(std::move(read).error());
+            // It is listed by its name from there.
+            if (!file.path.starts_with(file.index.substr(0, file.index.rfind('/') + 1))) return Base::Err(Invalid("not in the index's folder", Join(where, "path")));
+        }
+        if (const auto content = detail::RequireObject(*object, "content", where); !content) return Base::Err(content.error());
+        file.content = detail::TextOf(*object->Find("content"));
+        return file;
+    }
+
+    Result<void> ReadNewMap(const Json::ObjectView& root) {
+        if (!root.Find("new_map")) return {};
+        const auto object = detail::RequireObject(root, "new_map", "");
+        if (!object) return Base::Err(object.error());
+        const auto files = detail::RequireArray(*object, "files", "new_map");
+        if (!files) return Base::Err(files.error());
+        NewMap made;
+        for (const Json::Value value : *files) {
+            auto file = FileOfNewMap(value, detail::JoinPlace("new_map.files", made.files.size()));
+            if (!file) return Base::Err(std::move(file).error());
+            made.files.push_back(std::move(*file));
+        }
+        const std::string where = "new_map.terrain";
+        const auto terrain = detail::RequireObject(*object, "terrain", "new_map");
+        if (!terrain) return Base::Err(terrain.error());
+        if (auto read = OfEachMap(*terrain, "map", where, made.terrain.map); !read) return read;
+        if (auto read = OfEachMap(*terrain, "region", where, made.terrain.region); !read) return read;
+        if (made.terrain.region.find(kFilePlace) == std::string::npos) return Base::Err(Invalid("has no {file}", Join(where, "region")));
+        if (auto read = FileOfEachMap(*terrain, "folder", where, made.terrain.folder); !read) return read;
+        if (auto read = FileOfEachMap(*terrain, "source", where, made.terrain.source); !read) return read;
+        std::optional<double> cell;
+        if (auto read = detail::Optional(*terrain, "cell", where, cell); !read) return read;
+        if (!cell || *cell <= 0) return Base::Err(Invalid("not a size of a cell", Join(where, "cell")));
+        made.terrain.cell = *cell;
+        result_.newMap = std::move(made);
         return {};
     }
 
@@ -300,10 +386,10 @@ private:
         for (Field& field : fields) {
             const std::string where = Join(parent, field.name);
             if (!field.when.empty()) {
-                const auto isKnown = ResolveWhen(field, fields, beside, Join(where, "when"));
-                if (!isKnown) return isKnown;
-                if (!*isKnown) MakeRaw(field);
-                hasChanged |= !*isKnown;
+                const auto isKnown = ResolveWay(field.when, fields, beside, Join(where, "when"));
+                if (!isKnown) return Base::Err(isKnown.error());
+                if (*isKnown == nullptr) MakeRaw(field);
+                hasChanged |= *isKnown == nullptr;
             }
             const auto within = ResolveWhens(field.fields, where, nullptr);
             if (!within) return within;
@@ -336,7 +422,10 @@ private:
             if (auto good = ResolveTitle(record); !good) return good;
             if (auto good = CheckInitials(record.fields, record.name); !good) return good;
         }
-        for (const Kind& kind : result_.kinds) {
+        for (Kind& kind : result_.kinds) {
+            if (kind.route) {
+                if (auto good = ResolveRoute(kind); !good) return good;
+            }
             if (auto good = CheckInitials(kind.fields, kind.kind); !good) return good;
         }
         return {};
@@ -357,19 +446,19 @@ private:
         return {};
     }
 
-    // False when the way goes through what this editor does not know.
-    Result<bool> ResolveWhen(Field& field, const std::vector<Field>& siblings, const std::vector<Field>* const beside,
-                             const std::string& where) const {
+    // The field it leads to; none when it goes through what this editor does not know.
+    Result<const Field*> ResolveWay(std::vector<Step>& way, const std::vector<Field>& siblings, const std::vector<Field>* const beside,
+                                    const std::string& where) const {
         const std::vector<Field>* in = &siblings;
-        for (std::size_t index = 0; index < field.when.size(); ++index) {
-            Step& step = field.when[index];
+        for (std::size_t index = 0;; ++index) {
+            Step& step = way[index];
             const Field* next = FindIn(*in, step.member);
             if (next == nullptr && index == 0 && beside != nullptr) next = FindIn(*beside, step.member);
             if (next == nullptr) return Base::Err(Invalid("goes through a field that is not there: " + step.member, where));
-            if (index + 1 == field.when.size()) break;
-            if (next->type == FieldType::Raw) return false;
+            if (index + 1 == way.size()) return next;
+            if (next->type == FieldType::Raw) return nullptr;
             const RecordKind* record = next->type == FieldType::Reference ? result_.FindRecord(next->list) : nullptr;
-            if (next->type == FieldType::Reference && leftOut_.contains(next->list)) return false;
+            if (next->type == FieldType::Reference && leftOut_.contains(next->list)) return nullptr;
             if (record == nullptr && next->type != FieldType::Group) {
                 return Base::Err(Invalid("goes through a field that leads nowhere: " + step.member, where));
             }
@@ -379,7 +468,204 @@ private:
             }
             in = record == nullptr ? &next->fields : &record->fields;
         }
-        return true;
+    }
+
+    // The kind has no route when a member of it is what this editor does not know.
+    Result<void> ResolveRoute(Kind& kind) const {
+        const std::string where = Join(kind.kind, "route");
+        bool isKnown = true;
+        const auto find = [&](std::vector<Step> way, const std::string_view member, const bool isOwn, const auto& isIt) -> Result<std::vector<Step>> {
+            const auto field = ResolveWay(way, kind.fields, nullptr, Join(where, member));
+            if (!field) return Base::Err(field.error());
+            if (*field == nullptr || (*field)->type == FieldType::Raw) {
+                isKnown = false;
+                return way;
+            }
+            const bool leaves = std::ranges::any_of(way, [](const Step& step) { return !step.list.empty(); });
+            if ((isOwn && leaves) || !isIt(**field)) return Base::Err(Invalid("names no field a route can have there", Join(where, member)));
+            return way;
+        };
+        RouteFields& route = *kind.route;
+        const auto points = find(WayOf(route.points), "points", true, [&](const Field& field) {
+            if (field.type != FieldType::List) return false;
+            const Field& point = field.fields.front();
+            if (point.type == FieldType::Raw) return true; // without a place, the kind has no route
+            const auto at = std::ranges::find(point.fields, FieldType::Position, &Field::type);
+            if (point.type != FieldType::Group || at == point.fields.end()) return false;
+            route.at = at->name;
+            if (field.max) route.most = static_cast<std::size_t>(*field.max);
+            return true;
+        });
+        if (!points) return Base::Err(points.error());
+        const auto loop = find(WayOf(route.loop), "loop", true, [&](const Field& field) {
+            return field.type == FieldType::Choice && field.choices.size() > 1 && std::ranges::find(field.choices, route.loopValue, &Choice::value) != field.choices.end();
+        });
+        if (!loop) return Base::Err(loop.error());
+        if (const auto on = find(WayOf(route.on), "on", true, [](const Field& field) { return field.type == FieldType::Boolean; }); !on) return Base::Err(on.error());
+        auto radius = find(route.radius, "radius", false, [](const Field& field) { return field.type == FieldType::Number || field.type == FieldType::Integer; });
+        if (!radius) return Base::Err(std::move(radius).error());
+        route.radius = std::move(*radius);
+        if (!isKnown || route.at.empty()) kind.route.reset();
+        return {};
+    }
+
+    Result<void> Assets(const Json::ObjectView& root) {
+        if (!root.Find("assets")) return NamedByLists({});
+        const auto assets = detail::RequireObject(root, "assets", "");
+        if (!assets) return Base::Err(assets.error());
+        const auto kinds = detail::RequireArray(*assets, "kinds", "assets");
+        if (!kinds) return Base::Err(kinds.error());
+        std::set<std::string> names;
+        std::set<std::string> leftOut;
+        for (const Json::Value value : *kinds) {
+            const auto object = value.AsObject();
+            if (!object) return Base::Err(Invalid("not an object", "assets.kinds"));
+            AssetKind kind;
+            if (auto read = Text(*object, "name", "assets.kinds", kind.name); !read) return read;
+            const std::string where = Join("assets", kind.name);
+            if (!names.insert(kind.name).second) return Base::Err(Invalid("a kind is written twice", where));
+            std::string holds;
+            if (auto read = Text(*object, "holds", where, holds); !read) return read;
+            if (holds == "model") kind.holds = AssetHolds::Model;
+            else if (holds == "clips") kind.holds = AssetHolds::Clips;
+            else if (holds == "sound") kind.holds = AssetHolds::Sound;
+            else {
+                leftOut.insert(kind.name);
+                continue;
+            }
+            if (auto read = ReadAsset(*object, where, kind); !read) return read;
+            result_.assets.push_back(std::move(kind));
+        }
+        for (AssetKind& kind : result_.assets) {
+            for (const std::string& name : kind.moves) {
+                if (!names.contains(name)) return Base::Err(Invalid("names no kind: " + name, Join(Join("assets", kind.name), "moves")));
+            }
+            std::erase_if(kind.moves, [&](const std::string& name) { return leftOut.contains(name); });
+        }
+        return NamedByLists(names);
+    }
+
+    // names: every kind of assets there is, those this editor does not know too.
+    Result<void> NamedByLists(const std::set<std::string>& names) const {
+        for (const ListSource& list : result_.lists) {
+            for (const std::string& name : list.assetKinds) {
+                const std::string where = Join(Join("lists", list.name), "asset_kind");
+                if (!names.contains(name)) return Base::Err(Invalid("names no kind: " + name, where));
+                const auto kind = std::ranges::find(result_.assets, name, &AssetKind::name);
+                if (kind != result_.assets.end() && CatalogTypeOf(kind->holds) != list.catalogType) {
+                    return Base::Err(Invalid("names a kind that is not of its catalog_type: " + name, where));
+                }
+            }
+        }
+        return {};
+    }
+
+    Result<void> ReadAsset(const Json::ObjectView& object, const std::string& where, AssetKind& kind) {
+        auto label = Label(object, "label", where, true);
+        if (!label) return Base::Err(std::move(label).error());
+        kind.label = std::move(*label);
+        auto help = Label(object, "help", where, false);
+        if (!help) return Base::Err(std::move(help).error());
+        kind.help = std::move(*help);
+        auto owner = Label(object, "owner", where, false);
+        if (!owner) return Base::Err(std::move(owner).error());
+        kind.owner = std::move(*owner);
+        const bool hasOwner = !kind.owner.Empty();
+        if (auto read = Place(object, where, hasOwner, true, kind.place); !read) return read;
+        if (auto read = detail::Optional(object, "new", where, kind.canAdd); !read) return read;
+        if (auto read = detail::Optional(object, "private", where, kind.isPrivate); !read) return read;
+        // Once in the public repository a clip stays in its history: the game may not forget to say it.
+        if (kind.holds == AssetHolds::Clips && kind.canAdd && !kind.isPrivate) return Base::Err(Invalid("new clips have to be private", where));
+        if (object.Find("pictures")) {
+            const auto pictures = detail::RequireObject(object, "pictures", where);
+            if (!pictures) return Base::Err(pictures.error());
+            if (auto read = Place(*pictures, Join(where, "pictures"), hasOwner, true, kind.pictures.emplace()); !read) return read;
+        }
+        if (kind.holds != AssetHolds::Clips && (object.Find("moves") || object.Find("markers") || object.Find("sounds"))) {
+            return Base::Err(Invalid("only clips move something, and sound", where));
+        }
+        if (object.Find("moves")) {
+            if (auto read = Strings(object, "moves", where, kind.moves); !read) return read;
+        }
+        if (object.Find("markers")) {
+            const std::string in = Join(where, "markers");
+            const auto markers = detail::RequireObject(object, "markers", where);
+            if (!markers) return Base::Err(markers.error());
+            if (auto read = Place(*markers, in, hasOwner, false, kind.markers.emplace().place); !read) return read;
+            if (auto read = Events(*markers, in, kind.markers->events); !read) return read;
+        }
+        if (!object.Find("sounds")) return {};
+        const std::string in = Join(where, "sounds");
+        const auto sounds = detail::RequireObject(object, "sounds", where);
+        if (!sounds) return Base::Err(sounds.error());
+        if (!kind.markers) return Base::Err(Invalid("sounds at no markers", in));
+        AssetSounds& into = kind.sounds.emplace();
+        if (auto read = Place(*sounds, in, hasOwner, false, into.place); !read) return read;
+        if (auto read = Strings(*sounds, "groups", in, into.groups); !read) return read;
+        if (auto read = Events(*sounds, in, into.events); !read) return read;
+        const auto from = detail::RequireObject(*sounds, "from", in);
+        if (!from) return Base::Err(from.error());
+        const std::string file = Join(in, "from");
+        for (const auto& [key, text] : {std::pair{"path", &into.from}, std::pair{"markers", &into.markersMember}, std::pair{"sounds", &into.soundsMember}}) {
+            if (auto read = Text(*from, key, file, *text); !read) return read;
+        }
+        return Way(into.from, Join(file, "path"), hasOwner, false);
+    }
+
+    // A path with its places: a set's folder where the kind has sets, and a name where it has many files.
+    static Result<void> Way(const std::string& path, const std::string& where, const bool hasOwner, const bool hasFile) {
+        if (auto good = ContentPath(path, where); !good) return good;
+        const std::size_t owner = path.find(kOwnerPlace);
+        const bool isFolder = owner != std::string::npos && (owner == 0 || path[owner - 1] == '/') && path.substr(owner + kOwnerPlace.size()).starts_with('/');
+        if (hasOwner ? !isFolder : owner != std::string::npos) return Base::Err(Invalid("{owner} is a folder of a kind with an owner, and only of one", where));
+        const std::size_t file = path.find(kFilePlace);
+        const bool isLast = file != std::string::npos && file + kFilePlace.size() == path.size() && (file == 0 || path[file - 1] == '/');
+        if (hasFile ? !isLast : file != std::string::npos) return Base::Err(Invalid("{file} is the last of a path of many files, and only of one", where));
+        return {};
+    }
+
+    static Result<void> Place(const Json::ObjectView& object, const std::string& where, const bool hasOwner, const bool hasFile, AssetPlace& place) {
+        if (auto read = Text(object, "path", where, place.path); !read) return read;
+        if (auto read = Text(object, "id", where, place.id); !read) return read;
+        const bool isOne = place.id.find(kOwnerPlace) == std::string::npos && place.id.find(kNamePlace) == std::string::npos;
+        if (isOne && (hasOwner || hasFile)) return Base::Err(Invalid("every one would be registered as the same", Join(where, "id")));
+        if ((!hasOwner && place.id.find(kOwnerPlace) != std::string::npos) || (!hasFile && place.id.find(kNamePlace) != std::string::npos)) {
+            return Base::Err(Invalid("{owner} is of a kind with an owner, and {name} of a path of many files", Join(where, "id")));
+        }
+        return Way(place.path, Join(where, "path"), hasOwner, hasFile);
+    }
+
+    static Result<void> Strings(const Json::ObjectView& object, const std::string_view key, const std::string& where, std::vector<std::string>& into) {
+        const auto list = detail::RequireArray(object, key, where);
+        if (!list) return Base::Err(list.error());
+        for (const Json::Value value : *list) {
+            const auto text = value.AsString();
+            if (!text || text->empty()) return Base::Err(Invalid("not a name", Join(where, key)));
+            into.emplace_back(*text);
+        }
+        return {};
+    }
+
+    Result<void> Events(const Json::ObjectView& object, const std::string& parent, std::vector<AssetEvent>& into) {
+        const auto list = detail::RequireArray(object, "events", parent);
+        if (!list) return Base::Err(list.error());
+        for (const Json::Value value : *list) {
+            const std::string where = detail::JoinPlace(Join(parent, "events"), into.size());
+            const auto members = value.AsObject();
+            if (!members) return Base::Err(Invalid("not an object", where));
+            AssetEvent one;
+            if (auto read = Text(*members, "event", where, one.event); !read) return read;
+            if (std::ranges::find(into, one.event, &AssetEvent::event) != into.end()) return Base::Err(Invalid("a name is written twice", where));
+            auto label = Label(*members, "label", where, true);
+            if (!label) return Base::Err(std::move(label).error());
+            one.label = std::move(*label);
+            auto help = Label(*members, "help", where, false);
+            if (!help) return Base::Err(std::move(help).error());
+            one.help = std::move(*help);
+            if (auto read = detail::Optional(*members, "once", where, one.once); !read) return read;
+            into.push_back(std::move(one));
+        }
+        return {};
     }
 
     static Result<void> ReadMore(const Json::ObjectView&, const std::string&, KindEvent&) { return {}; }
@@ -446,6 +732,19 @@ private:
             // One of its own, not of a group in it: it is shown in a place of its own.
             const auto field = std::ranges::find(kind.fields, kind.starts, &Field::name);
             if (field == kind.fields.end() || field->type != FieldType::Boolean) return Base::Err(Invalid("names no yes or no of the kind: " + kind.starts, Join(where, "starts")));
+        }
+        if (object->Find("route")) {
+            const std::string in = Join(where, "route");
+            const auto members = detail::RequireObject(*object, "route", where);
+            if (!members) return Base::Err(members.error());
+            RouteFields route;
+            std::string radius;
+            for (const auto& [key, into] : std::initializer_list<std::pair<const char*, std::string*>>{
+                     {"points", &route.points}, {"loop", &route.loop}, {"loop_value", &route.loopValue}, {"on", &route.on}, {"radius", &radius}}) {
+                if (auto read = Text(*members, key, in, *into); !read) return read;
+            }
+            route.radius = WayOf(radius);
+            kind.route = std::move(route);
         }
         result_.kinds.push_back(std::move(kind));
         return {};
@@ -587,9 +886,10 @@ private:
         // Of a type this editor does not know they may say something else.
         if (field.type != FieldType::Raw && field.min && field.max && *field.min > *field.max) return Base::Err(Invalid("at least more than at most", where));
         if (field.decimals > kMostDecimals) return Base::Err(Invalid("more decimals than a number has", Join(where, "decimals")));
-        for (std::size_t from = 0, dot = 0; when && dot != std::string::npos; from = dot + 1) {
-            dot = when->find('.', from);
-            field.when.push_back({when->substr(from, dot == std::string::npos ? dot : dot - from), {}});
+        if (when) field.when = WayOf(*when);
+        if (field.type == FieldType::Boolean) {
+            if (auto read = detail::Optional(*object, "unwritten", where, field.unwritten); !read) return read;
+            if (field.unwritten && !field.optional) return Base::Err(Invalid("says what it is unwritten and has to be written", Join(where, "unwritten")));
         }
         if (field.type == FieldType::Group) {
             auto fields = Fields(*object, where);
@@ -758,6 +1058,70 @@ const Kind* Description::FindKind(const std::string_view kind) const noexcept {
 const RecordKind* Description::FindRecord(const std::string_view name) const noexcept {
     const auto found = std::ranges::find(records, name, &RecordKind::name);
     return found == records.end() ? nullptr : &*found;
+}
+
+std::optional<std::string> OwnerIn(std::string_view way, std::string_view path) {
+    std::optional<std::string> owner;
+    while (!way.empty()) {
+        if (way.starts_with(kOwnerPlace)) {
+            if (!owner) owner = path.substr(0, path.find('/')); // a whole folder where it is first
+            if (owner->empty() || !path.starts_with(*owner)) return std::nullopt;
+            path.remove_prefix(owner->size());
+            way.remove_prefix(kOwnerPlace.size());
+        } else if (way == kFilePlace) {
+            if (path.empty() || path.find('/') != std::string_view::npos) return std::nullopt;
+            return owner.value_or(std::string());
+        } else {
+            if (path.empty() || path.front() != way.front()) return std::nullopt;
+            path.remove_prefix(1);
+            way.remove_prefix(1);
+        }
+    }
+    if (!path.empty()) return std::nullopt;
+    return owner.value_or(std::string());
+}
+
+std::string_view CatalogTypeOf(const AssetHolds holds) noexcept { return holds == AssetHolds::Sound ? "sound" : "model"; }
+
+AssetPlace PlaceOf(const AssetPlace& place, const std::string_view owner, const std::string_view file, const std::string_view name) {
+    const auto with = [](std::string text, const std::string_view what, const std::string_view value) {
+        for (std::size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + value.size())) text.replace(at, what.size(), value);
+        return text;
+    };
+    return {with(with(place.path, kFilePlace, file), kOwnerPlace, owner), with(with(place.id, kNamePlace, name), kOwnerPlace, owner)};
+}
+
+std::optional<std::string> OwnerIn(const AssetPlace& place, const std::string_view path, const std::string_view id) {
+    const auto owner = OwnerIn(place.path, path);
+    if (!owner) return std::nullopt;
+    const std::string way = PlaceOf(place, *owner, {}, kNamePlace).id;
+    const std::size_t name = way.find(kNamePlace);
+    if (name == std::string::npos) return way == id ? owner : std::nullopt;
+    const std::string_view after = std::string_view(way).substr(name + kNamePlace.size());
+    const bool fits = id.size() > name + after.size() && id.starts_with(std::string_view(way).substr(0, name)) && id.ends_with(after);
+    return fits ? owner : std::nullopt;
+}
+
+std::optional<SoundingFiles> Description::SoundingWith(const std::string_view path) const {
+    for (const AssetKind& kind : assets) {
+        if (!kind.sounds) continue;
+        for (const std::string& way : {kind.markers->place.path, kind.sounds->place.path, kind.sounds->from}) {
+            const auto owner = OwnerIn(way, path);
+            if (!owner) continue;
+            return SoundingFiles{PlaceOf(kind.markers->place, *owner, {}, {}), PlaceOf(kind.sounds->place, *owner, {}, {}),
+                                 PlaceOf({kind.sounds->from, {}}, *owner, {}, {}).path, &*kind.sounds};
+        }
+    }
+    return std::nullopt;
+}
+
+bool Description::IsAssetFile(const std::string_view path) const {
+    // Data can be beside the raw material, and is a record or nothing: it is not to be written unchecked.
+    const bool isData = path.ends_with(".json");
+    return SoundingWith(path) || std::ranges::any_of(assets, [&](const AssetKind& kind) {
+        return (!isData && (OwnerIn(kind.place.path, path) || (kind.pictures && OwnerIn(kind.pictures->path, path)))) ||
+               (kind.markers && OwnerIn(kind.markers->place.path, path));
+    });
 }
 
 Result<Description> ParseDescription(const std::string_view text) {

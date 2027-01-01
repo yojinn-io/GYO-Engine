@@ -1,6 +1,6 @@
 # 時間軸 Module（`engine/modules/timeline`）
 
-更新：2026-12-16（`v8-arch-gyo2-render-g3`：新第 4.2 節 `timeline_render`，寫景深的兩個種類；[G 段小宣告](render-pipeline-g-declaration.zh-Hant.md)第 3 節）；2026-12-16（第 3 節：loader 把片段的 asset id 宣告成不帶型別的引用，[loader 宣告引用的宣告](asset-loader-deps-declaration.zh-Hant.md)〔`v8-arch-gyo2-asset-loader-deps`〕）；2026-12-03（`v8-arch-gyo2-cutscene` 的 `timeline-core`、`timeline-contract`、`world-timeline`：新建；照[過場的事前宣告](cutscene-declaration.zh-Hant.md)，使用者 2026-12-02 動工前核准〔HANDOFF `v8-arch-gyo2-approve-415-420`〕，Q1 A、Q2 A、Q3 A〔HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`〕。**最終文字在合併前核准時定**）。
+更新：2026-12-16（`v8-arch-gyo2-render-g3`：新第 4.2 節 `timeline_render`，寫景深的兩個種類；[G 段小宣告](render-pipeline-g-declaration.zh-Hant.md)第 3 節）；2026-12-16（第 3 節：loader 把片段的 asset id 宣告成不帶型別的引用，loader 宣告引用的宣告（冷庫 `docs/architecture/target/v2/asset-loader-deps-declaration.zh-Hant.md`）〔`v8-arch-gyo2-asset-loader-deps`〕）；2026-12-03（`v8-arch-gyo2-cutscene` 的 `timeline-core`、`timeline-contract`、`world-timeline`：新建；照過場的事前宣告（冷庫 `docs/architecture/target/v2/cutscene-declaration.zh-Hant.md`），使用者 2026-12-02 動工前核准〔HANDOFF `v8-arch-gyo2-approve-415-420`〕，Q1 A、Q2 A、Q3 A〔HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`〕。**最終文字在合併前核准時定**）。
 
 ## 一個例子
 

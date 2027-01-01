@@ -17,5 +17,6 @@
     "item_pickup": { "clip": "object_fps_pvp.audio.item_pickup", "volume": 0.7, "maximum_distance": 10.0, "group": "effects" }
   },
   "spatial": { "reference_distance": 3.0, "minimum_gain": 0.08, "occluded_gain": 0.25 },
-  "footsteps": { "stride_distance": 1.5, "teleport_distance": 2.0 }
+  "footsteps": { "stride_distance": 1.5, "teleport_distance": 2.0 },
+  "ambience": { "volume": 1.0, "fade_seconds": 1.5 }
 }

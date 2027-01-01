@@ -138,25 +138,16 @@ bool Compose(const std::vector<const RuleLayer*>& layers, const PlayEnd end, Rul
         if (owner[kind] == nullptr && (rule.requiredAt & (1U << static_cast<unsigned>(end))) != 0) {
             std::string names;
             for (const RuleLayer* layer : layers) names += (names.empty() ? "" : ", ") + layer->path;
-            error = "no layer names " + std::string(rule.name) + " rules (" + names + ")";
+            // Of the last, a stage's: what waits for the rules is told which file it waits for (ContentReading::Stop).
+            error = layers.back()->path + ": no layer names " + std::string(rule.name) + " rules (" + names + ")";
             return false;
         }
     }
     return true;
 }
 
-// Whether the kinds composed go together; error says why not (pvp-stage-item-rules declaration 3, 8.2, 8.3). What is worn
-// is a copy: dropped, the save would still have the item, and the next list said would put it on the player again; a
-// magazine filled again would be no copy any more. A game that takes nothing leaves the save as it is, its record too.
+// Whether the kinds composed go together; error says why not (pvp-stage-item-rules declaration 3). A game that takes nothing leaves the save as it is, its record too.
 bool KindsAgree(const RuleTables& tables, const std::string& stage, std::string& error) {
-    if (tables.entry.Wears() && tables.playerActions.dropAndTakeItems) {
-        error = stage + ": entry says \"worn\", so its player_actions must say \"drop_and_take_items\": false (left out, they allow it)";
-        return false;
-    }
-    if (tables.entry.Wears() && tables.death.refillMagazines) {
-        error = stage + ": entry says \"worn\", so its death must say \"refill_magazines\": false";
-        return false;
-    }
     if (!tables.entry.Takes() && tables.record.counted.value_or(false)) {
         error = stage + ": record says \"counted\": true, so its entry must say \"taken\" (a game that takes nothing is in no record)";
         return false;

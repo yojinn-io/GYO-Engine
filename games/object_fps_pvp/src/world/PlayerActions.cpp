@@ -12,19 +12,15 @@ namespace {
 
 std::optional<ItemRefusal> RefuseIf(const bool refused, const ItemRefusal why) { return refused ? std::optional(why) : std::nullopt; }
 
-// The items are a copy of the save's (sim::CarriedEntry::Worn).
-std::optional<ItemRefusal> RefuseWorn(const ActionAsked& asked) { return RefuseIf(asked.rules.tables.entry.Wears(), ItemRefusal::WornFromSave); }
-
 // What the players carry here is not what they came with, and is gone with the game: put away it would be an item made of
 // nothing, and one taken out would be lost.
 std::optional<ItemRefusal> RefuseNotTaken(const ActionAsked& asked) { return RefuseIf(!asked.rules.tables.entry.Takes(), ItemRefusal::NotAllowedHere); }
 
-// What holds in every game. Not a stage's to choose: without the third, the World and the save would disagree about where a
-// worn item is, what is in its magazine and how many a stack holds; without the last, about which items there are.
+// What holds in every game. Not a stage's to choose: without the last, the World and the save would disagree about which items
+// there are.
 constexpr ActionRule kAlways[] = {
     {kEveryAction, [](const ActionAsked& asked) { return RefuseIf(!asked.playing, ItemRefusal::NotPlaying); }},
     {kEveryAction, [](const ActionAsked& asked) { return RefuseIf(!asked.alive, ItemRefusal::NotAlive); }},
-    {ActionSet({PlayerAction::Move, PlayerAction::Reload, PlayerAction::Use, PlayerAction::Stash}), RefuseWorn},
     {ActionSet({PlayerAction::Stash}), RefuseNotTaken},
 };
 

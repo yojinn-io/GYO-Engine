@@ -3,7 +3,7 @@
 A design tool that turns a WAV from anywhere into a clip the engine can play,
 writes it into a mounted product's asset root and registers it in that
 product's catalog. It is one tool of the asset toolchain
-([plan](../tools/plans/v8/assets.md)): the tool processes material, the
+(plan (cold store: `docs/tools/plans/v8/assets.md`)): the tool processes material, the
 catalog registers the result, and the runtime only loads it.
 
 Owner: `audio_editor` (`tools/audio_editor/`).

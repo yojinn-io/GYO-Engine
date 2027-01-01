@@ -6,6 +6,7 @@
 #include "object_fps_pvp/client/Screens.hpp"
 
 #include "../world/CarriedTestSupport.hpp"
+#include "../world/WorldTestSupport.hpp"
 #include "ShippedLines.hpp"
 
 #include <filesystem>
@@ -192,6 +193,11 @@ TEST_CASE("client: save: a save that does not read is not written over; a change
     expected.record.deaths += 2;
     CHECK_MESSAGE(PC::ReadSave(directory.Save()).value() == expected, "[sv-rewrite-keeps]");
     CHECK(*changed == expected);
+    // Written again it would lose the spaces at its end, which reads the same.
+    directory.Write(directory.Text() + "\n  \n");
+    const std::string spaced = directory.Text();
+    CHECK(PC::RewriteSaveIf(directory.Save(), [](PC::PlayerSave&) { return false; }).has_value());
+    CHECK_MESSAGE(directory.Text() == spaced, "[st-save] what changes nothing is not written");
 }
 
 TEST_CASE("client: save: the single player's refused entries go to the stash once; the settled game writes back what the player has") {
@@ -675,4 +681,32 @@ TEST_CASE("client: save: an entry's leg that is not whole, or in a version from 
     refused("4", R"({"world": 4294967296, "counted": true})", "entry.leg.world");
     refused("4", R"({"world": 2, "counted": 1})", "entry.leg.counted");
     refused("4", "2", "entry.leg");
+}
+
+// J8: a save from when the character had four pockets and the pack six slots, and one with a pack in the pack.
+TEST_CASE("client: save: a save of the slots there were before reads, and each item stands in the slot it names; a pack in the worn one goes to the stash with what is in it") {
+    using object_fps_pvp::test::Entry;
+    const PW::GameRules rules = PW::GameRulesOf(*object_fps_pvp::test::ContentAsShipped(), PW::RuleTables{}, 0);
+    const SaveDirectory directory;
+    std::ofstream(directory.path / "save.json", std::ios::binary)
+        << R"({"version":2,"carried":[{"item":"nailer_v2","slot":"primary","rounds":7},{"item":"nail_ammo","slot":"pocket_1","count":60},)"
+           R"({"item":"nail_ammo","slot":"pocket_4","count":10},{"item":"pack_basic","slot":"backpack","contents":[{"item":"nail_ammo","slot":"pack_6","count":5}]}],)"
+           R"("stash":[],"record":{"games":1,"deaths":2}})";
+    const auto read = PC::ReadSave(PC::SavePath(directory.path.string()));
+    REQUIRE_MESSAGE(read.has_value(), "[pvp-invui-old-save]");
+    REQUIRE(read->body.items.size() == 4U);
+    // What the shipped game does with it on entry: every item has its slot, none is refused.
+    const PW::CarriedPlan plan = PW::PlanCarried(rules, 1, read->body.items);
+    CHECK_MESSAGE(plan.refused.empty(), "[pvp-invui-old-save] refused: " << plan.refused.size());
+    CHECK_MESSAGE(plan.items.size() == 5U, "[pvp-invui-old-save] with the pack's: " << plan.items.size());
+
+    PC::PlayerSave nested;
+    nested.body.items = {Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 10), Entry("pack_basic", "pack_4", 0, 0, {Entry("nail_ammo", "pack_2", 0, 20)})})};
+    const std::vector<PW::CarriedItem> entered = nested.body.items;
+    PC::StashRefused(nested, entered, PW::PlanCarried(rules, 1, entered).refused);
+    CHECK_MESSAGE(nested.body.items == (std::vector<PW::CarriedItem>{Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 10)})}), "[pvp-pack-nested-old] the rest entered with");
+    CHECK_MESSAGE(nested.stash == (std::vector<PC::StashedItem>{{"pack_basic", 0, 0, {Entry("nail_ammo", "pack_2", 0, 20)}}}), "[pvp-pack-nested-old] in the stash");
+    const std::vector<PC::StashedItem> stash = nested.stash;
+    PC::SettleSoloGame(nested, std::vector<PW::CarriedItem>(nested.body.items), {1, 0});
+    CHECK_MESSAGE((nested.stash == stash && nested.body.items.size() == 1U && nested.body.items[0].contents.size() == 1U), "[pvp-pack-nested-old] once after the game");
 }
