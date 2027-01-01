@@ -23141,7 +23141,7 @@ TEST_CASE("client: the gun in hand dropped, by another player, a single player o
         watch(*stage.setup, stage.setup->Client().Resource<PC::ClientView>()->ownPlayer, [&] { stage.setup->Next().keys.push_back(Key(I::KeyCode::G)); });
         CHECK_MESSAGE(stage.World().Get<PW::OnGround>(gun) != nullptr, "the premise: dropped");
     }
-    // What the Match says comes in a frame, its hand is changed in a step: there are frames between.
+    // What the Match says comes in a frame without a step: the rollback of that frame takes its fists out.
     SUBCASE("this player of a Match, four frames a step") {
         StashGame stage(4);
         Setup& setup = stage.setup;

@@ -97,7 +97,7 @@ wire 格式、協議版本、伺服器端的 net 都不動。拿掉遊戲的 `ar
 
 - `PvpWorld.cpp` 的 `SwitchWeapons`：`arriving` 查詢、兩個用到它的條件、說明。
 - `ClientWorld.cpp` 的 `heldComing`、`ClientExchange.hpp` 的欄位：**留著，改寫註解**。原本也要拿掉；W5 在拿掉後變紅（看別人、單機各 1 個 frame 沒有手），停下後使用者選留著。它現在擋的是下一點說的那一步。
-- **丟槍後空一步的來源**（動工前讀出來，W5 證實）：手上的槍被丟下的那一步，`MoveItems`（`PostUpdate`）拿走槍，下一步 `SwitchWeapons`（`Update`）才換成拳頭。中間這一步那一格沒有武器，現在 `heldComing` 順便蓋住了。別的玩家與單機，手會消失一步；聯機的自己在一步畫多個 frame 時，對局的消息先到、下一步才換，中間的 frame 也一樣（設計審查指出；W5 第三個情境讓消息落在兩步之間來守）。比過的另外兩個做法：接受這一步；讓 `MoveItems` 在丟的同一步換手（會推翻 `item-funnel-refactor-declaration.zh-Hant.md` 第 4.3 節的「換武器只由 `SwitchWeapons` 寫」）。
+- **丟槍後空一步的來源**（動工前讀出來，W5 證實）：手上的槍被丟下的那一步，`MoveItems`（`PostUpdate`）拿走槍，下一步 `SwitchWeapons`（`Update`）才換成拳頭。中間這一步那一格沒有武器，現在 `heldComing` 順便蓋住了。別的玩家與單機，手會消失一步；聯機的自己不靠這處：丟槍那一步的確認點會引起回滾，同一個 frame 就重算成拳頭。2027-01-02 在 Linux 拿掉畫面那處、一步畫 4 個 frame 量過：延遲 0～7 個 frame 無丟包 11 次、丟包 10%、20%、30% 各 8 次，沒有一個 frame 沒有手。比過的另外兩個做法：接受這一步；讓 `MoveItems` 在丟的同一步換手（會推翻 `item-funnel-refactor-declaration.zh-Hant.md` 第 4.3 節的「換武器只由 `SwitchWeapons` 寫」）。
 
 ### 6.4 比過的做法
 
@@ -209,5 +209,5 @@ wire 格式、協議版本、伺服器端的 net 都不動。拿掉遊戲的 `ar
 
 2027-01-01，併入 master `ad8f71520` 之後。設計審查（敵對式，Opus／high）與純粹 Code Review（Fable／high，Engine 機制），都只讀程式。都沒有推翻做法 A、沒有必須修的。
 
-- 已改：`heldComing` 的註解（聯機的自己也靠它）與 W5 第三個情境；決定階段設在 `First` 的測試與突變；條文補例外、先後與守衛。
+- 已改：`heldComing` 的註解；W5 第三個情境改成讓消息落在兩步之間（設計審查讀程式推論「聯機的自己也靠畫面那處」，量過沒有重現，見第 6.3 節）；決定階段設在 `First` 的測試與突變；條文補例外、先後與守衛。
 - 不在這個 PR 改，另記後續：rollback 沒有對外說「決定到哪一點、在哪裡決定」，net 用自己交出的確認點與 `Tick` 推算，掛載的 schedule 也各解一次。現在的前提寫在條文裡；要改就是多一個公開介面。
