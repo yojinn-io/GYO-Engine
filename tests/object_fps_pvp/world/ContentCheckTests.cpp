@@ -613,7 +613,7 @@ TEST_CASE("world: check: a weapon or an item that is wrong stops the reading: on
 TEST_CASE("world: check: of the raw material, and what a weapon's clips sound by, nothing is said, also behind a weapon that is wrong") {
     const Checked content;
     const Paths paths{"weapons/fists/viewmodel/fists_viewmodel.json", "weapons/fists/viewmodel/viewmodel.anim_events.json", "weapons/inn/viewmodel/viewmodel.event_sounds.json",
-                      "weapons/patchwood_ak/world/textures/Sheet.png", "characters/player/models/Player_V20.fbx", "audio/new.wav"};
+                      "weapons/patchwood_ak/world/textures/Sheet.png", "characters/player/arms/models/Arms.fbx", "audio/new.wav"};
     std::vector<PW::ReplacedFile> given;
     for (const std::string& path : paths) given.push_back({path, "{"});
     for (const std::string stops : {"", "weapons/patchwood_ak/weapon.json", "weapons/weapons.json"}) { // the last is not read, so nothing says what it lists
