@@ -888,13 +888,15 @@ void AssetsWindow::DrawSounds(const Gui::Speech& speech, const char* const popup
     }
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##filter", speech("asset.filter").c_str(), &soundFilter_);
-    const auto kind = std::ranges::find_if(project_->description.assets, TakesNew);
-    if (kind != project_->description.assets.end() && ImGui::Selectable((speech("asset.import") + "###import").c_str())) {
+    // The first is what is heard at a moment; music and the like are kinds of their own.
+    const auto kind = std::ranges::find(project_->description.assets, AssetHolds::Sound, &AssetKind::holds);
+    if (kind == project_->description.assets.end()) return ImGui::EndPopup();
+    if (TakesNew(*kind) && ImGui::Selectable((speech("asset.import") + "###import").c_str())) {
         wish_ = Wish{Wish::To::Import, kind->name, "wav", {}, Wish::Onto{shown_, event}};
     }
     ImGui::Separator();
     for (const Asset& one : assets_.All()) {
-        if (HeldBy(one) == Holds::Sound && Gui::Contains(StemOf(one.path), soundFilter_) && ImGui::Selectable((StemOf(one.path) + "###" + one.id).c_str())) wanted = one.id;
+        if (one.kind == &*kind && Gui::Contains(StemOf(one.path), soundFilter_) && ImGui::Selectable((StemOf(one.path) + "###" + one.id).c_str())) wanted = one.id;
     }
     ImGui::EndPopup();
     if (!wanted.empty()) Attach(wanted, event);

@@ -7380,6 +7380,29 @@ TEST_CASE("a sound from outside comes in and is put on the clip that is looked a
     CHECK(on.Assets().Time().Strips()[0].moment.seconds == doctest::Approx(0.5));
 }
 
+TEST_CASE("the sounds to be had at a moment are of the first kind of sound: music is a kind of its own") {
+    const auto root = MakeTownWithClips("window-sounding-kinds");
+    const fs::path path = DescriptionPath(ProjectFolder(root));
+    std::string description = ReadFile(path);
+    const std::size_t noise = description.find(R"({"name": "noise")");
+    REQUIRE(noise != std::string::npos);
+    WriteFile(path, description.insert(description.find('\n', noise), R"(, {"name": "music", "label": {"ja": "音楽", "en": "Music"}, "holds": "sound", "path": "audio/{file}", "id": "example.music.{name}"})"));
+    const fs::path content = ContentFolder(root);
+    WriteFile(content / "audio/march.wav", WavOf(kLoud));
+    std::string catalog = ReadFile(content / "asset_catalog.json");
+    WriteFile(content / "asset_catalog.json", catalog.insert(catalog.find(R"({"id": "example.audio.click")"), R"({"id": "example.music.march", "type": "sound", "path": "audio/march.wav"}, )"));
+    OnAsset on(root, "example.music.march", true);
+    CHECK(Says("march"));
+    on.Go("example.clip.bow.load");
+    on.user.Tap(KeyCode::S);
+    on.user.Settle();
+    CHECK(context->OpenPopupStack.Size == 1);
+    CHECK_FALSE(Says("march"));
+    PressAsked(on.user, "###example.audio.click");
+    on.user.Settle();
+    CHECK(on.Assets().Time().Strips().size() == 3);
+}
+
 TEST_CASE("the next sound goes where the time is, and one that is tried ends also beyond the clip's end") {
     const auto root = MakeTownWithClips("window-sounding-next");
     OnAsset on(root, "example.clip.bow.load", true);
