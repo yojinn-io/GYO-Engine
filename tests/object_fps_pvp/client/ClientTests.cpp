@@ -6,7 +6,7 @@
 
 #include "../world/BindingSupport.hpp"
 #include "../world/ChestTestSupport.hpp"
-#include "../world/PortalRoomSupport.hpp"
+#include "../world/PropSupport.hpp"
 #include "../world/WorldTestSupport.hpp"
 #include "client/Ambience.hpp"
 #include "client/FrameEntities.hpp"
@@ -17,6 +17,7 @@
 #include "client/OwnStash.hpp"
 #include "client/OwnHurt.hpp"
 #include "client/Pages.hpp"
+#include "client/PropView.hpp"
 #include "client/RemoteView.hpp"
 #include "world/Corpses.hpp"
 #include "client/SceneLight.hpp"
@@ -15999,6 +16000,22 @@ void OtherFollows(Setup& setup, const std::shared_ptr<const PW::GameContent>& co
     };
 }
 
+// How many meshes of each prop the Client shows.
+std::map<K::EntityId, int> PropsShown(K::World& world) {
+    std::map<K::EntityId, int> shown;
+    for (const K::EntityId id : world.Entities()) {
+        if (const auto* prop = world.Get<PC::ShownProp>(id)) ++shown[prop->prop];
+    }
+    return shown;
+}
+
+// The shipped safehouse with a crate far over it, in nobody's way.
+std::shared_ptr<const PW::GameContent> CrateOverSafehouse() {
+    const std::string scene = FileText(PVP_CONTENT_ROOT "/scenes/safehouse_team.json");
+    const std::size_t first = scene.find('[', scene.find("\"objects\"")) + 1;
+    return FurnishedWith(PropObject(2001, kCrate, {10.0F, 50.0F, 10.0F}) + ", " + scene.substr(first, scene.rfind(']') - first), SafehouseArena());
+}
+
 // A multiplayer game on the first leg of an expedition of the test's own (a safehouse that takes nothing, then the leg next, then
 // the safehouse again; survival: each sets off alone), its save as
 // MultiSave() in directory. The Match's program moves on after each of its frames; the other Client follows (OtherFollows).
@@ -16008,9 +16025,9 @@ struct LegsGame {
     // What the other Client was told.
     std::shared_ptr<LegsTold> otherTold = std::make_shared<LegsTold>();
     std::unique_ptr<Setup> setup;
-    explicit LegsGame(const TempDirectory& directory, const Leg next) {
+    explicit LegsGame(const TempDirectory& directory, const Leg next, const std::shared_ptr<const PW::GameContent>& of = ShippedContent()) {
         WriteStart(directory, MultiSave());
-        auto [legs, expedition] = WithExpedition(SafehouseEntering(object_fps_pvp::sim::CarriedEntry::None),
+        auto [legs, expedition] = WithExpedition(SafehouseEntering(object_fps_pvp::sim::CarriedEntry::None, of),
                                                 {Leg{SafehouseArena(), SafehouseStage()}, next});
         content = std::move(legs);
         progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}});
@@ -16054,9 +16071,10 @@ TEST_CASE("client: legs: both Clients follow the Match to its next leg on their 
     TempDirectory directory;
     const auto training = ShippedContent()->FindStage("training");
     REQUIRE(training.has_value());
-    LegsGame game(directory, Leg{BareArena(), *training});
+    LegsGame game(directory, Leg{BareArena(), *training}, CrateOverSafehouse());
     Setup& setup = *game.setup;
     setup.Shown();
+    CHECK_MESSAGE(PropsShown(setup.Client()).size() == 1, "[pvp-prop-shown] the safehouse's crate");
     const PW::PlayerInput look = game.AtGate();
     const auto before = game.Connection();
     REQUIRE(before.has_value());
@@ -16110,6 +16128,7 @@ TEST_CASE("client: legs: both Clients follow the Match to its next leg on their 
     REQUIRE_MESSAGE((PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready), "[pvp-legs-start] the leg starts");
     CHECK_MESSAGE(game.Match().Resource<PW::MatchInfo>()->phase == PW::MatchPhase::Playing, "[pvp-legs-start] once both are ready");
     CHECK_MESSAGE(game.Match().Resource<PW::MatchInfo>()->matchId == matchId, "[pvp-legs-match-id] the same match");
+    CHECK_MESSAGE(PropsShown(setup.Client()).empty(), "[pvp-prop-shown] left with its map");
     CHECK_MESSAGE(PW::OwnPlayer(setup.Sim()) == PlayerOf(game.Match(), 1), "[pvp-legs-client-follows] its own player is the Match's");
     CHECK_MESSAGE(PlayerOf(GameWorld(*setup.other), 2) == PlayerOf(game.Match(), 2), "[pvp-legs-client-follows] and the other's");
     CHECK_MESSAGE(setup.match->Generating("Game") == false, "the Match's World generated");
@@ -22740,6 +22759,50 @@ TEST_CASE("client: portal rooms: the name of a player behind a shell does not sh
     };
     CHECK_MESSAGE(shows(7.5F), "[portal-name] before the shell");
     CHECK_MESSAGE(!shows(12.0F), "[portal-name] behind it");
+}
+
+TEST_CASE("client: props: each is drawn as its model where the scene stands it, and once") {
+    const GYO::Engine::Math::Vec3 at{12.0F, 0.0F, 5.0F};
+    auto content = FurnishedWith(PropObject(2001, kCrate, {8.0F, 0.0F, 5.0F}) + ", " + PropObject(2002, kTable, at, 0.5F) + ", " + PropObject(2003, kTable, {8.0F, 0.0F, 9.0F}), 0);
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, content);
+    setup.Shown();
+    const std::map<K::EntityId, int> wanted{{PW::SceneEntity(2001), 1}, {PW::SceneEntity(2002), 1}, {PW::SceneEntity(2003), 1}};
+    CHECK_MESSAGE(PropsShown(setup.Client()) == wanted, "[pvp-prop-shown]");
+    setup.Frames(60);
+    CHECK_MESSAGE(PropsShown(setup.Client()) == wanted, "[pvp-prop-shown] once");
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* prop = setup.Client().Get<PC::ShownProp>(id);
+        if (prop == nullptr || prop->prop != PW::SceneEntity(2002)) continue;
+        const GYO::Engine::Math::Matrix4 drawn = setup.Client().Get<T::GlobalTransform>(id)->matrix;
+        const GYO::Engine::Math::Vec3 corner = GYO::Engine::Math::TransformPoint(drawn, {0.8F, 0.75F, 0.4F});
+        const GYO::Engine::Math::Vec3 there =
+            at + GYO::Engine::Math::Rotate(GYO::Engine::Math::MakeQuaternionFromAxisAngle({0.0F, 1.0F, 0.0F}, 0.5F), {0.8F, 0.75F, 0.4F});
+        CHECK_MESSAGE(GYO::Engine::Math::Distance(corner, there) < 1e-3F, "[pvp-prop-shown] where it stands");
+    }
+}
+
+TEST_CASE("client: props: the name of a player behind crates does not show through them") {
+    // Two high: a player's name is over the head.
+    std::string crates;
+    for (std::uint32_t i = 0; i < 9; ++i) {
+        crates += (i == 0 ? "" : ", ") + PropObject(2001 + i, kCrate, {4.0F + static_cast<float>(i % 3), static_cast<float>(i / 3), 9.0F});
+    }
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, FurnishedWith(crates, 0));
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    match.GetMut<PW::PlayerBody>(own)->feet = {5.0F, 0.0F, 5.0F};
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    const auto shows = [&](const float z) {
+        const K::EntityId rival = PlayerOf(match, 2);
+        REQUIRE(rival != 0);
+        match.GetMut<PW::PlayerBody>(rival)->feet = {5.0F, 0.0F, z};
+        setup.Frames(120);
+        const LabelParts parts = PartsOf(setup.Client(), rival);
+        return parts.name != 0 && NameShows(setup.Client(), parts.name);
+    };
+    CHECK_MESSAGE(shows(7.5F), "[pvp-prop-name] before them");
+    CHECK_MESSAGE(!shows(12.0F), "[pvp-prop-name] behind them");
 }
 
 namespace {

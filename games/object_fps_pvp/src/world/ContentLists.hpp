@@ -4,6 +4,9 @@
 // (tools-level-objects declaration 3.3).
 
 #include "data/ContentList.hpp"
+#include "world/AssetKinds.hpp"
+
+#include <string>
 
 namespace object_fps_pvp::world {
 
@@ -24,6 +27,9 @@ using data::ListedFiles;
 // Not the shows (shows/), which are timelines too: what they show is the sky and the screen, not things of a map.
 [[nodiscard]] inline ContentList TimelineList() {
     return {"timelines", {"カットシーン", "Cutscenes"}, CatalogAssets{.type = "timeline", .folder = "timelines"}};
+}
+[[nodiscard]] inline ContentList PropModelList() {
+    return {"prop_models", {"小道具のモデル", "Prop models"}, CatalogAssets{"model", {std::string(kPropModel)}}};
 }
 
 } // namespace object_fps_pvp::world
