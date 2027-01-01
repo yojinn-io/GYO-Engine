@@ -3748,10 +3748,14 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
         const std::uint64_t lootSeed = std::uint64_t{device()} << 32 | device();
         Base::Log(Base::LogLevel::Info, GYO_GAME_ID, "loot seed " + std::to_string(lootSeed));
         std::optional<sim::SpawnPoint> begin;
-        if (screen.play) begin = sim::SpawnPoint{screen.play->at, screen.play->yaw};
+        std::optional<double> timeLeft;
+        if (screen.play) {
+            begin = sim::SpawnPoint{screen.play->at, screen.play->yaw};
+            timeLeft = screen.play->timeLeft;
+        }
         // Its player enters with the save's carried list (the room read it: ScreenChange::carried).
         PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .stage = StageOf(screen, options),
-                               .localUser = options.userId, .spawn = device(), .start = begin, .jobs = options.jobs,
+                               .localUser = options.userId, .spawn = device(), .start = begin, .timeLeft = timeLeft, .jobs = options.jobs,
                                .carried = {{options.userId, screen.carried}},
                                .lootSeed = lootSeed},
                        PW::WorldEnd::Local);
