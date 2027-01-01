@@ -75,10 +75,4 @@ struct ExpeditionContent final {
 // the first again when after_last is First, none when it is Leave.
 [[nodiscard]] std::optional<std::size_t> LegAfter(const ExpeditionContent& expedition, std::size_t at);
 
-// Reads the installed expeditions under root (the game's asset directory): expeditions/expeditions.json and the files
-// it lists, each resolved (ResolveExpedition). nullopt with error naming the file and what was wrong: a file that does
-// not read, parse or resolve, or two expeditions of one id.
-[[nodiscard]] std::optional<std::vector<ExpeditionContent>> LoadExpeditions(const std::string& root, const std::vector<sim::ArenaContent>& arenas,
-                                                                            const std::vector<StageContent>& stages, std::string& error);
-
 } // namespace object_fps_pvp::world
