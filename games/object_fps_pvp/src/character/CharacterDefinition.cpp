@@ -52,7 +52,7 @@ HitShapeDefinition ReadHitShape(const Json::Value& value, const sim::BodyParts& 
     };
     HitShapeDefinition shape;
     const std::string part = data::String(data::Member(json, "part"), "part");
-    shape.part = parts.Named(part); // it has one of this name (CheckParts)
+    shape.part = parts.Named(part); // whether there is one of this name: CheckParts
     const std::string kind = data::String(data::Member(json, "kind"), "kind");
     if (kind == "sphere") {
         data::OnlyMembers(json, {"part", "kind", "bone", "offset", "radius"}, "a sphere");
@@ -269,9 +269,9 @@ HitShapes ReadHitShapes(const std::string_view text, const sim::BodyParts& parts
     const auto document = data::ParseDocument(text);
     const auto json = data::AsObject(document.Root(), "the hit shapes");
     const Json::ArrayView list = ShapesIn(json);
-    CheckParts(list, parts);
     HitShapes hits;
     for (const auto item : list) hits.shapes.push_back(ReadHitShape(item, parts, node));
+    CheckParts(list, parts); // after what is wrong with a shape itself
     // The first shape of a part.
     const auto first = [&hits](const sim::HitPart part) -> std::optional<std::size_t> {
         for (std::size_t i = 0; i < hits.shapes.size(); ++i) {
