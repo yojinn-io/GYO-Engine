@@ -25,10 +25,10 @@
 
 | 檔案 | 範圍 | 原稿代號 |
 |---|---|---|
-| [scan-master-devlogs](scan-master-devlogs.zh-Hant.md) | master 時代的 dev_logs 與事故紀錄（09-01～11-13） | R4-01～12 |
-| [scan-master-plans](scan-master-plans.zh-Hant.md) | master 時代的 plans、target、健檢、GYO2 重建的起因 | R3-01～13 |
-| [scan-gyo2-early](scan-gyo2-early.zh-Hant.md) | GYO2 HANDOFF 決定表前半（11-14～12-02） | R1-01～20 |
-| [scan-gyo2-late](scan-gyo2-late.zh-Hant.md) | GYO2 HANDOFF 決定表後半與〈經過〉（11-25～12-18） | R2-01～27 |
+| scan-master-devlogs（冷庫 `docs/architecture/target/v2/decision-record/scan-master-devlogs.zh-Hant.md`） | master 時代的 dev_logs 與事故紀錄（09-01～11-13） | R4-01～12 |
+| scan-master-plans（冷庫 `docs/architecture/target/v2/decision-record/scan-master-plans.zh-Hant.md`） | master 時代的 plans、target、健檢、GYO2 重建的起因 | R3-01～13 |
+| scan-gyo2-early（冷庫 `docs/architecture/target/v2/decision-record/scan-gyo2-early.zh-Hant.md`） | GYO2 HANDOFF 決定表前半（11-14～12-02） | R1-01～20 |
+| scan-gyo2-late（冷庫 `docs/architecture/target/v2/decision-record/scan-gyo2-late.zh-Hant.md`） | GYO2 HANDOFF 決定表後半與〈經過〉（11-25～12-18） | R2-01～27 |
 
 原稿由四個唯讀掃描者（Opus／high）寫成，統合（本檔）由本卡寫，之後交一個敵對式檢查（Opus／high，只拿到本檔、原稿與使用者原話）。
 

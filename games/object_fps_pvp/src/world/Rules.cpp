@@ -138,7 +138,8 @@ bool Compose(const std::vector<const RuleLayer*>& layers, const PlayEnd end, Rul
         if (owner[kind] == nullptr && (rule.requiredAt & (1U << static_cast<unsigned>(end))) != 0) {
             std::string names;
             for (const RuleLayer* layer : layers) names += (names.empty() ? "" : ", ") + layer->path;
-            error = "no layer names " + std::string(rule.name) + " rules (" + names + ")";
+            // Of the last, a stage's: what waits for the rules is told which file it waits for (ContentReading::Stop).
+            error = layers.back()->path + ": no layer names " + std::string(rule.name) + " rules (" + names + ")";
             return false;
         }
     }
