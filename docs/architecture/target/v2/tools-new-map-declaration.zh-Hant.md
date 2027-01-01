@@ -295,6 +295,28 @@
 | 4. 由誰繼續守 | 同一個案例逐一列名；新的案例在 `MapLoadTests.cpp` | `safehouse_team`、訓練場用代號找，在的話內容照查（訓練場不動存檔由這裡守）；新地圖由 N-2 守。**不再守的**，改由作者決定：每張出貨的地圖都進得去、第一條是安全屋、其他地圖走 `field`、只有一段、打完離開 | 同一個案例，8 條逐一列名 |
 | 5. 證據 | `ArenaTests.cpp`、`MapLoadTests.cpp` | `ExpeditionTests.cpp`、`main_test.go`；`pvp-exp-shipped`、`pvp-stage-shipped` 等標記留著 | `ExtractionTests.cpp`，標記留著 |
 
+**判定五：編輯器自己的三條視窗測試**（第 3 個 PR 做的時候才發現沒有列；`tests/editor/WindowTests.cpp`。**等使用者同意**，同意前這個 PR 不合併）
+
+(a)「the game's lists and maps that others change are read again, and the changes here stay」
+- 改前：別的程式把地圖檔的 `width` 從 16 改成 20，編輯器說「存檔後會重讀地圖」，這時大小還是 16；存檔後才重開、變成 20。
+- 改後：`width` 改成 20 時，開著的地圖直接變 20、不說要重讀、⌘Z 還在。同一段「先說要重讀、存檔後才重開」改用 `floor`（從沒有變成 0.5）來驗。
+
+(b)「a map that cannot be read for now stays open, and is read again once it can」
+- 改前：地圖檔寫到一半、場景檔不見時保持開著；讀得進以後重讀，用 `width` 變成 20、再變回 16 來認。
+- 改後：同一段步驟，改用 `floor` 變成 0.5、再變回沒有來認。
+
+(c)「beside a map stands what its data says, saved or not, …」
+- 改前：右欄只顯示，旁邊的 → 跳到「データ」那一格，在那裡改音量，再回來看右欄。
+- 改後：右欄直接改音量。「按 → 會跳到那一格」的兩處斷言拿掉（按鈕沒有了）；右欄的字從「環境音 流す音」變成「流す音」（群組的名字另外一行）。
+
+| | (a) | (b) | (c) |
+|---|---|---|---|
+| 1. 守的性質 | 別人改了地圖檔會重讀；這裡沒存的改動不會因為重讀而不見 | 地圖檔或場景檔暫時讀不進時，地圖保持開著；讀得進以後自己重讀 | 右欄顯示的是地圖檔現在的內容，存了沒存都算；存檔後，檔案裡沒有碰的成員原樣留著 |
+| 2. 放寬的面 | 只有大小改了時，不再要求重開（第 4.5 節「改大小不重開地圖」） | 無，換一個認得出重讀的欄位 | 不再要求右欄有 → |
+| 3. 收緊的面 | 多驗：大小直接換掉，而且 ⌘Z 還在 | 無 | 多驗：在右欄改得了 |
+| 4. 由誰繼續守 | 同一條。`floor` 變了仍要重開，走的是同一段程式（`IsSamePlace` 比 `floor`、`map`、`scene`） | 同一條，步驟與其他斷言都沒有變 | 同一條最後三個斷言沒有改：存檔後，新的音量寫進去、`nav` 與 `spawns` 的原文一字不差。新的案例「a map's size is changed beside it…」再驗一次 `sky`、`nav` 與出生點裡不認得的成員 |
+| 5. 證據 | `WindowTests.cpp` 該案例；Mac 上通過 | 同左 | 同左 |
+
 實作時注意：地形用地圖檔的 `map` 到登記裡找，不用檔名拼（`portal_trial` 用的是 `pvp_corners` 的地形）；`gyo_object_fps_pvp_world_tests` 照案例的序號分三段跑，加了案例要重新分（`tests/object_fps_pvp/CMakeLists.txt`）。8 張各載入一次估約 2～4 秒：兩張 Kiriyu 圖在 Mac 上量過，每次約 0.1～0.6 秒；有走路面的那張與 Windows 還沒量。
 
 判定一收緊的那一條，是統一合併時最需要的：現在別人交回的地圖就算地形缺塊、出生點在牆裡，也沒有測試會說。
