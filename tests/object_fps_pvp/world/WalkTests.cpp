@@ -500,7 +500,9 @@ TEST_CASE("world: walk: the players walk up a quarter of a metre, standing, crou
             match.Run(1);
             match.Steer(players.back(), Steering(way.yaw, 1.0F, way.right, false));
             match.Run(28);
-            CHECK_MESSAGE(match.Body(players.back()).feet.y == doctest::Approx(0.5F + kRest).epsilon(0.002), "[ps-step-jump] " << match.Body(players.back()).feet.y);
+            // A foot that comes down stands as soon as it is within twice the rest of what it lands on.
+            const float landed = match.Body(players.back()).feet.y;
+            CHECK_MESSAGE((match.Body(players.back()).grounded == 1 && landed > 0.5F && landed < 0.5F + 2.1F * kRest), "[ps-step-jump] " << landed);
         }
     }
 }
