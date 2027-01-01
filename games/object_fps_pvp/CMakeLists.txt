@@ -186,6 +186,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PRIVATE_LIBRARIES GYO::Json GYO::Picking GYO::PortalView GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline GYO::WorldLogging
     SOURCES
     src/client/ActionFace.cpp
+    src/client/Basket.cpp
     src/client/BoxModel.cpp
     src/client/ClientWorld.cpp
     src/client/Gateway.cpp
@@ -210,6 +211,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/MonsterMarks.cpp
     src/client/MonsterSounds.cpp
     src/client/OwnHurt.cpp
+    src/client/OwnQuests.cpp
     src/client/OwnStash.cpp
     src/client/PortalRoomsView.cpp
     src/client/RemoteView.cpp

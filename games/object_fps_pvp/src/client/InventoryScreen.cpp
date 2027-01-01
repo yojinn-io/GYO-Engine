@@ -734,7 +734,8 @@ void SayAnswers(const OwnStash& own, const PW::GameRules& rules, const present::
     for (const StashAnswer& answer : own.answers) {
         const PW::ItemRequest& asked = answer.asked.request;
         const bool in = asked.op.kind == PW::ItemOpKind::TakeOut;
-        if (asked.op.kind == PW::ItemOpKind::Give) continue;
+        // A merchant's, and a quest's delivery: theirs to say.
+        if (asked.op.kind == PW::ItemOpKind::Give || answer.asked.delivery) continue;
         if (answer.result.refused || (asked.op.slot == 0 && answer.result.left != 0)) {
             (answer.result.refused ? g.refused : g.result) = ResultText(answer.result, lines);
             continue;

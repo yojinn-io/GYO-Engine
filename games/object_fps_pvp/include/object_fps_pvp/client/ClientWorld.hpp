@@ -134,6 +134,7 @@
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/OnOff.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Quests.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 
 #include "object_fps_pvp/client/Settings.hpp"
@@ -316,21 +317,23 @@ struct PresentationContent final {
 // (PresentationContent::leftOut). The controls are not presentation: controls/controls.json not there is an error.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
-// The game's content, the presentation's and the merchants' (Merchants.hpp: the Client's alone), shared by every
+// The game's content, the presentation's, the merchants' and the quests' (Merchants.hpp, Quests.hpp: the Client's alone), shared by every
 // World's build (boot-logo declaration 4.6): given at once, or loaded by the start screen behind the boot logo (load
 // runs once, on another thread).
 struct ClientContent final {
     std::shared_ptr<const world::GameContent> game;
     std::shared_ptr<const PresentationContent> presentation;
     std::shared_ptr<const MerchantContent> merchants;
-    // What load gives: all three, or the text of why they did not load (error not empty).
+    std::shared_ptr<const world::QuestContent> quests;
+    // What load gives: all of them, or the text of why they did not load (error not empty).
     struct Loaded final {
         std::shared_ptr<const world::GameContent> game;
         std::shared_ptr<const PresentationContent> presentation;
         std::shared_ptr<const MerchantContent> merchants;
+        std::shared_ptr<const world::QuestContent> quests;
         std::string error;
     };
-    // None: game, presentation and merchants are given.
+    // None: game, presentation, merchants and quests are given.
     std::function<Loaded()> load;
 };
 
