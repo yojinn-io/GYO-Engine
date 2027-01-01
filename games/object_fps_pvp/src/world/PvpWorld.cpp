@@ -209,6 +209,7 @@ void HashValue(K::Hasher& h, const MatchStart& v) {
     for (const std::uint64_t user : v.expect) HashValue(h, user);
     HashValue(h, v.firstTick.value_or(0));
     HashValue(h, static_cast<std::uint64_t>(v.deadlineSeconds));
+    HashValue(h, v.over);
 }
 void HashValue(K::Hasher& h, const LegEnd& v) {
     HashValue(h, static_cast<std::uint8_t>(v.ended ? 1 : 0));
@@ -2108,7 +2109,7 @@ K::SystemResult StartMatch(K::Query<K::Read<Owner>, K::Read<PlayerInput>> player
                       tick->value - *waiting.firstTick >= sim::TicksFor(static_cast<float>(waiting.deadlineSeconds), step);
     if (ready.size() >= waiting.expect.size() || late) {
         info->phase = MatchPhase::Playing;
-        info->startTick = tick->value;
+        info->startTick = tick->value - waiting.over;
     }
     return {};
 }
@@ -3351,6 +3352,13 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         std::sort(start.expect.begin(), start.expect.end());
         start.expect.erase(std::unique(start.expect.begin(), start.expect.end()), start.expect.end());
         start.deadlineSeconds = end == WorldEnd::Local ? 0 : options.startDeadlineSeconds;
+        if (const auto& limit = played.tables.timeLimit.seconds; end == WorldEnd::Local && options.timeLeft && limit) {
+            const auto step = static_cast<std::uint64_t>(world.Resource<WT::FixedTime>()->accumulator.Step());
+            start.over = sim::TicksFor(*limit, step) - sim::TicksFor(std::min(*limit, *options.timeLeft), step);
+            // A tick has no sign: the World's first is already that late, so that the start can be that much before it.
+            // Only the tick: nothing here reads the steps' elapsed time. (world_time's own prepare function ran before.)
+            world.SetResource(WT::Tick{start.over});
+        }
         world.SetResource(std::move(start));
         // The Match (and a Local World) says its walls once they are built (LoadArena); a Client's MatchInfo comes from
         // the Match.

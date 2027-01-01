@@ -5,6 +5,7 @@
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/LocalFiles.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "data/JsonFields.hpp"
 #include "gyo/GameConfig.hpp"
 
@@ -75,10 +76,12 @@ std::optional<PlayRequest> ParsePlayRequest(const std::string_view text, std::st
         if (data::Integer(data::Member(json, "version"), "version") != kPlayVersion) {
             throw std::runtime_error("version is not " + std::to_string(kPlayVersion));
         }
-        return PlayRequest{.map = NotEmpty(json, "map"),
-                           .at = data::Vector3(data::Member(json, "at"), "at"),
-                           .yaw = data::Finite(data::Member(json, "yaw"), "yaw"),
-                           .answer = NotEmpty(json, "answer")};
+        PlayRequest request{.map = NotEmpty(json, "map"),
+                            .at = data::Vector3(data::Member(json, "at"), "at"),
+                            .yaw = data::Finite(data::Member(json, "yaw"), "yaw"),
+                            .answer = NotEmpty(json, "answer")};
+        if (const auto left = json.Find("time_left")) request.timeLeft = data::PositiveSeconds(*left, "time_left");
+        return request;
     } catch (const std::runtime_error& failure) {
         error = failure.what();
         return std::nullopt;
@@ -131,13 +134,30 @@ std::optional<PlayedLeg> LegToPlay(const std::span<const world::ExpeditionConten
     return later;
 }
 
+std::optional<std::size_t> StageToPlay(const world::GameContent& game, const std::size_t stage, const std::optional<double>& timeLeft) {
+    const auto limited = [&](const std::size_t one) {
+        return game.RulesOf(world::WorldEnd::Local, game.rules.solo, one).tables.timeLimit.seconds.has_value();
+    };
+    if (!timeLeft || limited(stage)) return stage;
+    for (std::size_t i = 0; i < game.rules.stages.size(); ++i) {
+        if (limited(i)) return i;
+    }
+    return std::nullopt;
+}
+
 std::optional<ScreenChange> EnterPlay(const world::GameContent& game, const PlayRequest& request, const std::string& savePath, std::string& error) {
     const auto played = LegToPlay(game.expeditions, game.arenas, request.map);
     if (!played) {
         error = "no expedition plays the map '" + request.map + "'";
         return std::nullopt;
     }
-    auto entered = EnterSoloLeg(game, game.expeditions[played->expedition], played->leg, savePath);
+    const world::ExpeditionContent& expedition = game.expeditions[played->expedition];
+    const auto stage = StageToPlay(game, expedition.legs[played->leg].stage, request.timeLeft);
+    if (!stage) {
+        error = "time_left: no stage has a time limit";
+        return std::nullopt;
+    }
+    auto entered = EnterSoloLeg(game, expedition, played->leg, *stage, savePath);
     if (!entered) {
         error = Base::Describe(entered.error());
         return std::nullopt;
