@@ -229,11 +229,11 @@ TEST_CASE("world: monster poses: it runs by as much as it is faster than its wal
 TEST_CASE("world: monster poses: a late shot meets one as much running as the shooter saw it") {
     const PW::GameContent content = With(SmallMonster::Running());
     // The run has the hips, and the hand with them, 0.3 m lower and farther back.
-    const Math::Vec3 walks = kHome + Math::Vec3{-1.0F, 1.5F, 0.05F}, runs = walks + Math::Vec3{0.0F, -0.3F, -0.3F};
+    const Math::Vec3 walks = kHome + Math::Vec3{1.0F, 1.5F, 0.05F}, runs = walks + Math::Vec3{0.0F, -0.3F, -0.3F};
     // It ran until five steps ago. (Without a brain it stays as it is put.)
     const auto meets = [&](const Math::Vec3& at, const std::uint64_t back) {
         PoseMatch match("stands", content);
-        match.Put(match.shooter, {2.0F, 0.0F, 8.0F});
+        match.Put(match.shooter, {8.0F, 0.0F, 8.0F});
         for (int i = 0; i < 25; ++i) {
             match.World().GetMut<PW::MonsterBody>(match.monster)->gait = {.round = 0, .walking = 255, .running = static_cast<std::uint8_t>(i < 20 ? 255 : 0)};
             match.Run(1);
