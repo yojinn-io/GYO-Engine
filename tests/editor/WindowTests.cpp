@@ -1539,6 +1539,7 @@ TEST_CASE("in a narrow window the name of the game is shortened, and whole under
     context->Style.HoverStationaryDelay = context->Style.HoverDelayShort = 0;
     const std::string title = "Object_FPS_PVP";
     for (const Language language : {Language::Japanese, Language::English}) {
+        CAPTURE(static_cast<int>(language));
         user.Window().Speak(language);
         for (const std::int32_t width : {1600, 880}) {
             CAPTURE(width);
@@ -6603,6 +6604,7 @@ TEST_CASE("the bar has room in a window of 1280 for all workspaces, the data's a
     user.Window().Show(app::EditorWindow::Part::Data);
     user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{1280, 900}, 1.0F});
     for (const Language language : {Language::Japanese, Language::English}) {
+        CAPTURE(static_cast<int>(language));
         user.Window().Speak(language);
         user.Settle();
         REQUIRE(user.Map().Document().WhereKept() == KeptIn::Draft);
