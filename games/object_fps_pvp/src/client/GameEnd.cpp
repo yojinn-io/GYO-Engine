@@ -257,7 +257,7 @@ ScreenChange GoOnAlone(const present::UiLines& lines, const GameOrigin& origin, 
                        std::optional<RoundSummary> round) {
     const PW::ExpeditionContent* expedition = ExpeditionOf(origin);
     if (!leg || expedition == nullptr) return BackToEntrance(origin, std::move(status));
-    auto entered = EnterSoloLeg(*origin.game, *expedition, *leg, origin.savePath);
+    auto entered = EnterSoloLeg(*origin.game, *expedition, *leg, expedition->legs[*leg].stage, origin.savePath);
     if (!entered) return BackToEntrance(origin, WithNote(lines, std::move(status), SaveText(lines, entered.error())));
     entered->afterMulti = EntranceOf(origin) == Screen::Lobby;
     entered->round = std::move(round);

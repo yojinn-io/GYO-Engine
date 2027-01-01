@@ -128,6 +128,8 @@ struct Listened final {
     double gain = 0;
     std::string silent{}; // the word that says why it is not played; empty: it is
 };
+// How loud a group is; none: the game has none of that name.
+[[nodiscard]] std::optional<double> GroupVolume(const Records& records, const std::string& group);
 [[nodiscard]] Listened ListenTo(const Records& records, const Entry& entry, const Field& field, std::string_view member);
 
 } // namespace editor::data

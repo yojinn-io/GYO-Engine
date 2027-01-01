@@ -40,6 +40,10 @@ std::string WritePlayRequest(const PlayRequest& request, const std::string& answ
     writer.Double(request.yaw);
     writer.Key("answer");
     writer.String(answer);
+    if (request.timeLeft) {
+        writer.Key("time_left");
+        writer.Double(*request.timeLeft);
+    }
     writer.EndObject();
     // Names from parsed JSON, a path from the OS layer and places in a map.
     const auto finished = writer.Finish();

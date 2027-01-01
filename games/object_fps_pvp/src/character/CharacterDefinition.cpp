@@ -227,7 +227,7 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
         std::string error;
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the character");
-        if (data::Integer(data::Member(json, "version"), "version") != 18) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 19) throw std::runtime_error("unsupported version");
         // A member left out has a meaning (it does not move, does not crouch, has no slots): a misspelt one is refused.
         data::OnlyMembers(json, {"version", "model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id", "body", "movement",
                                  "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds", "corpse_slots", "corpse_name", "attacks",

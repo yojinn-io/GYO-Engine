@@ -30,6 +30,7 @@
 #include "client/OwnHurt.hpp"
 #include "client/OwnStash.hpp"
 #include "client/PortalRoomsView.hpp"
+#include "client/PropView.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/DeveloperMode.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
@@ -282,8 +283,7 @@ struct ClientCharacters final {
     std::map<K::EntityId, PW::PlayerMotion> motions;
     // The buffers posing a player takes, for the character they were made for.
     character::KeptPoser poser;
-    // The reload whose sound has played (its end tick), so it plays once.
-    std::uint64_t reloadSounded = 0;
+    ClipSounds clipSounds;
     // The first-person events abandoned so far (each weapon's each event is told once).
     AbandonedEvents abandoned;
     // The own player's last shot as this frame saw it (and whose), and when (the frame's time) a newer one came: the
@@ -383,13 +383,14 @@ struct ClientSound final {
 
 // What the Frame World draws that stands between the own player and another thing (client::Occluders; overhead-ui
 // declaration 4.3, O9 (a)): the walls of the arena the Sim (or Solo) World plays, from its picture (none before they
-// are built), and this frame's boxes of the scene's objects as they are drawn (GatherOccluders). The other things'
+// are built), the scene's props, and this frame's boxes of its other objects as they are drawn (GatherOccluders). The other things'
 // sounds are lowered behind them and the labels over the heads do not show.
 struct ClientOccluders final {
     static constexpr bool kInSummary = false;
     std::optional<GYO::Engine::Physics3d::BoxSet> walls;
     std::vector<OccluderBox> boxes;
-    [[nodiscard]] Occluders View() const { return Occluders{walls ? &*walls : nullptr, boxes}; }
+    std::vector<PW::PropGroup> props;
+    [[nodiscard]] Occluders View() const { return Occluders{walls ? &*walls : nullptr, boxes, props}; }
 };
 
 // The own shots' hits as the labels over the heads see them (the own ShotRecord, by its tick): when the own player last
@@ -517,9 +518,13 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
                                                                : A::Handle<GYO::Engine::Model::ModelData>{});
         auto& models = a.viewmodels.emplace_back();
         for (const ViewmodelModel& model : viewmodel.models) models.push_back(requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(model.asset)));
-        for (const present::EventSound* event : {&viewmodel.reloadSound, viewmodel.shotSound ? &*viewmodel.shotSound : nullptr}) {
-            if (event != nullptr && !event->clip.empty() && a.clips.count(event->clip) == 0) {
-                a.clips[event->clip] = requests->Load<AU::Clip>(A::AssetId(event->clip));
+        const auto request = [&](const present::EventSound& event) {
+            if (!event.clip.empty() && a.clips.count(event.clip) == 0) a.clips[event.clip] = requests->Load<AU::Clip>(A::AssetId(event.clip));
+        };
+        if (viewmodel.shotSound) request(*viewmodel.shotSound);
+        for (const auto& [event, clips] : viewmodel.clips) {
+            for (const ViewmodelClip& clip : clips) {
+                for (const ViewmodelClip::Sound& one : clip.sounds) request(one.sound);
             }
         }
     }
@@ -1130,28 +1135,19 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
                               now.rotation.w == placement.rotation.w;
             if (!same) transform.Get() = placement;
         });
-        // The reload's sound: its sync point at the clip's magazine_in, once per reload (none without the event's sound).
-        // It starts its sync before the event: sent ahead when that is within the next step (the frames see the
-        // simulation a step at a time), or, when that has passed (a reload that begins later, a late frame), that far
-        // into its clip, as a shot's (StartOf).
-        const std::vector<ViewmodelClip>* reloads = viewmodel.ClipsOf(kViewmodelReload);
-        if (!viewmodel.reloadSound.clip.empty() && reloads != nullptr && input.reloadStart && input.reloadEnd &&
-            held->reloadEndTick != characters->reloadSounded && sound->submitter != nullptr) {
-            const double span = *input.reloadEnd - *input.reloadStart;
-            const double eventAt = *input.reloadStart + span * viewmodel.magazineInSeconds / reloads->front().Duration();
-            const double stepSeconds = static_cast<double>(step) / 1e9;
-            if (const auto start = present::StartOf(viewmodel.reloadSound, input.seconds - eventAt, stepSeconds, AU::kSampleRate)) {
-                characters->reloadSounded = held->reloadEndTick;
-                const auto found = assets->clips.find(viewmodel.reloadSound.clip);
-                if (found != assets->clips.end()) {
-                    if (const AU::Clip* reloadClip = view->Get(found->second)) {
-                        SendSound(*sound->submitter, *reloadClip, present::CentredGains(viewmodel.reloadSound.gain), viewmodel.reloadSound.group,
-                                  screen->presentation->sound,
-                                  TM::MonotonicClock::now() + std::chrono::duration_cast<TM::Duration>(std::chrono::duration<double>(start->delaySeconds)),
-                                  start->clipFrame);
-                    }
-                }
-            }
+        const double stepSeconds = static_cast<double>(step) / 1e9;
+        const auto send = [&](const present::EventSound& event, const present::SoundStart& start) {
+            const auto found = assets->clips.find(event.clip);
+            const AU::Clip* const clip = found != assets->clips.end() ? view->Get(found->second) : nullptr;
+            if (clip == nullptr || sound->submitter == nullptr) return;
+            SendSound(*sound->submitter, *clip, present::CentredGains(event.gain), event.group, screen->presentation->sound,
+                      TM::MonotonicClock::now() + std::chrono::duration_cast<TM::Duration>(std::chrono::duration<double>(start.delaySeconds)), start.clipFrame);
+        };
+        // The sounds of the clip that is shown (the reload's at its magazine_in, for one): each is sent ahead when it starts
+        // within the next step (the frames see the simulation a step at a time), or, when that has passed, that far into it.
+        // (What a dead player does not see is not heard either.)
+        for (const ClipSounds::Due& due : characters->clipSounds.At(mask != 0U ? pick : ViewmodelPick{}, input.seconds, stepSeconds, AU::kSampleRate)) {
+            send(*due.sound, due.start);
         }
     });
     return {};
@@ -1800,7 +1796,7 @@ constexpr std::uint64_t kWarmFramesAtMost = 120;
 
 // The steps of the loading, in order; each waits for the ones before it.
 K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAssets> cutscenes, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<DrawnFrames> drawn,
-                               K::Res<PW::MapLoad> map, K::Res<ReturnedRound> returned, K::Res<HudDocument> hud, K::Res<ClientSky> sky, K::Res<SceneLight> light,
+                               K::Res<PW::MapLoad> map, K::Res<ReturnedRound> returned, K::Res<HudDocument> hud, K::Res<ClientSky> sky, K::Res<SceneLight> light, K::Res<PropsToShow> props,
                                K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots, K::ResMut<GameReadiness> readiness) {
     if (readiness.Read().ready) return {};
     GameReadiness next = readiness.Read();
@@ -1827,6 +1823,7 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
             add(look.diffuse);
             add(look.specular);
         }
+        for (const auto& [id, of] : props->byModel) add(of.model);
         for (const auto& [id, clip] : a.clips) add(clip);
         for (const WA::UntypedHandle& handle : CutsceneHandles(*cutscenes)) add(handle);
         add(returned->document);
@@ -2875,6 +2872,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     RegisterMonsterMarkTypes(setup);
     RegisterMonsterSoundTypes(setup);
     RegisterPortalRoomsViewTypes(setup);
+    RegisterPropViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
     r.Resource<OwnHits>({.name = "object_fps_pvp.OwnHits"});
@@ -2948,6 +2946,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildMonsterMarks(setup);
     BuildMonsterSounds(setup);
     BuildPortalRoomsView(setup);
+    BuildPropView(setup);
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
     r.AddSystem<&ShowOwnHits>(InUpdate(std::string(ShowOwnHitsSystem::kName), {DecideHudSystem{}}));
     r.AddSystem<&ShowHitMarker>(InUpdate("object_fps_pvp.ShowHitMarker", {ShowOwnHitsSystem{}}));
@@ -3076,7 +3075,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         ClientSound sound;
         sound.submitter = port != nullptr ? &port->submitter : nullptr;
         world.SetResource(std::move(sound));
-        world.SetResource(ClientOccluders{});
+        ClientOccluders occluders;
+        occluders.props = world.Resource<PW::GameRules>()->propGroups;
+        world.SetResource(std::move(occluders));
         world.SetResource(OwnHits{});
         world.SetResource(AimedName{});
         // The world camera.
@@ -3141,6 +3142,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
             LightWholeView([&world](auto component) { world.Insert(kCamera, std::move(component)); });
             for (const K::EntityId camera : {kViewCamera, kCutsceneCamera}) world.Insert(camera, LitCamera{});
         }
+        PrepareProps(world, scene != nullptr ? PW::PropsOf(*scene) : std::vector<PW::PlacedProp>{});
         PreparePortalRooms(world, scene != nullptr ? PW::PortalsOf(*scene) : std::vector<PW::LinkedPortal>{}, sky);
         // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD and the names only (CoverHud).
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();
@@ -3356,6 +3358,35 @@ Math::Matrix4 FromGripNode(const GYO::Engine::Model::ModelData& weapon, const st
     return *from;
 }
 
+// Each clip's sounds: those of its events that have one.
+void PutSounds(ViewmodelDefinition& viewmodel, const std::string& eventsId, const std::string& eventsText,
+               const std::map<std::string, std::optional<present::EventSound>, std::less<>>& sounds) {
+    const auto document = data::ParseDocument(eventsText);
+    const auto root = data::AsObject(document.Root(), eventsId);
+    if (data::Integer(data::Member(root, "version"), "version") != kAnimEventsVersion) throw std::runtime_error(eventsId + ": unsupported version");
+    const auto ofClips = data::Member(root, "clips").AsArray();
+    if (!ofClips) throw std::runtime_error(eventsId + ": clips is not an array");
+    for (const auto item : *ofClips) {
+        const auto entry = data::AsObject(item, "a clip's events");
+        const std::string asset = data::String(data::Member(entry, "model_asset_id"), "model_asset_id");
+        const std::string name = data::String(data::Member(entry, "clip"), "clip");
+        const auto events = data::Member(entry, "events").AsArray();
+        if (!events) throw std::runtime_error(eventsId + ": the events of " + name + " are not an array");
+        for (const auto value : *events) {
+            const auto event = data::AsObject(value, "an event");
+            const std::string called = data::String(data::Member(event, "event"), "event");
+            const auto seconds = static_cast<float>(data::Number(data::Member(event, "seconds"), "seconds"));
+            const auto sound = sounds.find(called);
+            if (sound == sounds.end()) continue;
+            for (auto& [row, clips] : viewmodel.clips) {
+                for (ViewmodelClip& clip : clips) {
+                    if (clip.asset == asset && clip.source->clips[clip.clip].name == name) clip.sounds.push_back({seconds, *sound->second});
+                }
+            }
+        }
+    }
+}
+
 // A weapon's first-person definition (its catalog id) and its third-person model, read from its third-person definition
 // (its catalog id; none: nothing in the hand).
 ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weaponId, const std::optional<std::string>& heldId,
@@ -3435,59 +3466,31 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     viewmodel.verticalFov = static_cast<float>(data::Number(data::Member(definition, "vertical_fov_degrees"), "vertical_fov_degrees")) * k;
     viewmodel.nearClip = static_cast<float>(data::Number(data::Member(definition, "near_clip"), "near_clip"));
     viewmodel.farClip = static_cast<float>(data::Number(data::Member(definition, "far_clip"), "far_clip"));
-    // The reload's sound, on its clip's magazine_in event (gyo.anim_events version 2: the events of each clip of a clip
-    // file). No Reload row, no events file, no such event on the clip or no sounds file: no reload sound (the reload
-    // itself is the rules').
-    const std::vector<ViewmodelClip>* reloads = viewmodel.ClipsOf(kViewmodelReload);
-    std::optional<float> magazineIn;
-    if (reloads != nullptr && data::HasMember(definition, "animation_events_asset_id")) {
-        const ViewmodelClip& reload = reloads->front();
-        const std::string eventsId = data::String(data::Member(definition, "animation_events_asset_id"), "animation_events_asset_id");
-        const auto eventsDocument = data::ParseDocument(files.TextOf(eventsId));
-        const auto events = data::AsObject(eventsDocument.Root(), eventsId);
-        if (data::Integer(data::Member(events, "version"), "version") != kAnimEventsVersion) throw std::runtime_error(eventsId + ": unsupported version");
-        const auto eventClips = data::Member(events, "clips").AsArray();
-        if (!eventClips) throw std::runtime_error(eventsId + ": clips is not an array");
-        const std::string& reloadName = reload.source->clips[reload.clip].name;
-        for (const auto item : *eventClips) {
-            const auto entry = data::AsObject(item, "a clip's events");
-            if (data::String(data::Member(entry, "model_asset_id"), "model_asset_id") != reload.asset ||
-                data::String(data::Member(entry, "clip"), "clip") != reloadName) {
-                continue;
-            }
-            const auto list = data::Member(entry, "events").AsArray();
-            if (!list) throw std::runtime_error(eventsId + ": the reload clip's events are not an array");
-            for (const auto event : *list) {
-                const auto fields = data::AsObject(event, "an event");
-                if (data::String(data::Member(fields, "event"), "event") == "magazine_in") {
-                    magazineIn = static_cast<float>(data::Number(data::Member(fields, "seconds"), "seconds"));
-                }
-            }
-        }
-    }
+    // The sounds: of a shot (shoot, of no clip), and at the events of the clips (gyo.anim_events version 2: the events of
+    // each clip of a clip file) that have one. No sounds file, no events file: none (what happens is the rules').
     if (data::HasMember(definition, "event_sounds_asset_id")) {
         const std::string soundsId = data::String(data::Member(definition, "event_sounds_asset_id"), "event_sounds_asset_id");
         const std::string soundsText = files.TextOf(soundsId);
         const auto soundsDocument = data::ParseDocument(soundsText);
-        const auto soundEvents = data::AsObject(data::Member(data::AsObject(soundsDocument.Root(), soundsId), "events"), "events");
         // Sound settings with no groups at all sound none of the weapon's event sounds: each is left out, said once.
         // Groups named, but not the event's: refused.
-        const auto eventSound = [&](const char* event) -> std::optional<present::EventSound> {
+        std::map<std::string, std::optional<present::EventSound>, std::less<>> eventSounds;
+        for (const auto member : data::AsObject(data::Member(data::AsObject(soundsDocument.Root(), soundsId), "events"), "events")) {
+            const std::string event{member.key};
             if (!sound.groups) {
                 GYO::Engine::Base::Log(GYO::Engine::Base::LogLevel::Warning, GYO_GAME_ID,
                                        soundsId + ": the sound settings have no groups: its '" + event + "' sound is not sounded");
-                return std::nullopt;
+                continue;
             }
             std::string soundError;
-            auto parsed = present::ParseEventSound(soundsText, event, sound, soundError);
-            if (!parsed) throw std::runtime_error(soundsId + ": " + soundError);
-            return parsed;
-        };
-        if (magazineIn && data::HasMember(soundEvents, "magazine_in")) {
-            viewmodel.magazineInSeconds = *magazineIn;
-            if (auto reload = eventSound("magazine_in")) viewmodel.reloadSound = std::move(*reload);
+            eventSounds[event] = present::ParseEventSound(soundsText, event, sound, soundError);
+            if (!eventSounds[event]) throw std::runtime_error(soundsId + ": " + soundError);
         }
-        if (data::HasMember(soundEvents, "shoot")) viewmodel.shotSound = eventSound("shoot");
+        if (const auto shoot = eventSounds.find("shoot"); shoot != eventSounds.end()) viewmodel.shotSound = shoot->second;
+        if (data::HasMember(definition, "animation_events_asset_id")) {
+            const std::string eventsId = data::String(data::Member(definition, "animation_events_asset_id"), "animation_events_asset_id");
+            PutSounds(viewmodel, eventsId, files.TextOf(eventsId), eventSounds);
+        }
     }
     // The third-person weapon: its definition names its model.
     if (heldId) {
@@ -3519,14 +3522,16 @@ ViewmodelPick ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::A
         }
         return &clips->front();
     };
-    const auto at = [&pick](const ViewmodelClip& clip, const double seconds) {
+    const auto at = [&pick](const ViewmodelClip& clip, const double seconds, const double start, const double length) {
         pick.clip = &clip;
         pick.seconds = static_cast<float>(seconds);
+        pick.start = start;
+        pick.rate = length > 0.0 ? clip.Duration() / length : 1.0;
         return pick;
     };
     const auto over = [&](const ViewmodelClip& clip, const double start, const double end) {
         const double progress = end > start ? std::clamp((input.seconds - start) / (end - start), 0.0, 1.0) : 1.0;
-        return at(clip, progress * clip.Duration());
+        return at(clip, progress * clip.Duration(), start, end - start);
     };
     // A span of the rules' timing (a change of weapons, a reload) is under way from its start to its end.
     const auto during = [&input](const std::optional<double>& start, const std::optional<double>& end) {
@@ -3546,16 +3551,55 @@ ViewmodelPick ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::A
         if (const std::vector<ViewmodelClip>* shots = viewmodel.ClipsOf(kViewmodelShoot)) {
             const ViewmodelClip& shot = (*shots)[input.shotClip % shots->size()];
             const double elapsed = input.seconds - *input.shotSeconds;
-            if (elapsed < shot.Length()) return at(shot, shot.At(elapsed));
+            if (elapsed < shot.Length()) return at(shot, shot.At(elapsed), *input.shotSeconds, shot.Length());
         } else {
             static_cast<void>(clipOf(kViewmodelShoot));
         }
     }
     if (const ViewmodelClip* draw = clipOf(kViewmodelDraw); draw != nullptr && input.seconds - input.lifeSeconds < draw->Length()) {
-        return at(*draw, draw->At(input.seconds - input.lifeSeconds));
+        return at(*draw, draw->At(input.seconds - input.lifeSeconds), input.lifeSeconds, draw->Length());
     }
-    if (const ViewmodelClip* idle = clipOf(kViewmodelIdle)) return at(*idle, idle->At(input.seconds));
+    if (const ViewmodelClip* idle = clipOf(kViewmodelIdle)) {
+        // The turn of the loop that is shown.
+        const double length = idle->Length();
+        return at(*idle, idle->At(input.seconds), length > 0.0 ? std::floor(input.seconds / length) * length : input.seconds, length);
+    }
     return pick;
+}
+
+std::vector<ClipSounds::Due> ClipSounds::At(const ViewmodelPick& pick, const double now, const double lookahead,
+                                            const std::uint32_t framesPerSecond) {
+    std::vector<Due> due;
+    const auto collect = [&](const ViewmodelClip& clip, Play& play, const double ahead, const auto& isWanted) {
+        for (std::size_t at = 0; at < clip.sounds.size(); ++at) {
+            const double event = play.start + clip.sounds[at].seconds / play.rate;
+            if (play.isSent[at] || !isWanted(event)) continue;
+            const auto start = present::StartOf(clip.sounds[at].sound, now - event, ahead, framesPerSecond);
+            if (!start) continue;
+            play.isSent[at] = true;
+            due.push_back({&clip.sounds[at].sound, *start});
+        }
+    };
+    const auto shown = shown_ != nullptr ? plays_.find(shown_) : plays_.end();
+    const auto known = pick.clip != nullptr ? plays_.find(pick.clip) : plays_.end();
+    // (The rules' times are whole steps: another play is at least one off.)
+    const bool isSame = known != plays_.end() && std::abs(known->second.start - pick.start) < lookahead / 2.0;
+    // The one before ran out since the last frame: what was left of it is not lost.
+    if (shown != plays_.end() && !(isSame && shown_ == pick.clip)) {
+        const double end = shown->second.start + shown_->Duration() / shown->second.rate;
+        if (end <= now) collect(*shown_, shown->second, 0.0, [&](const double event) { return event <= end; });
+    }
+    const bool isResumed = shown_ != pick.clip && (isSame || (pick.clip != nullptr && pick.clip->wrap == GYO::Engine::Model::Wrap::Loop));
+    shown_ = pick.clip;
+    if (pick.clip == nullptr || pick.clip->sounds.empty()) return due;
+    Play& play = plays_[pick.clip];
+    if (!isSame) play = Play{pick.start, pick.rate, std::vector<bool>(pick.clip->sounds.size())};
+    // It went on unseen: what passed in the meantime was of another clip's time.
+    for (std::size_t at = 0; isResumed && at < play.isSent.size(); ++at) {
+        if (play.start + pick.clip->sounds[at].seconds / play.rate < now) play.isSent[at] = true;
+    }
+    collect(*pick.clip, play, lookahead, [](double) { return true; });
+    return due;
 }
 
 bool AbandonedEvents::Note(const std::uint32_t weapon, const std::string_view event) {
@@ -3808,10 +3852,14 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
         const std::uint64_t lootSeed = std::uint64_t{device()} << 32 | device();
         Base::Log(Base::LogLevel::Info, GYO_GAME_ID, "loot seed " + std::to_string(lootSeed));
         std::optional<sim::SpawnPoint> begin;
-        if (screen.play) begin = sim::SpawnPoint{screen.play->at, screen.play->yaw};
+        std::optional<double> timeLeft;
+        if (screen.play) {
+            begin = sim::SpawnPoint{screen.play->at, screen.play->yaw};
+            timeLeft = screen.play->timeLeft;
+        }
         // Its player enters with the save's carried list (the room read it: ScreenChange::carried).
         PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .stage = StageOf(screen, options),
-                               .localUser = options.userId, .spawn = device(), .start = begin, .jobs = options.jobs,
+                               .localUser = options.userId, .spawn = device(), .start = begin, .timeLeft = timeLeft, .jobs = options.jobs,
                                .carried = {{options.userId, screen.carried}},
                                .lootSeed = lootSeed},
                        PW::WorldEnd::Local);
