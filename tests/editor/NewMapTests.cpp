@@ -310,18 +310,18 @@ TEST_CASE("only a map that was opened here is removed, when nothing else leads t
     for (const char* const id : {"town", "nowhere", "", "inn/../inn"}) CHECK_MESSAGE(word(town.Removal(id)) == "remove_map.not_from_here", id);
 
     // The game says so of a file that nobody asked about, and only with the map gone.
-    const auto leads = [](const std::string& path, const std::string& before) {
+    const auto leads = [](const std::string& path, const std::string& unasked) {
         return [=](const std::vector<Candidate>& candidates) {
             CheckAnswer answer = Need(Taken(candidates));
-            const std::string said = candidates.empty() ? before : "no map inn";
+            const std::string said = candidates.empty() ? unasked : "no map inn";
             if (!said.empty()) answer.problems.push_back({.path = path, .detail = said});
             return Result<CheckAnswer>(std::move(answer));
         };
     };
     // One of the trips that was wrong before may hide another that leads to it.
-    for (const auto& [path, before] : std::vector<std::pair<std::string, std::string>>{{"trips/far.json", ""}, {"trips/far.json", "no map inn"}, {"notes/far.json", "worse"}}) {
-        CAPTURE(before);
-        const MapPlan refused = town.Removal("inn", {}, leads(path, before));
+    for (const auto& [path, unasked] : std::vector<std::pair<std::string, std::string>>{{"trips/far.json", ""}, {"trips/far.json", "no map inn"}, {"notes/far.json", "worse"}}) {
+        CAPTURE(unasked);
+        const MapPlan refused = town.Removal("inn", {}, leads(path, unasked));
         CHECK_FALSE(refused.change.has_value());
         CHECK(refused.isGames);
         REQUIRE(refused.problems.size() == 1);
