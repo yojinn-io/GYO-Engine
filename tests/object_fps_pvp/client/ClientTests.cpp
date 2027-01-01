@@ -12,8 +12,10 @@
 #include "client/FrameEntities.hpp"
 #include "client/GameEnd.hpp"
 #include "client/GameOrigin.hpp"
+#include "client/InventoryScreen.hpp"
 #include "client/ItemRequestsSent.hpp"
 #include "client/MonsterView.hpp"
+#include "client/OwnQuests.hpp"
 #include "client/OwnStash.hpp"
 #include "client/OwnHurt.hpp"
 #include "client/Pages.hpp"
@@ -96,6 +98,7 @@
 #include "engine/ui/UiLayout.hpp"
 #include "engine/ui/UiNode.hpp"
 #include "engine/ui/UiRoot.hpp"
+#include "engine/ui/UiDocumentCodec.hpp"
 #include "engine/ui/UiText.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/input/Input.hpp"
@@ -497,6 +500,7 @@ struct Setup final {
             given->game = content;
             given->presentation = this->presentation;
             given->merchants = OwnMerchantsOf(*content);
+            given->quests = ShippedQuests();
         }
         this->content = given;
         PC::ClientOptions options{std::move(given), 0, 1, jobs};
@@ -4295,6 +4299,7 @@ struct GatedLoad {
             loaded.game = ShippedContent();
             loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
             loaded.merchants = OwnMerchantsOf(*loaded.game);
+            loaded.quests = ShippedQuests();
             return loaded;
         };
     }
@@ -9410,7 +9415,7 @@ struct NetworkClient final {
         REQUIRE_MESSAGE(presentation.has_value(), error);
         PC::ClientOptions options{std::make_shared<PC::ClientContent>(PC::ClientContent{
                                       ShippedContent(), std::make_shared<const PC::PresentationContent>(std::move(*presentation)),
-                                      OwnMerchantsOf(*ShippedContent()), {}}),
+                                      OwnMerchantsOf(*ShippedContent()), ShippedQuests(), {}}),
                                   0, 0, nullptr};
         O::ProductDescription description;
         description.name = "pvp-client";
@@ -19612,7 +19617,7 @@ TEST_CASE("client: pack window: at the stash: until the Match's receipt is in th
         ClickAt(setup, pocket(1));
         REQUIRE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused").value_or("").empty(); }, 30));
         DragFromTo(setup, from, to);
-        CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください"; }, 30),
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "持ち物を確認しています。少し待ってください"; }, 30),
                       "[pvp-window-unsettled] " << what << ": " << PageBinding<std::string>(setup, "inv_refused").value_or("(none)"));
         CHECK_MESSAGE((stage.Now() == held && ReadBack(stage.directory) == unsettled), "[pvp-window-unsettled] [pvp-stash-unsettled] nothing moved, not written: " << what);
     };
@@ -23013,7 +23018,7 @@ TEST_CASE("client: stash: in a Match, the screen changed before what was asked i
     const std::string unsettled = stage.game.File();
     const std::string away = PC::AskPutAway(OwnStashOf(setup), ViewOf(setup), linesOf(), PW::ItemInSlot(stage.game.Match(), stage.Own(), 1));
     const std::string taken = PC::AskTakeOut(OwnStashOf(setup), ViewOf(setup), linesOf(), 1, "nailer_v2", stage.Own(), 2);
-    CHECK_MESSAGE((away.starts_with("前の対戦の持ち物がまだ確定していません") && taken == away), "[pvp-stash-unsettled] " << away << " / " << taken);
+    CHECK_MESSAGE((away == "持ち物を確認しています。少し待ってください" && taken == away), "[pvp-stash-unsettled] " << away << " / " << taken);
     CHECK_MESSAGE((!StashWaits(setup) && stage.game.File() == unsettled), "[pvp-stash-unsettled] nothing asked, nothing written");
     save.body.match->received = true;
     REQUIRE(PC::WriteSave(path, save).has_value());
@@ -23852,4 +23857,1055 @@ TEST_CASE("client: ambience: a game joined again from the start has the title sc
     REQUIRE_MESSAGE(ComesToPlay(*setup, 1), "[pvp-ambience-start]");
     CHECK_MESSAGE(Listen(*setup, 1.0).back() == doctest::Approx(kWindLevel * 0.5).epsilon(0.01), "[pvp-ambience-start]");
     CHECK_MESSAGE(AmbiencePlaying(*setup) == Plays{1}, "[pvp-ambience-start] one play from the reconnection's page to the menu");
+}
+
+// The player's quests in a game (client/OwnQuests.hpp; quest-board declaration 4.6). The board's page asks these.
+namespace {
+
+// The only quest the game has, given its reward: a rifle with 30 rounds.
+constexpr const char* kSupplies = "supplies";
+void OnlyQuest(Setup& setup, const std::vector<PW::QuestObjective>& objectives) {
+    PW::QuestContent content;
+    content.quests.push_back({kSupplies, {"q.name", "Q"}, {"q.text", "T"}, {}, objectives, {{"patchwood_ak", 30, 0}}});
+    // The Client's as well: the Worlds made after this one have it too.
+    setup.content->quests = std::make_shared<const PW::QuestContent>(std::move(content));
+    OwnStashOf(setup).quests = setup.content->quests;
+}
+const object_fps_pvp::present::UiLines& LinesOf(Setup& setup) { return setup.Client().Resource<PC::InterfaceLines>()->lines; }
+const PC::Quest& TheQuest(Setup& setup) { return OwnStashOf(setup).quests->quests.front(); }
+void Accept(Setup& setup) {
+    const std::string refused = PC::AcceptOwnQuest(OwnStashOf(setup), LinesOf(setup), TheQuest(setup));
+    REQUIRE_MESSAGE(refused.empty(), refused);
+}
+PW::ItemTables TablesOf(Setup& setup) { return PC::ItemTablesOf(*setup.Client().Resource<PC::GameOrigin>()); }
+std::vector<PC::QuestPiece> CarriedNow(Setup& setup) { return PC::CarriedPiecesOf(setup.Client().Resource<PC::ShownInventory>()->inventory, TablesOf(setup)); }
+// All that goes in put in, of what the picture and the stash have: first those of the item with those rounds in it, if given.
+PC::Basket Filled(Setup& setup, const std::optional<std::pair<std::string, std::uint32_t>>& first = {}) {
+    std::vector<PC::QuestPiece> there = CarriedNow(setup);
+    for (const PC::QuestPiece& piece : PC::StashedPiecesOf(OwnStashOf(setup).save.stash, TablesOf(setup))) there.push_back(piece);
+    std::ranges::stable_partition(there, [&](const PC::QuestPiece& piece) { return first && piece.item == first->first && piece.rounds == first->second; });
+    PC::Basket basket;
+    for (const PC::QuestPiece& piece : there) PC::PutIn(basket, TheQuest(setup), there, piece, 1000);
+    return basket;
+}
+// As the page does, with what the picture has.
+PC::DeliveryAsked AskWith(Setup& setup, PC::Basket& basket) {
+    return PC::AskDelivery(OwnStashOf(setup), ViewOf(setup), LinesOf(setup), TablesOf(setup), TheQuest(setup), basket, CarriedNow(setup));
+}
+PC::DeliveryAsked AskQuest(Setup& setup, PC::Basket basket) { return AskWith(setup, basket); }
+PC::DeliveryAsked AskQuest(Setup& setup) { return AskQuest(setup, Filled(setup)); }
+void AskQuestAway(Setup& setup, const PC::Basket& basket) {
+    const PC::DeliveryAsked asked = AskQuest(setup, basket);
+    REQUIRE_MESSAGE((asked.step == PC::DeliveryStep::Asked && PC::WaitingDelivery(OwnStashOf(setup)).has_value()), static_cast<int>(asked.step) << asked.why);
+}
+void AskQuestAway(Setup& setup) { AskQuestAway(setup, Filled(setup)); }
+// Frame by frame until the delivery's answer: how it ended (none: refused, or no answer came).
+std::optional<PC::DeliveryEnd> EndOfDelivery(Setup& setup, const std::function<void()>& each = {}) {
+    std::optional<PC::StashAnswer> found;
+    static_cast<void>(FramesUntil(setup, [&] {
+        if (each) each();
+        for (const PC::StashAnswer& answer : OwnStashOf(setup).answers) {
+            if (answer.asked.delivery) found = answer;
+        }
+        return found.has_value();
+    }, 400));
+    REQUIRE_MESSAGE(found.has_value(), "[qb-delivery] answered");
+    return found->end;
+}
+// The file with a line more, which reads the same and is gone if it is written again; its text.
+std::string MarkFile(const std::string& path) {
+    std::ofstream(path, std::ios::binary | std::ios::app) << "\n";
+    return FileText(path);
+}
+bool QuestDone(const PC::PlayerSave& save) { return save.quests == std::vector<PC::SaveQuest>{{kSupplies, true}}; }
+std::size_t RewardsIn(const PC::PlayerSave& save) { return static_cast<std::size_t>(std::ranges::count(save.stash, "patchwood_ak", &PC::StashedItem::item)); }
+
+// A gun in hand, one in the pack with nails, more of both in the stash.
+PC::PlayerSave QuestStart() {
+    PC::PlayerSave save;
+    save.body.items = {{"nailer_v2", "primary", 3, 0},
+                       {"nail_ammo", "pocket_1", 0, 20},
+                       {"pack_basic", "backpack", 0, 0, {{"nailer_v2", "pack_1", 7, 0}, {"nail_ammo", "pack_2", 0, 60}}}};
+    save.stash = {{"nailer_v2", 12, 0}, {"nail_ammo", 0, 30}};
+    save.record = {3, 2};
+    return save;
+}
+
+} // namespace
+
+TEST_CASE("client: own quests: a delivery takes what is carried and the stash's, then gives the reward: at every frame nothing is in both") {
+    bool overNet = false;
+    SUBCASE("single player") {}
+    SUBCASE("a Match") { overNet = true; }
+    HeldStage stage(overNet, QuestStart());
+    Setup& setup = *stage.setup;
+    REQUIRE(stage.Hand() == 1);
+    setup.Frames(5);
+    OnlyQuest(setup, {{"guns", "nailer_v2", 1}, {"nails", "nail_ammo", 100}});
+    Accept(setup);
+    const PC::PlayerSave before = stage.Now();
+    // The gun of the pack, all of the nails carried, and 20 of the stash's.
+    AskQuestAway(setup, Filled(setup, std::pair{"nailer_v2", 7U}));
+    PC::PlayerSave after = before;
+    after.body.items = {{"nailer_v2", "primary", 3, 0}, {"pack_basic", "backpack", 0, 0}};
+    PC::PlayerSave between = after;
+    after.stash = {{"nailer_v2", 12, 0}, {"nail_ammo", 0, 10}, {"patchwood_ak", 30, 0}};
+    int at = 0;
+    const std::array<std::map<std::string, std::array<std::uint64_t, 2>>, 3> ways{CountsOf(before), CountsOf(between), CountsOf(after)};
+    const auto end = EndOfDelivery(setup, [&] {
+        const auto now = CountsOf(stage.Now());
+        while (at < 3 && now != ways[static_cast<std::size_t>(at)]) ++at;
+        REQUIRE_MESSAGE(at < 3, "[qb-conserved] before it, on its way or done, in that order, and nothing else");
+    });
+    CHECK_MESSAGE(end == PC::DeliveryEnd::Delivered, "[qb-delivery]");
+    CHECK_MESSAGE(BySlot(stage.Now()).body.items == BySlot(after).body.items, "[qb-delivery-gun] the one in hand stays, with its rounds");
+    CHECK_MESSAGE(stage.Now().stash == after.stash, "[qb-delivery] the reward in the stash");
+    CHECK_MESSAGE(QuestDone(OwnStashOf(setup).save), "[qb-delivery] done");
+    CHECK_MESSAGE(stage.Hand() == 1, "[qb-delivery-gun] still in hand");
+    if (overNet) CHECK_MESSAGE(QuestDone(ReadBack(stage.directory)), "[qb-delivery] in the file at once");
+    // Pressed again: nothing more.
+    const PC::PlayerSave done = stage.Now();
+    const std::string file = MarkFile(stage.path);
+    CHECK_MESSAGE((AskQuest(setup).step == PC::DeliveryStep::Nothing && !StashWaits(setup)), "[qb-delivery] once");
+    setup.Frames(20);
+    CHECK_MESSAGE((stage.Now() == done && FileText(stage.path) == file), "[qb-delivery] once");
+}
+
+TEST_CASE("client: own quests: a gun is delivered out of the hand; with nothing carried in the basket, the delivery is over at once") {
+    // In a function: SUBCASEs side by side are not run in each other's.
+    const auto run = [](const bool overNet) {
+        PC::PlayerSave start;
+        start.body.items = {{"nailer_v2", "primary", 3, 0}};
+        start.stash = {{"nailer_v2", 12, 0}, {"nail_ammo", 0, 30}};
+        HeldStage stage(overNet, start);
+        Setup& setup = *stage.setup;
+        REQUIRE(stage.Hand() == 1);
+        setup.Frames(5);
+        SUBCASE("in hand") {
+            OnlyQuest(setup, {{"guns", "nailer_v2", 1}});
+            Accept(setup);
+            AskQuestAway(setup);
+            CHECK_MESSAGE(EndOfDelivery(setup) == PC::DeliveryEnd::Delivered, "[qb-delivery-gun]");
+            setup.Frames(5);  // the hand sees that its weapon is gone, and only then begins to change
+            CHECK_MESSAGE((stage.Now().body.items.empty() && stage.Hand() == 0), "[qb-delivery-gun] the fists");
+            CHECK_MESSAGE((stage.Now().stash == std::vector<PC::StashedItem>{{"nailer_v2", 12, 0}, {"nail_ammo", 0, 30}, {"patchwood_ak", 30, 0}}), "[qb-delivery-gun]");
+        }
+        SUBCASE("the stash's, though one is carried") {
+            OnlyQuest(setup, {{"guns", "nailer_v2", 1}});
+            Accept(setup);
+            CHECK_MESSAGE(AskQuest(setup, Filled(setup, std::pair{"nailer_v2", 12U})).step == PC::DeliveryStep::Delivered, "[qb-delivery-gun]");
+            CHECK_MESSAGE((stage.Now().body.items == start.body.items && stage.Hand() == 1), "[qb-delivery-gun] the one in hand stays");
+            CHECK_MESSAGE((stage.Now().stash == std::vector<PC::StashedItem>{{"nail_ammo", 0, 30}, {"patchwood_ak", 30, 0}}), "[qb-delivery-gun]");
+        }
+        SUBCASE("all of it stashed") {
+            OnlyQuest(setup, {{"nails", "nail_ammo", 20}});
+            Accept(setup);
+            CHECK_MESSAGE(AskQuest(setup).step == PC::DeliveryStep::Delivered, "[qb-delivery-stashed]");
+            CHECK_MESSAGE(!StashWaits(setup), "[qb-delivery-stashed] nothing asked of the World");
+            CHECK_MESSAGE((stage.Now().stash == std::vector<PC::StashedItem>{{"nailer_v2", 12, 0}, {"nail_ammo", 0, 10}, {"patchwood_ak", 30, 0}}), "[qb-delivery-stashed]");
+            CHECK_MESSAGE(QuestDone(OwnStashOf(setup).save), "[qb-delivery-stashed]");
+        }
+    };
+    SUBCASE("single player") { run(false); }
+    SUBCASE("a Match") { run(true); }
+}
+
+TEST_CASE("client: own quests: while a delivery waits nothing is taken out of the stash, and it is delivered") {
+    bool overNet = false;
+    SUBCASE("single player") {}
+    SUBCASE("a Match") { overNet = true; }
+    HeldStage stage(overNet, QuestStart());
+    Setup& setup = *stage.setup;
+    setup.Frames(5);
+    OnlyQuest(setup, {{"nails", "nail_ammo", 100}});
+    Accept(setup);
+    const std::vector<PC::StashedItem> stash = stage.Now().stash;
+    AskQuestAway(setup);
+    // The gun is not in the basket: without it the nails would be in another place.
+    for (const std::size_t place : {std::size_t{0}, std::size_t{1}}) {
+        const std::string said = PC::AskTakeOut(OwnStashOf(setup), ViewOf(setup), LinesOf(setup), place, stash[place].item, stage.own, kPocket1 + 3);
+        CHECK_MESSAGE(said == object_fps_pvp::present::Tell(LinesOf(setup), object_fps_pvp::present::UiLine::StashUnsettled), "[qb-delivery-holds] " << said);
+    }
+    CHECK_MESSAGE(OwnStashOf(setup).save.stash == stash, "[qb-delivery-holds] nothing taken");
+    CHECK_MESSAGE(EndOfDelivery(setup) == PC::DeliveryEnd::Delivered, "[qb-delivery-holds]");
+    CHECK_MESSAGE((stage.Now().stash == std::vector<PC::StashedItem>{{"nailer_v2", 12, 0}, {"nail_ammo", 0, 10}, {"patchwood_ak", 30, 0}}), "[qb-delivery-holds]");
+    // Over: as ever.
+    AskOut(setup, 0, "nailer_v2", stage.own, kPocket1 + 3);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return !StashWaits(setup); }, 400), "[qb-delivery-holds] after it");
+}
+
+TEST_CASE("client: own quests: the file changed from outside before the answer: what was carried is put away, no other is taken in its place, nothing is given") {
+    HeldStage stage(true, QuestStart());
+    Setup& setup = *stage.setup;
+    setup.Frames(5);
+    OnlyQuest(setup, {{"guns", "nailer_v2", 2}});
+    Accept(setup);
+    PC::Basket basket = Filled(setup, std::pair{"nailer_v2", 12U});
+    REQUIRE((basket.size() == 2 && basket[0].from == PC::PieceFrom::Stash));
+    AskQuestAway(setup, basket);
+    PC::PlayerSave outside = ReadBack(stage.directory);
+    outside.stash[0].rounds = 4;
+    REQUIRE(PC::WriteSave(stage.path, outside).has_value());
+    CHECK_MESSAGE(EndOfDelivery(setup) == PC::DeliveryEnd::PutAway, "[qb-delivery-late]");
+    setup.Frames(5);
+    const PC::PlayerSave now = ReadBack(stage.directory);
+    CHECK_MESSAGE((now.stash == std::vector<PC::StashedItem>{{"nailer_v2", 4, 0}, {"nail_ammo", 0, 30}, {"nailer_v2", 3, 0}}), "[qb-delivery-late] what was carried at its end");
+    CHECK_MESSAGE((now.quests == std::vector<PC::SaveQuest>{{kSupplies, false}}), "[qb-delivery-late] accepted still");
+    // Those are the stash's now, and can be given.
+    AskQuestAway(setup, Filled(setup, std::pair{"nailer_v2", 4U}));
+    CHECK_MESSAGE(EndOfDelivery(setup) == PC::DeliveryEnd::Delivered, "[qb-delivery-late] asked again");
+    CHECK_MESSAGE(RewardsIn(stage.Now()) == 1, "[qb-delivery-late] one reward");
+}
+
+TEST_CASE("client: own quests: the save does not read as the answer comes: it is said, and the file is not written over") {
+    HeldStage stage(true, QuestStart());
+    Setup& setup = *stage.setup;
+    setup.Frames(5);
+    OnlyQuest(setup, {{"nails", "nail_ammo", 80}});
+    Accept(setup);
+    AskQuestAway(setup);
+    std::ofstream(stage.path, std::ios::binary) << "{ not a save";
+    CHECK_MESSAGE(EndOfDelivery(setup) == PC::DeliveryEnd::NotWritten, "[qb-delivery-unwritten]");
+    CHECK_MESSAGE(FileText(stage.path) == "{ not a save", "[qb-delivery-unwritten]");
+}
+
+TEST_CASE("client: own quests: what is in a container shut away is delivered out of it, and the container stays") {
+    bool overNet = false;
+    SUBCASE("single player") {}
+    SUBCASE("a Match") { overNet = true; }
+    PC::PlayerSave start;
+    start.body.items = {{"pack_basic", "pocket_1", 0, 0, {{"nail_ammo", "pack_1", 0, 60}}}};
+    HeldStage stage(overNet, start);
+    Setup& setup = *stage.setup;
+    setup.Frames(5);
+    OnlyQuest(setup, {{"nails", "nail_ammo", 20}});
+    Accept(setup);
+    AskQuestAway(setup);
+    CHECK_MESSAGE(EndOfDelivery(setup) == PC::DeliveryEnd::Delivered, "[qb-delivery-shut]");
+    start.body.items.front().contents.front().count = 40;
+    CHECK_MESSAGE(stage.Now().body.items == start.body.items, "[qb-delivery-shut] what is left of the stack in it");
+    CHECK_MESSAGE((stage.Now().stash == std::vector<PC::StashedItem>{{"patchwood_ak", 30, 0}}), "[qb-delivery-shut]");
+}
+
+TEST_CASE("client: own quests: what was put in is not there any more as it is pressed: nothing is asked or changed, and only that is out of the basket") {
+    // In a function: SUBCASEs side by side are not run in each other's.
+    const auto run = [](const bool overNet) {
+        HeldStage stage(overNet, QuestStart());
+        Setup& setup = *stage.setup;
+        setup.Frames(5);
+        OnlyQuest(setup, {{"guns", "nailer_v2", 1}, {"nails", "nail_ammo", 100}});
+        Accept(setup);
+        PC::Basket basket = Filled(setup, std::pair{"nailer_v2", 12U});
+        REQUIRE(basket.size() == 4);
+        std::size_t left = 0;
+        SUBCASE("a stack is smaller, as a reload makes it") {
+            stage.World().GetMut<PW::Stack>(PW::ItemInSlot(stage.World(), stage.own, kPocket1))->count = 5;
+            REQUIRE(FramesUntil(setup, [&] { return std::ranges::any_of(CarriedNow(setup), [](const PC::QuestPiece& piece) { return piece.pieces == 5; }); }, 60));
+            left = 3;
+        }
+        SUBCASE("another request took one out of the stash") {
+            // The gun, before the nails: neither is where it was.
+            AskOut(setup, 0, "nailer_v2", stage.own, kPocket1 + 3);
+            REQUIRE(FramesUntil(setup, [&] { return !StashWaits(setup); }, 400));
+            setup.Frames(3);
+            left = 2;
+        }
+        const PC::PlayerSave before = stage.Now();
+        const std::string file = FileText(stage.path);
+        const PC::DeliveryAsked asked = AskWith(setup, basket);
+        CHECK_MESSAGE((asked.step == PC::DeliveryStep::Changed && !StashWaits(setup)), "[qb-delivery-changed]");
+        CHECK_MESSAGE(basket.size() == left, "[qb-delivery-changed] only what changed is out: " << basket.size());
+        setup.Frames(10);
+        CHECK_MESSAGE((stage.Now() == before && FileText(stage.path) == file), "[qb-delivery-changed] everything where it was");
+        // Not full: pressed again, nothing.
+        CHECK_MESSAGE((AskWith(setup, basket).step == PC::DeliveryStep::Nothing && !StashWaits(setup)), "[qb-delivery-changed] not full");
+    };
+    SUBCASE("single player") { run(false); }
+    SUBCASE("a Match") { run(true); }
+}
+
+TEST_CASE("client: own quests: a delivery the authority refuses changes nothing; one that waits is not asked twice, and the stash page does not tell of it") {
+    // In a function: SUBCASEs side by side are not run in each other's.
+    const auto run = [](const bool overNet) {
+        HeldStage stage(overNet, QuestStart());
+        Setup& setup = *stage.setup;
+        stage.OpenStash();
+        OnlyQuest(setup, {{"nails", "nail_ammo", 80}});
+        Accept(setup);
+        SUBCASE("refused: the stack is smaller by now") {
+            stage.World().GetMut<PW::Stack>(PW::ItemInSlot(stage.World(), stage.own, kPocket1))->count = 5;
+            const PC::PlayerSave before = stage.Now();
+            PC::Basket basket = Filled(setup);
+            REQUIRE(basket.size() == 2);
+            AskQuestAway(setup, basket);
+            CHECK_MESSAGE(!EndOfDelivery(setup).has_value(), "[qb-delivery-refused]");
+            CHECK_MESSAGE(stage.Now() == before, "[qb-delivery-refused] all or none");
+            CHECK_MESSAGE((OwnStashOf(setup).save.quests == std::vector<PC::SaveQuest>{{kSupplies, false}}), "[qb-delivery-refused]");
+            setup.Frames(3);
+            CHECK_MESSAGE((AskWith(setup, basket).step == PC::DeliveryStep::Changed && basket.size() == 1), "[qb-delivery-refused] only that stack is out of the basket");
+        }
+        SUBCASE("asked twice") {
+            AskQuestAway(setup);
+            const auto waiting = PC::WaitingDelivery(OwnStashOf(setup));
+            REQUIRE(waiting.has_value());
+            CHECK_MESSAGE((waiting->quest == kSupplies && waiting->have == std::vector<PC::QuestCount>{{80, 30}}), "[qb-delivery-waits] as it was asked");
+            CHECK_MESSAGE(AskQuest(setup).step == PC::DeliveryStep::Nothing, "[qb-delivery-waits]");
+            CHECK_MESSAGE(setup.client->Buffer().Find<PC::ClientExchange>()->Stash().All().size() == 1, "[qb-delivery-waits] asked once");
+            CHECK_MESSAGE(EndOfDelivery(setup) == PC::DeliveryEnd::Delivered, "[qb-delivery-waits]");
+            CHECK_MESSAGE(!PC::WaitingDelivery(OwnStashOf(setup)), "[qb-delivery-waits] over");
+        }
+        SUBCASE("another request waits") {
+            AskOut(setup, 1, "nail_ammo", stage.own, kPocket1 + 3);
+            CHECK_MESSAGE((AskQuest(setup).step == PC::DeliveryStep::Nothing && !PC::WaitingDelivery(OwnStashOf(setup))), "[qb-delivery-waits] not while another is on its way");
+            REQUIRE(FramesUntil(setup, [&] { return !StashWaits(setup); }, 400));
+            setup.Frames(3);
+            CHECK_MESSAGE((OwnStashOf(setup).save.quests == std::vector<PC::SaveQuest>{{kSupplies, false}}), "[qb-delivery-waits]");
+            return;
+        }
+        SUBCASE("more items than one request names") {
+            OnlyQuest(setup, {{"nails", "nail_ammo", PW::kMaxItemParts + 1}});
+            std::vector<PC::QuestPiece> many;
+            for (std::size_t i = 0; i <= PW::kMaxItemParts; ++i) many.push_back({.at = 8'000'000 + i, .item = "nail_ammo", .pieces = 1, .stacks = true});
+            PC::Basket basket = many;
+            const PC::DeliveryAsked asked = PC::AskDelivery(OwnStashOf(setup), ViewOf(setup), LinesOf(setup), TablesOf(setup), TheQuest(setup), basket, many);
+            CHECK_MESSAGE((asked.step == PC::DeliveryStep::Refused && asked.why == "その数には分けられない" && !StashWaits(setup)), "[qb-delivery-many] " << asked.why);
+        }
+        setup.Frames(5);
+        CHECK_MESSAGE((PageBinding<std::string>(setup, "inv_result") == "" && PageBinding<std::string>(setup, "inv_refused") == ""),
+                      "[qb-stash-page] " << *PageBinding<std::string>(setup, "inv_result") << *PageBinding<std::string>(setup, "inv_refused"));
+    };
+    SUBCASE("single player") { run(false); }
+    SUBCASE("a Match") { run(true); }
+}
+
+TEST_CASE("client: own quests: in a Match, cut off with a delivery asked, or moved on to the next leg: done once, or nothing changed") {
+    StashGame stage;
+    Setup& setup = stage.setup;
+    OnlyQuest(setup, {{"guns", "nailer_v2", 1}});
+    Accept(setup);
+    const PC::PlayerSave start = ReadBack(stage.directory);
+    const Tally total = stage.Saved() + stage.There();
+    bool arrives = false;
+    bool next = false;
+    SUBCASE("cut off, it did not get there") {}
+    SUBCASE("cut off, only its answer was lost") { arrives = true; }
+    SUBCASE("the next leg, asked as it begins") { next = true; }
+    SUBCASE("the next leg, done in the one before") { next = arrives = true; }
+    if (next) {
+        AskQuestAway(setup);
+        if (arrives) REQUIRE(FramesUntil(setup, [&] { return stage.game.Match().Resource<PW::ItemRequestRecord>()->KeptOf(1) != nullptr; }, 60));
+        stage.game.Match().ResourceMut<PW::LegEnd>()->ended = true;
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return stage.game.On("raid"); }, 4000), setup.Screen().status);
+    } else {
+        N::MemoryLinkImpairment lost;
+        lost.lossPer10000 = 10000;
+        (arrives ? setup.first.first : setup.first.second).SetOutgoingImpairment(lost);
+        AskQuestAway(setup);
+        const std::vector<PC::QuestCount> have = PC::WaitingDelivery(OwnStashOf(setup))->have;
+        setup.Frames(10);
+        stage.game.CutOff();
+        CutLink(setup, false);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+            for (const PC::StashAsked& asked : setup.client->Buffer().Find<PC::ClientExchange>()->Stash().All()) {
+                REQUIRE_MESSAGE((asked.delivery && asked.delivery->have == have), "[qb-reconnect] the counts as it was asked");
+            }
+            return setup.Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup.Client()).playing;
+        }, 3000), setup.Screen().status);
+    }
+    REQUIRE(FramesUntil(setup, [&] { return !StashWaits(setup); }, 400));
+    setup.Frames(5);
+    const PC::PlayerSave now = ReadBack(stage.directory);
+    const Tally left = stage.Saved() + stage.There();
+    if (!next || arrives) {
+        CHECK_MESSAGE((QuestDone(now) && RewardsIn(now) == 1), "[qb-reconnect] done, one reward");
+        CHECK_MESSAGE(left.guns == total.guns - 1, "[qb-reconnect] one gun given");
+    } else {
+        CHECK_MESSAGE((left == total && now.quests == start.quests && RewardsIn(now) == 0), "[qb-next-leg] nothing changed");
+    }
+}
+
+TEST_CASE("client: own quests: a delivery answered only as the Worlds go is put away and no more") {
+    TempDirectory directory;
+    PC::PlayerSave start = StashStart();
+    start.quests = {{"lost_papers", false}};
+    WriteStart(directory, start);
+    PC::StashRequests requests;
+    PC::StashAsked asked{.request = {.op = {.kind = PW::ItemOpKind::PutAway}, .parts = {{9, 0}}}, .match = 7};
+    asked.delivery = PC::AskedDelivery{"lost_papers", {{3, 0}}, {}};
+    const std::uint64_t number = requests.Ask(std::move(asked));
+    REQUIRE(requests.TakeToSend(7).size() == 1);
+    requests.Answer({{.request = number, .refused = {}, .back = {{"case_file", "", 0, 0}, {"case_file", "", 0, 0}, {"case_file", "", 0, 0}}}});
+    PC::SettleStash(requests, PC::SavePath(directory.Utf8()));
+    start.stash.insert(start.stash.end(), 3, {"case_file", 0, 0});
+    CHECK_MESSAGE(ReadBack(directory) == start, "[qb-settled] " << FileText(PC::SavePath(directory.Utf8())));
+}
+
+TEST_CASE("client: own quests: a single player's are in the file once it is written, go back to it when the round fails, and one the game has none of is kept") {
+    PC::PlayerSave start = QuestStart();
+    start.quests = {{"gone_from_the_game", false}};
+    HeldStage stage(false, start);
+    Setup& setup = *stage.setup;
+    setup.Frames(5);
+    OnlyQuest(setup, {{"nails", "nail_ammo", 80}});
+    const std::string untouched = FileText(stage.path);
+    Accept(setup);
+    setup.Frames(5);
+    CHECK_MESSAGE(FileText(stage.path) == untouched, "[qb-solo-save] not before it is asked");
+    PC::AskOwnSave(OwnStashOf(setup));
+    const auto written = [&](const std::vector<PC::SaveQuest>& quests) {
+        return FramesUntil(setup, [&] { return ReadBack(stage.directory).quests == quests; }, 60);
+    };
+    CHECK_MESSAGE(written({{"gone_from_the_game", false}, {kSupplies, false}}), "[qb-solo-save] accepted: " << FileText(stage.path));
+    stage.OpenStash();
+    stage.Leave();
+    setup.Frames(20);
+    CHECK_MESSAGE(ReadBack(stage.directory).quests.size() == 2, "[qb-solo-save] the stash page closed after it: " << FileText(stage.path));
+    AskQuestAway(setup);
+    REQUIRE(EndOfDelivery(setup) == PC::DeliveryEnd::Delivered);
+    SUBCASE("written, then left") {
+        PC::AskOwnSave(OwnStashOf(setup));
+        CHECK_MESSAGE(written({{"gone_from_the_game", false}, {kSupplies, true}}), "[qb-solo-save] delivered: " << FileText(stage.path));
+        const PC::PlayerSave held = stage.Now();
+        setup.Frames(5);
+        LeaveSolo(setup, "部屋に戻る");
+        CHECK_MESSAGE(BySlot(ReadBack(stage.directory)) == held, "[qb-solo-save] each item once: " << FileText(stage.path));
+    }
+    SUBCASE("the round failed first") {
+        setup.Solo().Insert(stage.own, PW::RoundOver{PW::RoundResult::Failed, TickOf(setup.Solo())});
+        setup.Frames(10);
+        const PC::PlayerSave kept = ReadBack(stage.directory);
+        CHECK_MESSAGE((kept.quests == std::vector<PC::SaveQuest>{{"gone_from_the_game", false}, {kSupplies, false}}), "[qb-solo-save] failed: " << FileText(stage.path));
+        CHECK_MESSAGE(RewardsIn(kept) == 0, "[qb-solo-save] failed: no reward");
+    }
+}
+
+TEST_CASE("client: own quests: where the stage takes nothing of the save a quest accepted is in the file at once, and nothing else changes") {
+    bool overNet = false;
+    SUBCASE("single player") {}
+    SUBCASE("a Match") { overNet = true; }
+    HeldStage stage(overNet, StashStart(), SafehouseEntering(sim::CarriedEntry::None));
+    Setup& setup = *stage.setup;
+    PC::PlayerSave expected = ReadBack(stage.directory);
+    OnlyQuest(setup, {{"nails", "nail_ammo", 80}});
+    Accept(setup);
+    expected.quests = {{kSupplies, false}};
+    CHECK_MESSAGE(ReadBack(stage.directory) == expected, "[qb-any-stage] " << FileText(stage.path));
+    const std::string file = MarkFile(stage.path);
+    Accept(setup);
+    CHECK_MESSAGE(FileText(stage.path) == file, "[qb-any-stage] accepted already: not written");
+    if (!overNet) {
+        LeaveSolo(setup, "部屋に戻る");
+        CHECK_MESSAGE(ReadBack(stage.directory) == expected, "[qb-any-stage] left: " << FileText(stage.path));
+    }
+}
+
+TEST_CASE("client: own quests: a save that does not read, or not settled yet, takes no delivery and says why; its quests are not written over") {
+    PC::PlayerSave start = QuestStart();
+    start.quests = {{kSupplies, false}};
+    SUBCASE("single player, not read as the game began") {
+        HeldStage stage(false, start);
+        Setup& setup = *stage.setup;
+        setup.Frames(5);
+        OnlyQuest(setup, {{"nails", "nail_ammo", 20}});
+        PC::OwnStash& own = OwnStashOf(setup);
+        own.read = false;
+        own.save = {};
+        // Waiting does not help here: it is not the words of a save not settled yet.
+        const std::string unread = Tell(LinesOf(setup), object_fps_pvp::present::UiLine::StashUnread);
+        CHECK_MESSAGE(unread != Tell(LinesOf(setup), object_fps_pvp::present::UiLine::StashUnsettled), "[qb-unread]");
+        CHECK_MESSAGE(PC::AcceptOwnQuest(own, LinesOf(setup), TheQuest(setup)) == unread, "[qb-unread]");
+        CHECK_MESSAGE(AskQuest(setup).why == unread, "[qb-unread]");
+        CHECK_MESSAGE(PC::AskPutAway(own, ViewOf(setup), LinesOf(setup), PW::ItemInSlot(stage.World(), stage.own, kPocket1)) == unread, "[qb-unread]");
+        CHECK_MESSAGE((own.save.quests.empty() && !StashWaits(setup)), "[qb-unread] nothing asked or changed");
+        PC::PlayerSave file = start;
+        PC::PutOwnInto(own, file);
+        CHECK_MESSAGE(file == start, "[qb-unread] what is in memory is not the player's");
+    }
+    SUBCASE("a Match") {
+        HeldStage stage(true, start);
+        Setup& setup = *stage.setup;
+        setup.Frames(5);
+        // All of it stashed: nothing is asked of the Match, and it is refused all the same.
+        OnlyQuest(setup, {{"rounds", "rifle_ammo", 10}});
+        PC::PlayerSave save = ReadBack(stage.directory);
+        save.stash.push_back({"rifle_ammo", 0, 30});
+        REQUIRE(save.body.match.has_value());
+        save.body.match->received = false;
+        save.quests.clear();
+        REQUIRE(PC::WriteSave(stage.path, save).has_value());
+        Accept(setup);
+        CHECK_MESSAGE((ReadBack(stage.directory).quests == std::vector<PC::SaveQuest>{{kSupplies, false}}), "[qb-unsettled] a quest can be accepted: no item moves");
+        const std::string unsettled = FileText(stage.path);
+        CHECK_MESSAGE(AskQuest(setup).why == Tell(LinesOf(setup), object_fps_pvp::present::UiLine::StashUnsettled), "[qb-unsettled] " << AskQuest(setup).why);
+        CHECK_MESSAGE((FileText(stage.path) == unsettled && !StashWaits(setup)), "[qb-unsettled] nothing written");
+        std::ofstream(stage.path, std::ios::binary) << "{ not a save";
+        CHECK_MESSAGE(!PC::AcceptOwnQuest(OwnStashOf(setup), LinesOf(setup), TheQuest(setup)).empty(), "[qb-unread]");
+        CHECK_MESSAGE(AskQuest(setup).step == PC::DeliveryStep::Refused, "[qb-unread]");
+        CHECK_MESSAGE(FileText(stage.path) == "{ not a save", "[qb-unread] not written over");
+    }
+}
+
+// The board's page in a running Client (client/QuestScreen.hpp; quest-board declaration 4.7); what it shows of each state is
+// QuestTests.cpp's.
+namespace {
+
+const std::string kBoardPrompt = "[E] 依頼を見る";
+const GYO::Engine::Math::Vec3 kAtBoard{15.7F, 0.0F, 9.2F};
+
+struct BoardStage final : HeldStage {
+    using HeldStage::HeldStage;
+    // From the stash chest (HeldStage) to the board on the wall at +X, looking level at it.
+    void GoToBoard() {
+        Setup& s = *setup;
+        World().GetMut<PW::PlayerBody>(own)->feet = kAtBoard;
+        if (multi) REQUIRE(TurnTo(s, World(), own, std::numbers::pi_v<float> / 2));
+        s.Next().motions.push_back(I::MouseMotion{{0.0F, -0.7F / 0.0025F}, {}});  // up again from the chest
+        REQUIRE_MESSAGE(FramesUntil(s, [&] { return Prompt(s) == kBoardPrompt; }), "[qb-prompt] " << Prompt(s));
+    }
+    void OpenBoard() {
+        Setup& s = *setup;
+        REQUIRE(FramesUntil(s, [&] { return Prompt(s) == kBoardPrompt && PC::StatusOf(s.Client()).captured; }));
+        TapE(s);
+        REQUIRE_MESSAGE(FramesUntil(s, [&] { return CanvasShown(s, "quests"); }, 400), Canvas(s));
+        s.Frames(3);
+    }
+};
+
+std::string Said(Setup& setup) { return PageBinding<std::string>(setup, "said").value_or("(no page)"); }
+bool CanPress(Setup& setup) { return PageBinding<bool>(setup, "button_on") == true; }
+std::string TabOf(Setup& setup) { return PageBinding<std::string>(setup, "tab").value_or("(no page)"); }
+std::string Line(Setup& setup, const object_fps_pvp::present::UiLine line, const std::initializer_list<object_fps_pvp::present::Filled> values = {}) {
+    return object_fps_pvp::present::Tell(LinesOf(setup), line, values);
+}
+// A field of each row of a list of the page.
+std::vector<std::string> ColumnOf(Setup& setup, const std::string_view list, const std::string& field) {
+    std::vector<std::string> column;
+    const auto rows = PageBinding<GYO::Engine::Ui::UiList>(setup, list);
+    REQUIRE_MESSAGE(rows.has_value(), std::string(list));
+    for (const auto& item : rows->items) column.push_back(std::get<std::string>(item.fields.at(field)));
+    return column;
+}
+void ClickOn(Setup& setup, const std::string_view element) {
+    ClickAt(setup, ElementCentre(setup, element));
+    setup.Frames(2);
+}
+using Column = std::vector<std::string>;
+using object_fps_pvp::present::UiLine;
+
+// The basket (client/BasketView.hpp): opened by the button of the quest selected; an item dragged into it; and what is in a row.
+void OpenBasket(Setup& setup) {
+    ClickOn(setup, "act");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "basket"); }, 60), "[qb-basket-opens] " << Said(setup));
+    setup.Frames(2);
+}
+void DragIn(Setup& setup, const std::string_view cell, const std::size_t row, const bool split = false) {
+    DragFromTo(setup, RowCentre(setup, cell, row), ElementCentre(setup, "basket_panel"), split);
+    setup.Frames(2);
+}
+bool Full(Setup& setup) { return PageBinding<bool>(setup, "ready") == true; }
+std::size_t InRow(Setup& setup, const std::string_view list) {
+    const auto rows = PageBinding<GYO::Engine::Ui::UiList>(setup, list);
+    REQUIRE_MESSAGE(rows.has_value(), std::string(list));
+    return static_cast<std::size_t>(std::ranges::count_if(rows->items, [](const auto& item) { return std::get<bool>(item.fields.at("filled")); }));
+}
+void PressTwice(Setup& setup, const std::string_view cell, const std::size_t row) {
+    for (int i = 0; i < 2; ++i) ClickAt(setup, RowCentre(setup, cell, row));
+    setup.Frames(2);
+}
+// The three case files of PapersStart, each its way: dragged, X, and from the stash.
+void FillWithPapers(Setup& setup) {
+    DragIn(setup, "pocket_cell", 0);
+    CHECK_MESSAGE(InRow(setup, "row_0_entries") == 1U, "[qb-basket-drag]");
+    ClickAt(setup, RowCentre(setup, "pocket_cell", 1));
+    setup.Frames(2);
+    TapKey(setup, I::KeyCode::X);
+    setup.Frames(2);
+    CHECK_MESSAGE((InRow(setup, "row_0_entries") == 2U && !Full(setup)), "[qb-basket-x]");
+    TapKey(setup, I::KeyCode::E);
+    setup.Frames(2);
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "side") == "stash", "[qb-basket-side]");
+    DragIn(setup, "stash_cell", 0);
+    REQUIRE_MESSAGE((InRow(setup, "row_0_entries") == 3U && Full(setup)), "[qb-basket-full] " << Said(setup));
+}
+
+// Case files in two pockets and one in the stash: what the shipped quest asks for.
+PC::PlayerSave PapersStart() {
+    PC::PlayerSave save;
+    save.body.items = {{"case_file", "pocket_1", 0, 0}, {"case_file", "pocket_2", 0, 0}};
+    save.stash = {{"case_file", 0, 0}};
+    save.record = {3, 2};
+    return save;
+}
+
+} // namespace
+
+TEST_CASE("client: quest board: E opens its page and does not turn it, Q and E turn it there; Esc, its button and being hurt close it; looked at, the file is as it was") {
+    bool overNet = false;
+    SUBCASE("single player") {}
+    SUBCASE("a Match") { overNet = true; }
+    BoardStage stage(overNet, PapersStart());
+    Setup& setup = *stage.setup;
+    stage.GoToBoard();
+    const std::string before = FileText(stage.path);
+    const auto closed = [&](const std::string& by) { CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60), "[qb-page-closes] " << by << ": " << Canvas(setup)); };
+    stage.OpenBoard();
+    CHECK_MESSAGE(TabOf(setup) == "todo", "[qb-page-opening-e]");
+    CHECK_MESSAGE(ColumnOf(setup, "rows", "name") == Column{ShippedQuests()->quests.front().name.text}, "[qb-page]");
+    TapKey(setup, I::KeyCode::E);
+    CHECK_MESSAGE(TabOf(setup) == "done", "[qb-page-tabs]");
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "quests"); }, 60));
+    TapKey(setup, I::KeyCode::Q);
+    CHECK_MESSAGE(TabOf(setup) == "todo", "[qb-page-tabs]");
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "quests"); }, 60));
+    ClickOn(setup, "tab_done");
+    CHECK_MESSAGE(TabOf(setup) == "done", "[qb-page-tabs] by its button");
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "quests"); }, 60));
+    ClickOn(setup, "tab_done");
+    CHECK_MESSAGE(TabOf(setup) == "done", "[qb-page-tabs] its own button leaves it");
+    TapEscape(setup);
+    closed("Esc");
+    stage.OpenBoard();
+    CHECK_MESSAGE(TabOf(setup) == "todo", "[qb-page-tabs] opened anew");
+    ClickOn(setup, "close");
+    closed("its button");
+    if (!overNet) {
+        stage.OpenBoard();
+        stage.World().GetMut<PW::PlayerCombat>(stage.own)->hurtTick = TickOf(stage.World());
+        closed("hurt");
+    }
+    setup.Frames(20);
+    CHECK_MESSAGE(FileText(stage.path) == before, "[qb-page-looked-at] " << FileText(stage.path));
+}
+
+TEST_CASE("client: quest board: the shipped quest accepted and delivered on its page: the reward is in the stash, and it stays in the list until the tab is turned") {
+    bool overNet = false;
+    SUBCASE("single player") {}
+    SUBCASE("a Match") { overNet = true; }
+    BoardStage stage(overNet, PapersStart());
+    Setup& setup = *stage.setup;
+    stage.GoToBoard();
+    stage.OpenBoard();
+    CHECK_MESSAGE((CanPress(setup) && ColumnOf(setup, "rows", "state") == Column{Line(setup, UiLine::QuestOpen)}), "[qb-page-open]");
+    // Enter on the row, which has the focus as the page comes.
+    TapKey(setup, I::KeyCode::Enter);
+    setup.Frames(2);
+    CHECK_MESSAGE(Said(setup) == Line(setup, UiLine::QuestTaken), "[qb-page-accept] " << Said(setup));
+    REQUIRE_MESSAGE((CanPress(setup) && ColumnOf(setup, "rows", "state") == Column{Line(setup, UiLine::QuestReady)}), "[qb-page-accept]");
+    const std::string all = Line(setup, UiLine::QuestHave, {{"have", "3"}, {"count", "3"}});
+    CHECK_MESSAGE(ColumnOf(setup, "goals", "count") == Column{all}, "[qb-page-accept]");
+    const PC::PlayerSave before = stage.Now();
+    OpenBasket(setup);
+    CHECK_MESSAGE((Said(setup) == Line(setup, UiLine::BasketEmpty) && !Full(setup)), "[qb-basket-opens] " << Said(setup));
+    FillWithPapers(setup);
+    CHECK_MESSAGE((stage.Now().body.items == before.body.items && stage.Now().stash == before.stash), "[qb-basket-moves-nothing]");
+    // Enter wherever the focus is. Until the answer the basket is as it was pressed, and cannot be again.
+    TapKey(setup, I::KeyCode::Enter);
+    const bool said = FramesUntil(setup, [&] {
+        if (Said(setup) == Line(setup, UiLine::QuestDelivered)) return true;
+        CHECK_MESSAGE((!Full(setup) && InRow(setup, "row_0_entries") == 3U), "[qb-page-waits] " << Said(setup));
+        return false;
+    }, 400);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "quests"); }, 60));
+    REQUIRE_MESSAGE(said, "[qb-page-deliver] " << Said(setup));
+    const PC::PlayerSave now = stage.Now();
+    CHECK_MESSAGE((now.body.items.empty() && now.stash == std::vector<PC::StashedItem>{{"patchwood_ak", 30, 0}, {"rifle_ammo", 0, 60}}), "[qb-page-deliver]");
+    CHECK_MESSAGE((ColumnOf(setup, "rows", "note") == Column{Line(setup, UiLine::QuestGiven)} && !CanPress(setup)), "[qb-page-stays]");
+    TapKey(setup, I::KeyCode::E);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "quests"); }, 60));
+    CHECK_MESSAGE((TabOf(setup) == "done" && ColumnOf(setup, "rows", "state") == Column{Line(setup, UiLine::QuestDone)}), "[qb-page-stays] with those done");
+    TapKey(setup, I::KeyCode::E);
+    CHECK_MESSAGE((ColumnOf(setup, "rows", "name").empty() && PageBinding<std::string>(setup, "empty_text") == Line(setup, UiLine::QuestAllDone)), "[qb-page-stays] no more to do");
+    TapEscape(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] {
+        const PC::PlayerSave file = ReadBack(stage.directory);
+        return file.quests == std::vector<PC::SaveQuest>{{"lost_papers", true}} && file.stash == now.stash;
+    }, 60), "[qb-page-saved] " << FileText(stage.path));
+    stage.OpenBoard();
+    CHECK_MESSAGE(ColumnOf(setup, "rows", "name").empty(), "[qb-page-stays] opened again it is with those done");
+}
+
+TEST_CASE("client: quest board: one delivered opens the next on the same page; the arrows select, and what was said of one is not said of another") {
+    BoardStage stage(false, PapersStart());
+    Setup& setup = *stage.setup;
+    PW::QuestContent content;
+    const auto quest = [](const std::string& id, std::vector<std::string> after) {
+        return PC::Quest{id, {"q." + id, id}, {"q.text", "T"}, std::move(after), {{"papers", "case_file", 1}}, {{"rifle_ammo", 0, 60}}};
+    };
+    content.quests = {quest("second", {"first"}), quest("first", {})};
+    OwnStashOf(setup).quests = std::make_shared<const PW::QuestContent>(std::move(content));
+    stage.GoToBoard();
+    stage.OpenBoard();
+    CHECK_MESSAGE((!CanPress(setup) && Said(setup) == Line(setup, UiLine::QuestAfter, {{"quest", "first"}})), "[qb-page-after] " << Said(setup));
+    setup.Press(I::KeyCode::ArrowDown);
+    setup.Next().keys.push_back(Key(I::KeyCode::ArrowDown, I::ButtonState::Released));
+    setup.Frames(3);
+    REQUIRE_MESSAGE(PageBinding<std::string>(setup, "name") == "first", "[qb-page-arrows]");
+    TapKey(setup, I::KeyCode::Enter);
+    setup.Frames(2);
+    TapKey(setup, I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "basket"); }, 60), "[qb-basket-opens] by Enter");
+    setup.Frames(2);
+    DragIn(setup, "pocket_cell", 0);
+    TapKey(setup, I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Said(setup) == Line(setup, UiLine::QuestDelivered); }, 400), "[qb-page-deliver] " << Said(setup));
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "quests"); }, 60));
+    setup.Frames(3);
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "name") == "first", "[qb-basket-closes] on the quest it was opened from");
+    ClickOn(setup, "row_0");
+    CHECK_MESSAGE((PageBinding<std::string>(setup, "name") == "second" && CanPress(setup) && Said(setup).empty()), "[qb-page-after] open by now: " << Said(setup));
+    ClickOn(setup, "row_1");
+    CHECK_MESSAGE(Said(setup).empty(), "[qb-page-said] " << Said(setup));
+}
+
+TEST_CASE("client: quest board: a delivery refused, no longer possible, or not written as it is answered, is said on the page") {
+    enum class End { Refused, PutAway, Unwritten };
+    const auto run = [](const bool overNet, const End end) {
+        BoardStage stage(overNet, QuestStart());
+        Setup& setup = *stage.setup;
+        OnlyQuest(setup, {{"nails", "nail_ammo", end == End::PutAway ? 100U : 80U}});
+        Accept(setup);
+        stage.GoToBoard();
+        stage.OpenBoard();
+        if (end == End::Refused) stage.World().GetMut<PW::Stack>(PW::ItemInSlot(stage.World(), stage.own, kPocket1))->count = 5;
+        AskQuestAway(setup);
+        if (end == End::PutAway) {
+            // The file changed from outside (a single player's is not read again in a game).
+            PC::PlayerSave outside = ReadBack(stage.directory);
+            outside.stash[1].count = 1;
+            REQUIRE(PC::WriteSave(stage.path, outside).has_value());
+        }
+        if (end == End::Unwritten) std::ofstream(stage.path, std::ios::binary) << "{ not a save";
+        REQUIRE(FramesUntil(setup, [&] { return !PC::WaitingDelivery(OwnStashOf(setup)); }, 400));
+        setup.Frames(2);
+        const std::string said = Said(setup);
+        CHECK_MESSAGE((!said.empty() && PageBinding<std::string>(setup, "said_tone") == "bad"), "[qb-page-refused] " << said);
+        if (end == End::Refused) CHECK_MESSAGE(said == Line(setup, UiLine::RefusalBadCount), "[qb-page-refused] " << said);
+        if (end == End::PutAway) CHECK_MESSAGE(said == Line(setup, UiLine::QuestPutAway), "[qb-page-refused] " << said);
+        if (end == End::Unwritten) CHECK_MESSAGE(said.find("渡しています") == std::string::npos, "[qb-page-unwritten] " << said);
+    };
+    SUBCASE("single player, refused") { run(false, End::Refused); }
+    SUBCASE("a Match, refused") { run(true, End::Refused); }
+    SUBCASE("a Match, put away") { run(true, End::PutAway); }
+    SUBCASE("a Match, not written") { run(true, End::Unwritten); }
+}
+
+TEST_CASE("client: quest board: what is in the basket changed under it goes out of it and that is said; the rest stays, and nothing was delivered") {
+    const auto run = [](const bool overNet) {
+        BoardStage stage(overNet, QuestStart());
+        Setup& setup = *stage.setup;
+        OnlyQuest(setup, {{"nails", "nail_ammo", 40}});
+        Accept(setup);
+        stage.GoToBoard();
+        stage.OpenBoard();
+        OpenBasket(setup);
+        DragIn(setup, "pocket_cell", 0);
+        DragIn(setup, "pack_cell", 1);
+        REQUIRE_MESSAGE((Full(setup) && InRow(setup, "row_0_entries") == 2U), "[qb-basket-drag] " << Said(setup));
+        stage.World().GetMut<PW::Stack>(PW::ItemInSlot(stage.World(), stage.own, kPocket1))->count = 5;
+        TapKey(setup, I::KeyCode::Enter);
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return Said(setup) == Line(setup, UiLine::BasketChanged) && !PC::WaitingDelivery(OwnStashOf(setup)); }, 400),
+                      "[qb-basket-changed] " << Said(setup));
+        CHECK_MESSAGE((CanvasShown(setup, "basket") && InRow(setup, "row_0_entries") == 1U && RewardsIn(stage.Now()) == 0U), "[qb-basket-changed] that one alone");
+        // The next thing put in, that is over.
+        DragIn(setup, "pack_cell", 1);
+        CHECK_MESSAGE((Full(setup) && Said(setup) == Line(setup, UiLine::BasketGives)), "[qb-basket-changed] " << Said(setup));
+    };
+    SUBCASE("single player") { run(false); }
+    SUBCASE("a Match") { run(true); }
+}
+
+TEST_CASE("client: quest board: another request on its way holds the basket up, and says so; once it is over the basket can be delivered") {
+    BoardStage stage(true, QuestStart());
+    Setup& setup = *stage.setup;
+    OnlyQuest(setup, {{"nails", "nail_ammo", 20}});
+    Accept(setup);
+    stage.GoToBoard();
+    stage.OpenBoard();
+    OpenBasket(setup);
+    DragIn(setup, "pocket_cell", 0);
+    REQUIRE(Full(setup));
+    N::MemoryLinkImpairment lost;
+    lost.lossPer10000 = 10000;
+    setup.first.second.SetOutgoingImpairment(lost);
+    AskOut(setup, 0, "nailer_v2", stage.own, kPocket1 + 3);
+    setup.Frames(2);
+    CHECK_MESSAGE((!Full(setup) && Said(setup) == Line(setup, UiLine::StashUnsettled) && InRow(setup, "row_0_entries") == 1U), "[qb-basket-held-up] " << Said(setup));
+    setup.first.second.SetOutgoingImpairment({});
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Full(setup); }, 1000), "[qb-basket-held-up] " << Said(setup));
+}
+
+TEST_CASE("client: departure cutscene: the quests' page open as the own player sets off closes") {
+    TestCutscene cutscene({.together = true});
+    TempDirectory directory;
+    auto setup = SetOffWithPageOpen(directory, cutscene, [](Setup& at, K::World& match, const K::EntityId own) {
+        match.GetMut<PW::PlayerBody>(own)->feet = kAtBoard;
+        REQUIRE(TurnTo(at, match, own, std::numbers::pi_v<float> / 2));
+        REQUIRE_MESSAGE(FramesUntil(at, [&] { return Prompt(at) == kBoardPrompt; }), "[qb-prompt] " << Prompt(at));
+        TapE(at);
+        REQUIRE(FramesUntil(at, [&] { return CanvasShown(at, "quests"); }, 400));
+    });
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Canvas(*setup).empty(); }, 5), "[qb-page-closes] as it sets off: " << Canvas(*setup));
+}
+
+TEST_CASE("client: quest board: refused with all of it still there, the basket is as it was and says why; pressed again, it is delivered") {
+    const auto run = [](const bool overNet) {
+        BoardStage stage(overNet, PapersStart());
+        Setup& setup = *stage.setup;
+        stage.GoToBoard();
+        stage.OpenBoard();
+        ClickOn(setup, "act");
+        OpenBasket(setup);
+        FillWithPapers(setup);
+        const PC::PlayerSave before = stage.Now();
+        // The authority answers a number it knows with what it kept: the next one's is a refusal, whatever is asked.
+        PC::StashRequests& requests = setup.client->Buffer().Find<PC::ClientExchange>()->Stash();
+        const std::uint64_t next = requests.Ask({}) + 1;
+        requests.Clear();
+        stage.World().ResourceMut<PW::ItemRequestRecord>()->Keep(stage.World().Get<PW::Owner>(stage.own)->userId,
+                                                                 PW::ItemRequestRecord::Kept{next, PW::ItemRefusal::NotAllowedHere});
+        ClickOn(setup, "deliver");
+        const std::string why = Line(setup, UiLine::RefusalNotAllowedHere);
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return Said(setup) == why; }, 400), "[qb-basket-refused] " << Said(setup));
+        setup.Frames(5);
+        CHECK_MESSAGE((CanvasShown(setup, "basket") && Said(setup) == why && PageBinding<std::string>(setup, "said_tone") == "bad"), "[qb-basket-refused] " << Said(setup));
+        CHECK_MESSAGE((InRow(setup, "row_0_entries") == 3U && Full(setup)), "[qb-basket-refused] the basket as it was");
+        CHECK_MESSAGE((stage.Now().body.items == before.body.items && stage.Now().stash == before.stash), "[qb-basket-refused] everything where it was");
+        ClickOn(setup, "deliver");
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return Said(setup) == Line(setup, UiLine::QuestDelivered); }, 400), "[qb-basket-refused] again: " << Said(setup));
+    };
+    SUBCASE("single player") { run(false); }
+    SUBCASE("a Match") { run(true); }
+}
+
+TEST_CASE("client: quest board: the basket's gestures: Shift asks how many, X and a drag out take back, a pack in the stash opens; Esc undoes one thing at a time") {
+    const auto run = [](const bool overNet) {
+        PC::PlayerSave start;
+        start.body.items = {{"nail_ammo", "pocket_1", 0, 60}};
+        start.stash = {{"pack_basic", 0, 0, {{"case_file", "pack_1", 0, 0}}}, {"nail_ammo", 0, 30}};
+        start.record = {3, 2};
+        BoardStage stage(overNet, start);
+        Setup& setup = *stage.setup;
+        OnlyQuest(setup, {{"nails", "nail_ammo", 50}, {"papers", "case_file", 1}});
+        Accept(setup);
+        stage.GoToBoard();
+        stage.OpenBoard();
+        OpenBasket(setup);
+        const auto nails = [&] { return InRow(setup, "row_0_entries"); };
+        const auto is = [&](const std::string_view id) { return PageBinding<bool>(setup, id) == true; };
+        const auto side = [&] { return PageBinding<std::string>(setup, "side").value_or("(no basket)"); };
+        const auto escape = [&] {
+            TapEscape(setup);
+            setup.Frames(2);
+        };
+        // How many: while it is asked no key does anything else.
+        DragIn(setup, "pocket_cell", 0, true);
+        CHECK_MESSAGE((is("asking") && PageBinding<std::int64_t>(setup, "ask_count") == 25 && nails() == 0U), "[qb-basket-asks]");
+        for (const I::KeyCode key : {I::KeyCode::Q, I::KeyCode::X}) TapKey(setup, key);
+        setup.Frames(2);
+        CHECK_MESSAGE((is("asking") && side() == "carried" && nails() == 0U), "[qb-basket-asks]");
+        escape();
+        CHECK_MESSAGE((!is("asking") && CanvasShown(setup, "basket") && nails() == 0U), "[qb-basket-esc] the count");
+        DragIn(setup, "pocket_cell", 0, true);
+        ClickOn(setup, "ask_ok");
+        CHECK_MESSAGE((!is("asking") && ColumnOf(setup, "row_0_entries", "count").front() == "25"), "[qb-basket-asks]");
+        // Selected in the basket, X takes it out.
+        ClickAt(setup, RowCentre(setup, "row_0_entry", 0));
+        setup.Frames(2);
+        TapKey(setup, I::KeyCode::X);
+        setup.Frames(2);
+        CHECK_MESSAGE(nails() == 0U, "[qb-basket-x]");
+        // Let go anywhere but on the basket, nothing.
+        DragFromTo(setup, RowCentre(setup, "pocket_cell", 0), ElementCentre(setup, "side_stash"));
+        setup.Frames(2);
+        CHECK_MESSAGE((nails() == 0U && side() == "carried"), "[qb-basket-elsewhere]");
+        // During a drag the keys do nothing, and Esc ends it alone.
+        const GYO::Engine::Math::Vec2 panel = ElementCentre(setup, "basket_panel");
+        BeginDrag(setup, RowCentre(setup, "pocket_cell", 0), panel);
+        TapKey(setup, I::KeyCode::E);
+        CHECK_MESSAGE((is("dragging") && side() == "carried"), "[qb-basket-dragging]");
+        TapEscape(setup);
+        ReleaseAt(setup, panel);
+        setup.Frames(3);
+        CHECK_MESSAGE((!is("dragging") && nails() == 0U && CanvasShown(setup, "basket")), "[qb-basket-esc] the drag");
+        // In, back on the basket (as it was), and out.
+        DragIn(setup, "pocket_cell", 0);
+        CHECK_MESSAGE(ColumnOf(setup, "row_0_entries", "count").front() == "50", "[qb-basket-drag]");
+        DragFromTo(setup, RowCentre(setup, "row_0_entry", 0), panel);
+        setup.Frames(2);
+        CHECK_MESSAGE(nails() == 1U, "[qb-basket-out]");
+        DragFromTo(setup, RowCentre(setup, "row_0_entry", 0), RowCentre(setup, "pocket_cell", 0));
+        setup.Frames(2);
+        CHECK_MESSAGE(nails() == 0U, "[qb-basket-out]");
+        // A pack shut in the stash.
+        ClickOn(setup, "side_stash");
+        PressTwice(setup, "stash_cell", 0);
+        REQUIRE_MESSAGE(is("window_open"), "[qb-basket-window]");
+        DragIn(setup, "in_window_cell", 0);
+        CHECK_MESSAGE(InRow(setup, "row_1_entries") == 1U, "[qb-basket-window]");
+        escape();
+        CHECK_MESSAGE((!is("window_open") && CanvasShown(setup, "basket") && InRow(setup, "row_1_entries") == 1U), "[qb-basket-esc] the window");
+        escape();
+        CHECK_MESSAGE(CanvasShown(setup, "quests"), "[qb-basket-esc] the basket");
+        // Whatever leaves it, it was only a list: everything is where it was, and it opens empty.
+        const auto emptied = [&](const std::string& by) {
+            OpenBasket(setup);
+            CHECK_MESSAGE((nails() == 0U && InRow(setup, "row_1_entries") == 0U && side() == "carried"), "[qb-basket-empties] " << by);
+            const PC::PlayerSave now = stage.Now();
+            CHECK_MESSAGE((now.body.items == start.body.items && now.stash == start.stash), "[qb-basket-empties] " << by);
+        };
+        emptied("Esc");
+        DragIn(setup, "pocket_cell", 0);
+        ClickOn(setup, "back");
+        emptied("its button");
+        if (overNet) return;
+        DragIn(setup, "pocket_cell", 0);
+        stage.World().GetMut<PW::PlayerCombat>(stage.own)->hurtTick = TickOf(stage.World());
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60), "[qb-basket-closes] hurt");
+        stage.OpenBoard();
+        emptied("hurt");
+    };
+    SUBCASE("single player") { run(false); }
+    SUBCASE("a Match") { run(true); }
+}
+
+TEST_CASE("client: quest board: in a Match the page closed and opened again while a delivery waits shows it as it was pressed, and does not ask again") {
+    BoardStage stage(true, PapersStart());
+    Setup& setup = *stage.setup;
+    stage.GoToBoard();
+    stage.OpenBoard();
+    ClickOn(setup, "act");
+    REQUIRE_MESSAGE(CanPress(setup), "the premise: accepted, " << Said(setup));
+    OpenBasket(setup);
+    FillWithPapers(setup);
+    N::MemoryLinkImpairment lost;
+    lost.lossPer10000 = 10000;
+    setup.first.second.SetOutgoingImpairment(lost);
+    ClickOn(setup, "deliver");
+    REQUIRE(PC::WaitingDelivery(OwnStashOf(setup)).has_value());
+    CHECK_MESSAGE((Said(setup) == Line(setup, UiLine::QuestHanding) && !Full(setup)), "[qb-page-waits] " << Said(setup));
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "quests"); }, 60));
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60));
+    stage.OpenBoard();
+    CHECK_MESSAGE((!CanPress(setup) && ColumnOf(setup, "rows", "state") == Column{Line(setup, UiLine::QuestReady)}), "[qb-page-again]");
+    CHECK_MESSAGE(ColumnOf(setup, "goals", "count") == Column{Line(setup, UiLine::QuestHave, {{"have", "3"}, {"count", "3"}})}, "[qb-page-again]");
+    ClickOn(setup, "act");
+    CHECK_MESSAGE(setup.client->Buffer().Find<PC::ClientExchange>()->Stash().All().size() == 1, "[qb-page-again] asked once");
+    setup.first.second.SetOutgoingImpairment({});
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Said(setup) == Line(setup, UiLine::QuestDelivered); }, 1000), "[qb-page-again] " << Said(setup));
+    CHECK_MESSAGE(stage.Now().stash.size() == 2U, "[qb-page-again] one reward");
+}
+
+TEST_CASE("client: quest board: where the stage takes nothing of the save a quest is accepted and not delivered, and the page says so") {
+    bool overNet = false;
+    SUBCASE("single player") {}
+    SUBCASE("a Match") { overNet = true; }
+    PC::PlayerSave start = StashStart();
+    start.stash = {{"case_file", 0, 0}, {"case_file", 0, 0}, {"case_file", 0, 0}};
+    BoardStage stage(overNet, start, SafehouseEntering(sim::CarriedEntry::None));
+    Setup& setup = *stage.setup;
+    stage.GoToBoard();
+    stage.OpenBoard();
+    ClickOn(setup, "act");
+    CHECK_MESSAGE(Said(setup) == Line(setup, UiLine::QuestTaken), "[qb-page-not-here] " << Said(setup));
+    CHECK_MESSAGE(!CanPress(setup), "[qb-page-not-here]");
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60));
+    stage.OpenBoard();
+    CHECK_MESSAGE((Said(setup) == Line(setup, UiLine::QuestNotHere) && !CanPress(setup)), "[qb-page-not-here] " << Said(setup));
+}
+
+// The board is the first page opened: nothing has read the file for the game yet.
+TEST_CASE("client: quest board: in a Match the first page opened has the quests of the file; one that does not read says so, nothing can be pressed and it is not written over") {
+    PC::PlayerSave start = PapersStart();
+    start.quests = {{"lost_papers", false}};
+    BoardStage stage(true, start);
+    Setup& setup = *stage.setup;
+    stage.GoToBoard();
+    SUBCASE("it reads") {
+        stage.OpenBoard();
+        CHECK_MESSAGE((ColumnOf(setup, "rows", "state") == Column{Line(setup, UiLine::QuestReady)} && CanPress(setup)), "[qb-page-first]");
+        CHECK_MESSAGE(ColumnOf(setup, "goals", "where") == Column{Line(setup, UiLine::QuestWhere, {{"carried", "2"}, {"stashed", "1"}})}, "[qb-page-first]");
+    }
+    SUBCASE("it does not") {
+        std::ofstream(stage.path, std::ios::binary) << "{ not a save";
+        stage.OpenBoard();
+        CHECK_MESSAGE((!Said(setup).empty() && !CanPress(setup) && PageBinding<std::string>(setup, "said_tone") == "bad"), "[qb-page-unread] " << Said(setup));
+        ClickOn(setup, "act");
+        TapEscape(setup);
+        setup.Frames(20);
+        CHECK_MESSAGE(FileText(stage.path) == "{ not a save", "[qb-page-unread] not written over");
+    }
+}
+
+TEST_CASE("client: quest board: every sentence of the page fits its box in the font it is drawn in, and so do the words of its canvas") {
+    Setup setup;
+    setup.Shown();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Client().Resource<GYO::Engine::Ui::UiText>()->HasFont(PC::kUiFont); }));
+    const auto fits = [&](const std::string& words, const float size, const float width, const std::size_t most) {
+        const auto* layout = setup.Client().ResourceMut<GYO::Engine::Ui::UiText>()->Layout(PC::kUiFont, size, words, GYO::Engine::Text::HorizontalAlign::Left,
+                                                                                            most > 1 ? std::optional<float>(width) : std::nullopt);
+        REQUIRE(layout != nullptr);
+        CHECK_MESSAGE((layout->width > 0.0F && layout->width <= width && layout->lines.size() <= most), "[qb-page-fits] " << words << ": " << layout->width << " of " << width);
+        CHECK_MESSAGE(std::ranges::none_of(layout->glyphs, [](const auto& drawn) { return drawn.glyph == 0U; }), "[qb-page-glyphs] the font has not all of " << words);
+    };
+    // Counts of four digits, and a name as long as a sentence takes it.
+    const std::string many = "9999";
+    std::string name;
+    for (std::uint32_t i = 0; i < 26; ++i) name += "書";
+    name += "…";
+    for (const std::string& words :
+         {Line(setup, UiLine::QuestTaken), Line(setup, UiLine::QuestDelivered), Line(setup, UiLine::QuestPutAway), Line(setup, UiLine::QuestNotHere), Line(setup, UiLine::StashUnsettled), Line(setup, UiLine::StashUnread),
+          Line(setup, UiLine::QuestAfter, {{"quest", name}}), Line(setup, UiLine::QuestShort, {{"counted", many + " 冊"}}), Line(setup, UiLine::QuestShortMany, {{"count", many}}),
+          Line(setup, UiLine::QuestHanding)}) {
+        fits(words, 20.0F, 416.0F, 2);
+    }
+    // Why a Match refuses, as it comes.
+    for (std::size_t line = 0; line < object_fps_pvp::present::kUiLines; ++line) {
+        if (LineId(static_cast<UiLine>(line)).starts_with("refusal.item.")) fits(Line(setup, static_cast<UiLine>(line)), 20.0F, 416.0F, 2);
+    }
+    for (const UiLine state : {UiLine::QuestOpen, UiLine::QuestAccepted, UiLine::QuestReady, UiLine::QuestLocked, UiLine::QuestDone}) fits(Line(setup, state), 20.0F, 160.0F, 1);
+    fits(Line(setup, UiLine::QuestTally, {{"going", many}, {"ready", many}}), 24.0F, 800.0F, 1);
+    fits(Line(setup, UiLine::QuestHave, {{"have", many}, {"count", many}}), 26.0F, 190.0F, 1);
+    fits(Line(setup, UiLine::QuestGiven), 20.0F, 170.0F, 1);
+    fits(Line(setup, UiLine::QuestParts, {{"all", "9"}, {"met", "9"}}), 20.0F, 170.0F, 1);
+    fits(Line(setup, UiLine::QuestWhere, {{"carried", many}, {"stashed", many}}), 20.0F, 272.0F, 1);
+    fits(Line(setup, UiLine::QuestWornFull), 20.0F, 272.0F, 1);
+    for (const UiLine where : {UiLine::QuestRewardGoes, UiLine::QuestRewardWent}) fits(Line(setup, where), 20.0F, 280.0F, 1);
+    for (const UiLine none : {UiLine::QuestNone, UiLine::QuestAllDone, UiLine::QuestNoneDone}) fits(Line(setup, none), 26.0F, 752.0F, 1);
+    // The basket's, with the longest name an item has.
+    std::string item;
+    const auto content = ContentAsShipped();
+    for (const sim::ItemDefinition& each : content->items) item = each.name.text.size() > item.size() ? each.name.text : item;
+    for (const std::string& words :
+         {Line(setup, UiLine::QuestHanding), Line(setup, UiLine::BasketFull, {{"item", item}}), Line(setup, UiLine::BasketChanged), Line(setup, UiLine::StashUnsettled),
+          Line(setup, UiLine::BasketEmpty), Line(setup, UiLine::QuestShort, {{"counted", many + " 冊"}}), Line(setup, UiLine::QuestShortMany, {{"count", many}}),
+          Line(setup, UiLine::BasketGives), Line(setup, UiLine::BasketGivesRounds)}) {
+        fits(words, 22.0F, 752.0F, 2);
+    }
+    for (std::size_t line = 0; line < object_fps_pvp::present::kUiLines; ++line) {
+        if (LineId(static_cast<UiLine>(line)).starts_with("refusal.item.")) fits(Line(setup, static_cast<UiLine>(line)), 22.0F, 752.0F, 2);
+    }
+    for (const PC::Quest& quest : ShippedQuests()->quests) fits(Line(setup, UiLine::BasketTitle, {{"quest", quest.name.text}}), 32.0F, 510.0F, 1);
+    for (const UiLine side : {UiLine::BasketCarried, UiLine::BasketStash}) fits(Line(setup, side, {{"count", many}}), 22.0F, 200.0F, 1);
+    fits(Line(setup, UiLine::BasketPieces, {{"count", many}}), 22.0F, 252.0F, 1);
+    fits(Line(setup, UiLine::BasketHave, {{"have", many}, {"counted", many + " 冊"}}), 26.0F, 226.0F, 1);
+    fits(Line(setup, UiLine::BasketRounds, {{"rounds", "999"}}), 18.0F, 96.0F, 1);
+    fits(Line(setup, UiLine::QuestLeft, {{"count", many}}), 20.0F, 96.0F, 1);
+    fits(Line(setup, UiLine::ItemWindow, {{"item", item}, {"place", Line(setup, UiLine::BasketFromStash)}}), 24.0F, 560.0F, 1);
+    for (const UiLine from : {UiLine::BasketFromCarried, UiLine::BasketFromStash}) fits(Line(setup, from), 15.0F, 104.0F, 1);
+    const auto walk = [&](const auto& self, const std::vector<GYO::Engine::Ui::UiElement>& elements) -> void {
+        for (const GYO::Engine::Ui::UiElement& element : elements) {
+            if (!element.text.literal.empty()) fits(element.text.literal, element.textStyle.pointSize, element.rect.sizeDelta.x, 1);
+            for (const auto& [value, words] : element.text.cases) fits(words, element.textStyle.pointSize, element.rect.sizeDelta.x, 1);
+            self(self, element.children);
+            self(self, element.itemTemplate);
+        }
+    };
+    for (const std::string file : {"pvp_quests.json", "pvp_quest_basket.json"}) {
+        const auto parsed = GYO::Engine::Ui::UiDocumentCodec::Parse(FileText(std::string(PVP_CONTENT_ROOT) + "/ui/" + file));
+        REQUIRE(parsed.has_value());
+        walk(walk, parsed->canvases.front().children);
+    }
 }

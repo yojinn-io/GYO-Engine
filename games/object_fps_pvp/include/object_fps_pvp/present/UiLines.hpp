@@ -34,7 +34,7 @@ namespace object_fps_pvp::present {
 
 // The lines the game knows. Another line: a value here and its row in the table (UiLines.cpp), whose id says it as the
 // value does (EndRefusedWhy: end.refused.why).
-enum class UiLine : std::uint8_t {
+enum class UiLine : std::uint16_t {
     DoorOpen,        // prompt.door.open
     DoorClose,       // prompt.door.close
     SwitchOn,        // prompt.switch.on (turns it on)
@@ -49,12 +49,14 @@ enum class UiLine : std::uint8_t {
     NoRounds,        // prompt.no_rounds (in the weapon nor on the player)
     Merchant,        // prompt.merchant
     Stash,           // prompt.stash
+    QuestBoard,      // prompt.quest_board
     Deploy,          // prompt.deploy
     DeployTogether,  // prompt.deploy.together: {ready}, {needed}
     DeployAlone,     // prompt.deploy.alone (a single player come from a multiplayer game)
     Extract,         // prompt.extract
     ItemCount,       // item.count: {name}, {count}
     ItemRounds,      // item.rounds: {name}, {rounds}
+    ItemCounted,     // item.counted: {count}, {counter}
     ItemLeft,        // item.left: {count} (what of a stack stayed where it was)
     ItemMissed,      // item.missed (a drag released on no slot)
     ItemDrop,        // item.drop: what X does with the item selected (to the ground)
@@ -88,7 +90,8 @@ enum class UiLine : std::uint8_t {
     // refusal.stash.*: why the stash page moved nothing, where no item's refusal says it.
     StashNoEntry,       // refusal.stash.no_entry
     StashCarriedStage,  // refusal.stash.carried_stage (a stage the player carries nothing of the save's on)
-    StashUnsettled,     // refusal.stash.unsettled (the carried items are in a Match still open)
+    StashUnsettled,     // refusal.stash.unsettled (the Match's receipt of the carried items is not in the save yet: it comes)
+    StashUnread,        // refusal.stash.unread (the game began without the save read: only another start reads it)
     // stash.*: what a move of the stash page says, and how many items the stash has.
     StashPutAway,  // stash.put_away: {item}
     StashMoved,    // stash.moved: {item}, {slot}
@@ -229,6 +232,54 @@ enum class UiLine : std::uint8_t {
     MerchantGivenAnd,  // {before}, {given}
     MerchantGivenSlot,  // {before}, {slot}
     MerchantNothing,
+    // quest.*: the quests' page (client/QuestView.hpp): how each quest stands, what it asks for and gives, and what came of
+    // the last press.
+    QuestTally,  // {going}, {ready}
+    QuestOpen,
+    QuestAccepted,
+    QuestReady,
+    QuestLocked,
+    QuestDone,
+    QuestTimes,  // {item}, {count}
+    QuestAndMore,  // {first}, {count}
+    QuestHave,  // {have}, {count}
+    QuestParts,  // {all}, {met}
+    QuestWhere,  // {carried}, {stashed}
+    QuestAsked,  // {count}
+    QuestWornFull,
+    QuestHandedOver,
+    QuestGiven,
+    QuestRounds,  // {item}, {rounds}
+    QuestMore,  // {count}
+    QuestRewardGoes,
+    QuestRewardWent,
+    QuestTaken,
+    QuestDelivered,
+    QuestPutAway,
+    QuestAfter,  // {quest}
+    QuestShort,  // {counted}
+    QuestShortMany,  // {count}
+    QuestNotHere,
+    QuestHanding,
+    QuestLeft,  // {count}
+    QuestNone,
+    QuestAllDone,
+    QuestNoneDone,
+    // basket.*: the basket a quest's items are put in (client/BasketView.hpp).
+    BasketTitle,  // {quest}
+    BasketCarried,  // {count}
+    BasketStash,  // {count}
+    BasketPieces,  // {count}
+    BasketHave,  // {have}, {counted}
+    BasketRounds,  // {rounds}
+    BasketFromCarried,
+    BasketFromStash,
+    BasketAnd,  // {before}, {next}
+    BasketFull,  // {item}
+    BasketChanged,
+    BasketEmpty,
+    BasketGives,
+    BasketGivesRounds,
     // settings.*: the settings page's rows, their values, and what applying them came to.
     SettingsPick,
     SettingsOn,
@@ -328,5 +379,9 @@ struct Filled final {
 // The name an item of the table reads as (its name's text); an id not in the table, the id itself (a save's item the
 // game no longer has).
 [[nodiscard]] std::string ItemName(const std::vector<sim::ItemDefinition>& items, std::string_view id);
+
+// So many of an item, in the word it is counted in (item.counted: 3 冊). The number alone for an id not in the table, or
+// where the file does not write that line.
+[[nodiscard]] std::string ItemCounted(const UiLines& lines, std::span<const sim::ItemDefinition> items, std::string_view id, std::uint64_t count);
 
 } // namespace object_fps_pvp::present

@@ -43,6 +43,17 @@ SlotGrid GridOf(const Json::ObjectView& grids, const std::string& name) {
     return SlotGrid{side("columns"), side("rows"), Pair(data::Member(json, "step"), what + ".step")};
 }
 
+// A slot's place, but for the members that are one page's own.
+SlotPlace SlotPlaceOf(const std::string& slot, const Json::ObjectView& json, const std::string& what) {
+    SlotPlace place;
+    place.slot = slot;
+    const std::string list = data::String(data::Member(json, "list"), what + ".list");
+    if (list != "weapon" && list != "gear") throw std::runtime_error(what + ".list is not weapon or gear");
+    place.list = list == "weapon" ? SlotList::Weapon : SlotList::Gear;
+    place.at = Pair(data::Member(json, "at"), what + ".at");
+    return place;
+}
+
 // The members of the layout, which come together.
 constexpr std::array<const char*, 5> kLayoutMembers{"places", "carried", "window", "corpse", "grids"};
 
@@ -52,12 +63,7 @@ InventoryLayout LayoutOf(const Json::ObjectView& settings) {
         const std::string what = "places." + std::string(member.key);
         const auto json = data::AsObject(member.value, what);
         data::OnlyMembers(json, {"list", "at", "at_corpse", "at_searched"}, what);
-        SlotPlace place;
-        place.slot = std::string(member.key);
-        const std::string list = data::String(data::Member(json, "list"), what + ".list");
-        if (list != "weapon" && list != "gear") throw std::runtime_error(what + ".list is not weapon or gear");
-        place.list = list == "weapon" ? SlotList::Weapon : SlotList::Gear;
-        place.at = Pair(data::Member(json, "at"), what + ".at");
+        SlotPlace place = SlotPlaceOf(std::string(member.key), json, what);
         place.atCorpse = Pair(data::Member(json, "at_corpse"), what + ".at_corpse");
         if (data::HasMember(json, "at_searched")) place.atSearched = Pair(data::Member(json, "at_searched"), what + ".at_searched");
         layout.places.push_back(std::move(place));
@@ -116,6 +122,36 @@ std::optional<InventorySettings> ParseInventorySettings(const std::string& text,
         return settings;
     } catch (const std::exception& exception) {
         error = "inventory settings: " + std::string(exception.what());
+        return std::nullopt;
+    }
+}
+
+std::optional<QuestPageSettings> ParseQuestPageSettings(const std::string& text, std::string& error) {
+    error.clear();
+    try {
+        const auto document = data::ParseDocument(text);
+        const auto json = data::AsObject(document.Root(), "the settings");
+        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
+        data::OnlyMembers(json, {"version", "name_letters", "places", "grids"}, "the settings");
+        QuestPageSettings settings;
+        const std::uint64_t letters = data::Unsigned(data::Member(json, "name_letters"), "name_letters");
+        if (letters < 1 || letters > sim::kMaxItemNameBytes) throw std::runtime_error("name_letters is not 1 to " + std::to_string(sim::kMaxItemNameBytes));
+        settings.nameLetters = static_cast<std::uint32_t>(letters);
+        InventoryLayout& layout = settings.layout.emplace();
+        for (const auto member : data::AsObject(data::Member(json, "places"), "places")) {
+            const std::string what = "places." + std::string(member.key);
+            const auto place = data::AsObject(member.value, what);
+            data::OnlyMembers(place, {"list", "at"}, what);
+            layout.places.push_back(SlotPlaceOf(std::string(member.key), place, what));
+        }
+        const auto grids = data::AsObject(data::Member(json, "grids"), "grids");
+        data::OnlyMembers(grids, {"pocket", "pack", "opened"}, "grids");
+        layout.pocket = GridOf(grids, "pocket");
+        layout.pack = GridOf(grids, "pack");
+        layout.opened = GridOf(grids, "opened");
+        return settings;
+    } catch (const std::exception& exception) {
+        error = "quest page settings: " + std::string(exception.what());
         return std::nullopt;
     }
 }

@@ -823,6 +823,11 @@ int main(int argc, char** argv) {
                 Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/inventory.json " + left);
             }
         }
+        if (presentation->questPage.layout) {
+            for (const std::string& left : PC::SlotPlaceProblems(*game, *presentation->questPage.layout)) {
+                Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/quests.json " + left);
+            }
+        }
         for (const std::string& left : object_fps_pvp::present::SkyProblems(game->arenas, presentation->skies)) {
             Log(GYO::Engine::Base::LogLevel::Warning, root + "/skies/skies.json " + left);
         }
@@ -831,9 +836,15 @@ int main(int argc, char** argv) {
             loaded.error = error;
             return loaded;
         }
+        auto quests = PW::LoadQuests(root, *game, *merchants, error);
+        if (!quests) {
+            loaded.error = error;
+            return loaded;
+        }
         loaded.game = std::make_shared<const PW::GameContent>(std::move(*game));
         loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
         loaded.merchants = std::make_shared<const PC::MerchantContent>(std::move(*merchants));
+        loaded.quests = std::make_shared<const PW::QuestContent>(std::move(*quests));
         if (verbose) {
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
             Log(GYO::Engine::Base::LogLevel::Info, "the content loaded in " + std::to_string(ms) + " ms, " + SinceStart());

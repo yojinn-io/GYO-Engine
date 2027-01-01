@@ -40,12 +40,14 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {UiLine::NoRounds, "prompt.no_rounds"},
     {UiLine::Merchant, "prompt.merchant"},
     {UiLine::Stash, "prompt.stash"},
+    {UiLine::QuestBoard, "prompt.quest_board"},
     {UiLine::Deploy, "prompt.deploy"},
     {UiLine::DeployTogether, "prompt.deploy.together", {"ready", "needed"}},
     {UiLine::DeployAlone, "prompt.deploy.alone"},
     {UiLine::Extract, "prompt.extract"},
     {UiLine::ItemCount, "item.count", {"name", "count"}},
     {UiLine::ItemRounds, "item.rounds", {"name", "rounds"}},
+    {UiLine::ItemCounted, "item.counted", {"count", "counter"}},
     {UiLine::ItemLeft, "item.left", {"count"}},
     {UiLine::ItemMissed, "item.missed"},
     {UiLine::ItemDrop, "item.drop"},
@@ -78,6 +80,7 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {UiLine::StashNoEntry, "refusal.stash.no_entry"},
     {UiLine::StashCarriedStage, "refusal.stash.carried_stage"},
     {UiLine::StashUnsettled, "refusal.stash.unsettled"},
+    {UiLine::StashUnread, "refusal.stash.unread"},
     {UiLine::StashPutAway, "stash.put_away", {"item"}},
     {UiLine::StashMoved, "stash.moved", {"item", "slot"}},
     {UiLine::StashCount, "stash.count", {"count"}},
@@ -206,6 +209,51 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {UiLine::MerchantGivenAnd, "merchant.given.and", {"before", "given"}},
     {UiLine::MerchantGivenSlot, "merchant.given.slot", {"before", "slot"}},
     {UiLine::MerchantNothing, "merchant.nothing"},
+    {UiLine::QuestTally, "quest.tally", {"going", "ready"}},
+    {UiLine::QuestOpen, "quest.state.open"},
+    {UiLine::QuestAccepted, "quest.state.accepted"},
+    {UiLine::QuestReady, "quest.state.ready"},
+    {UiLine::QuestLocked, "quest.state.locked"},
+    {UiLine::QuestDone, "quest.state.done"},
+    {UiLine::QuestTimes, "quest.times", {"item", "count"}},
+    {UiLine::QuestAndMore, "quest.and_more", {"first", "count"}},
+    {UiLine::QuestHave, "quest.have", {"have", "count"}},
+    {UiLine::QuestParts, "quest.parts", {"all", "met"}},
+    {UiLine::QuestWhere, "quest.where", {"carried", "stashed"}},
+    {UiLine::QuestAsked, "quest.asked", {"count"}},
+    {UiLine::QuestWornFull, "quest.worn_full"},
+    {UiLine::QuestHandedOver, "quest.handed_over"},
+    {UiLine::QuestGiven, "quest.given"},
+    {UiLine::QuestRounds, "quest.rounds", {"item", "rounds"}},
+    {UiLine::QuestMore, "quest.more", {"count"}},
+    {UiLine::QuestRewardGoes, "quest.reward.goes"},
+    {UiLine::QuestRewardWent, "quest.reward.went"},
+    {UiLine::QuestTaken, "quest.said.accepted"},
+    {UiLine::QuestDelivered, "quest.said.delivered"},
+    {UiLine::QuestPutAway, "quest.said.put_away"},
+    {UiLine::QuestAfter, "quest.said.after", {"quest"}},
+    {UiLine::QuestShort, "quest.said.short", {"counted"}},
+    {UiLine::QuestShortMany, "quest.said.short_many", {"count"}},
+    {UiLine::QuestNotHere, "quest.said.not_here"},
+    {UiLine::QuestHanding, "quest.said.handing"},
+    {UiLine::QuestLeft, "quest.left", {"count"}},
+    {UiLine::QuestNone, "quest.empty.none"},
+    {UiLine::QuestAllDone, "quest.empty.all_done"},
+    {UiLine::QuestNoneDone, "quest.empty.none_done"},
+    {UiLine::BasketTitle, "basket.title", {"quest"}},
+    {UiLine::BasketCarried, "basket.carried", {"count"}},
+    {UiLine::BasketStash, "basket.stash", {"count"}},
+    {UiLine::BasketPieces, "basket.pieces", {"count"}},
+    {UiLine::BasketHave, "basket.have", {"have", "counted"}},
+    {UiLine::BasketRounds, "basket.rounds", {"rounds"}},
+    {UiLine::BasketFromCarried, "basket.from.carried"},
+    {UiLine::BasketFromStash, "basket.from.stash"},
+    {UiLine::BasketAnd, "basket.and", {"before", "next"}},
+    {UiLine::BasketFull, "basket.said.full", {"item"}},
+    {UiLine::BasketChanged, "basket.said.changed"},
+    {UiLine::BasketEmpty, "basket.said.empty"},
+    {UiLine::BasketGives, "basket.said.gives"},
+    {UiLine::BasketGivesRounds, "basket.said.gives_rounds"},
     {UiLine::SettingsPick, "settings.pick"},
     {UiLine::SettingsOn, "settings.on"},
     {UiLine::SettingsOff, "settings.off"},
@@ -412,8 +460,15 @@ std::string ItemLabel(const UiLines& lines, const std::string_view name, const s
 }
 
 std::string ItemName(const std::vector<sim::ItemDefinition>& items, const std::string_view id) {
-    const auto found = std::find_if(items.begin(), items.end(), [&](const sim::ItemDefinition& item) { return item.id == id; });
+    const auto found = std::ranges::find(items, id, &sim::ItemDefinition::id);
     return found != items.end() ? found->name.text : std::string(id);
+}
+
+std::string ItemCounted(const UiLines& lines, const std::span<const sim::ItemDefinition> items, const std::string_view id, const std::uint64_t count) {
+    const std::string number = std::to_string(count);
+    const auto found = std::ranges::find(items, id, &sim::ItemDefinition::id);
+    if (found == items.end()) return number;
+    return Say(lines, UiLine::ItemCounted, {{"count", number}, {"counter", found->counter.text}}).value_or(number);
 }
 
 } // namespace object_fps_pvp::present

@@ -28,7 +28,7 @@ std::optional<ActionFace> ContainerFace(K::World& world, const K::EntityId id, s
 
 // The first that answers is what is said, so the order matters where a thing is of two kinds: what lies on the ground
 // comes before what holds items, or a holder lying there could be searched and never picked up.
-constexpr std::array kFaces{&DoorFace, &GroundFace, &ContainerFace, &MerchantFace, &StashFace, &DeployFace, &ExtractFace, &SwitchFace};
+constexpr std::array kFaces{&DoorFace, &GroundFace, &ContainerFace, &MerchantFace, &StashFace, &QuestBoardFace, &DeployFace, &ExtractFace, &SwitchFace};
 
 std::optional<ActionFace> FaceOfAct(K::World& world, const PW::BoundAct& act) {
     for (const auto face : kFaces) {

@@ -35,7 +35,8 @@ constexpr std::string_view kHelp =
     "The commands below need no window.\n"
 #endif
     "A document (gyo.item_db) is an item database: one record per item, its name,\n"
-    "description, slots, weapon file, stack, caliber, container, ground size and color.\n"
+    "counter, description, slots, weapon file, stack, caliber, container, ground size and\n"
+    "color.\n"
     "It names the weapon file by a path relative to its own folder. Whether that file\n"
     "is the game's content, and making a game's data from the document, is\n"
     "AssetBuilder's; the editor writes nothing else.\n"

@@ -85,6 +85,9 @@ inline void HideSearched(InventorySnapshot& inventory) {
     std::erase_if(inventory.shut, [](const InventoryShutSnapshot& shut) { return shut.searched; });
 }
 
+// The player's items that these requests have asked for: they wait where they were.
+void MarkWaiting(InventorySnapshot& inventory, const std::vector<StashAsked>& asked);
+
 // Frame World: the types (in every screen, with the other Frame types) and the pages' Systems (the game screen).
 void RegisterInventoryTypes(O::WorldSetup& setup);
 void BuildInventoryScreen(O::WorldSetup& setup, std::shared_ptr<const PresentationContent> presentation);

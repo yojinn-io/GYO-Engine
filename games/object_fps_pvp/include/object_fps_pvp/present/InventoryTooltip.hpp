@@ -99,6 +99,17 @@ struct InventorySettings final {
 // What it does not write, one line each.
 [[nodiscard]] std::vector<std::string> LeftOut(const InventorySettings& settings);
 
+// The quests' page's presentation file (ui/quests.json; quest-board declaration 4.7): where the player's items stand on its left
+// side (places, and the pockets', the pack's and the stash's grids: CellsOf's; a window's is its canvas's, no corpse there), and
+// how many letters of a quest's name are said within a sentence (0: all).
+struct QuestPageSettings final {
+    std::optional<InventoryLayout> layout;
+    std::uint32_t nameLetters = 0;
+};
+// Reads it (version 1: "places": by slot, list and at; "grids": pocket, pack and opened; "name_letters": 1 or more; each needed); none, with
+// error.
+[[nodiscard]] std::optional<QuestPageSettings> ParseQuestPageSettings(const std::string& text, std::string& error);
+
 // What the pointer is over: an item's place (its holder and slot) and where the pointer is, in the page's pixels.
 struct TooltipHover final {
     std::uint64_t holder = 0;

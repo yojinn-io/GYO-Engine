@@ -33,11 +33,13 @@ struct LeftTheOthers final {
     bool value = false;
 };
 
-// The fixtures' answers to FaceOf: a merchant opens its talk, a stash chest the stash page; a deploy gate sets off
+// The fixtures' answers to FaceOf: a merchant opens its talk, a stash chest the stash page, a quest board
+// the quests; a deploy gate sets off
 // (DeployAction), an extraction point ends the round, taking out what the player carries; a switch is turned on or off. action:
 // one of the kind's, by its place (SceneKind::actions); it matters to a kind with several.
 [[nodiscard]] std::optional<ActionFace> MerchantFace(K::World& world, K::EntityId id, std::uint32_t action);
 [[nodiscard]] std::optional<ActionFace> StashFace(K::World& world, K::EntityId id, std::uint32_t action);
+[[nodiscard]] std::optional<ActionFace> QuestBoardFace(K::World& world, K::EntityId id, std::uint32_t action);
 [[nodiscard]] std::optional<ActionFace> DeployFace(K::World& world, K::EntityId id, std::uint32_t action);
 [[nodiscard]] std::optional<ActionFace> ExtractFace(K::World& world, K::EntityId id, std::uint32_t action);
 [[nodiscard]] std::optional<ActionFace> SwitchFace(K::World& world, K::EntityId id, std::uint32_t action);

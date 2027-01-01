@@ -65,6 +65,7 @@ inline const std::vector<Usable>& Usables() {
         {"doors", [place](Text x, Text z) { return DoorData(place(std::to_string(std::stof(x) - 0.5F), z)); }, "[E] 開ける"},
         {"merchants", box(R"(, "merchant": "outfitter")"), "[E] 話しかける"},
         {"stash", box({}), "[E] 倉庫を開く"},
+        {"quest_boards", box({}), "[E] 依頼を見る"},
         {"deploy", box({}), "[E] 出発する"},
         {"extracts", box({}), "[E] 撤離する"},
         {"chests", box(R"(, "slots": 12, "table": "known_crate")"), "[E] 調べる"},

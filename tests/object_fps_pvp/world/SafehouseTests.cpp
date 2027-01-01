@@ -38,6 +38,7 @@ namespace T = GYO::Engine::Transform;
 
 constexpr K::EntityId kMerchant = PW::SceneEntity(301);
 constexpr K::EntityId kStash = PW::SceneEntity(401);
+constexpr K::EntityId kBoard = PW::SceneEntity(1201);
 
 std::uint32_t MaximumHp() { return ShippedContent()->characters.Player().stats.maximumHp; }
 
@@ -360,12 +361,13 @@ TEST_CASE("world: safehouse: the shipped stage, team rule and expedition") {
     REQUIRE(!trip.legs.empty());
     CHECK(trip.legs[0].arena == SafehouseArena());
     CHECK(trip.legs[0].stage == Stage("safehouse"));
-    // Its scene: one merchant, one stash chest, one gate.
+    // Its scene: one merchant, one stash chest, one gate, one quest board.
     const PW::SceneContent& scene = content.scenes[SafehouseArena()];
-    REQUIRE(scene.objects.size() == 3);
+    REQUIRE(scene.objects.size() == 4);
     CHECK(scene.objects[0].kind == PW::kMerchantsKind);
     CHECK(scene.objects[1].kind == PW::kStashKind);
     CHECK(scene.objects[2].kind == PW::kDeployKind);
+    CHECK(scene.objects[3].kind == PW::kQuestBoardsKind);
 }
 
 // ---- S1-c, S1-d: a stage where nobody is hurt; a team rule without friendly fire.
@@ -423,7 +425,7 @@ TEST_CASE("world: teammates: without friendly fire a landing still hurts, where 
 
 // ---- S1-e: the scene kinds.
 
-TEST_CASE("world: scene: merchants, stash and deploy read their data strictly, naming the object and what was wrong") {
+TEST_CASE("world: scene: merchants, stash, quest boards and deploy read their data strictly, naming the object and what was wrong") {
     const auto refused = [](const std::string& text, const std::string& what) {
         std::string error;
         CHECK_FALSE_MESSAGE(ReadScene(text, error).has_value(), "[pvp-safe-fixture-read] " << text);
@@ -432,6 +434,9 @@ TEST_CASE("world: scene: merchants, stash and deploy read their data strictly, n
     std::string error;
     REQUIRE_MESSAGE(ReadScene(SceneOf("merchants", FixtureData(R"(, "merchant": "outfitter")")), error).has_value(), error);
     REQUIRE_MESSAGE(ReadScene(SceneOf("stash", FixtureData()), error).has_value(), error);
+    REQUIRE_MESSAGE(ReadScene(SceneOf("quest_boards", FixtureData()), error).has_value(), error);
+    refused(SceneOf("quest_boards", FixtureData(R"(, "quest": "lost_papers")")), "a quest board takes no 'quest'");
+    refused(SceneOf("quest_boards", FixtureData(R"(, "reach": 0)")), "reach");
     REQUIRE_MESSAGE(ReadScene(SceneOf("deploy", FixtureData(R"(, "reach": 2.0)")), error).has_value(), error);
     refused(SceneOf("merchants", FixtureData()), "merchant");
     refused(SceneOf("merchants", FixtureData(R"(, "merchant": "")")), "merchant is not 1 to 64 bytes");
@@ -450,12 +455,13 @@ TEST_CASE("world: scene: merchants, stash and deploy are in the scene digest by 
     CHECK_MESSAGE(deploy("[0.9, 0.1, 0.1]", "[0.2, 2.2, 1.4]") == base, "[pvp-safe-fixture-digest] the color is the picture's");
     CHECK_MESSAGE(deploy("[0.2, 0.6, 0.3]", "[0.2, 2.0, 1.4]") != base, "[pvp-safe-fixture-digest] the box");
     CHECK_MESSAGE(DigestOf(SceneOf("stash", FixtureData())) != base, "[pvp-safe-fixture-digest] the kind");
+    CHECK_MESSAGE(DigestOf(SceneOf("quest_boards", FixtureData())) != DigestOf(SceneOf("stash", FixtureData())), "[pvp-safe-fixture-digest] the kind");
     const auto merchant = [](const std::string& id) { return DigestOf(SceneOf("merchants", FixtureData(R"(, "merchant": ")" + id + "\""))); };
     CHECK_MESSAGE(merchant("outfitter") != merchant("fence"), "[pvp-safe-fixture-digest] which merchant");
     CHECK_MESSAGE(DigestOf(SceneOf("deploy", FixtureData(R"(, "reach": 2.0)"))) != base, "[pvp-safe-fixture-digest] the reach");
 }
 
-TEST_CASE("world: scene: the safehouse's merchant, stash chest and gate stand at both ends, each a box the view meets") {
+TEST_CASE("world: scene: the safehouse's merchant, stash chest, quest board and gate stand at both ends, each a box the view meets") {
     Session session(1, 4, SafehouseArena(), ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, {});
     session.Frames(30);
     for (K::World* world : {&session.Match(), &session.Client(0)}) {
@@ -464,9 +470,10 @@ TEST_CASE("world: scene: the safehouse's merchant, stash chest and gate stand at
         REQUIRE_MESSAGE(merchant != nullptr, "[pvp-safe-fixture-put] the merchant at its id's entity");
         CHECK_MESSAGE(merchant->merchant == "outfitter", "[pvp-safe-fixture-put] which merchant it is");
         REQUIRE(world->Get<PW::StashChest>(kStash) != nullptr);
+        REQUIRE(world->Get<PW::QuestBoard>(kBoard) != nullptr);
         const PW::DeployGate* gate = world->Get<PW::DeployGate>(kGate);
         REQUIRE(gate != nullptr);
-        for (const K::EntityId id : {kMerchant, kStash, kGate}) {
+        for (const K::EntityId id : {kMerchant, kStash, kBoard, kGate}) {
             CAPTURE(id);
             CHECK_MESSAGE(world->Get<PW::Interactable>(id) != nullptr, "[pvp-safe-fixture-put] E uses it");
             CHECK_MESSAGE(world->Get<P::Collider>(id) != nullptr, "[pvp-safe-fixture-put] the view meets it");

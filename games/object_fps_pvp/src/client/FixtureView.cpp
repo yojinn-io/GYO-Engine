@@ -56,6 +56,11 @@ std::optional<ActionFace> StashFace(K::World& world, const K::EntityId id, std::
     return ActionFace{.line = present::UiLine::Stash, .opens = OpensStash{}};
 }
 
+std::optional<ActionFace> QuestBoardFace(K::World& world, const K::EntityId id, std::uint32_t) {
+    if (FindComponent<PW::QuestBoard>(world, id) == nullptr) return std::nullopt;
+    return ActionFace{.line = present::UiLine::QuestBoard, .opens = OpensQuests{}};
+}
+
 std::optional<ActionFace> DeployFace(K::World& world, const K::EntityId id, std::uint32_t) {
     if (FindComponent<PW::DeployGate>(world, id) == nullptr) return std::nullopt;
     const auto* rules = FindResource<PW::GameRules>(world);

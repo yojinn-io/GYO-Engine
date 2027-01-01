@@ -41,6 +41,7 @@ struct UseFields final {
 struct ItemFields final {
     std::string id;
     ItemLine name;
+    ItemLine counter;
     std::optional<ItemLine> description;
     std::vector<std::string> slots;
     std::optional<std::string> weapon;
@@ -102,12 +103,15 @@ const Table<ItemFields>& ItemTable() {
                               .Help({"入れられる物の種類。「入る場所」に同じ文字があるアイテムが入ります。バッグの中なら pack", "What goes in: the items whose slots have the same letters. Inside a bag it is pack"})
                               .Others(neither);
         // Version 4: focus-card declaration 3.1 (name came in it, and the colour went from ground to look). 5: use and the
-        // look's icon.
+        // look's icon. 6: counter.
         return Table<ItemFields>()
-            .Version(5)
+            .Version(6)
             .Id("id", &ItemFields::id, {"ID", "Id"}, kMaxItemIdBytes)
             .Line("name", &ItemFields::name, {"名前", "Name"}, {.line = "item.{id}.name", .maxBytes = kMaxItemNameBytes, .lineMaxBytes = kMaxLineBytes})
             .Help({"画面に出る名前", "The name players see"})
+            .Line("counter", &ItemFields::counter, {"数え方", "Counted in"},
+                  {.line = "item.{id}.counter", .maxBytes = kMaxItemCounterBytes, .lineMaxBytes = kMaxLineBytes})
+            .Help({"いくつあるかを画面で言うときに、数の後ろに付く言葉。例：冊、本、発", "The word after the number when the game says how many there are. For example 冊, 本, 発"})
             .Line("description", &ItemFields::description, {"説明", "Description"},
                   {.line = "item.{id}.description", .maxBytes = kMaxItemDescriptionBytes, .lineMaxBytes = kMaxLineBytes})
             .Help({"持ち物の画面で、名前の下に出る文", "The words under its name on the inventory page"})
@@ -205,6 +209,7 @@ std::optional<ItemDefinition> ParseItem(const std::string_view text, data::Refus
         ItemDefinition item;
         item.id = std::move(read.id);
         item.name = std::move(read.name);
+        item.counter = std::move(read.counter);
         item.description = std::move(read.description);
         item.slots = std::move(read.slots);
         item.weaponPath = std::move(read.weapon);
@@ -249,6 +254,7 @@ std::optional<data::Refusal> LineTexts::Add(const std::string& line, const std::
 
 std::optional<data::Refusal> LineTexts::Add(const ItemDefinition& item) {
     auto wrong = Add(item.name.line, item.name.text, "name");
+    if (!wrong) wrong = Add(item.counter.line, item.counter.text, "counter");
     if (!wrong && item.description) wrong = Add(item.description->line, item.description->text, "description");
     return wrong;
 }

@@ -60,6 +60,7 @@ K::SystemResult UseFocus(K::ResMut<ClientControls> controls, K::Res<FocusCard> c
                                   page->Request(GamePage::Talk);
                               },
                               [&](const OpensStash&) { page->Request(GamePage::Stash); },
+                              [&](const OpensQuests&) { page->Request(GamePage::Quests); },
                               [&](const OpensWayOut&) {
                                   ++controls->exitsAsked;
                                   opened->things.clear();

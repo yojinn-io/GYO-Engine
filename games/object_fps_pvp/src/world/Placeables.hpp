@@ -63,6 +63,7 @@ struct Placeable final {
 [[nodiscard]] Placeable PlaceablePickup();
 [[nodiscard]] Placeable PlaceableMerchant();
 [[nodiscard]] Placeable PlaceableStash();
+[[nodiscard]] Placeable PlaceableQuestBoard();
 [[nodiscard]] Placeable PlaceableDeploy();
 [[nodiscard]] Placeable PlaceableExtract();
 [[nodiscard]] Placeable PlaceableChest();

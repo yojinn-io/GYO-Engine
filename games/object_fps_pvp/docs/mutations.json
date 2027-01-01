@@ -1749,8 +1749,8 @@
     "quest-core declaration 5.1 C5"
    ],
    "file": "games/object_fps_pvp/src/client/Quests.cpp",
-   "find": "if (item.item != id || !item.contents.empty()) return 0;",
-   "replace": "if (item.item != id) return 0;",
+   "find": "    if (judged.holds) return 0;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: quests: a container with something in it does not count*",
    "expect": "qc\\-full\\-container"
@@ -1800,12 +1800,12 @@
    "guards": [
     "quest-core declaration 5.1 C12"
    ],
-   "file": "games/object_fps_pvp/src/client/Quests.cpp",
-   "find": "    if (Unsettled(save)) return QuestRefusal::Unsettled;\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/client/OwnQuests.cpp",
+   "find": "if (const auto shut = WhyShut(own))",
+   "replace": "if (const auto shut = WhyShut(own); shut == UiLine::StashUnread)",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: quests: done to the save*",
-   "expect": "qc\\-unsettled\\-deliver"
+   "cases": "client: own quests: a save that does not read*",
+   "expect": "qb\\-unsettled"
   },
   {
    "id": "pvp-mark-solo-not-given-up",
@@ -2001,6 +2001,19 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: check: a leg nobody can finish*",
    "expect": "pvp\\-exp\\-warning"
+   },
+   {
+   "id": "pvp-item-counter-not-hashed",
+   "what": "the word an item is counted in is not in the rules digest: two ends could show two words",
+   "guards": [
+    "pvp-quest-board declaration 4.14"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.counter);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows each rule value*",
+   "expect": "pvp\\-rules\\-digest\\-item\\-counter"
   }
  ]
 }

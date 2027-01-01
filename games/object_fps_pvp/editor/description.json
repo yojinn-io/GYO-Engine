@@ -492,6 +492,36 @@
         {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
         {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0}
       ]
+    },
+    {
+      "kind": "quest_boards",
+      "label": {
+        "ja": "依頼ボード",
+        "en": "Quest board"
+      },
+      "icon": "quest_board",
+      "first_id": 1201,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": "size",
+        "pivot": [0.5, 0.0, 0.5],
+        "color": "color"
+      },
+      "against_wall": true,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [1.8, 1.2, 0.1]},
+        {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.55, 0.42, 0.27]},
+        {"name": "reach", "type": "number", "label": {"ja": "操作できる距離", "en": "Use distance"}, "help": {"ja": "未入力なら、ルールの距離を使います", "en": "If empty, the distance in the rules is used"}, "unit": "m", "optional": true, "above": 0.0}
+      ],
+      "events": [
+        {"name": "used", "label": {"ja": "使われた", "en": "Used"}}
+      ],
+      "actions": [
+        {"name": "open_quests", "label": {"ja": "依頼を見る", "en": "Look at the quests"}, "used_only": true}
+      ]
     }
   ],
   "records": [
@@ -577,6 +607,7 @@
       "fields": [
         {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
         {"name": "name", "type": "line", "label": {"ja": "名前", "en": "Name"}, "help": {"ja": "画面に出る名前", "en": "The name players see"}, "line": "item.{id}.name", "max_bytes": 128, "line_max_bytes": 96},
+        {"name": "counter", "type": "line", "label": {"ja": "数え方", "en": "Counted in"}, "help": {"ja": "いくつあるかを画面で言うときに、数の後ろに付く言葉。例：冊、本、発", "en": "The word after the number when the game says how many there are. For example 冊, 本, 発"}, "line": "item.{id}.counter", "max_bytes": 32, "line_max_bytes": 96},
         {"name": "description", "type": "line", "label": {"ja": "説明", "en": "Description"}, "help": {"ja": "持ち物の画面で、名前の下に出る文", "en": "The words under its name on the inventory page"}, "optional": true, "line": "item.{id}.description", "max_bytes": 1024, "line_max_bytes": 96},
         {"name": "slots", "type": "list", "label": {"ja": "入る場所", "en": "Slots it goes in"}, "help": {"ja": "入れられる場所の種類。例：weapon＝武器の枠、pocket＝ポケット、backpack＝背中、pack＝バッグの中", "en": "The kinds of slot it goes in. For example weapon (a weapon's), pocket, backpack (on the back), pack (inside a bag)"}, "min": 1, "of": {"type": "text", "label": {"ja": "場所の種類", "en": "Kind of slot"}, "min_bytes": 1, "max_bytes": 32, "initial": "pocket"}},
         {"name": "weapon", "type": "reference", "label": {"ja": "武器", "en": "Weapon"}, "help": {"ja": "これを手に持つと、この武器になります。武器でないなら空のままにします", "en": "The weapon it is when held. Leave it empty if it is not a weapon"}, "optional": true, "list": "weapons", "written": "file"},

@@ -5,4 +5,5 @@
       { "weight": 30, "item": "rifle_ammo", "count": [15, 45] },
       { "weight": 10, "table": "gun_kit" },
       { "weight": 5, "item": "pack_basic" },
-      { "weight": 20, "nothing": true } ] } ] }
+      { "weight": 10, "item": "case_file" },
+      { "weight": 10, "nothing": true } ] } ] }

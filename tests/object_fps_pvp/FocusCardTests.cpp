@@ -7,6 +7,7 @@
 #include <array>
 #include <fstream>
 #include <sstream>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -66,7 +67,8 @@ TEST_CASE("UI lines: the stash's refusals without a placeholder are said as the 
     const UiLines lines = Read(Shipped("ui/lines.json"));
     CHECK_MESSAGE(Say(lines, UiLine::StashNoEntry, {}) == std::optional<std::string>{"選んだ物がありません"}, "[pvp-stash-refusal-lines]");
     CHECK_MESSAGE(Say(lines, UiLine::StashCarriedStage, {}) == std::optional<std::string>{"ここでは使えません"}, "[pvp-stash-refusal-lines]");
-    CHECK_MESSAGE(Say(lines, UiLine::StashUnsettled, {}) == std::optional<std::string>{"前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください"},
+    CHECK_MESSAGE(Say(lines, UiLine::StashUnsettled, {}) == std::optional<std::string>{"持ち物を確認しています。少し待ってください"}, "[pvp-stash-refusal-lines]");
+    CHECK_MESSAGE(Say(lines, UiLine::StashUnread, {}) == std::optional<std::string>{"前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください"},
                   "[pvp-stash-refusal-lines]");
 }
 
@@ -169,8 +171,13 @@ TEST_CASE("UI lines: an item's name is its definition's text, or its id when no 
     object_fps_pvp::sim::ItemDefinition nail;
     nail.id = "nail_ammo";
     nail.name = {"item.nail_ammo.name", "釘"};
+    nail.counter = {"item.nail_ammo.counter", "本"};
     CHECK_MESSAGE(ItemName({nail}, "nail_ammo") == "釘", "[pvp-item-name-shown]");
     CHECK_MESSAGE(ItemName({nail}, "old_item") == "old_item", "[pvp-item-name-shown] an id no item has (an old save's)");
+    const UiLines lines = Read(Shipped("ui/lines.json"));
+    CHECK_MESSAGE(ItemCounted(lines, std::span(&nail, 1), "nail_ammo", 12) == "12 本", "[pvp-item-counted]");
+    CHECK_MESSAGE(ItemCounted(lines, std::span(&nail, 1), "old_item", 3) == "3", "[pvp-item-counted] an id no item has: the number");
+    CHECK_MESSAGE(ItemCounted(Read(LinesText({{"item.left", "{count}"}})), std::span(&nail, 1), "nail_ammo", 3) == "3", "[pvp-item-counted] without its line, the number");
 }
 
 TEST_CASE("Focus card settings: the shipped file; without one, no ring; each thing it may not say is refused") {

@@ -33,6 +33,7 @@ const std::vector<GameKind>& GameKinds() {
         {ExtractsKind(), PlaceableExtract()},   {ChestsKind(), PlaceableChest()},   {MonstersKind(), PlaceableMonster()},
         {PortalShellsKind(), PlaceablePortalShell()}, {PortalRoomsKind(), PlaceablePortalRoom()},
         {SwitchesKind(), PlaceableSwitch()},    {AreasKind(), PlaceableArea()},     {PropsKind(), PlaceableProp()},
+        {QuestBoardsKind(), PlaceableQuestBoard()},
     };
     return kinds;
 }

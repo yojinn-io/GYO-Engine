@@ -83,6 +83,8 @@ const Kept kKeptFixtures[] = {
     {"a loot chest without its reach", "chests",
      R"({"at": [3.3, 0.1, 8.7], "yaw": -1.7, "size": [1.1, 0.6, 0.7], "color": [0.4, 0.3, 0.2], "slots": 24, "table": "other"})",
      11228974982380774156ULL},
+    {"a quest board", "quest_boards", R"({"at": [9.9, 0.9, 1.3], "yaw": 1.4, "size": [1.8, 1.2, 0.1], "color": [0.5, 0.4, 0.3], "reach": 2.7})",
+     95061008441877618ULL},
 };
 
 // Computed from what the reader hashed before a switch could have the state of another.
@@ -122,7 +124,7 @@ TEST_CASE("world: scene fields: each kind reads its data as it did before its ta
 }
 
 TEST_CASE("world: scene fields: each fixture reads its data as it did before its table: the scene digest is the one kept") {
-    CheckKept(kKeptFixtures, 13416182420742089259ULL);
+    CheckKept(kKeptFixtures, 17972273927919053150ULL);
 }
 
 TEST_CASE("world: scene fields: a switch that has no other's state is compared as before there was any: the scene digest is the one kept") {

@@ -58,6 +58,7 @@ HudShown DecideHud(const HudMoment& moment) noexcept {
     case GamePage::Talk:
     case GamePage::Shop: aiming = false; break;
     case GamePage::Stash:
+    case GamePage::Quests:
     case GamePage::Inventory:
     case GamePage::Round:
     case GamePage::Waiting:

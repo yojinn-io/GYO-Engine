@@ -134,6 +134,7 @@
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/OnOff.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Quests.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 
 #include "object_fps_pvp/client/Settings.hpp"
@@ -322,6 +323,7 @@ struct PresentationContent final {
     present::FocusCardSettings focusCard;
     present::HudSettings hud;
     present::InventorySettings inventory;
+    present::QuestPageSettings questPage;
     present::SkySettings skies;
     present::SurfaceSettings surfaces;
     // By weapon, in the weapon table's order (weapons/weapons.json; an Item's weapon is an index into it).
@@ -336,28 +338,30 @@ struct PresentationContent final {
 };
 
 // Reads it from the game's asset directory (audio/sfx.json, ui/hud.json, ui/hit_feedback.json, ui/doors.json, ui/block_bodies.json, ui/overhead.json,
-// ui/lines.json, ui/focus_card.json, ui/inventory.json, skies/skies.json, surfaces/surfaces.json, controls/controls.json, for each weapon of weapons/weapons.json the definitions its
+// ui/lines.json, ui/focus_card.json, ui/inventory.json, ui/quests.json, skies/skies.json, surfaces/surfaces.json, controls/controls.json, for each weapon of weapons/weapons.json the definitions its
 // weapon.json names: viewmodel and world, relative to its folder, through the catalog, each item file's look and each character.json's sounds);
 // nullopt with error naming the file. A presentation file
 // that is not there, or a part of one it does not have, is no error: what it gives does not show
 // (PresentationContent::leftOut). The controls are not presentation: controls/controls.json not there is an error.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
-// The game's content, the presentation's and the merchants' (Merchants.hpp: the Client's alone), shared by every
+// The game's content, the presentation's, the merchants' and the quests' (Merchants.hpp, Quests.hpp: the Client's alone), shared by every
 // World's build (boot-logo declaration 4.6): given at once, or loaded by the start screen behind the boot logo (load
 // runs once, on another thread).
 struct ClientContent final {
     std::shared_ptr<const world::GameContent> game;
     std::shared_ptr<const PresentationContent> presentation;
     std::shared_ptr<const MerchantContent> merchants;
-    // What load gives: all three, or the text of why they did not load (error not empty).
+    std::shared_ptr<const world::QuestContent> quests;
+    // What load gives: all of them, or the text of why they did not load (error not empty).
     struct Loaded final {
         std::shared_ptr<const world::GameContent> game;
         std::shared_ptr<const PresentationContent> presentation;
         std::shared_ptr<const MerchantContent> merchants;
+        std::shared_ptr<const world::QuestContent> quests;
         std::string error;
     };
-    // None: game, presentation and merchants are given.
+    // None: game, presentation, merchants and quests are given.
     std::function<Loaded()> load;
 };
 

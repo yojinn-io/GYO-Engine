@@ -193,6 +193,8 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     SOURCES
     src/client/ActionFace.cpp
     src/client/Ambience.cpp
+    src/client/Basket.cpp
+    src/client/BasketView.cpp
     src/client/BoxModel.cpp
     src/client/ClientWorld.cpp
     src/client/Gateway.cpp
@@ -217,6 +219,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/MonsterMarks.cpp
     src/client/MonsterSounds.cpp
     src/client/OwnHurt.cpp
+    src/client/OwnQuests.cpp
     src/client/OwnStash.cpp
     src/client/PortalRoomsView.cpp
     src/client/PropView.cpp
@@ -231,6 +234,9 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/OverlayLines.cpp
     src/client/PlayRequest.cpp
     src/client/Quests.cpp
+    src/client/QuestScreen.cpp
+    src/client/QuestText.cpp
+    src/client/QuestView.cpp
     src/client/ResumeScreen.cpp
     src/client/RoomScreen.cpp
     src/client/RoomChoices.cpp
