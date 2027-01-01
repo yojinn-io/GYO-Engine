@@ -285,15 +285,15 @@ namespace {
 // The middle of the ball on the small hand of one at home that faces yaw 0, its arm turned forward by degrees.
 Math::Vec3 HandAt(const float degrees) {
     const float turn = degrees * kDegree;
-    // The arm is 0.8 m to its right, and the ball 0.05 m before the hand.
-    return kHome + Math::Vec3{-0.2F - 0.8F * std::cos(turn) + 0.05F * std::sin(turn), 1.5F, 0.8F * std::sin(turn) + 0.05F * std::cos(turn)};
+    // The arm is 0.8 m to its right (+X here; an FBX file has it at -X), and the ball 0.05 m before the hand.
+    return kHome + Math::Vec3{0.2F + 0.8F * std::cos(turn) - 0.05F * std::sin(turn), 1.5F, 0.8F * std::sin(turn) + 0.05F * std::cos(turn)};
 }
 } // namespace
 
 TEST_CASE("world: monster poses: a shot meets the hand where the swipe has it, where the shooter saw it, and not where it hung") {
     PoseMatch match("swipes");
     // Before it, for it to strike at, and so far aside that a shot at the hand passes the body.
-    match.Put(match.shooter, {2.0F, 0.0F, 8.0F});
+    match.Put(match.shooter, {8.0F, 0.0F, 8.0F});
     const sim::AttackSteps steps = sim::StepsOf(Kind(Small()).attacks[kSwipe], kNanos);
     // It turns to nobody: it stands and looks along +Z.
     const auto meets = [&](const Math::Vec3& at, const std::uint64_t tick, const std::uint64_t back) {
@@ -336,7 +336,7 @@ TEST_CASE("world: monster poses: of a player and a monster in a row the nearer i
     portal.World().GetMut<PW::MonsterBody>(monster)->feet = {400.0F, 0.0F, -5.0F};
     portal.World().GetMut<PW::MonsterHealth>(monster)->hp = 10'000'000;
     // The room lies behind the doorway as if it went on there: its hand is a metre to its right.
-    const PW::ShotRecord body = portal.Fire({5.0F, 1.3F, 5.0F}), hand = portal.Fire({4.0F, 1.5F, 5.05F});
+    const PW::ShotRecord body = portal.Fire({5.0F, 1.3F, 5.0F}), hand = portal.Fire({6.0F, 1.5F, 5.05F});
     CHECK_MESSAGE(body.target == monster, "[mp-portal]");
     CHECK_MESSAGE((body.distance > 7.0F && body.distance < 8.2F), "[mp-portal] both ways together: " << body.distance);
     CHECK_MESSAGE((hand.target == monster && hand.part == Hand(Kind(Small()))), "[mp-portal] its hand");
@@ -445,9 +445,10 @@ TEST_CASE("world: monster poses: what is left out saves time and nothing else: a
     const PW::GameContent boxes = With(boxed);
     const C::CharacterDefinition& onBoxes = Kind(boxes);
     CHECK_MESSAGE(onBoxes.monster->struck.model.body->nodes.empty(), "[mp-struck-body]");
-    // No more to pose than the shapes hang from: hips, chest, head and the arm's three.
-    CHECK_MESSAGE(onModel.monster->model->body->nodes.size() == 9U, "[mp-struck-body]");
-    CHECK_MESSAGE(onModel.monster->struck.model.body->nodes.size() == 6U, "[mp-struck-body]");
+    // No more to pose than the shapes hang from: hips, chest, head and the arm's three, under the file's root. (The whole has the
+    // other three bones too, and the mesh's own node.)
+    CHECK_MESSAGE(onModel.monster->model->body->nodes.size() == 11U, "[mp-struck-body]");
+    CHECK_MESSAGE(onModel.monster->struck.model.body->nodes.size() == 7U, "[mp-struck-body]");
     std::mt19937 random(20270101);
     std::uniform_real_distribution<float> place(-7.0F, 7.0F), up(0.2F, 1.8F), chance(0.0F, 1.0F);
     std::size_t bodies = 0, walls = 0, tried = 0, posed = 0, ahead = 0;
@@ -535,8 +536,8 @@ TEST_CASE("world: monster poses: a corpse is reached where the fall leaves it, o
     const PW::CorpseShape fallen = shape([](SmallMonster&) {});
     // Its hips 0.8 m back and 0.2 high, its back down: the head 0.8 m on, the arm out to its right.
     const Math::Vec3 low = fallen.centre - fallen.half, high = fallen.centre + fallen.half;
-    CHECK_MESSAGE(low.x == doctest::Approx(-1.1F).epsilon(0.001), "[mp-corpse] " << low.x);
-    CHECK_MESSAGE(high.x == doctest::Approx(0.2F).epsilon(0.001), "[mp-corpse] " << high.x);
+    CHECK_MESSAGE(low.x == doctest::Approx(-0.2F).epsilon(0.001), "[mp-corpse] " << low.x);
+    CHECK_MESSAGE(high.x == doctest::Approx(1.1F).epsilon(0.001), "[mp-corpse] " << high.x);
     CHECK_MESSAGE(low.y == doctest::Approx(0.0F).epsilon(0.001), "[mp-corpse] " << low.y);
     CHECK_MESSAGE(high.y == doctest::Approx(0.4F).epsilon(0.001), "[mp-corpse] " << high.y);
     CHECK_MESSAGE(low.z == doctest::Approx(-1.8F).epsilon(0.001), "[mp-corpse] " << low.z);
