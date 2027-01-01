@@ -7,20 +7,26 @@
 
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
+#include "object_fps_pvp/world/NavSettings.hpp"
+#include "object_fps_pvp/world/PortalScene.hpp"
 #include "object_fps_pvp/world/WalkableGround.hpp"
 
 #include "engine/asset/Catalog.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/base/Sha256.hpp"
 #include "engine/json/Document.hpp"
+#include "engine/json/Writer.hpp"
 #include "engine/math/geometry/Aabb.hpp"
 #include "engine/navigation/NavMesh.hpp"
 #include "engine/physics_3d/Collider.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
+#include <optional>
 #include <set>
 #include <span>
 #include <sstream>
@@ -101,12 +107,59 @@ std::vector<std::pair<const object_fps_pvp::sim::ArenaContent*, ShippedSurface>>
     return all;
 }
 
-// What the author wrote for a map's bake (maps-src/<map>.nav.json).
+using Pose = GYO::Engine::Transform::Transform;
+
+// The box round a box where it stands.
+Math::Aabb BoxAround(const Math::Aabb& own, const Pose& at) {
+    std::optional<Math::Aabb> box;
+    for (int corner = 0; corner < 8; ++corner) {
+        const Math::Vec3 to = at.translation + Math::Rotate(at.rotation, {(corner & 1) != 0 ? own.maximum.x : own.minimum.x,
+                                                                          (corner & 2) != 0 ? own.maximum.y : own.minimum.y,
+                                                                          (corner & 4) != 0 ? own.maximum.z : own.minimum.z});
+        box = box ? Math::Merge(*box, {to, to}) : Math::Aabb{to, to};
+    }
+    return *box;
+}
+// ... round each of a collider's.
+std::vector<Math::Aabb> BoxesAround(const P::Collider& collider, const Pose& at) {
+    if (const auto* cuboid = std::get_if<P::Cuboid>(&collider.shape)) return {BoxAround({-cuboid->halfExtents, cuboid->halfExtents}, at)};
+    const auto* set = std::get_if<P::BoxSet>(&collider.shape);
+    REQUIRE_MESSAGE(set != nullptr, "a scene's object that is no box: say here how much room it takes");
+    std::vector<Math::Aabb> boxes;
+    for (const Math::Aabb& box : set->Boxes()) boxes.push_back(BoxAround(box, at));
+    return boxes;
+}
+std::vector<Math::Aabb> BoxesAround(const PW::SceneSolid& solid) {
+    std::vector<Math::Aabb> boxes;
+    for (const PW::SceneSolid::Pose& pose : solid.poses) {
+        Pose at;
+        at.translation = pose.at;
+        at.rotation = Math::MakeQuaternionFromAxisAngle({0.0F, 1.0F, 0.0F}, pose.yaw);
+        for (const Math::Aabb& box : solid.boxes) boxes.push_back(BoxAround(box, at));
+    }
+    return boxes;
+}
+
+// A turned box's corners are off by the rounding of the turn.
+constexpr float kRounding = 1e-3F;
+bool Holds(const Math::Aabb& solid, const Math::Aabb& box) {
+    const Math::Vec3 slack{kRounding, kRounding, kRounding};
+    return Math::Contains(solid, box.minimum + slack) && Math::Contains(solid, box.maximum - slack);
+}
+bool Alike(const Math::Aabb& a, const Math::Aabb& b) { return Holds(a, b) && Holds(b, a); }
+
+Math::Vec3 Corner(const Json::Value& value) {
+    std::vector<float> axes;
+    const auto written = value.AsArray();
+    for (const Json::Value axis : *written) axes.push_back(static_cast<float>(axis.AsDouble().value()));
+    REQUIRE(axes.size() == 3U);
+    return Math::Vec3{axes[0], axes[1], axes[2]};
+}
+
+// What a map is baked with (maps-src/<map>.nav.json), each solid as the bake takes it: out to its voxels.
 struct BakeSettings {
     std::string file;
     std::vector<Math::Aabb> solids;
-    float size = 0.0F;
-    float height = 0.0F;
 };
 BakeSettings SettingsOf(const ShippedSurface& surface) {
     const std::string map = surface.MapDirectory();
@@ -116,17 +169,22 @@ BakeSettings SettingsOf(const ShippedSurface& surface) {
     REQUIRE(read.has_value());
     const auto root = read->Root().AsObject();
     const auto voxel = root->Find("voxel")->AsObject();
-    settings.size = static_cast<float>(voxel->Find("size")->AsDouble().value());
-    settings.height = static_cast<float>(voxel->Find("height")->AsDouble().value());
-    const auto corner = [](const Json::Value& value) {
-        std::vector<float> axes;
-        const auto written = value.AsArray();
-        for (const Json::Value axis : *written) axes.push_back(static_cast<float>(axis.AsDouble().value()));
-        REQUIRE(axes.size() == 3U);
-        return Math::Vec3{axes[0], axes[1], axes[2]};
-    };
+    const auto number = [](const Json::Value& value) { return static_cast<float>(value.AsDouble().value()); };
+    const float size = number(*voxel->Find("size")), height = number(*voxel->Find("height"));
+    const auto down = [](const float at, const float unit) { return std::floor((at + kRounding) / unit) * unit; };
+    const auto up = [](const float at, const float unit) { return std::ceil((at - kRounding) / unit) * unit; };
     const auto solids = root->Find("solids")->AsArray();
-    for (const Json::Value solid : *solids) settings.solids.push_back({corner(*solid.AsObject()->Find("min")), corner(*solid.AsObject()->Find("max"))});
+    for (const Json::Value written : *solids) {
+        const auto object = written.AsObject();
+        const auto poses = object->Find("poses")->AsArray(), boxes = object->Find("boxes")->AsArray();
+        PW::SceneSolid solid;
+        for (const Json::Value pose : *poses) solid.poses.push_back({Corner(*pose.AsObject()->Find("at")), number(*pose.AsObject()->Find("yaw"))});
+        for (const Json::Value box : *boxes) solid.boxes.push_back({Corner(*box.AsObject()->Find("min")), Corner(*box.AsObject()->Find("max"))});
+        for (const Math::Aabb& box : BoxesAround(solid)) {
+            settings.solids.push_back({{down(box.minimum.x, size), down(box.minimum.y, height), down(box.minimum.z, size)},
+                                       {up(box.maximum.x, size), up(box.maximum.y, height), up(box.maximum.z, size)}});
+        }
+    }
     return settings;
 }
 
@@ -136,50 +194,62 @@ std::size_t TrainingArena() {
     return *arena;
 }
 
-// The box round a collider where it stands.
-Math::Aabb BoxAround(const P::Collider& collider, const GYO::Engine::Transform::Transform& at) {
-    const P::Cuboid* cuboid = std::get_if<P::Cuboid>(&collider.shape);
-    REQUIRE_MESSAGE(cuboid != nullptr, "a scene's object that is no box (a prop: the bake does not know props yet, so a map a monster finds its way on has none)");
-    Math::Aabb box{at.translation, at.translation};
-    for (int corner = 0; corner < 8; ++corner) {
-        const Math::Vec3& half = cuboid->halfExtents;
-        const Math::Vec3 to = at.translation + Math::Rotate(at.rotation, {(corner & 1) != 0 ? half.x : -half.x, (corner & 2) != 0 ? half.y : -half.y,
-                                                                          (corner & 4) != 0 ? half.z : -half.z});
-        box = Math::Merge(box, {to, to});
+// What to do when the settings are not the scene's.
+std::string Again(const std::string& arenaFile, const std::string& settings) {
+    return "run: gyo_object_fps_pvp-inspect nav-settings assets/object_fps_pvp " + arenaFile + " --write assets/object_fps_pvp/maps-src/" + settings +
+           " , then bake and register again (docs/object_fps_pvp/assets.zh-Hant.md 3.0)";
+}
+
+using Standings = std::vector<std::pair<K::EntityId, Math::Aabb>>;
+
+// What stands in a World besides its map and stops a body. (Not a portal's room, far off the map.)
+Standings Standing(K::World& world, const PW::SceneContent& scene) {
+    Standings boxes;
+    std::set<K::EntityId> rooms;
+    for (const PW::SceneObject& object : scene.objects) {
+        if (object.kind == PW::kPortalRoomsKind) rooms.insert(PW::SceneEntity(object.id));
     }
-    return box;
-}
-
-// A turned box's corners are off by the rounding of the turn.
-constexpr float kRounding = 1e-3F;
-bool Holds(const Math::Aabb& solid, const Math::Aabb& box) {
-    const Math::Vec3 slack{kRounding, kRounding, kRounding};
-    return Math::Contains(solid, box.minimum + slack) && Math::Contains(solid, box.maximum - slack);
-}
-
-// The line to add to the settings: the box out to the bake's voxels.
-std::string SolidLine(const Math::Aabb& box, const BakeSettings& settings) {
-    const auto down = [](const float at, const float unit) { return std::floor((at + kRounding) / unit) * unit; };
-    const auto up = [](const float at, const float unit) { return std::ceil((at - kRounding) / unit) * unit; };
-    const auto point = [](const Math::Vec3& at) {
-        std::ostringstream text;
-        text << "[" << at.x << ", " << at.y << ", " << at.z << "]";
-        return text.str();
-    };
-    return R"({ "min": )" + point({down(box.minimum.x, settings.size), down(box.minimum.y, settings.height), down(box.minimum.z, settings.size)}) +
-           R"(, "max": )" + point({up(box.maximum.x, settings.size), up(box.maximum.y, settings.height), up(box.maximum.z, settings.size)}) + " }";
-}
-
-// What stands in a World besides its map and stops a body.
-std::vector<std::pair<K::EntityId, Math::Aabb>> Standing(K::World& world) {
-    std::vector<std::pair<K::EntityId, Math::Aabb>> boxes;
+    // What a point brings out stands for the point.
+    std::map<K::EntityId, K::EntityId> pointOf;
+    for (const K::EntityId id : world.Entities()) {
+        if (const auto* slot = world.Get<PW::MonsterSlot>(id); slot != nullptr && slot->monster != 0) pointOf[slot->monster] = id;
+    }
     for (const K::EntityId id : world.Entities()) {
         const auto* collider = world.Get<P::Collider>(id);
         const auto* at = world.Get<GYO::Engine::Transform::Transform>(id);
-        if (id == PW::kArenaEntity || collider == nullptr || at == nullptr || world.Get<PW::Sensor>(id) != nullptr) continue;
-        boxes.emplace_back(id, BoxAround(*collider, *at));
+        if (id == PW::kArenaEntity || rooms.contains(id) || collider == nullptr || at == nullptr || world.Get<PW::Sensor>(id) != nullptr) continue;
+        for (const Math::Aabb& box : BoxesAround(*collider, *at)) boxes.emplace_back(pointOf.contains(id) ? pointOf[id] : id, box);
     }
     return boxes;
+}
+
+// ... with every door shut, then open: a door takes room where it stands either way.
+std::vector<Standings> BothWays(PlayedMatch& match, const PW::SceneContent& scene) {
+    std::vector<Standings> ways;
+    for (const std::uint8_t open : {std::uint8_t{0}, std::uint8_t{1}}) {
+        for (const K::EntityId id : match.World().Entities()) {
+            if (match.World().Get<PW::DoorShape>(id) != nullptr) SetOnOff(match.World(), id, open);
+        }
+        match.Run(2);
+        ways.push_back(Standing(match.World(), scene));
+    }
+    return ways;
+}
+
+// Its file, as maps/arenas.json has it.
+std::string ArenaFile(const std::size_t arena) {
+    std::string error;
+    const auto files = object_fps_pvp::sim::ParseArenaList(FileText(PVP_SHIPPED_ROOT "/maps/arenas.json"), error);
+    REQUIRE_MESSAGE(files.has_value(), error);
+    return "maps/" + files->at(arena);
+}
+
+std::string Compact(const Json::Value& value) {
+    std::string text;
+    Json::Writer writer(text);
+    Json::WriteValue(writer, value);
+    REQUIRE(writer.Finish().has_value());
+    return text;
 }
 
 std::size_t IndexOf(const std::string& arena) {
@@ -261,20 +331,16 @@ TEST_CASE("world: navigation: the bake's settings say the arena's floor and ever
         const auto isFloor = [&](const Math::Aabb& solid) {
             if (!arena->floor) return false;
             const Math::Aabb floor{{0.0F, *arena->floor - 1.0F, 0.0F}, {arena->width, *arena->floor, arena->depth}};
-            return Holds(solid, floor) && Holds(floor, solid);
+            return Alike(solid, floor);
         };
-        CHECK_MESSAGE((!arena->floor || std::ranges::any_of(settings.solids, isFloor)), "[mp-nav-floor] " << settings.file);
+        const std::string again = Again(ArenaFile(IndexOf(arena->id)), settings.file);
+        CHECK_MESSAGE((!arena->floor || std::ranges::any_of(settings.solids, isFloor)), "[mp-nav-floor] " << settings.file << ": " << again);
         PlayedMatch match(ContentAsShipped(), 0, IndexOf(arena->id));
         // What each solid but the floor is for.
         std::vector<bool> used(settings.solids.size(), false);
         std::map<K::EntityId, std::vector<Math::Aabb>> poses;
-        // A door takes room where it stands shut and where it stands open.
-        for (const std::uint8_t open : {std::uint8_t{0}, std::uint8_t{1}}) {
-            for (const K::EntityId id : match.World().Entities()) {
-                if (match.World().Get<PW::DoorShape>(id) != nullptr) SetOnOff(match.World(), id, open);
-            }
-            match.Run(2);
-            for (const auto& standing : Standing(match.World())) {
+        for (const Standings& way : BothWays(match, ContentAsShipped()->scenes.at(IndexOf(arena->id)))) {
+            for (const auto& standing : way) {
                 const Math::Aabb& box = standing.second;
                 poses[standing.first].push_back(box);
                 bool held = false;
@@ -284,21 +350,84 @@ TEST_CASE("world: navigation: the bake's settings say the arena's floor and ever
                     used[solid] = true;
                 }
                 CHECK_MESSAGE(held, "[mp-nav-solids] scene object " << standing.first - PW::kSceneEntityBase << " is in no solid of " << settings.file
-                                                                    << ": add this one and bake again: " << SolidLine(box, settings));
+                                                                    << ": " << again);
             }
         }
-        CHECK_FALSE(poses.empty());
         for (const auto& [id, stood] : poses) {
             if (match.World().Get<PW::DoorShape>(id) == nullptr) continue;
             REQUIRE(stood.size() == 2U);
-            CHECK_MESSAGE(!(Holds(stood[0], stood[1]) && Holds(stood[1], stood[0])), "the door was asked for both ways it stands");
+            CHECK_MESSAGE(!Alike(stood[0], stood[1]), "the door was asked for both ways it stands");
         }
         for (std::size_t solid = 0; solid < used.size(); ++solid) {
             const Math::Aabb& box = settings.solids[solid];
-            CHECK_MESSAGE((isFloor(box) || used[solid]), "[mp-nav-solids-used] nothing of the scene is in this solid of " << settings.file
-                                                       << ": take it out and bake again: " << SolidLine(box, settings));
+            CHECK_MESSAGE((isFloor(box) || used[solid]), "[mp-nav-solids-used] nothing of the scene is in solid " << solid << " of " << settings.file << ": " << again);
         }
+        const auto answer = PW::AskNavSettings(PVP_SHIPPED_ROOT, PW::SceneKinds(), ArenaFile(IndexOf(arena->id)));
+        REQUIRE(answer.has_value());
+        CHECK_MESSAGE(answer->settings == FileText(PVP_MAPS_SOURCE "/" + settings.file), "[nr-shipped] " << settings.file << ": " << again);
     }
+    for (const PW::ContentProblem& one : PW::CheckGameContent(PVP_SHIPPED_ROOT, PW::SceneKinds(), {}).warnings) {
+        CHECK_MESSAGE(one.what.member != "nav", "[nr-shipped] " << one.error);
+    }
+}
+
+TEST_CASE("world: navigation: what the game gathers of a scene is what stops a body in its World, neither more nor less") {
+    std::set<std::string> kinds;
+    for (std::size_t arena = 0; arena < ContentAsShipped()->arenas.size(); ++arena) {
+        if (!ContentAsShipped()->arenas[arena].scene) continue;
+        CAPTURE(ContentAsShipped()->arenas[arena].id);
+        const PW::SceneContent& scene = ContentAsShipped()->scenes.at(arena);
+        PlayedMatch match(ContentAsShipped(), 0, arena);
+        std::map<K::EntityId, std::vector<Math::Aabb>> left;
+        for (const Standings& way : BothWays(match, scene)) {
+            for (const auto& standing : way) left[standing.first].push_back(standing.second);
+        }
+        for (const PW::NavSolid& one : PW::NavSolidsOf(ContentAsShipped()->arenas[arena], scene)) {
+            if (!one.object) continue;
+            for (const Math::Aabb& box : BoxesAround(one.solid)) {
+                const auto there = std::erase_if(left[PW::SceneEntity(*one.object)], [&](const Math::Aabb& stood) { return Alike(stood, box); });
+                CHECK_MESSAGE(there > 0U, "[nr-gather] scene object " << *one.object << " is not there");
+            }
+            kinds.insert(std::ranges::find(scene.objects, *one.object, &PW::SceneObject::id)->kind);
+        }
+        for (const auto& [id, boxes] : left) CHECK_MESSAGE(boxes.empty(), "[nr-gather] scene object " << id - PW::kSceneEntityBase << " is left out");
+    }
+    // The boss's is on an entity of its own; a portal's is of more than one box.
+    CHECK_MESSAGE((kinds.contains(PW::kMonstersKind) && kinds.contains(PW::kPortalShellsKind)), "[nr-gather] they ship");
+}
+
+// The map tool's test reads the same example: what it takes of these settings holds these boxes.
+TEST_CASE("world: navigation: a door and a chest turned 37 degrees are gathered as they stand in the World") {
+    const auto example = Json::Parse(FileText(PVP_TEST_DATA_DIR "/nav_solids.json"));
+    REQUIRE(example.has_value());
+    const auto root = example->Root().AsObject();
+    ContentFolder folder;
+    folder.Write("scenes/pvp_arena.json", Compact(*root->Find("scene")));
+    std::filesystem::create_directories(folder.root / "maps-src");
+    folder.Write("maps-src/nav_bodies.json", FileText(PVP_MAPS_SOURCE "/nav_bodies.json"));
+    const auto answer = PW::AskNavSettings(folder.root.string(), PW::SceneKinds(), "maps/pvp_arena.json");
+    REQUIRE((answer && !answer->settings.empty()));
+    const auto settings = Json::Parse(answer->settings);
+    REQUIRE(settings.has_value());
+    CHECK_MESSAGE(Compact(settings->Root()) == Compact(*root->Find("settings")), "[nr-turned] " << answer->settings);
+
+    std::string error;
+    auto content = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(content.has_value(), error);
+    const auto played = std::make_shared<PW::GameContent>(std::move(*content));
+    PlayedMatch match(played, 0);
+    std::vector<Standings> ways = BothWays(match, played->scenes.front());
+    const auto boxes = root->Find("standing")->AsArray();
+    CHECK(boxes->Size() == 3U);
+    for (const Json::Value written : *boxes) {
+        const auto one = *written.AsObject();
+        const K::EntityId id = PW::SceneEntity(static_cast<std::uint32_t>(one.Find("object")->AsInt64().value()));
+        const Math::Aabb box{Corner(*one.Find("min")), Corner(*one.Find("max"))};
+        CHECK_MESSAGE(std::ranges::any_of(ways, [&](const Standings& way) {
+            return std::ranges::any_of(way, [&](const auto& standing) { return standing.first == id && Alike(standing.second, box); });
+        }), "[nr-turned] object " << id - PW::kSceneEntityBase << " stands elsewhere");
+    }
+    CHECK(ways.front().size() == 2U);
 }
 
 TEST_CASE("world: navigation: wherever a monster that walks ships, it has a surface it fits") {

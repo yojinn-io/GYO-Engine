@@ -21,8 +21,8 @@ struct ListedFiles final {
 struct OneFile final {
     std::string file;
 };
-// Every asset of the type in the content's catalog; kinds: only those written as one of these kinds of raw material is
-// (world/AssetKinds.hpp; empty: whichever).
+// Every asset of the type in the content's catalog, or only those that are of these kinds of the raw material
+// (world/AssetKinds.hpp).
 struct CatalogAssets final {
     std::string type;
     std::vector<std::string> kinds{};

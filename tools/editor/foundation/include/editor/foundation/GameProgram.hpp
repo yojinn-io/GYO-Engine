@@ -69,6 +69,8 @@ struct CheckAnswer final {
     std::vector<Unread> unread{};
     // The replaced paths no index and no map names, so that the game had no reason to read them.
     std::vector<std::string> unlisted{};
+    // What the game reads, and its author will hardly have meant. Apart from the problems: nothing is held back for it.
+    Problems warnings{};
 
     [[nodiscard]] bool Checked(std::string_view path) const;
 };

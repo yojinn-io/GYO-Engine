@@ -121,7 +121,7 @@
 
    - 清單是登記裡 `type` 相符、而且代號與路徑符合說明檔 `assets.kinds` 那幾種樣板的每一筆。「哪些是擺設」只寫在一個地方，遊戲讀場景時也用它判斷。
    - **`catalog_type` 要留著。** 現在的編輯器遇到清單沒有 `catalog_type` 也沒有 `index`，整份說明檔都不讀（`tools/editor/foundation/src/Description.cpp:136-143`）。留著的話，舊一版的編輯器略過 `asset_kind`、列出全部模型，選錯時由遊戲的檢查擋下，其他功能照常。
-   - **共用**：BGM 卡（`["music"]`）和素材 PR 8 用同一個寫法。BGM 與擺設誰先合併誰做，約 30 行；後到的直接用。約定寫明：有 `asset_kind` 就一定要有 `catalog_type`，沒有就是寫錯。
+   - **共用**：BGM 卡（`["music"]`）和素材 PR 8 用同一個寫法。BGM 與擺設誰先合併誰做，約 30 行；後到的直接用。約定寫明：有 `asset_kind` 就一定要有 `catalog_type`，沒有就是寫錯。**結果：環境音先合併**（BGM 卡寫的那一份，隨 #784 進 master），PR 2 直接用，編輯器一行都不改。
 2. **方框大小的來源 `size_from`**（PR 4）。現有的 `box.size` 只能是欄位名或固定數字，寫不出「照選到的模型」。說明檔不讀內容，所以也不能由遊戲把大小寫進去。做法是加一個選填成員：
 
 ```json
@@ -374,7 +374,8 @@ pictures "props/textures/{file}"、"object_fps_pvp.texture.prop.{name}"、canAdd
 遊戲開得起來，不會壞。怪物會朝新木箱的位置走過去、被擋住、停在那裡重新找路，也會繞開已經搬走的木箱。所以要有人重烘，也要有人提醒：
 
 - **別人交回地圖時**：
-  - PR 3 之前，有走路面的地圖放了擺設，`NavigationTests` 會紅（擺設不是盒子，`BoxAround` 停下來）。這個紅是對的，因為怪物真的不會繞。PR 2 不放寬它，只把訊息改成「這張圖有走路面，怪物還不會繞開擺設」。
+  - PR 3 之前，有走路面的地圖放了擺設，`NavigationTests` 會紅（擺設不是盒子，`BoxAround` 停下來）。這個紅是對的，因為怪物真的不會繞。PR 2 不放寬它。
+  - 「重算」PR 1（2027-01-01 合併）把 `BoxAround` 換掉了，認得多個盒子的碰撞形狀，所以擺設現在會像一般漏抄的東西一樣紅，叫人跑 `nav-settings`。**PR 2 讓 `nav-settings` 拒絕並說原因**（「擺設還不能算進去」），黃字照樣出現，照「重算」宣告第 2.2 節的約定；不補的話它會漏掉擺設、黃字消失，怪物卻還是撞上去。PR 3 拿掉這個拒絕。
   - PR 3 之後，搬了擺設沒有重新產生 `<地圖>.nav.json`，測試會紅；產生了卻沒重烘，`verify-nav` 會紅。和門、寶箱完全一樣。
   - PR 3 之前的收件（主會話 2026-12-31）：`kiriyu_extraction_250m` 與 `pvp_arena` 有走路面，擺設先留著不收，同一份的其他改動照收；PR 3 合併後補上並重烘。PR 2 寫進上面同一步，PR 3 拿掉。
 - **提醒**：「重算」的 PR 1 做黃字，PR 3 把擺設加進同一個函式之後，搬了擺設也會提醒。這一批不另外做。
@@ -486,15 +487,15 @@ pictures "props/textures/{file}"、"object_fps_pvp.texture.prop.{name}"、canAdd
 動工後發現這裡沒列的，停下來問。
 
 1. **`games/object_fps_pvp/editor/description.json` 的逐字比對**（`tests/object_fps_pvp/world/DescriptionTests.cpp`）：重新產生。守的性質不變（檔和遊戲寫的一樣），沒有放寬。PR 2、4。
-2. **說明檔的 `ReadList` 與 `ListedTables`**（同檔，素材 PR 1 之後的版本）：前者多認得 `asset_kind`，後者多給一張「可以用的擺設模型」，不然「說明檔說能寫的，遊戲都收」那個測試會因為 `props` 而紅。沒有放寬。PR 2。
-3. **編輯器的約定範例** `tests/editor/contract/`：多一個帶 `asset_kind` 的清單（PR 2）、多一個帶 `size_from` 的種類（PR 4）。只加案例。
+2. **說明檔的 `ReadList` 與 `ListedTables`**（同檔，素材 PR 1 之後的版本）：前者認得 `asset_kind`（環境音先合併，已經在 master），後者多給一張「可以用的擺設模型」，不然「說明檔說能寫的，遊戲都收」那個測試會因為 `props` 而紅。沒有放寬。PR 2。
+3. **編輯器的約定範例** `tests/editor/contract/`：帶 `asset_kind` 的清單由環境音那一批加了，PR 2 不再加；多一個帶 `size_from` 的種類（PR 4）。只加案例。
 4. **`tests/object_fps_pvp/world/NavigationTests.cpp` 的 `[mp-nav-solids]`、`[mp-nav-solids-used]`**（「重算」PR 1 改過之後的版本）：擺設改用 N1 的比法。PR 3。
    - 守的性質：場景裡每個擋路的東西，烘焙都知道，而且沒有多的。
    - 放寬：擺設容許差 1 公釐，而且不逐個對、改比合起來佔的地方。
    - 收緊：原本有擺設就停下來，現在真的比。
    - 由誰繼續守：N1、N3（路真的繞開）。用暫時突變證明：漏掉一個擺設，N1 要紅。
    - 證據：這兩個測試；`build/evidence/v8-product-pvp-props/`。
-   - PR 2 只改 `BoxAround` 遇到擺設時的訊息，不放寬。
+   - PR 2 不改這兩個測試。「重算」PR 1 已經換掉 `BoxAround`；PR 2 在 `ContentCheckTests.cpp` 的兩個現有案例加上擺設（`[mp2-no-surface]`、`[nr-changed]`、`[nr-props-refused]`），只加不放寬。
 5. **「重算」PR 1 的測試**：它的 N2（訓練場的每一塊不變）與 N3（轉 37 度的門與箱子，對齊後包得住）守的是「往外對齊」那一步，PR 3 換掉那一步，所以要跟著改。N3 的「包得住」仍要成立；N2 換成這裡的 N2。還沒看到寫好的測試，動工時照實際的樣子補完這一項，再給主會話看。PR 3。
 6. **兩張出貨圖的走路面**：塊有變的話重烘、重新登記。PR 3。
 7. **說明檔裡「可以新增的素材種類」**（`tests/object_fps_pvp/world/DescriptionTests.cpp`，#769 加的測試，動工後才進 master）：`{"sound", "music"}` 改成多一個 `"prop"`，測試名稱也跟著改。PR 2。**使用者 2027-01-01 同意（主會話問的，原話「同意」）。**

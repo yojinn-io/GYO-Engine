@@ -96,7 +96,8 @@ SceneData ShellObject(const PortalShell& shell) {
     HashValue(h, shell.opening.width);
     HashValue(h, shell.opening.height);
     HashValue(h, shell.to);
-    return SceneData{.digest = Digest64(h), .put = &PutUnlinked, .read = shell};
+    // Its room stops nobody on the map: it is far off, and no monster goes through.
+    return SceneData{.digest = Digest64(h), .put = &PutUnlinked, .read = shell, .solid = SceneSolid{{{shell.at, shell.yaw}}, ShellWalls(shell)}};
 }
 
 SceneData RoomObject(const PortalRoom& room) {

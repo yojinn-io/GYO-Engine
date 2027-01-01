@@ -58,12 +58,12 @@ Result<std::vector<std::string>> IndexedFiles(Reading& content, const std::strin
     return files;
 }
 
-std::vector<std::string> IdsOfCatalog(const Asset::Content& catalogs, const ListSource& list, const std::vector<AssetKind>& kinds) {
+std::vector<std::string> IdsOfCatalogs(const Asset::Content& catalogs, const ListSource& list, const std::vector<AssetKind>& kinds) {
     const auto isListed = [&](const Asset::CatalogEntry& entry) {
         if (entry.type != list.catalogType) return false;
         return list.assetKinds.empty() || std::ranges::any_of(kinds, [&](const AssetKind& kind) {
-            return std::ranges::find(list.assetKinds, kind.name) != list.assetKinds.end() && OwnerIn(kind.place, entry.path, entry.id.Text());
-        });
+                   return std::ranges::find(list.assetKinds, kind.name) != list.assetKinds.end() && OwnerIn(kind.place, entry.path, entry.id.Text());
+               });
     };
     std::vector<std::string> ids;
     for (const Asset::Catalog& catalog : catalogs.catalogs) {
@@ -176,7 +176,7 @@ Result<Project> ReadProject(const std::string& folder, Reading& reading) {
     }
     for (const ListSource& list : project.description.lists) {
         if (!list.catalogType.empty()) {
-            if (project.catalogs) project.lists.emplace(list.name, IdsOfCatalog(*project.catalogs, list, project.description.assets));
+            if (project.catalogs) project.lists.emplace(list.name, IdsOfCatalogs(*project.catalogs, list, project.description.assets));
             continue;
         }
         auto ids = IdsOfIndex(reading, list);

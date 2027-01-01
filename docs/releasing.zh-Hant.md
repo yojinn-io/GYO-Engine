@@ -1,6 +1,6 @@
 # GYO：CI、發佈通道與發佈程序
 
-[日本語](releasing.ja.md) · [整體架構](architecture.md) · [渲染驗收](rendering_architecture.zh-Hant.md#r09)
+[日本語](releasing.ja.md) · [整體架構](architecture.md) · 渲染驗收（冷庫 `docs/rendering_architecture.zh-Hant.md` 第 9 節）
 
 本文說明目前的 CI 與發佈流程。內容依據 `.github/workflows/*.yml`、`.github/actions/native-setup`、`build/ci/common/*.py`、`CMakePresets.json`、`build/acceptance/*/checks.json`、`config/games.csv` 與 `config/tools.csv`。發現不一致時以程式為準，並修正本文。
 
@@ -456,8 +456,8 @@ python3 tools/pack_editor.py --tools snapshot/gyo-toolchain-windows-x64.tar.gz \
    - 地形換過。
    - 開了新地圖，或在沒有面的地圖放了會走的怪物。
 
-   已經有面的地圖，照 [assets.zh-Hant.md](object_fps_pvp/assets.zh-Hant.md) 第 3.0 節的三步：改 `<地圖>.nav.json` 的 `solids`、`bake-nav`、重新登記。還沒有面的，先在 `maps-src/` 寫一份 `<地圖>.nav.json`，烘好登記後，在地圖檔加上 `nav`。
-   不確定有沒有漏時跑 `world: navigation` 的測試：少一塊或多一塊 `solids` 時，它會印出要加或要拿掉的那一行。它只比對已經有面的地圖，所以新的要先烘一次，照它說的補完再烘一次。
+   已經有面的地圖，照 [assets.zh-Hant.md](object_fps_pvp/assets.zh-Hant.md) 第 3.0 節的四步：`inspect nav-settings … --write` 產生 `<地圖>.nav.json`、`bake-nav`、重新登記，`bodies` 變了時再對上地圖檔的 `nav.surfaces`。還沒有面的也一樣，烘好登記後，在地圖檔加上 `nav`。
+   不確定有沒有漏時，跑遊戲的檢查（`inspect check`；要先寫一個「問」的檔，寫法在 [game-contract.zh-Hant.md](../tools/editor/docs/game-contract.zh-Hant.md) 第 3 節）：`warnings` 說「マップが変わりました…」的是改過沒重烘，說「まだ計算していません…」的是有會走的怪物但還沒有面。`world: navigation` 的測試也會擋下出貨的地圖。
    **擺設先留著**：烘焙還不認得擺設，怪物不會繞開。交回的 `scenes/kiriyu_extraction_250m.json` 與 `scenes/pvp_arena.json` 裡有 `props` 時，這兩個檔的擺設先不收（留在交回的那一份），同一份的其他改動照收；之後新開的、有會走的怪物的地圖也一樣；烘焙認得擺設之後再補上並重烘。沒有怪物的地圖，擺設照收。
 8. 跑遊戲的檢查與測試，照第 10.1 節開 PR。
 

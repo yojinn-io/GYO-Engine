@@ -55,7 +55,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     SurfacesTests.cpp
     SoundCuesTests.cpp)
 # SoundCuesTests loads the shipped sounds with the Engine's WavLoader.
-target_link_libraries(gyo_object_fps_pvp_logic_tests PRIVATE ${object_fps_pvp_logic} ${object_fps_pvp_world} GYO::Audio doctest::doctest)
+target_link_libraries(gyo_object_fps_pvp_logic_tests PRIVATE ${object_fps_pvp_logic} ${object_fps_pvp_world} GYO::Audio GYO::Json doctest::doctest)
 # The game's own content files the parsers are checked against; the sounds and the controls, whose values are their
 # authors' to change, are the tests' own (data/content).
 target_compile_definitions(gyo_object_fps_pvp_logic_tests PRIVATE
@@ -75,10 +75,11 @@ add_test(NAME object_fps_pvp.logic COMMAND gyo_object_fps_pvp_logic_tests)
 set_tests_properties(object_fps_pvp.logic PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The content the game's World and Client tests play (PVP_CONTENT_ROOT): the shipped content with the files of data/content
-# in place of the shipped ones -- the weapons, the items, the loot tables, the sounds, the controls and the props, whose values are
-# their authors' to change, not a test's to know, and the monster of the shipped scene, without the brain that would hunt every test's player. The
-# lists stay the shipped ones: a new weapon or item is there, as shipped. What is checked of the shipped data itself reads
-# it where it is (PVP_SHIPPED_ROOT). The list of the files is written to a file of its own: the content is laid out again
+# in place of the shipped ones -- the weapons, the items, the loot tables, the expeditions, the sounds, the controls and
+# the props, whose values are their authors' to change, not a test's to know, and the monster of the shipped scene, without
+# the brain that would hunt every test's player. The lists stay the shipped ones, but for the expeditions': a new weapon or
+# item is there, as shipped, a new expedition is not. What is checked of the shipped data itself reads it where it is
+# (PVP_SHIPPED_ROOT). The list of the files is written to a file of its own: the content is laid out again
 # when one goes, too. The editor's drafts are no content: _editor is left out by the pattern, not from the list after it,
 # which would configure the build again for every draft.
 set(object_fps_pvp_shipped "${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp")
@@ -130,10 +131,11 @@ if(EXISTS "${object_fps_pvp_editor_contract}")
 else()
     message(STATUS "object_fps_pvp: no tests/editor/contract, the tests of the editor's examples are not built")
 endif()
-# In three entries, cut as the Client's below: as one it took 290 s of its 300 on the Windows runner (802 cases, #739,
-# 2026-12-30). By the cases' time on a macOS machine (813 cases, 74, 78 and 73 s) each is about a third, so under 105 s
-# there. Each starts with a file's first case. A case marked skip is not counted by --first and --last.
-gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:147" "148:516" "517:")
+# In five entries, cut as the Client's below: of three, the first took over its 300 s on a slow run of the Windows runner
+# (#784, 2027-01-01). By the cases' time on a macOS machine and the time each of the three took on that runner, each is
+# 101 to 112 s there (864 cases), so under 170 s in such a run. Each starts with a file's first case, but the second:
+# world/ContentCheckTests.cpp alone is a third of the whole. A case marked skip is not counted by --first and --last.
+gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:59" "60:161" "162:411" "412:501" "502:")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
 gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)
@@ -151,6 +153,13 @@ add_test(NAME object_fps_pvp.check
         "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/check"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/inspect/CheckProgramTests.cmake")
 set_tests_properties(object_fps_pvp.check PROPERTIES LABELS "cpu" TIMEOUT 60)
+# How it writes what a map is baked with, and how it ends (pvp-nav-recalculate declaration 3).
+add_test(NAME object_fps_pvp.nav_settings
+    COMMAND "${CMAKE_COMMAND}" "-DINSPECT=$<TARGET_FILE:${object_fps_pvp_inspect}>"
+        "-DCONTENT=${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/nav_settings"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/inspect/NavSettingsTests.cmake")
+set_tests_properties(object_fps_pvp.nav_settings PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The search's measurement (inventory-i4-search declaration 6): run by hand, not a ctest.
 add_executable(gyo_object_fps_pvp_search_budget SearchBudget.cpp)
@@ -216,21 +225,22 @@ if(MSVC)
 else()
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-# Twenty-two ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
+# Twenty-three ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
 # ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
 # machine and the time each earlier range took on that runner (615 cases, 2026-12-30, by the times of a Linux host and
 # that runner's of #720: at most 115 s, the last 80 s; the eight of a monster in its area are cut out on their own since,
-# 195:208 with the two of its voice, not timed there yet; the three of the lag compensation are in 1:18, one of an
-# item request in 395:400, eight of the stash's in the last). One run of that runner can take about 1.5 times another: a
-# range is to stay under 200 s in such a run too, so under 133 s by the estimate. The order is by file and line; look at
-# it before cutting (doctest -ltc -r=xml): a build that names some files by a relative path has another. The last range
-# is the shortest, for the cases to come; cut them again when one entry takes about twice another (doctest
+# 195:208 with the two of its voice, not timed there yet; the three of the lag compensation are in 1:18, one of an item
+# request in 395:400; what was 467: is two since the ambience's cases, 92 and 86 s by the estimate, 2027-01-01). One run
+# of that runner can take about 1.5 times another: a range is to stay under 200 s in such a run too, so under 133 s by
+# the estimate. The order is by file and line; look at it before cutting (doctest -ltc -r=xml): a build that names some
+# files by a relative path has another. The last range is the shorter of its two, for the cases to come; cut them again
+# when one entry takes about twice another (doctest
 # --duration=true gives each case's time).
 gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:18" "19:21" "22:74" "75:102" "103:166" "167:194" "195:208" "209:239" "240:272"
     "273:282" "283:289" "290:314" "315:334" "335:362" "363:375" "376:389" "390:395" "396:401"
-    "402:417" "418:442" "443:466" "467:")
+    "402:417" "418:442" "443:466" "467:508" "509:")
 
 # The Client program: the window and the GPU device open, the content loads, 30 frames are drawn and shown, and it
 # closes its window and exits with 0 -- the lobby (main), and the Client with --connect (no Match: it shows that it
@@ -275,10 +285,10 @@ else()
     message(STATUS "object_fps_pvp: no tests/editor/contract, the tests of the editor's examples are not built")
 endif()
 
-# The Match program: it reads the staged content, listens on a UDP port and
+# The Match program: it reads the content the tests play, for the expedition it is asked for, listens on a UDP port and
 # stops itself after 64 steps (one second). Label network: it opens a socket.
 gyo_get_game_target(object_fps_pvp match object_fps_pvp_match)
-add_test(NAME object_fps_pvp.match COMMAND ${object_fps_pvp_match} --port 0 --ticks 64 --expedition pvp_training_v1)
+add_test(NAME object_fps_pvp.match COMMAND ${object_fps_pvp_match} --port 0 --ticks 64 --expedition pvp_training_v1 --content "${object_fps_pvp_tested}")
 set_tests_properties(object_fps_pvp.match PROPERTIES LABELS "network" TIMEOUT 60)
 # --load-threads outside 1 to 8 (big-map declaration 17.8): the Match still plays, on the machine's choice, and says
 # that it ignored the count.
@@ -297,11 +307,12 @@ set_tests_properties(object_fps_pvp.match_saves_unknown PROPERTIES LABELS "cpu" 
     PASS_REGULAR_EXPRESSION "unknown argument '--saves'")
 
 # The Match executable as the matches service starts it (gateway declaration, segment 2): its key on the standard
-# input, listening on its port; a bad key refuses to start. Go on the host; label network (a real UDP port).
+# input, listening on its port; a bad key refuses to start. It is asked for expeditions by their ids: the tests' own
+# content. Go on the host; label network (a real UDP port).
 gyo_get_game_target(object_fps_pvp match object_fps_pvp_match_target)
 add_test(NAME object_fps_pvp.match_process
     COMMAND "${CMAKE_COMMAND}" -E env GOWORK=off "GYO_PVP_MATCH=$<TARGET_FILE:${object_fps_pvp_match_target}>"
-        "GYO_PVP_CONTENT=${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
+        "GYO_PVP_CONTENT=${object_fps_pvp_tested}"
         "${GYO_GO_EXECUTABLE}" test -count=1 -v -run "TestTheRealMatch" ./services/matches/
     WORKING_DIRECTORY "${GYO_REPOSITORY_ROOT}/games/object_fps_pvp")
 set_tests_properties(object_fps_pvp.match_process PROPERTIES LABELS "network" TIMEOUT 120)

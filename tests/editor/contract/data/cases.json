@@ -1,6 +1,12 @@
 {
   "version": 1,
   "descriptions": [
+    {"why": "a list of some kinds of assets", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"catalog_type\": \"sound\", \"asset_kind\": [\"noise\"]},", "reads": true},
+    {"why": "a list of a kind of assets that is not there", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"catalog_type\": \"sound\", \"asset_kind\": [\"noises\"]},", "reads": false},
+    {"why": "a list of a kind of assets of another type", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"catalog_type\": \"sound\", \"asset_kind\": [\"held_model\"]},", "reads": false},
+    {"why": "a list of kinds of assets that names none", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"catalog_type\": \"sound\", \"asset_kind\": []},", "reads": false},
+    {"why": "asset_kind without catalog_type", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"asset_kind\": [\"noise\"]},", "reads": false},
+    {"why": "asset_kind of files an index lists", "written": "\"lists\": {", "instead": "\"lists\": {\"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Noises\"}, \"index\": \"loot/loot.json\", \"member\": \"tables\", \"asset_kind\": [\"noise\"]},", "reads": false},
     {"why": "a member this reader does not know, in a kind of data", "written": "\"order\": \"referenced_first\",", "instead": "\"order\": \"referenced_first\", \"later\": 1,", "reads": true},
     {"why": "a decimal limit left out", "written": "\"decimals\": 3, ", "instead": "", "reads": true},
     {"why": "a kind of data nobody can add to", "written": ", \"new\": \"loot/{id}.json\"", "instead": "", "reads": true},
@@ -35,10 +41,6 @@
     {"why": "the rows are of a type this reader does not know: nothing is said about their weights", "written": "\"chances\": \"weight\", \"of\": {\"type\": \"one_of\"", "instead": "\"chances\": \"weight\", \"of\": {\"type\": \"any_of\"", "reads": true},
     {"why": "the weight is of a type this reader does not know", "written": "{\"name\": \"weight\", \"type\": \"integer\"", "instead": "{\"name\": \"weight\", \"type\": \"share\"", "reads": true},
     {"why": "what no two may have the same is of a type this reader does not know", "written": "{\"name\": \"name\", \"type\": \"id\"", "instead": "{\"name\": \"name\", \"type\": \"uuid\"", "reads": true},
-    {"why": "a list of some kinds of assets", "written": "\"lists\": {", "instead": "\"lists\": {\n    \"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Sounds\"}, \"catalog_type\": \"sound\", \"asset_kind\": [\"noise\"]},", "reads": true},
-    {"why": "a list of kinds of assets, of no type", "written": "\"lists\": {", "instead": "\"lists\": {\n    \"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Sounds\"}, \"index\": \"audio/audio.json\", \"member\": \"sounds\", \"asset_kind\": [\"noise\"]},", "reads": false},
-    {"why": "a list of a kind of assets there is none of", "written": "\"lists\": {", "instead": "\"lists\": {\n    \"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Sounds\"}, \"catalog_type\": \"sound\", \"asset_kind\": [\"music\"]},", "reads": false},
-    {"why": "a list of no kind of assets", "written": "\"lists\": {", "instead": "\"lists\": {\n    \"noises\": {\"label\": {\"ja\": \"音\", \"en\": \"Sounds\"}, \"catalog_type\": \"sound\", \"asset_kind\": []},", "reads": false},
     {"why": "assets that hold what this reader does not know: that kind is left out", "written": "\"holds\": \"sound\"", "instead": "\"holds\": \"later\"", "reads": true},
     {"why": "clips played on assets of a kind that is left out", "written": "\"holds\": \"model\"", "instead": "\"holds\": \"later\"", "reads": true},
     {"why": "clips played on no kind", "written": "\"moves\": [\"held_model\"]", "instead": "\"moves\": [\"model\"]", "reads": false},
