@@ -436,9 +436,9 @@ namespace {
 constexpr float kQuarter = 0.25F;
 // What a prop's stairs may be off by, and the next height of the maps' blocks over a quarter.
 constexpr float kOffQuarter = 0.255F, kNextHeight = 0.28125F;
-std::shared_ptr<const PW::GameContent> SteppingPlayers() {
+std::shared_ptr<const PW::GameContent> SteppingPlayers(const float height = 0.26F) {
     auto content = std::make_shared<PW::GameContent>(*Walkers());
-    PlayerKindOf(*content).movementAbility->stepHeight = 0.26F;
+    PlayerKindOf(*content).movementAbility->stepHeight = height;
     return content;
 }
 PW::PlayerInput Steering(const float yaw, const float forward, const float right, const bool crouches) {
@@ -564,9 +564,19 @@ TEST_CASE("world: walk: far from the origin too the players walk up stairs of a 
 }
 
 TEST_CASE("world: walk: the shipped players walk up a quarter of a metre, and not the next height of the maps' blocks") {
-    const float height = ContentAsShipped()->characters.Player().movementAbility.value().stepHeight;
-    CHECK_MESSAGE(height > kQuarter, "[ps-shipped] " << height);
-    CHECK_MESSAGE(height < kNextHeight, "[ps-shipped] " << height);
+    const std::vector<float> heights{kQuarter, kOffQuarter, kNextHeight};
+    std::vector<Math::Aabb> boxes;
+    for (std::size_t lane = 0; lane < heights.size(); ++lane) boxes.push_back(Across(lane, -1.0F, heights[lane], kEdge, 20.0F));
+    WalkMatch match(boxes, SteppingPlayers(ContentAsShipped()->characters.Player().movementAbility.value().stepHeight));
+    std::vector<K::EntityId> players;
+    for (std::size_t lane = 0; lane < heights.size(); ++lane) {
+        players.push_back(match.AddPlayer({LaneX(lane), 0.0F, kEdge - 0.5F}));
+        match.Steer(players.back(), Steering(0.0F, 1.0F, 0.0F, false));
+    }
+    match.Run(40);
+    for (std::size_t lane = 0; lane < heights.size(); ++lane) {
+        CHECK_MESSAGE((match.Body(players[lane]).feet.z > kEdge) == (heights[lane] < kNextHeight), "[ps-shipped] " << heights[lane]);
+    }
 }
 
 TEST_CASE("world: walk: the players do not walk up where their head has no room; crouched they do") {
