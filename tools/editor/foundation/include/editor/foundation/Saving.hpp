@@ -19,8 +19,8 @@
 #include <vector>
 
 // Saving a content file the game reads. One rule: what the game has checked and found nothing wrong with goes into the
-// file; everything else is a draft, kept in the user's folder, and the game's file is not touched
-// (docs/architecture/target/v2/tools-level-objects-declaration.zh-Hant.md, section 8).
+// file; everything else is a draft, kept beside the content where the game does not read, and the game's file is not
+// touched (docs/architecture/target/v2/tools-level-objects-declaration.zh-Hant.md, section 8).
 namespace editor {
 
 enum class KeptKind : std::uint8_t {
@@ -40,12 +40,15 @@ struct Kept final {
 // say.
 [[nodiscard]] std::string OneSpelling(const std::string& folder);
 
-// The editor's own files for one project: <user folder>/projects/<product>-<hash of the project's path>, so that two
-// checkouts of a game keep their drafts apart. The game and the repository see none of it.
+// The editor's own files for one project, in two places. What someone made and the game does not have yet, drafts and
+// versions set aside, is in <content folder>/_editor: who is handed the content has all of the work. What is of use on
+// this computer only is in <user folder>/projects/<product>-<hash of the project's path>, so that two checkouts of a game
+// keep theirs apart. The game and the repository see none of it.
 class Workspace final {
 public:
-    Workspace(const std::string& userFolder, const std::string& product, const std::string& projectFolder);
+    Workspace(const std::string& userFolder, const std::string& product, const std::string& projectFolder, const std::string& contentFolder);
 
+    // The one in the user's folder.
     [[nodiscard]] const std::string& Folder() const noexcept { return folder_; }
     // Files of a question to the game.
     [[nodiscard]] std::string WorkFolder() const { return folder_ + "/work"; }
@@ -61,9 +64,12 @@ public:
     // For more than one of a content file: to be given above in the place of its path.
     [[nodiscard]] static std::string OneMoreOf(const std::string& contentPath);
     [[nodiscard]] std::vector<std::string> AllOf(KeptKind kind, const std::string& contentPath) const;
+    // Everything kept of a kind, by what it was kept under.
+    [[nodiscard]] std::vector<std::string> AllOf(KeptKind kind) const;
 
 private:
     std::string folder_;
+    std::string inContent_; // the folder there
 };
 
 enum class SaveState : std::uint8_t {
@@ -165,6 +171,9 @@ protected:
     Savable& operator=(Savable&&) = default;
     ~Savable() = default;
 };
+
+// Its drafts alone, for an editor that is about to end: the game is not asked, and the part is not to be used after.
+[[nodiscard]] Result<void> KeepDrafts(Savable& part, const Workspace& workspace);
 
 // The one save there is at a time. A save takes every draft along, so what is open is saved together whichever part of
 // the editor asks: a part that was left out would not know of its own files' new versions.

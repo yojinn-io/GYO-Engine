@@ -81,6 +81,8 @@ public:
 
     // No file was changed here, and none had a draft: read again, all of it would be as it is.
     [[nodiscard]] bool IsUntouched() const noexcept { return documents_.empty(); }
+    // What the game has besides the records was read again: the other lists, and which file each id is.
+    void Follow(const Project& again);
     // The files with something that is kept nowhere yet, neither in the game's file nor as a draft.
     [[nodiscard]] std::vector<std::string> Unkept() const;
     // Those that are drafts, as they are here or as they were at some step.

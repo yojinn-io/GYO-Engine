@@ -4,7 +4,7 @@
 
 Object_PvP，機制（遊戲層），上段（動 scene 資料格式與兩端比對）。前一批：`v8-product-pvp-scene-binding`（yojinn-io/GYO-Engine#706，已合併，`02fd38ae0`）。
 
-依據：[連動研究](research/linked-state-research.zh-Hant.md)，下面叫「研究」。
+依據：連動研究（冷庫 `docs/architecture/target/v2/research/linked-state-research.zh-Hant.md`），下面叫「研究」。
 
 狀態：2026-12-30 寫成，照 master `2727525e7` 讀程式（之後的 `a5bee3374` 只動突變工具）。敵對式檢查做過一次，結果在第 13 節。主會話同日審過 `b798f2d05`，沒有要改的。**使用者還沒有核准動工**，沒有寫程式、沒有建置。
 

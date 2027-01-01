@@ -46,7 +46,7 @@ inline std::shared_ptr<const PW::GameContent> ChestContent(const std::string& ob
     REQUIRE_MESSAGE(known.has_value(), error);
     copy->loot.push_back(std::move(*known));
     auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [)" + objects + "]}", copy->kinds,
-                                PW::SceneTables{.items = items, .loot = copy->loot, .monsterSpawns = copy->monsterSpawns, .characters = copy->characters.kinds}, error);
+                                PW::SceneTables{.items = items, .loot = copy->loot, .monsterSpawns = copy->monsterSpawns, .characters = copy->characters.kinds, .brains = copy->brains}, error);
     REQUIRE_MESSAGE(scene.has_value(), error);
     copy->scenes[0] = std::move(*scene);
     return copy;

@@ -17,9 +17,11 @@
 #include "object_fps_pvp/data/Words.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
+#include "object_fps_pvp/sim/Brain.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/LootTables.hpp"
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
+#include "object_fps_pvp/world/SceneSolid.hpp"
 
 #include "engine/json/Document.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -54,6 +56,9 @@ struct SceneData final {
     std::optional<bool> startsOn{};
     // What the kind's link reads again (empty: it has none, or needs nothing of this object). Only the kind knows its type.
     std::any read{};
+    // What it stops bodies with (none: they pass). Of what the digest has, but for a monster that never moves: its box is in
+    // its character's file.
+    std::optional<SceneSolid> solid{};
 };
 
 // A listed file that did not read (a loot table, a monster's spawn): what names it is not wrong for that. id: none when
@@ -74,6 +79,8 @@ struct SceneTables final {
     std::span<const UnreadRecord> unreadSpawns{};
     // Every kind the spawns name (MonsterSpawn::character).
     std::span<const character::CharacterDefinition> characters{};
+    // Every brain the spawns name (MonsterSpawn::brain).
+    std::span<const sim::Brain> brains{};
 };
 
 // What keeps a scene file, or one of its objects, from being read. Its member is one of the object's data, or of the

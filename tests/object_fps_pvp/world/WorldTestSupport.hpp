@@ -148,8 +148,8 @@ inline void Generate(O::Product& product, const std::string_view world = "Game")
     REQUIRE_MESSAGE(!product.Generating(world), (load != nullptr ? load->failure : std::string("no MapLoad")));
 }
 
-// The content the tests play: the shipped one, with the tests' own characters, weapons, items and loot tables (data/content) in place
-// of the shipped ones of the same names. A test may count on their values.
+// The content the tests play: the shipped one, with the tests' own characters, weapons, items, loot tables and expeditions
+// (data/content) in place of the shipped ones of the same names. A test may count on their values.
 inline std::shared_ptr<const PW::GameContent> ShippedContent() {
     static const std::shared_ptr<const PW::GameContent> content = [] {
         std::string error;
@@ -158,9 +158,9 @@ inline std::shared_ptr<const PW::GameContent> ShippedContent() {
             // The shipped data alone reads: it is not wrong, the tests' own has fallen behind it.
             std::string shippedError;
             const bool behind = PW::LoadGameContent(PVP_SHIPPED_ROOT, shippedError).has_value();
-            REQUIRE_MESSAGE(false, error << (behind ? std::string("\n  The shipped content reads; with the tests' own characters, weapons, items and loot tables it does not: they have fallen "
+            REQUIRE_MESSAGE(false, error << (behind ? std::string("\n  The shipped content reads; with the tests' own characters, weapons, items, loot tables and expeditions it does not: they have fallen "
                                                                  "behind. Change them in tests/object_fps_pvp/data/content (its README.md). It may be a member the readers now "
-                                                                 "want, or a shipped scene that gives more than their magazine or stack holds.")
+                                                                 "want, a shipped scene that gives more than their magazine or stack holds, or a map or a stage an expedition names that is gone.")
                                                    : std::string()));
         }
         return std::make_shared<const PW::GameContent>(std::move(*loaded));
@@ -450,6 +450,19 @@ inline std::size_t Field() {
     const auto stage = ShippedContent()->FindStage("field");
     REQUIRE(stage.has_value());
     return *stage;
+}
+
+// The shipped content with its safehouse taking the save's items another way than the shipped one does (None: nothing of
+// them), and nothing done there with what one has.
+inline std::shared_ptr<PW::GameContent> SafehouseEntering(const object_fps_pvp::sim::CarriedEntry entry,
+                                                          const std::shared_ptr<const PW::GameContent>& content = ShippedContent()) {
+    auto other = std::make_shared<PW::GameContent>(*content);
+    const auto stage = other->FindStage("safehouse");
+    REQUIRE(stage.has_value());
+    PW::RuleTables& tables = other->rules.stages[*stage].layer.tables;
+    tables.entry.carried = entry;
+    tables.playerActions = {.dropAndTakeItems = false, .fireGuns = false, .useItems = false};
+    return other;
 }
 
 // The shipped content with other rules than the shipped (a second more to come back after a death, on every stage: the
@@ -1115,7 +1128,7 @@ inline void AddHideout(const std::filesystem::path& root, const std::string& act
     write("scenes/hideout.json", replaced(ContentFolder::ReadText(shipped / "scenes/safehouse_team.json"), "\"id\": \"safehouse_team\"", "\"id\": \"hideout\""));
     write("rules/hideout_actions.json", actions);
     write("stages/hideout.json", R"({"version": 1, "id": "hideout", "rules": {"death": "rules/death_safehouse.json", "record": "rules/record_none.json", "harm": "rules/harm_none.json",)"
-                                 R"( "entry": "rules/entry_worn.json", "player_actions": "rules/hideout_actions.json"}})");
+                                 R"( "entry": "rules/entry_carried.json", "player_actions": "rules/hideout_actions.json"}})");
     write("expeditions/hideout.json", R"({"version": 4, "id": "hideout", "name": "隠れ家", "legs": [{"arena": "hideout", "stage": "hideout"}, {"arena": ")" +
                                           raidArena + R"(", "stage": "raid"}], "after_last": "first", "after_failure": {"leg": 0}})");
 }

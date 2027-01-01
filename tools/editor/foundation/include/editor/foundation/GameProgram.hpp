@@ -19,7 +19,7 @@ namespace editor {
 // A build directory's content/<product>/bake.json.
 struct GameBuild final {
     std::string directory;
-    // The product's executables by role.
+    // The product's executables by role, each a whole path.
     std::map<std::string, std::string, std::less<>> programs;
     // Brings the content the game reads up to date with the project's; empty: there is nothing to run.
     std::vector<std::string> command{};
@@ -69,6 +69,8 @@ struct CheckAnswer final {
     std::vector<Unread> unread{};
     // The replaced paths no index and no map names, so that the game had no reason to read them.
     std::vector<std::string> unlisted{};
+    // What the game reads, and its author will hardly have meant. Apart from the problems: nothing is held back for it.
+    Problems warnings{};
 
     [[nodiscard]] bool Checked(std::string_view path) const;
 };

@@ -1,6 +1,6 @@
 # GYO：CI、發佈通道與發佈程序
 
-[日本語](releasing.ja.md) · [整體架構](architecture.md) · [渲染驗收](rendering_architecture.zh-Hant.md#r09)
+[日本語](releasing.ja.md) · [整體架構](architecture.md) · 渲染驗收（冷庫 `docs/rendering_architecture.zh-Hant.md` 第 9 節）
 
 本文說明目前的 CI 與發佈流程。內容依據 `.github/workflows/*.yml`、`.github/actions/native-setup`、`build/ci/common/*.py`、`CMakePresets.json`、`build/acceptance/*/checks.json`、`config/games.csv` 與 `config/tools.csv`。發現不一致時以程式為準，並修正本文。
 
@@ -46,7 +46,7 @@ feature branch ──PR──> L1 ──CI gate──> 合併 ──> master 完
 - 目前啟用的遊戲是 `object_connect` 與 `object_fps_pvp`（`config/games.csv`）。`release=true` 的工具以 `config/tools.csv` 為準；依賴遊戲的工具是本機工具，不進入發佈包。
 - Go module 只屬於遊戲：目前只有 `games/object_fps_pvp/go.mod`，由遊戲的 `CMakeLists.txt` 以 `gyo_game_add_go_service` 宣告服務時一併登記。L1 的 Linux 列檢查登記到的 module（vet／test／race）；沒有登記的 module 就沒有東西可檢查。Engine 沒有自己的 Go module。
 - Train 由登錄推導：`tools` train（兩個平台的 toolchain），以及每個啟用遊戲各一條 train（例如 `object_fps_pvp`）。遊戲 train 包含該遊戲的原生套件，以及 Linux 封裝列在 `go-services.json` 記錄的服務壓縮檔。同一個 release 的 client、match 與 Go 服務來自同一 commit 與同一版本。`tools`、`toolchain` 不能作為遊戲 id。
-- 發佈物是可執行產品與必要依賴，不提供 Engine SDK 或 source archive。Toolchain 不帶遊戲 source／assets；遊戲包不帶 CI、tests、acceptance executable、editor 或來源美術。引擎靜態連結進各產品，第三方動態 runtime 按需要部署。
+- 發佈物是可執行產品與必要依賴，不提供 Engine SDK 或 source archive。Toolchain 不帶遊戲 source／assets；遊戲包不帶 CI、tests、acceptance executable、editor 或來源美術；例外是遊戲自己回答編輯器的程式（role `inspect`），下載來的編輯器靠它檢查內容（第 10.9 節）。引擎靜態連結進各產品，第三方動態 runtime 按需要部署。
 - 沒有遊戲時（CSV 只有標頭或全部停用）仍可發佈兩個平台的 toolchain。已選中的遊戲缺檔、編譯失敗或必要驗收失敗，會讓該次執行整體失敗。
 
 ## 3. 觸發與執行內容
@@ -426,6 +426,39 @@ python3 -m unittest discover -s tests/common/ci -v
 ```
 
 本機通過不代表遠端兩個必過平台的 L1 已通過（規則 6）。
+
+### 10.9 給沒有 repo 的人一包編輯器，再收回他做的東西
+
+**做一包**：抓同一個 commit 的兩個 snapshot（第 10.4 節），合成一個 zip。本機要有那個 commit。
+
+```sh
+gh release download tools-snapshot-20261002-1a2b3c4 -p 'gyo-toolchain-windows-x64.tar.gz*' -D snapshot
+gh release download object_fps_pvp-snapshot-20261002-1a2b3c4 -p 'gyo-object_fps_pvp-windows-x64.tar.gz*' -D snapshot
+(cd snapshot && cat *.sha256 | tr -d '\r' | shasum -a 256 -c -)   # Windows 那邊寫的 .sha256 是 CRLF 換行
+python3 tools/pack_editor.py --tools snapshot/gyo-toolchain-windows-x64.tar.gz \
+  --game snapshot/gyo-object_fps_pvp-windows-x64.tar.gz --output packs
+```
+
+`packs/` 裡會有 `gyo-editor-windows-x64-<commit>.zip` 與同名的 `.record.json`。zip 給人；兩個檔都留一份底，收件時要用。Snapshot 只留最近 5 個，要儘快抓。
+
+**收回來**：對方交回 `bin/assets/` 的壓縮檔。**不能整包蓋回 repo**：裡面有建置加工過的檔（天空光照、shader），`asset_catalog.json` 也被建置改寫過。蓋回去建置仍會成功，到執行時才壞。
+
+1. 解到 repo 以外的資料夾。看 `object_fps_pvp/_editor/version.json` 的 `source_revision`，拿出那個 commit 的 `.record.json`。
+2. 先看 `_editor/drafts/` 與 `_editor/set_aside/`。git 忽略這個資料夾，解進工作樹後 `git status` 看不到。裡面有東西就是沒做完的，逐份問或修。要用編輯器開草稿時，用交回的整份內容，不要只搬 `_editor/`：草稿記著原檔的 hash，換行不同就接不起來。
+3. 從 `source_revision` 開一個分支，每個人的一份各一個，不要從最新的 master 開：master 之後也改過的檔，會被交回的舊檔蓋掉，而且測試不會紅。
+4. 用紀錄檔的 SHA-256 比，只放上有改的與新增的檔。這三樣不放：標著 `processed` 的、`_editor/` 底下的、`asset_catalog.json`（看第 5 步）。紀錄檔裡有、交回沒有的檔：
+   - `source_revision` 的 `asset_catalog.json` 有登記，交回的那一份已經沒有任何一筆指到這個路徑：是刪掉或換了路徑，repo 也刪。
+   - 還有一筆指到它，或本來就沒登記（`maps-src/`、`LICENSES/`、`content.json`）：是壓縮時漏了，回頭問。
+5. `asset_catalog.json` 只把新增、刪掉、換了路徑的那幾筆套到 repo 的那一份，加工過的那些筆不動。`LICENSES/sources.json`（素材的作者與授權）也只套有增減或改過的那幾筆。
+6. Commit，**再把 master 併進來**。兩邊改到同一處時 git 會說，逐處問或解。
+7. **重烘怪物走的面**。編輯器不烘，由收件的人做；併完 master 才烘。有下面任何一項就要：
+   - 地圖上會擋人的東西有新增、刪除、移動、轉向或改大小。只有怪物、拾取物、區域不擋人；門、寶箱、撤離點等其他的都擋。
+   - 地形換過。
+   - 開了新地圖，或在沒有面的地圖放了會走的怪物。
+
+   已經有面的地圖，照 [assets.zh-Hant.md](object_fps_pvp/assets.zh-Hant.md) 第 3.0 節的四步：`inspect nav-settings … --write` 產生 `<地圖>.nav.json`、`bake-nav`、重新登記，`bodies` 變了時再對上地圖檔的 `nav.surfaces`。還沒有面的也一樣，烘好登記後，在地圖檔加上 `nav`。
+   不確定有沒有漏時，跑遊戲的檢查（`inspect check`；要先寫一個「問」的檔，寫法在 [game-contract.zh-Hant.md](../tools/editor/docs/game-contract.zh-Hant.md) 第 3 節）：`warnings` 說「マップが変わりました…」的是改過沒重烘，說「まだ計算していません…」的是有會走的怪物但還沒有面。`world: navigation` 的測試也會擋下出貨的地圖。
+8. 跑遊戲的檢查與測試，照第 10.1 節開 PR。
 
 ## 11. 產品組裝與驗收（細節）
 

@@ -38,16 +38,16 @@ constexpr double kWindup = 0.8, kRecovery = 0.6, kCooldown = 2.0;
 constexpr std::uint32_t kDamage = 25'000;
 
 // Stands, and strikes whoever is near enough; it sees all round, but its attack goes only where it is turned.
-const std::string kPost = R"({"version": 3, "id": "post", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
+const std::string kPost = R"({"version": 4, "id": "post", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
     {"name": "guard", "choices": [
         {"name": "strike", "score": 1, "when": [{"is": "target_within", "metres": 1.5}, {"is": "attack_ready", "attack": "slam"}],
          "do": {"action": "attack", "attack": "slam"}},
         {"name": "wait", "score": 0, "do": {"action": "stand"}}]}]})";
 // Strikes on without asking whether it may.
-const std::string kEager = R"({"version": 3, "id": "eager", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
+const std::string kEager = R"({"version": 4, "id": "eager", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
     {"name": "strike", "do": {"action": "attack", "attack": "slam"}}]})";
 // Of two attacks it takes the quick one before it, and the wide one when what it sees is not there.
-const std::string kTwofold = R"({"version": 3, "id": "twofold", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
+const std::string kTwofold = R"({"version": 4, "id": "twofold", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [
     {"name": "guard", "choices": [
         {"name": "jab", "score": 2, "when": [{"is": "attack_ready", "attack": "jab"}], "do": {"action": "attack", "attack": "jab"}},
         {"name": "sweep", "score": 1, "when": [{"is": "attack_ready", "attack": "sweep"}], "do": {"action": "attack", "attack": "sweep"}},
@@ -250,7 +250,7 @@ TEST_CASE("world: strikes: it does not begin again before its cooldown is over, 
         }
     }
     // The stalker would turn to whom goes round it, and after whom goes away.
-    StrikeMatch match(With("stalker"));
+    StrikeMatch match(With("stalker", kOnGuard));
     match.Put(match.shooter, Before(0.4F));
     const std::uint64_t since = match.Begins();
     REQUIRE(since != 0U);
@@ -276,7 +276,7 @@ TEST_CASE("world: strikes: it begins again in the very step its cooldown is over
 }
 
 TEST_CASE("world: strikes: over its attack and in its cooldown, the stalker turns to whom it could strike") {
-    StrikeMatch match(With("stalker"));
+    StrikeMatch match(With("stalker", kOnGuard));
     match.Put(match.shooter, Before(0.4F));
     const std::uint64_t since = match.Begins();
     REQUIRE(since != 0U);
@@ -323,7 +323,7 @@ TEST_CASE("world: strikes: one who joins appears away from a living monster") {
 }
 
 TEST_CASE("world: strikes: what it hears in an attack it is told of once that is over") {
-    StrikeMatch match(With("stalker"));
+    StrikeMatch match(With("stalker", kOnGuard));
     const K::EntityId prey = match.shooter;
     match.Put(prey, Before(0.4F));
     const std::uint64_t since = match.Begins();
@@ -336,7 +336,7 @@ TEST_CASE("world: strikes: what it hears in an attack it is told of once that is
 }
 
 TEST_CASE("world: strikes: the stalker comes to one who stands and strikes until it is dead, and is never in it") {
-    StrikeMatch match(With("stalker"));
+    StrikeMatch match(With("stalker", kOnGuard));
     const Math::Vec3 at = Around(5.0F, 20.0F);
     match.Put(match.shooter, at);
     float least = 100.0F;
@@ -463,7 +463,7 @@ TEST_CASE("world: strikes: struck after the shots, before all that goes by who d
 
 TEST_CASE("world: strikes: two Clients, and a third that comes in the middle, see where it is and what it does as the Match has it") {
     // The players sit at the arena's own spawns: it hunts them there.
-    const auto content = Furnished(Strikers(), Point(701, "stalker", {8.0F, 0.0F, 8.5F}, -kHalfTurn / 2.0F));
+    const auto content = Furnished(Strikers(), Stalker(701, {8.0F, 0.0F, 8.5F}, -kHalfTurn / 2.0F));
     Session session(3, 4, 0, content, {}, 60, std::nullopt, content, Survival());
     auto late = std::move(session.clients[2]);
     session.Frames(90);

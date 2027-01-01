@@ -5,6 +5,7 @@
 
 #include "data/ContentList.hpp"
 #include "object_fps_pvp/data/Refusal.hpp"
+#include "object_fps_pvp/sim/Brain.hpp"
 #include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
@@ -89,6 +90,9 @@ void ReadClientSettings(ContentReading& reading);
 // effects/effects.json and the effects it lists. False: the reading stopped, for the first that is wrong.
 [[nodiscard]] bool ReadEffects(ContentReading& reading, std::vector<sim::EffectDefinition>& effects, sim::LineTexts& lines);
 
+// brains/brains.json and the brains it lists. False: as ReadEffects.
+[[nodiscard]] bool ReadBrains(ContentReading& reading, std::vector<sim::Brain>& brains);
+
 struct LootTablesRead final {
     std::vector<LootTable> tables;
     std::vector<UnreadRecord> unread;
@@ -144,5 +148,11 @@ struct MonsterSpawnsRead final {
 // quests/quests.json and the quests it lists: each of them, whatever the others are. One that comes after a quest that
 // does not read waits for it.
 [[nodiscard]] QuestContent ReadQuests(ContentReading& reading, const ItemTables& tables, sim::LineTexts& lines);
+
+// Where the expeditions are; no kind of data, as the editor has no page of them.
+[[nodiscard]] data::ContentList ExpeditionFiles();
+// expeditions/expeditions.json and the expeditions it lists, each resolved (ResolveExpedition). False: as ReadEffects.
+[[nodiscard]] bool ReadExpeditions(ContentReading& reading, const std::vector<sim::ArenaContent>& arenas, const std::vector<StageContent>& stages,
+                                   std::vector<ExpeditionContent>& expeditions);
 
 } // namespace object_fps_pvp::world

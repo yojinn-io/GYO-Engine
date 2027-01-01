@@ -140,8 +140,7 @@ struct CarriedPlan final {
 // in hand).
 [[nodiscard]] std::uint32_t FirstWeaponSlot(const GameRules& rules, std::span<const std::pair<std::uint32_t, Item>> held);
 
-// What a planned item's kind has, given to its entity (insert(entity, component)): the one place that says it. A new state
-// is one PlanWear tells two items of a kind apart by too (world/WearItems.cpp).
+// What a planned item's kind has, given to its entity (insert(entity, component)): the one place that says it.
 template <class Insert>
 void InsertStates(const PlannedItem& item, const K::EntityId id, Insert&& insert) {
     if (item.weapon) insert(id, WeaponTiming{});

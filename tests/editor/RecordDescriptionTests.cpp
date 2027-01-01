@@ -182,6 +182,22 @@ TEST_CASE("records: a description's kinds of data are there to use") {
     CHECK(description.FindRecord("maps") == nullptr);
 }
 
+TEST_CASE("records: a kind may have no page, and a yes or no that may be left out says what it is then") {
+    for (const RecordKind& kind : Example().records) CHECK(kind.hasPage);
+    const Description description = Written(R"("name": "weapons",)", R"("name": "weapons", "page": false,)");
+    CHECK_FALSE(description.FindRecord("weapons")->hasPage);
+    CHECK(description.FindRecord("items")->hasPage);
+
+    const std::string automatic = R"("en": "Automatic"},)";
+    const auto unwritten = [](const Description& of) { return FieldAt(FieldAt(of.FindRecord("weapons")->fields, "rules").fields, "automatic").unwritten; };
+    CHECK_FALSE(unwritten(Example()).has_value());
+    CHECK(unwritten(Written(automatic, automatic + R"( "optional": true, "unwritten": true,)")) == true);
+    CHECK(unwritten(Written(automatic, automatic + R"( "optional": true, "unwritten": false,)")) == false);
+    const auto refused = ParseDescription(Instead(ReadFile(kData / "description.json"), automatic, automatic + R"( "unwritten": true,)"));
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().detail.ends_with("automatic.unwritten"));
+}
+
 TEST_CASE("records: a kind of one file, how loud its sounds are, and what of that an older or newer description does not say") {
     const auto described = [](const std::string& played, const std::string& groups = {}) {
         return Written("\"records\": [", groups + "\"records\": [" + played + ",");
@@ -251,6 +267,39 @@ TEST_CASE("records: what this editor does not know is left out, or shown as writ
     // Two languages are wanted of what a record says too.
     CHECK(Written(R"({"ja": "口径", "en": "Caliber"})", R"({"ja": "口径"})").untranslated ==
           std::vector<std::string>{"weapons.rules.magazine.caliber.label.en"});
+}
+
+TEST_CASE("assets: a description's kinds of raw material are there to use, and a game from before them has none") {
+    const Description description = Example();
+    CHECK(description.untranslated.empty());
+    REQUIRE(description.assets.size() == 3);
+    const AssetKind& model = description.assets[0];
+    CHECK((model.holds == AssetHolds::Model && !model.canAdd && model.pictures->id == "example.picture.{owner}.{name}" && !model.sounds));
+    const AssetKind& clip = description.assets[1];
+    CHECK((clip.holds == AssetHolds::Clips && clip.canAdd && clip.isPrivate && clip.owner.en == "Held thing" && clip.moves == Said{"held_model"}));
+    CHECK((clip.markers->events.front().event == "load" && clip.markers->events.front().once && clip.markers->events.front().help.en == "The sound is timed to it"));
+    CHECK((clip.sounds->groups == Said{"effects"} && clip.sounds->events.front().event == "fire" && !clip.sounds->events.front().once));
+    CHECK((description.assets[2].holds == AssetHolds::Sound && description.assets[2].owner.Empty() && !description.assets[2].isPrivate));
+
+    for (const std::string_view path : {"weapons/nailer/held/models/a.fbx", "weapons/nailer/held/pictures/a.png", "weapons/nailer/held/clips/a.fbx",
+                                        "weapons/nailer/held/events.json", "weapons/nailer/held/sounds.json", "weapons/nailer/held/nailer_held.json", "audio/a.wav"}) {
+        CHECK_MESSAGE(description.IsAssetFile(path), path);
+    }
+    for (const std::string_view path : {"weapons/nailer/weapon.json", "weapons/nailer/held/smith_held.json", "weapons/a/nailer/held/events.json", "weapons//held/events.json",
+                                        "weapons/nailer/held/events.json.bak", "weapons/nailer/held/models/", "audio/more/a.wav", "audio", "audio/played.json", "loot/kit.json"}) {
+        CHECK_FALSE_MESSAGE(description.IsAssetFile(path), path);
+    }
+    CHECK(OwnerIn(clip.place.path, "weapons/nailer/held/clips/a.fbx") == "nailer");
+    CHECK(OwnerIn("audio/{file}", "audio/a.wav") == "");
+    const auto files = description.SoundingWith("weapons/smith/held/smith_held.json");
+    REQUIRE(files.has_value());
+    CHECK((files->markers.path == "weapons/smith/held/events.json" && files->markers.id == "example.events.smith"));
+    CHECK((files->sounds.path == "weapons/smith/held/sounds.json" && files->sounds.id == "example.sounds.smith"));
+    CHECK_FALSE(description.SoundingWith("weapons/smith/held/clips/a.fbx").has_value());
+
+    CHECK(Written("\"holds\": \"model\"", "\"holds\": \"later\"").assets.front().moves.empty());
+    const Description before = Written("\"assets\": {", "\"later\": {");
+    CHECK((before.assets.empty() && !before.IsAssetFile("audio/a.wav") && before.records.size() == description.records.size()));
 }
 
 TEST_CASE("records: what is wrong in a part of a kind is refused, and what comes after a part is read") {

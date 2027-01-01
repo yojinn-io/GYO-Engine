@@ -36,6 +36,13 @@ bool HasChances(const std::vector<Field>& fields) {
     return std::ranges::any_of(fields, [](const Field& field) { return !field.chances.empty() || HasChances(field.fields); });
 }
 
+// Whether one of the fields, at any depth, can name a record of that kind.
+bool Names(const std::vector<Field>& fields, const std::string& kind) {
+    return std::ranges::any_of(fields, [&](const Field& field) {
+        return field.list == kind || Names(field.fields, kind) || std::ranges::any_of(field.cases, [&](const Case& one) { return Names(one.fields, kind); });
+    });
+}
+
 // Of the button that was just drawn, which stays in sight; where there is no room it is moved.
 bool BeginPopupUnder(const char* const name) {
     ImGui::SetNextWindowPos({ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + ImGui::GetStyle().ItemSpacing.y}, ImGuiCond_Appearing);
@@ -47,8 +54,10 @@ bool BeginPopupUnder(const char* const name) {
 DataWindow::DataWindow(std::shared_ptr<const Project> project, Workspace workspace)
     : session_{Documents::Open(std::move(project), std::move(workspace)), {}} {
     const std::vector<RecordKind>& kinds = Document().All().Kinds().records;
-    GYO_ASSERT(!kinds.empty()); // without one there is no such workspace
-    visited_.push_back({kinds.front().name, kinds.front().Page()});
+    GYO_ASSERT(!kinds.empty()); // without one there is nothing to read
+    const auto first = std::ranges::find_if(kinds, &RecordKind::hasPage);
+    const RecordKind& shown = first != kinds.end() ? *first : kinds.front(); // which is not shown without a page
+    visited_.push_back({shown.name, shown.Page()});
 }
 
 // ---- what follows from a change
@@ -102,6 +111,7 @@ void DataWindow::Hear(const Result<CheckAnswer>& answer) {
         return;
     }
     games_ = answer->problems;
+    games_.insert(games_.end(), answer->warnings.begin(), answer->warnings.end());
     for (const CheckAnswer::Unread& one : answer->unread) {
         if (!Has(one.path) || one.because.empty()) continue;
         games_.push_back({.severity = Severity::Warning, .path = one.path, .message = Phrase{"batch.not_reached", {{"file", one.because}}}});
@@ -142,10 +152,16 @@ const RecordKind* DataWindow::IndexOf(const std::string_view path) const {
 
 bool DataWindow::Has(const std::string_view path) const { return IndexOf(path) != nullptr || Document().All().EntryAt(path) != nullptr; }
 
+bool DataWindow::MayLead(const std::string_view path) const {
+    const Entry* const entry = Document().All().EntryAt(path);
+    const RecordKind* const kind = entry != nullptr ? entry->kind : IndexOf(path);
+    return kind == nullptr || kind->hasPage;
+}
+
 bool DataWindow::GoTo(const std::string_view path, std::string member) {
     const Entry* const entry = Document().All().EntryAt(path);
     const RecordKind* const kind = entry != nullptr ? entry->kind : IndexOf(path);
-    if (kind == nullptr) return false;
+    if (kind == nullptr || !MayLead(path)) return false;
     reveal_ = true;
     revealField_ = std::move(member);
     if (Place() == path) return true;
@@ -365,6 +381,12 @@ std::string DataWindow::NameWithKind(const Gui::Speech& speech, const Entry& ent
     return !entry.kind->IsOneFile() ? speech(entry.kind->label) + std::string(between) + name : name;
 }
 
+std::string DataWindow::NameAt(const Gui::Speech& speech, const std::string_view path) const {
+    if (const Entry* const entry = Document().All().EntryAt(path)) return NameWithKind(speech, *entry, "  ");
+    const RecordKind* const kind = IndexOf(path);
+    return kind != nullptr ? speech(kind->label) : std::string();
+}
+
 bool DataWindow::IsFound(const Gui::Speech& speech, const Entry& entry) const {
     return Gui::Contains(NameOf(speech, entry), filter_) || Gui::Contains(IdOf(entry), filter_);
 }
@@ -386,6 +408,7 @@ void DataWindow::DrawList(const Gui::Speech& speech) {
     const Entry* const shown = Shown();
     std::string wanted;
     for (const RecordKind& kind : all.Kinds().records) {
+        if (!kind.hasPage) continue;
         std::vector<const Entry*> listed;
         if (const auto* const entries = all.Of(kind.name)) {
             for (const Entry& entry : *entries) {
@@ -498,10 +521,14 @@ std::optional<Use> DataWindow::DrawRecord(const Gui::Speech& speech, const Entry
         if (!canListen_) return std::string("data.no_sound_device");
         return ListenTo(Document().All(), entry, field, member).silent;
     };
+    const auto goes = [&](const std::string& list) {
+        const RecordKind* const kind = Document().All().Kinds().FindRecord(list);
+        return kind != nullptr && kind->hasPage;
+    };
     ImGui::PushID(entry.path.c_str());
     const Gui::FieldEdits edits = Gui::DrawFields(speech, {.fields = entry.kind->fields, .things = {{entry.content->Root(), inFile}}, .problems = own,
                                                            .lists = Document().All().Lists(), .reveal = std::exchange(revealField_, {}), .referred = referred,
-                                                           .id = entry.id, .idField = entry.kind->id, .goes = true, .notHeard = notHeard, .chances = chances});
+                                                           .id = entry.id, .idField = entry.kind->id, .goes = goes, .notHeard = notHeard, .chances = chances});
     ImGui::PopID();
     ImGui::Separator();
     auto use = DrawUses(speech, entry);
@@ -522,9 +549,41 @@ std::optional<Use> DataWindow::DrawRecord(const Gui::Speech& speech, const Entry
     return use;
 }
 
+std::optional<Use> DataWindow::DrawFieldsOf(const Gui::Speech& speech, const std::string_view path) const {
+    const Entry* const entry = Document().All().EntryAt(path);
+    if (entry == nullptr || !entry->content) return std::nullopt;
+    std::optional<Use> clicked;
+    const auto draw = [&](const auto& self, const std::vector<Field>& fields, const Json::Value& of, const std::string& name, const std::string& under) -> void {
+        const auto object = of.AsObject();
+        for (const Field& field : fields) {
+            const std::string member = under + field.name;
+            if (member == entry->kind->id) continue;
+            const std::string label = name + speech(field.label);
+            const auto value = object->Find(field.name);
+            if (field.type == FieldType::Group && value && value->AsObject()) {
+                self(self, field.fields, *value, label + " ", member + ".");
+                continue;
+            }
+            const float side = ImGui::GetFrameHeight();
+            const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+            Gui::Colored(color::kMuted, label);
+            ImGui::AlignTextToFramePadding();
+            ImGui::PushTextWrapPos(right - side - ImGui::GetStyle().ItemInnerSpacing.x);
+            ImGui::TextUnformatted(Gui::ValueText(speech, field, value).c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::SameLine(right - side);
+            if (Gui::IconButton("forward", speech("field.go"), "###go " + member)) clicked = Use{.path = entry->path, .object = {}, .member = member};
+        }
+    };
+    draw(draw, entry->kind->fields, entry->content->Root(), "", "");
+    return clicked;
+}
+
 std::optional<Use> DataWindow::DrawUses(const Gui::Speech& speech, const Entry& entry) const {
-    if (entry.kind->IsOneFile()) return std::nullopt; // nothing can refer to it
     const Records& all = Document().All();
+    // Of one that nothing can refer to there is nothing to say: what plays a map is no kind of data.
+    const auto canName = [&](const auto& kind) { return Names(kind.fields, entry.kind->name); };
+    if (std::ranges::none_of(all.Kinds().records, canName) && std::ranges::none_of(all.Kinds().kinds, canName)) return std::nullopt;
     const std::vector<Use> uses = all.UsesOf(entry);
     Gui::Colored(color::kMuted, speech(uses.empty() ? "data.no_uses" : "data.uses", {{"count", std::to_string(uses.size())}}));
     std::optional<Use> clicked;
@@ -538,7 +597,8 @@ std::optional<Use> DataWindow::DrawUses(const Gui::Speech& speech, const Entry& 
             line = speech("data.map") + "  " + (map != all.Game().maps.end() ? map->id : use.path) + "  " + speech(thing->kind->label) + " " + std::to_string(*use.object) + "  " +
                    Gui::NameOfPlace(speech, thing->kind->fields, thing->data, use.member);
         }
-        if (ImGui::Selectable((line + "###use" + std::to_string(i)).c_str())) clicked = use;
+        if (!MayLead(use.path)) ImGui::TextUnformatted(line.c_str());
+        else if (ImGui::Selectable((line + "###use" + std::to_string(i)).c_str())) clicked = use;
     }
     return clicked;
 }
@@ -638,7 +698,8 @@ const Problem* DataWindow::DrawProblems(const Gui::Speech& speech, const bool sa
         }
         line += "  " + problem.Message(speech.words, speech.language);
         ImGui::PushStyleColor(ImGuiCol_Text, Gui::ColorOf(problem.severity));
-        if (ImGui::Selectable((line + "###data" + std::to_string(i)).c_str())) clicked = &problem;
+        if (!MayLead(problem.path)) ImGui::TextUnformatted(line.c_str());
+        else if (ImGui::Selectable((line + "###data" + std::to_string(i)).c_str())) clicked = &problem;
         ImGui::PopStyleColor();
         if (!problem.detail.empty()) ImGui::SetItemTooltip("%s", problem.detail.c_str());
     }

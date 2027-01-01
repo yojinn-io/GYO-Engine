@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "MonsterTestSupport.hpp"
+#include "MonsterWayTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/world/Doors.hpp"
@@ -41,13 +42,13 @@ struct ShippedMatch : MonsterMatch {
         World().GetMut<PW::MonsterBrain>(monster)->lastKnown = place;
         World().GetMut<PW::MonsterBrain>(monster)->heard = true;
     }
-    // The player shot it from place just now, and it is certain of him: it goes there at once, and hunts him as soon as it sees him.
+    // It is certain of the player, whom it saw at place just now, and does not remember that he struck it: he did not.
     void Rouse(const K::EntityId monster, const Math::Vec3& place) {
         const std::uint64_t now = TickOf(World());
         PW::MonsterBrain& mind = *World().GetMut<PW::MonsterBrain>(monster);
         mind.lastKnown = place;
-        mind.hurt = true;
-        mind.notices = {{shooter, {.share = 1.0F, .certain = true, .seenTick = now, .struckTick = now}}};
+        mind.hurt = true;  // What turns it from what it does.
+        mind.notices = {{shooter, {.share = 1.0F, .certain = true, .seenTick = now}}};
     }
     // The longest it goes without coming forward until it is at place, or for so long.
     std::uint64_t LongestHeld(const K::EntityId monster, const Math::Vec3& place, const double seconds) {
@@ -64,109 +65,6 @@ constexpr Math::Vec3 kFarCorner{19.5F, 0.0F, 0.5F};
 
 // ---- Between the tests' own boxes
 
-// Thinks so seldom that it does what the test says (Send).
-const std::string kPuppetBrain = R"({"version": 3, "id": "puppet", "think_seconds": 1000, "sight": {"zones": [{"degrees": 1, "from_metres": 0, "to_metres": 0.1}]}, "hearing": 0, "states": [
-    {"name": "go", "do": {"action": "go", "to": "last_known"}}]})";
-
-const PW::GameContent& Walkers() {
-    static const PW::GameContent content = [] {
-        const ContentFolder folder;
-        folder.Kind("walker", CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
-            "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 720},
-            "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}],
-            "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000, "color": [1, 1, 1]}]}, "remains_seconds": 5,
-            "moods": [{"name": "calm"}, {"name": "wary"}, {"name": "search"}, {"name": "hunt"}]})",
-                    HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})");
-        folder.Characters({"player", "walker"});
-        folder.Write("brains/puppet.json", kPuppetBrain);
-        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "puppet.json"]})");
-        folder.Write("spawns/stalker.json", R"({"version": 3, "id": "stalker", "character": "walker", "brain": "stalker"})");
-        folder.Write("spawns/puppet.json", R"({"version": 3, "id": "puppet", "character": "walker", "brain": "puppet"})");
-        folder.Write("spawns/post.json", R"({"version": 3, "id": "post", "character": "walker"})");
-        folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["stalker.json", "puppet.json", "post.json"]})");
-        folder.BareArena();
-        std::string error;
-        auto loaded = PW::LoadGameContent(folder.root.string(), error);
-        REQUIRE_MESSAGE(loaded.has_value(), error);
-        PW::GameContent copy = WithoutSurfaces(*ShippedContent());
-        copy.characters = std::move(loaded->characters);
-        copy.characterDigest = loaded->characterDigest;
-        copy.brains = std::move(loaded->brains);
-        copy.monsterSpawns = std::move(loaded->monsterSpawns);
-        return copy;
-    }();
-    return content;
-}
-
-// The surface over the ground (20 m x 20 m) and the tops of the boxes for the walker, in squares of 0.25 m: what is half
-// a metre from every box that stands or hangs in its way. Two heights are never joined: there are no steps.
-Nav::NavMesh DrawnOver(const std::vector<Math::Aabb>& boxes) {
-    constexpr float kRadius = 0.5F, kRoom = 2.0625F, kCell = 0.25F;
-    Nav::NavMeshDocument index;
-    index.body = {"walker", kRadius, kRoom, 0.5F};
-    index.horizontalUnit = kCell;
-    index.verticalUnit = kCell;
-    index.tiles.push_back({});
-    Nav::NavTileDocument tile;
-    std::map<std::vector<std::int32_t>, std::uint32_t> known;
-    const auto draw = [&](const float height, const Math::Aabb& within) {
-        const auto cell = [](const float at) { return static_cast<std::int32_t>(std::lround(at / kCell)); };
-        for (std::int32_t x = cell(within.minimum.x + kRadius); x < cell(within.maximum.x - kRadius); ++x) {
-            for (std::int32_t z = cell(within.minimum.z + kRadius); z < cell(within.maximum.z - kRadius); ++z) {
-                const float middleX = (static_cast<float>(x) + 0.5F) * kCell, middleZ = (static_cast<float>(z) + 0.5F) * kCell;
-                const bool blocked = std::ranges::any_of(boxes, [&](const Math::Aabb& box) {
-                    return box.maximum.y > height && box.minimum.y < height + kRoom && middleX > box.minimum.x - kRadius && middleX < box.maximum.x + kRadius &&
-                           middleZ > box.minimum.z - kRadius && middleZ < box.maximum.z + kRadius;
-                });
-                if (blocked) continue;
-                Nav::NavPolygon polygon;
-                for (const auto& [cornerX, cornerZ] : {std::pair{x, z}, {x + 1, z}, {x + 1, z + 1}, {x, z + 1}}) {
-                    const auto found = known.try_emplace({cornerX, cell(height), cornerZ}, static_cast<std::uint32_t>(tile.vertices.size()));
-                    if (found.second) tile.vertices.push_back({cornerX, cell(height), cornerZ});
-                    polygon.push_back(found.first->second);
-                }
-                tile.polygonFloors.push_back({static_cast<std::uint32_t>(tile.floors.size())});
-                tile.floors.push_back(polygon);
-                tile.polygons.push_back(polygon);
-            }
-        }
-    };
-    draw(0.0F, {{0.0F, 0.0F, 0.0F}, {20.0F, 0.0F, 20.0F}});
-    for (const Math::Aabb& box : boxes) draw(box.maximum.y, box);
-    const Nav::NavTileDocument* const tiles[] = {&tile};
-    auto mesh = Nav::NavMesh::Build(index, tiles);
-    REQUIRE_MESSAGE(mesh.has_value(), (mesh ? std::string() : GYO::Engine::Base::Describe(mesh.error())));
-    return std::move(*mesh);
-}
-
-struct RouteMatch : MindMatch {
-    // drawn: what the surface knows of, when that is not what stands there.
-    RouteMatch(const std::string& objects, const std::vector<Math::Aabb>& boxes, const std::vector<Math::Aabb>& drawn, const Math::Vec3& from = kAway,
-               const sim::ArenaNav& limits = {})
-        : MindMatch(Furnished(Walkers(), objects), boxes, from) {
-        World().ResourceMut<PW::WalkableGround>()->surfaces.push_back(DrawnOver(drawn));
-        World().ResourceMut<PW::GameRules>()->arena.nav = limits;
-    }
-    RouteMatch(const std::string& objects, const std::vector<Math::Aabb>& boxes) : RouteMatch(objects, boxes, boxes) {}
-    void Send(const K::EntityId monster, const Math::Vec3& place) {
-        *World().GetMut<PW::MonsterIntent>(monster) = PW::MonsterIntent{.aim = PW::MonsterAim::Go, .place = place};
-    }
-    const PW::MonsterRoute& Route(const K::EntityId monster) { return *World().Get<PW::MonsterRoute>(monster); }
-    bool Arrived(const K::EntityId monster) {
-        return PW::HasArrived(Route(monster), Stood(monster).feet, 1.5F, World().Get<PW::MonsterIntent>(monster)->place);
-    }
-    // How often it found a way while it ran for so long.
-    int Searches(const K::EntityId monster, const double seconds) {
-        int searches = 0;
-        for (std::uint64_t step = 0; step < Ticks(seconds); ++step) {
-            const std::uint64_t before = Route(monster).foundTick;
-            Run(1);
-            if (Route(monster).foundTick != before) ++searches;
-        }
-        return searches;
-    }
-};
-std::string Puppet(const int id, const Math::Vec3& at) { return Point(id, "puppet", at, 0.0F); }
 sim::ArenaNav Limits(const std::uint32_t search, const std::uint32_t step) {
     sim::ArenaNav limits;
     limits.searchPolygons = search;
@@ -248,7 +146,7 @@ TEST_CASE("world: ways: it goes round a door, shut or open") {
 
 TEST_CASE("world: ways: below a place it cannot get up to it stands as near as it can, turned to it, and looks for no other way") {
     const Math::Aabb ledge{{8.0F, 0.0F, 8.0F}, {12.0F, 1.5F, 12.0F}};
-    RouteMatch match(Point(701, "stalker", kHome, 0.0F), {ledge});
+    RouteMatch match(Stalker(701, kHome, 0.0F), {ledge});
     const K::EntityId monster = match.Out();
     match.Disarm(monster);
     match.Put(match.shooter, {9.2F, 1.5F, 10.0F});
@@ -279,7 +177,7 @@ TEST_CASE("world: ways: below a place it cannot get up to it stands as near as i
 
 TEST_CASE("world: ways: two below a place they cannot get up to stand beside one another, turned to it, and look for no other way") {
     const Math::Aabb ledge{{8.0F, 0.0F, 8.0F}, {12.0F, 1.5F, 12.0F}};
-    RouteMatch match(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "stalker", {6.5F, 0.0F, 4.0F}, 0.0F), {ledge});
+    RouteMatch match(Stalker(701, kHome, 0.0F) + ", " + Stalker(702, {6.5F, 0.0F, 4.0F}, 0.0F), {ledge});
     const std::vector<K::EntityId> monsters{match.Out(701), match.Out(702)};
     for (const K::EntityId monster : monsters) match.Disarm(monster);
     match.Put(match.shooter, {9.2F, 1.5F, 10.0F});
@@ -394,7 +292,7 @@ TEST_CASE("world: ways: when who stands before it goes or dies, the next comes u
 }
 
 TEST_CASE("world: ways: who comes after another does not push him into whom he stands before") {
-    RouteMatch match(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "stalker", {5.2F, 0.0F, 2.5F}, 0.0F), kNothing);
+    RouteMatch match(Stalker(701, kHome, 0.0F) + ", " + Stalker(702, {5.2F, 0.0F, 2.5F}, 0.0F), kNothing);
     const std::vector<K::EntityId> monsters{match.Out(701), match.Out(702)};
     for (const K::EntityId monster : monsters) match.Disarm(monster);
     const Math::Vec3 prey{5.0F, 0.0F, 9.0F};
@@ -425,7 +323,7 @@ TEST_CASE("world: ways: who comes after another does not push him into whom he s
 
 TEST_CASE("world: ways: a shot from a place it cannot get up to: it goes near, gives up after a second, looks round and goes home") {
     const Math::Aabb ledge{{8.0F, 0.0F, 8.0F}, {12.0F, 2.0F, 12.0F}};
-    RouteMatch match(Point(701, "stalker", kHome, kHalfTurn), {ledge}, {ledge}, {10.0F, 2.0F, 10.0F});
+    RouteMatch match(Stalker(701, kHome, kHalfTurn), {ledge}, {ledge}, {10.0F, 2.0F, 10.0F});
     const K::EntityId monster = match.Out();
     match.Shoot({10.0F, 9.0F, 11.0F});
     match.Put(match.shooter, kAway);
@@ -730,7 +628,7 @@ TEST_CASE("world: ways: off the surface it goes straight, and finds its way once
 }
 
 TEST_CASE("world: ways: two that go to one place do not stand in one another, nor in a wall") {
-    RouteMatch match(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "stalker", {6.0F, 0.0F, 4.0F}, 0.0F), kNothing);
+    RouteMatch match(Stalker(701, kHome, 0.0F) + ", " + Stalker(702, {6.0F, 0.0F, 4.0F}, 0.0F), kNothing);
     const K::EntityId first = match.Out(701), second = match.Out(702);
     match.Disarm(first);
     match.Disarm(second);
@@ -798,7 +696,7 @@ TEST_CASE("world: ways: how far one steps toward another") {
 
 TEST_CASE("world: ways: the same inputs give the same steps") {
     const auto play = [] {
-        RouteMatch match(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "stalker", {8.0F, 0.0F, 4.0F}, 0.0F), {kBlock}, {kBlock}, kAway, Limits(4096, 64));
+        RouteMatch match(Stalker(701, kHome, 0.0F) + ", " + Stalker(702, {8.0F, 0.0F, 4.0F}, 0.0F), {kBlock}, {kBlock}, kAway, Limits(4096, 64));
         std::vector<std::uint64_t> digests;
         for (int step = 0; step < 512; ++step) {
             const float angle = 0.01F * static_cast<float>(step);

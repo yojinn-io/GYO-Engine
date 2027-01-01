@@ -300,7 +300,7 @@ struct SDLWindowBetweenFrames final {
   - 一局的結果是 `RoundResult`（撤離、失敗）。撤離點按 E 的那一步結算成撤離；死亡滿秒數、到期限還沒撤離是失敗，結算的清單是空的。`CarriedOut` 帶結果。
   - 3.3：單人出發後進遠征的下一段（`ScreenChange::leg`），不再回單人房；沒有下一段才回單人房。撤離後照遠征回安全屋，失敗也回安全屋；存檔在那一刻寫，失敗時「身上」維持進場前的樣子。回到安全屋先顯示結果的彈框（`GamePage::Round`）。
   - 3.3：單人暫停頁的按鈕依所在的段：有撤離點的地圖是「撤離せずに戻る」（算失敗）、安全屋是「部屋に戻る」、~~其餘照舊「撤退する」（寫檔、回主菜單）~~（修訂 23：不看有沒有撤離點，只剩兩種）。
-- 修訂 21（安全屋身上 `v8-product-pvp-safehouse-body`，[宣告](../../../docs/architecture/target/v2/pvp-safehouse-body-declaration.zh-Hant.md)；使用者 2026-12-23「開」）：
+- 修訂 21（安全屋身上 `v8-product-pvp-safehouse-body`，[宣告](../../../docs/architecture/target/v2/pvp-safehouse-body-declaration.zh-Hant.md)；使用者 2026-12-23「開」）——**這一條整個由 `v8-product-pvp-save-safehouse-taken` 取代：安全屋收真的身上，`worn`、`WearCarried` 與直接改存檔的頁面都已刪除**：
   - 安全屋的場地規則 `entry` 是 `worn`：進場時 Client 讀存檔的「身上」，送 `WearCarried` 給跑遊戲的 World（多人是 Match，單人是 `Solo`），人物穿上那份副本。商人、倉庫頁、Tab 寫完存檔就再送一次；場上和存檔不同時每 `hand_in.resend_seconds` 重送。場上從不寫回存檔。
   - 3.7：`GamePage::Inventory` 在安全屋讀存檔，拖動與「装備」改存檔；X 是放進倉庫，拖到畫面外不動。倉庫頁（`GamePage::Stash`）選中身上的東西按 X 也一樣。其他場地的 Tab 不變。
   - 取代修訂 16 的「不經 Match」：倉庫頁仍只改存檔，改完 Match 的人物跟著換。
@@ -312,3 +312,7 @@ struct SDLWindowBetweenFrames final {
   - 3.3：單人從暫停頁離開一律不帶東西出來：收「身上」的圖記局數與死亡數，「身上」與倉庫維持進場前的樣子。安全屋與不收「身上」的圖是「部屋に戻る」（從聯機來的是「ロビーに戻る」），回進來的地方；其餘是「撤離せずに戻る」，回遠征的安全屋，沒有安全屋就回進來的地方。
   - 沒收到收據時，商人和倉庫一樣拿不到東西，畫面說明原因。
   - 3.4：聯機撤離成功、結局卻寫不進檔時，回大廳的那一行改說能做什麼（對局還在的話，重開遊戲會再記錄一次；開始新的一局就會消失），原因寫進 log。失敗的一場照舊在那一行說原因。
+- 修訂 24（安全屋收真的身上 `v8-product-pvp-save-safehouse-taken`，[宣告](../../../docs/architecture/target/v2/pvp-save-safehouse-taken-declaration.zh-Hant.md)；使用者 2026-12-30 核准動工、2026-12-31 選 A）：
+  - 取代修訂 21：出貨的安全屋的 `entry` 改成 `taken`，人物帶的就是玩家的身上，不再是存檔的副本。東西在場上搬，單人在撤離、出發、關倉庫時寫檔，聯機照進場、倉庫的搬動與結算寫。
+  - 3.7：安全屋的 Tab 和其他場地一樣，X 與拖到畫面外都是丟在地上；倉庫頁的 X 仍是放進倉庫。
+  - 3.3／3.4：聯機在安全屋離開，身上的東西失去、倉庫的留著，確認畫面寫明；存檔讀不到時單人進不了安全屋。

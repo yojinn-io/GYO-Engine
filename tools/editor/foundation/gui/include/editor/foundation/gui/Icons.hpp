@@ -35,6 +35,7 @@ inline constexpr NamedIcon kIcons[]{
     {"unknown", 0xF1C8}, // box
     // the window
     {"play", 0xF4F4}, // play-fill
+    {"stop", 0xF592}, // stop-fill
     {"search", 0xF52A}, // search
     {"back", 0xF12F}, // arrow-left
     {"forward", 0xF138}, // arrow-right

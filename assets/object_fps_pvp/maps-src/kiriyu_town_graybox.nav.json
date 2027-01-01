@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "bodies": [
+    "human"
+  ],
+  "voxel": {
+    "size": 0.125,
+    "height": 0.0625
+  },
+  "solids": []
+}
