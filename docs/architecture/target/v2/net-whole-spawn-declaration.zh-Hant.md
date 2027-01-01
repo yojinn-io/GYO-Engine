@@ -122,6 +122,7 @@ wire 格式、協議版本、伺服器端的 net 都不動。拿掉遊戲的 `ar
 | W2 `[nt-k3-whole-relationship]` | 物品與持有者同一 tick 新來：重跑的每一步，物品都已經在持有者身上 | `RelationshipReplicationTests` |
 | W3 `[nt-k3-whole-no-rollback]` | 確認點前進但沒有回滾時，等著的值在那個 frame 寫進去 | `RelationshipReplicationTests` |
 | W6 `[nt-k3-whole-ahead]`（動工時加，守「確認點不超過現在的 tick」） | Client 落後確認點時，不先把不回滾的新值寫在會回滾的還是舊值的實體上 | `RelationshipReplicationTests` |
+| W7 `[nt-k3-whole-first]`（審查後加） | 決定階段設在 `First` 時，用這個 frame 的確認點決定，兩種值同一個 frame 到齊 | `RelationshipReplicationTests` |
 | W4 `[rb-restored-schedule]` | `RollbackRestored` 在放回後、重跑第一步之前跑一次；可回滾的資料是確認點的、`Tick` 還是現在的；沒有回滾就不跑；作者自己寫的策略也跑到 | `StrategyTests` |
 | W5 `[pvp-hand-dropped-seen]` | 別的玩家丟下手上的槍、單機丟下手上的槍：手的畫面不准消失 | `ClientTests` |
 | L11（既有） | 從倉庫拿槍、對調，手只換一次。拿掉規則那處後要照樣通過，加一個「丟包 10% 加亂序」的情境。那裡只看手換一次、拔槍聲有播；收拳那聲看有沒有看到收拳（第 8 節） | `ClientTests` |
@@ -130,11 +131,11 @@ wire 格式、協議版本、伺服器端的 net 都不動。拿掉遊戲的 `ar
 
 | 測試 | 守的性質 | 怎麼改 | 誰續守 |
 |---|---|---|---|
-| `SwitchTests.cpp:411`「a weapon known by its timing alone…」`[pvp-hand-coming]` | 繞開的行為 | 刪。只剩第 8 節的例外還會有這種狀態 | W1、W2、L11 |
+| `SwitchTests.cpp:411`「a weapon known by its timing alone…」`[pvp-hand-coming]` | 繞開的行為 | 刪。只剩第 8 節的例外還會有這種狀態 | W1、W2、L11；「沒有槍就換掉」由既有的 `[sw-empty-hand]`、`[sw-both-ends-gone]`、`[ws-target-gone]` 守 |
 | `ClientTests.cpp:22966`「a gun on its way into the hand…」`[pvp-stash-hand-back]` | 槍剛到就被收走、丟下、斷線，手最後和對局一致 | 前提「只看到一半」不會再成立，改成「剛看到新槍的那個 frame」，三個情境與結果照舊 | 同一條 |
 | `RelationshipReplicationTests.cpp:1680`「an item picked up by a holder coming in waits for it, its other values do not」`[nr-k3-direct-waits]` | 關係等持有者時，物品其他不回滾的值不跟著等 | **會變紅**：它要看到「`Secret` 在、關係還沒在」的 frame，那正是晚一個 frame 造成的。改成把 tick 30 的值擋住幾個 frame，讓持有者真的晚到 | 同一條 |
 | 同檔 `:1711`「an older value that waits…」`[nr-k3-older-waiting-dropped]` | 較新的關係寫了，較舊的等待值要丟 | **會綠但不再走到那段**：舊的值同一個 frame 就寫掉了，突變 `nr-k3-older-waiting-kept` 會存活。同樣把值擋住，並 `REQUIRE` 新值到的時候舊值還在等 | 同一條 |
-| `RollbackClientTests.cpp` 的 S1 a（`withoutTintSoon`，tick 60 生成、61 拿掉 `Tint`） | 等待中的值，元件被拿掉就不准再寫 | **會綠但不再走到那段**，改法同上。現在沒有突變守 `TakeOffWire` 清等待值那段，補一條 | 同一條 |
+| `RollbackClientTests.cpp` 的 S1 a（`withoutTintSoon`，tick 60 生成、61 拿掉 `Tint`） | 等待中的值，元件被拿掉就不准再寫 | **會綠但不再走到那段**，搬成獨立的測試「taken off in the frame its entity comes in」：伺服器跑 tick 60、61 之後 Client 才跑一個 frame，兩件事同一個 frame 到。現在沒有突變守 `TakeOffWire` 清等待值那段，補一條 | 搬出去的那一條 |
 
 判定不改、但寫入的時候提早一個 frame，動工時要整組重跑確認的：`net.k3`、`net.relationship`（上表以外的 `[nr-k3-…]`、`[nr-conservation]`）、`net.placed`、`net.diff`、`net.spawn_budget`、`rollback.*`、PvP 的 World 與 Client 全組。S1、B1 的既有判定（`k3: S1 b…` 兩條、`k3: with losses…`）是這一批最重要的回歸：它們守「不能太早寫」。
 
@@ -143,7 +144,7 @@ wire 格式、協議版本、伺服器端的 net 都不動。拿掉遊戲的 `ar
 突變清單：
 
 - `net_mutations.json` 三條的 `find` 在搬走的段落，要改：`nt-k3-waiting-not-written`、`nt-k3-whole-not-taken-off`、`nt-k3-spawn-written-before-decided`。守的性質都不變。`nr-k3-older-waiting-kept` 的 `find` 不變，要重跑確認還抓得到。
-- 新增：放回後不跑那張 schedule；`WriteWaiting` 少掛第 2 處；不看「確認點不超過現在的 tick」；`TakeOffWire` 不清等待值。
+- 新增：放回後不跑那張 schedule；`WriteWaiting` 少掛第 2 處；不看「確認點不超過現在的 tick」；`TakeOffWire` 不清等待值；`WriteWaiting` 少掛 `RollbackRestored`；確認點在決定之後才交出。
 - 遊戲端繞開的七條手寫突變（`hand-judged-empty`、`hand-change-given-up`、`hand-judged-empty-seen`、`hand-waits-for-players`、`hand-own-flashes`、`hand-other-flashes`、`hand-kept-dead`）只在存檔卡的暫存清單，不在 repo 的清單，隨程式一起作廢。
 
 ### 7.3 文件
@@ -211,3 +212,5 @@ wire 格式、協議版本、伺服器端的 net 都不動。拿掉遊戲的 `ar
 
 - 已改：`heldComing` 的註解；W5 第三個情境改成讓消息落在兩步之間（設計審查讀程式推論「聯機的自己也靠畫面那處」，量過沒有重現，見第 6.3 節）；決定階段設在 `First` 的測試與突變；條文補例外、先後與守衛。
 - 不在這個 PR 改，另記後續：rollback 沒有對外說「決定到哪一點、在哪裡決定」，net 用自己交出的確認點與 `Tick` 推算，掛載的 schedule 也各解一次。現在的前提寫在條文裡；要改就是多一個公開介面。
+
+第 7.2 節的檢證（Opus／high，2027-01-02，對照 Linux 的實跑紀錄並自己重跑）：表裡五條與 L11 都成立，沒有放寬後沒人守的性質，表外沒有既有斷言被放寬。L11 丟包情境重跑 15 次全過。沒有證到的：突變還沒跑；「換手途中、要換去的那一格被對調」沒有遊戲層的測試，靠 W1、W2。
