@@ -1949,6 +1949,32 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: next leg: whoever sets off*",
    "expect": "pvp\\-next\\-(carry|loading)"
+  },
+  {
+   "id": "as-replace-given-not-read",
+   "what": "a model given in place of the player's is not read: one that is wrong is said to be right",
+   "guards": [
+    "tools-assets declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/character/ModelFiles.cpp",
+   "find": "given_ == nullptr ? nullptr : given_->Take(path);",
+   "replace": "nullptr;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: check: the player's model and clips*",
+   "expect": "as\\-replace\\-player\\-wrong"
+  },
+  {
+   "id": "as-replace-behind-unknown",
+   "what": "a monster's file that the reading did not come to is of no kind, and the whole question is refused",
+   "guards": [
+    "tools-assets declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentReading.cpp",
+   "find": "type != registered.end() && !readGiven_)",
+   "replace": "type != registered.end() && false)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: check: a monster is checked*",
+   "expect": "as\\-replace\\-behind"
   }
  ]
 }

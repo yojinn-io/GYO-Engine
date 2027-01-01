@@ -89,11 +89,10 @@ TEST_CASE("FindScaled: the nodes at rest and then each clip's, in order, by the 
 
 TEST_CASE("RestDifference: the bones both have, where each has them") {
     const ModelData model = Small(0.5F);
-    ModelData other = Small(0.7F);
+    ModelData other;
     // Another order, and no "spare".
     other.nodes = {At("hand", Model::kNoParent, {0.2F, 1.7F, 0.0F}), At("hip", Model::kNoParent, {0.0F, 1.0F, 0.0F}),
                    At("hat", Model::kNoParent, {})};
-    other.skins.clear();
     const auto shared = Model::RestDifference(model, other);
     REQUIRE_MESSAGE(shared.size() == 2, "[mm-shared] neither a bone only one has nor a node that is no bone");
     CHECK(shared[0].node == 1);

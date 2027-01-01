@@ -10,6 +10,7 @@
 #include "world/ContentText.hpp"
 #include "world/Records.hpp"
 
+#include "engine/asset/Catalog.hpp"
 #include "engine/base/Assert.hpp"
 
 #include <algorithm>
@@ -170,7 +171,20 @@ bool ContentReading::Stop(const std::string& error) {
     return Stop();
 }
 
+std::map<std::string, std::string> ContentReading::Registered() {
+    namespace AS = GYO::Engine::Asset;
+    std::map<std::string, std::string> types;
+    std::string why;
+    const auto text = Text("asset_catalog.json", why);
+    if (!text) return types;
+    const auto catalog = AS::ParseCatalog(*text);
+    if (!catalog) return types;
+    for (const AS::CatalogEntry& entry : catalog->assets) types.emplace(entry.path, entry.type);
+    return types;
+}
+
 void ContentReading::Finish(const std::optional<std::set<std::string>>& scenes) {
+    const std::map<std::string, std::string> registered = replaced_.empty() ? std::map<std::string, std::string>{} : Registered();
     for (const ReplacedFile& file : replaced_) {
         const std::string& path = file.path;
         if (std::ranges::find(read_.checked, path) != read_.checked.end()) continue;
@@ -198,7 +212,13 @@ void ContentReading::Finish(const std::optional<std::set<std::string>>& scenes) 
         const bool ofAKind = path.ends_with(".json") && (!index.empty() || !scenes || std::ranges::any_of(*scenes, [&](const std::string& scene) {
             return FolderOf(scene) == FolderOf(path);
         }));
-        if (!ofAKind) {
+        const auto type = registered.find(path);
+        if (!ofAKind && type != registered.end() && !readGiven_) {
+            // By its id it may be a monster's: who has it was not read.
+            read_.unread.push_back({.path = path, .object = {}, .because = stoppedAt_});
+        } else if (!ofAKind && type != registered.end() && type->second == "model") {
+            read_.unlisted.push_back(path);
+        } else if (!ofAKind) {
             read_.unknown.push_back(path);
         } else if (std::ranges::find(read_.unread, path, &ContentUnread::path) != read_.unread.end()) {
             continue;

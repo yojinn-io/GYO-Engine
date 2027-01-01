@@ -19,12 +19,14 @@ namespace GYO::Engine::Model {
 struct FbxPicture final {
     // As the file calls it ("DiffuseColor", "NormalMap").
     std::string property;
-    // The file name, written as Material::baseColorTexture is.
+    // The file name, as the file writes it: the relative one, or the absolute
+    // one when there is no other.
     std::string path;
 };
 
 struct FbxFacts final {
-    // Of each of ModelData::materials, in its order.
+    // Of each of ModelData::materials, in its order. (A file from before FBX 7
+    // has its pictures on the meshes: they are not here.)
     std::vector<std::vector<FbxPicture>> pictures;
     // The file names of the pictures whose bytes are in the file, whether or
     // not a material has them.

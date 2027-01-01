@@ -119,7 +119,7 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
 
 `ReadFbxFacts(bytes)` 給要把外面的檔收進來的人：loader 丟掉、但是收檔時要看的事。錯誤碼和 loader 的規則 1、2 相同。
 
-- `pictures`：每個材質（順序和 `ModelData::materials` 相同）的每一張圖：哪個屬性、檔裡寫的路徑（寫法和 `baseColorTexture` 相同，不改 `\`）。疊成一張的，每一張都列。
+- `pictures`：每個材質（順序和 `ModelData::materials` 相同）的每一張圖：哪個屬性、檔裡寫的路徑（相對的；沒有就用絕對的。不改 `\`）。FBX 7 以前的檔把圖掛在網格上，這裡列不出來。疊成一張的，每一張都列。
 - `embedded`：位元組放在檔裡的圖，不論有沒有材質用到。
 - `isAnimated`：檔裡有 key。不屬於任何片段的也算，這種在 `ModelData` 裡看不出來。
 

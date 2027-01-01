@@ -106,6 +106,13 @@ const std::string kKeys = R"(		KeyTime: *2 {
 		}
 )";
 
+// A curve that is there, and has none.
+const std::string kNoKeys = [] {
+    std::string text;
+    for (const char* const name : {"KeyTime", "KeyValueFloat", "KeyAttrFlags", "KeyAttrDataFloat", "KeyAttrRefCount"}) text += std::string("\t\t") + name + ": *0 {\n\t\t\ta: \n\t\t}\n";
+    return text;
+}();
+
 std::vector<std::string> Sorted(std::vector<std::string> names) {
     std::ranges::sort(names);
     return names;
@@ -152,7 +159,7 @@ TEST_CASE("ReadFbxFacts tells keys that belong to no clip") {
     const auto keyed = Read(Written("", kKeys));
     REQUIRE(keyed.has_value());
     CHECK_MESSAGE(keyed->isAnimated, "[mf-facts-animated]");
-    const auto still = Read(Written("", ""));
+    const auto still = Read(Written("", kNoKeys));
     REQUIRE(still.has_value());
     CHECK_MESSAGE(!still->isAnimated, "[mf-facts-animated] a curve without a key");
 }

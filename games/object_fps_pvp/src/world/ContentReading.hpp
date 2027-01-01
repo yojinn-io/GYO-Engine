@@ -67,6 +67,9 @@ public:
     void Finish(const std::optional<std::set<std::string>>& scenes);
 
 private:
+    // The type of each path in the catalog; none when it does not read.
+    [[nodiscard]] std::map<std::string, std::string> Registered();
+
     std::string root_;
     std::span<const ReplacedFile> replaced_;
     data::GivenFiles given_;

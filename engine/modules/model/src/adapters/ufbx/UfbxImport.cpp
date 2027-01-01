@@ -370,6 +370,14 @@ Base::Result<ScenePtr, ImportFailure> LoadScene(const std::span<const std::byte>
     return scene;
 }
 
+// As PathOf; of one that has no relative name, the absolute one (ufbx makes
+// filename of the relative one alone).
+template <class File>
+std::string AnyPathOf(const File& file) {
+    std::string path = PathOf(file);
+    return path.empty() ? Text(file.absolute_filename) : path;
+}
+
 } // namespace
 
 Base::Result<ModelData, ImportFailure> ImportFbx(const std::span<const std::byte> bytes, const ImportOptions& options) {
@@ -389,11 +397,11 @@ Base::Result<FbxFacts, ImportFailure> ReadFacts(const std::span<const std::byte>
         std::vector<FbxPicture>& pictures = facts.pictures.emplace_back();
         for (const ufbx_material_texture& slot : material->textures) {
             // One made of layers is every picture it is made of.
-            for (const ufbx_texture* texture : slot.texture->file_textures) pictures.push_back({Text(slot.material_prop), PathOf(*texture)});
+            for (const ufbx_texture* texture : slot.texture->file_textures) pictures.push_back({Text(slot.material_prop), AnyPathOf(*texture)});
         }
     }
     for (const ufbx_video* video : scene.videos) {
-        if (video->content.size > 0) facts.embedded.push_back(PathOf(*video));
+        if (video->content.size > 0) facts.embedded.push_back(AnyPathOf(*video));
     }
     facts.isAnimated = std::ranges::any_of(scene.anim_curves, [](const ufbx_anim_curve* curve) { return curve->keyframes.count > 0; });
     return facts;

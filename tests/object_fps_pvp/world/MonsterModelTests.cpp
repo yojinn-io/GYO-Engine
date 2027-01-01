@@ -133,6 +133,27 @@ TEST_CASE("world: check: a monster is checked on the model, the clips and the ev
     wrong({body.path, scaled}, "scale 2");
     wrong({"monsters/clips.fbx", SmallFbx(SmallBones(), {SmallWalk()}, false)}, "no clip 'idle'");
     wrong({"monsters/events.json", SmallMonster::Events(R"({"seconds": 1, "event": "hit"})")}, "not between");
+
+    // Those that the reading did not come to wait too, and are not of no kind.
+    const PW::ReplacedFile clips{"monsters/clips.fbx", right.clips}, events{"monsters/events.json", right.events};
+    for (const auto& [broke, because] : {std::pair{PW::ReplacedFile{body.path, scaled}, file}, std::pair{PW::ReplacedFile{"weapons/weapons.json", "{"}, std::string("weapons/weapons.json")}}) {
+        const PW::ContentRead read = ask({broke, clips, events});
+        REQUIRE_MESSAGE(read.problems.size() == 1, "[as-replace-behind] " << broke.path);
+        CHECK_MESSAGE(read.unknown.empty(), "[as-replace-behind] " << broke.path);
+        for (const PW::ReplacedFile& one : {clips, events}) CHECK_MESSAGE(Waits(read).find(one.path + " < " + because) != std::string::npos, "[as-replace-behind] " << Waits(read));
+    }
+}
+
+TEST_CASE("world: check: a registered model that no character has is on no list; one of no catalog is of no kind") {
+    SmallMonster alone;
+    alone.listed.clear();
+    alone.character = SmallMonster::Character("");
+    alone.hits = SmallMonster::Hits("");
+    const AskedOf ask(alone);
+    const PW::ContentRead read = ask({{"monsters/clips.fbx", "{"}, {"monsters/other.fbx", "{"}});
+    CHECK_MESSAGE(read.problems.empty(), "[as-replace-unused] " << (read.problems.empty() ? "" : read.problems.front().error));
+    CHECK_MESSAGE(read.unlisted == std::vector<std::string>{"monsters/clips.fbx"}, "[as-replace-unused]");
+    CHECK_MESSAGE(read.unknown == std::vector<std::string>{"monsters/other.fbx"}, "[as-replace-unused]");
 }
 
 TEST_CASE("world: check: the player's model and clips are checked as given; behind what is wrong before them they wait") {
@@ -149,7 +170,7 @@ TEST_CASE("world: check: the player's model and clips are checked as given; behi
     CHECK_MESSAGE(good.unlisted == std::vector<std::string>{spare.path}, "[as-replace-spare]");
 
     const PW::ContentRead bad = ask({{model, "{"}, shipped(clip), spare});
-    REQUIRE(bad.problems.size() == 1);
+    REQUIRE_MESSAGE(bad.problems.size() == 1, "[as-replace-player-wrong] a model that does not read");
     CHECK_MESSAGE(bad.problems.front().path == "characters/player", "[as-replace-player] " << bad.problems.front().path);
     const std::string because = " < characters/player; ";
     CHECK_MESSAGE(Waits(bad) == model + because + clip + because + spare.path + because, "[as-replace-waits] " << Waits(bad));
