@@ -311,6 +311,19 @@
    "target": "gyo_rollback_tests",
    "cases": "rollback strategy: an entity with KeepThroughRollback*",
    "expect": "\\[rb\\-keep\\-through\\-kept\\]"
+  },
+  {
+   "id": "rb-restored-schedule-not-run",
+   "what": "RollbackRestored does not run between the restore and the steps run again",
+   "guards": [
+    "net-whole-spawn-declaration 6.1"
+   ],
+   "file": "engine/modules/rollback/src/RollbackModule.cpp",
+   "find": "    if (auto completed = world.RunSchedule(kRollbackRestoredSchedule); !completed) return completed;\n",
+   "replace": "",
+   "target": "gyo_rollback_tests",
+   "cases": "rollback strategy: RollbackRestored*",
+   "expect": "\\[rb\\-restored\\-schedule\\]"
   }
  ]
 }

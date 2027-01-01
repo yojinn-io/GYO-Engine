@@ -87,7 +87,7 @@
   2. 回滾的決定 stage、`RunRollback` 之後：確認點前進但不需要回滾的 frame（例：舊的走、新的來都落在兩個確認點之間，存活的沒變），同一個 frame 寫，不必等下一個。
 - `ApplyReplication` 尾端不再寫，只留一個寫的地方。
 - 「回滾決定過了」的判斷：原本看上一個 frame 交出的確認點，現在看這個 frame 的，加一個條件「確認點不超過 World 現在的 tick」。只看生成的那種（`notBefore` 不是 0）；只是值先到的，照舊只看實體在不在。關係的 `SpawnUndecided` 用同一個判斷。`Decide` 在確認點超前時會直接返回、什麼都沒決定（`StateRollbackStrategy.cpp` 的 `if (point > tick) return {}`）。現在的程式沒有看這點，這是讀出來的，沒有重現過。
-- 標 `MarkOneEnd`，決定 stage 所在的 schedule 照 `KeepPeerInBeing` 的取法；和同一個 stage 的 `NotifyReplica` 宣告先後。
+- 標 `MarkOneEnd`，決定 stage 所在的 schedule 照 `KeepPeerInBeing` 的取法。和 `NotifyReplica` 不宣告先後（動工時改，原本寫要宣告）：兩者碰 `NetReplicaState` 的不同欄位，誰先都一樣；而作者可以把決定 stage 換到 `PreUpdate` 以外，這時宣告的先後可能和 stage 的先後相反，World 會建不起來（D-E5）。
 
 wire 格式、協議版本、伺服器端的 net 都不動。拿掉遊戲的 `arriving` 會改 `SwitchWeapons` 讀的東西，遊戲的一致性指紋跟著變（推論，沒有算過），新舊版連不上，和一般改版一樣。
 
@@ -118,7 +118,8 @@ wire 格式、協議版本、伺服器端的 net 都不動。拿掉遊戲的 `ar
 |---|---|---|
 | W1 `[nt-k3-whole]` | 實體在 Client 出現時，不回滾的複製元件都在：每一步（第一次跑與重跑）與每個 frame 結束時都沒有「有 `Body` 沒有 `Tint`」的箱子。無丟包一次、丟包與亂序三個 seed | `RollbackClientTests` |
 | W2 `[nt-k3-whole-relationship]` | 物品與持有者同一 tick 新來：重跑的每一步，物品都已經在持有者身上 | `RelationshipReplicationTests` |
-| W3 `[nt-k3-whole-no-rollback]` | 確認點前進但沒有回滾時，等著的值在那個 frame 寫進去 | `RollbackClientTests` |
+| W3 `[nt-k3-whole-no-rollback]` | 確認點前進但沒有回滾時，等著的值在那個 frame 寫進去 | `RelationshipReplicationTests` |
+| W6 `[nt-k3-whole-ahead]`（動工時加，守「確認點不超過現在的 tick」） | Client 落後確認點時，不先把不回滾的新值寫在會回滾的還是舊值的實體上 | `RelationshipReplicationTests` |
 | W4 `[rb-restored-schedule]` | `RollbackRestored` 在放回後、重跑第一步之前跑一次；可回滾的資料是確認點的、`Tick` 還是現在的；沒有回滾就不跑；作者自己寫的策略也跑到 | `StrategyTests` |
 | W5 `[pvp-hand-dropped-seen]` | 別的玩家丟下手上的槍、單機丟下手上的槍：手的畫面不准消失 | `ClientTests` |
 | L11（既有） | 從倉庫拿槍、對調，手只換一次。拿掉兩處繞開後要照樣通過，加一個「丟包 10% 加亂序」的情境 | `ClientTests` |
