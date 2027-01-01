@@ -603,7 +603,7 @@ class HostTests(unittest.TestCase):
         return host(docker), removed
 
     def test_room_is_made_by_removing_the_least_recently_used_check_volume(self):
-        checker, removed = self.disk_host([40, 60])
+        checker, removed = self.disk_host([40, 70])
         reason = checker.make_room("checks-card", "card", "image", {"checks-old": "1", "checks-new": "2"})
         self.assertIsNone(reason)
         self.assertEqual(removed, ["checks-old"])
@@ -615,8 +615,8 @@ class HostTests(unittest.TestCase):
         self.assertIn("checks-card", removed)
 
     def test_the_room_left_counts_the_shared_compiler_cache_at_its_cap(self):
-        # 50 GiB free of 100: 50 - 16 (a tree) = 34 would keep 30 %, but 50 - 16 - 5 (the cache's cap) = 29 does not.
-        checker, removed = self.disk_host([50, 60])
+        # 50 GiB free of 100: 50 - 16 (a tree) = 34 would keep 30 %, but 50 - 16 - 20 (the cache's cap) = 14 does not.
+        checker, removed = self.disk_host([50, 70])
         self.assertIsNone(checker.make_room("checks-card", "card", "image", {"checks-old": "1", "checks-new": "2"}))
         self.assertEqual(removed, ["checks-old"])
 
