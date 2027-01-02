@@ -120,7 +120,7 @@ void CheckPictures(const Model::ModelData& model, const Model::FbxFacts& facts, 
             const std::string to = kind.pictures ? PlaceOf(*kind.pictures, owner, png, {}).path : png;
             const auto [fbx, beside] = SideBySide(path, to);
             problems.push_back(Wrong({"asset.picture_place", {{"at", one.path}, {"model", fbx}, {"to", beside}}}));
-            if (kind.pictures) into.push_back({one.path, to});
+            if (kind.pictures && !file.empty()) into.push_back({one.path, to}); // one of no name is nowhere to be looked for
         }
     }
 }

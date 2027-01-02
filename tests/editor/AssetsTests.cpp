@@ -1005,6 +1005,12 @@ TEST_CASE("[assets] a picture that is not there, is none, or is another than the
     }
     content.Outside("parts/Wood.png", Png(4, 2, 'w'));
     CHECK(WordsOf(parts("Wood.png")) == Said{"asset.scaled", "asset.picture_place"});
+    // One that has no name at all: FBX has it by a clip that says nothing of a file.
+    const std::string nameless = Swapped(Swapped(Fbx(""), "\tTexture: 4,", "\tVideo: 6, \"Video::Sheet\", \"Clip\" {\n\t\tType: \"Clip\"\n\t}\n\tTexture: 4,"),
+                                         "\tC: \"OP\",4,3,", "\tC: \"OO\",6,4\n\tC: \"OP\",4,3,");
+    const auto unnamed = Need(all.LookAt("beast_model", content.Outside("parts/Door.fbx", nameless), "door"));
+    CHECK(WordsOf(unnamed.checked.problems) == Said{"asset.picture_place"});
+    CHECK(unnamed.pictures.empty());
 
     // The set's model is gone, and its picture is there.
     content.example.Write("audio/sounds.json", R"({"door": "example.picture.beast.maw.skin"})");

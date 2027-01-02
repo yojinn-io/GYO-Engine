@@ -414,7 +414,7 @@ Result<Incoming> Assets::LookAtModel(const AssetKind& kind, Incoming at, const b
 Incoming Assets::LookAtPicture(const AssetKind& kind, const Incoming& model, const NamedPicture& picture, const bool isNew) const {
     const std::string name = FileNameOf(picture.written);
     // An exporter that is not told otherwise writes the whole place on the computer.
-    const bool isWhole = picture.written.starts_with('/') || picture.written.substr(1, 1) == ":";
+    const bool isWhole = picture.written.starts_with('/') || picture.written.starts_with('\\') || picture.written.find(':') == 1;
     Incoming one{.id = PlaceOf(*kind.pictures, model.owner, name, LowerCase(StemOf(name))).id, .path = picture.path, .checked = {},
                  .source = (isWhole ? "" : model.source.substr(0, model.source.find_last_of("/\\") + 1)) + picture.written, .owner = model.owner};
     const auto bytes = ReadTextIfPresent(one.source, kMostSourceBytes);
