@@ -124,13 +124,14 @@ inline AM::MaskWeights::Mask MaskOf(std::string name, std::initializer_list<std:
     return mask;
 }
 
-// The masks of the tests: UpperBody (spine and below it), RightSide (right leg and hand), Legs, RightHand, and
-// SoftUpper (UpperBody with the spine at 0.5).
+// The masks of the tests: UpperBody (spine and below it), RightSide (right leg and hand), Legs, RightHand,
+// SoftUpper (UpperBody with the spine at 0.5), and NoRightHand (UpperBody but for the right hand).
 inline AM::MaskWeights Masks() {
     return {{MaskOf("UpperBody", {{kSpine, 1.0F}, {kHead, 1.0F}, {kHandL, 1.0F}, {kHandR, 1.0F}}),
              MaskOf("RightSide", {{kLegR, 1.0F}, {kHandR, 1.0F}}), MaskOf("Legs", {{kLegL, 1.0F}, {kLegR, 1.0F}}),
              MaskOf("RightHand", {{kHandR, 1.0F}}),
-             MaskOf("SoftUpper", {{kSpine, 0.5F}, {kHead, 1.0F}, {kHandL, 1.0F}, {kHandR, 1.0F}})}};
+             MaskOf("SoftUpper", {{kSpine, 0.5F}, {kHead, 1.0F}, {kHandL, 1.0F}, {kHandR, 1.0F}}),
+             MaskOf("NoRightHand", {{kSpine, 1.0F}, {kHead, 1.0F}, {kHandL, 1.0F}})}};
 }
 
 inline A::CompiledProfile Compiled(const std::string& text) {
@@ -239,6 +240,33 @@ inline bool SameBits(const M::LocalTransform& a, const M::LocalTransform& b) {
 // Equal rotations within tolerance (q and -q are one rotation).
 inline bool Near(const Mth::Quaternion a, const Mth::Quaternion b, const float tolerance = 1e-5F) {
     return 1.0F - std::abs(Mth::Dot(a, b)) <= tolerance;
+}
+// Each component within tolerance, whichever sign the rotations have: a thousandth of a degree, where Near is half a one.
+inline bool Close(const Mth::Quaternion a, const Mth::Quaternion b, const float tolerance = 1e-5F) {
+    const float sign = Mth::Dot(a, b) < 0.0F ? -1.0F : 1.0F;
+    return std::abs(a.x - sign * b.x) <= tolerance && std::abs(a.y - sign * b.y) <= tolerance && std::abs(a.z - sign * b.z) <= tolerance &&
+           std::abs(a.w - sign * b.w) <= tolerance;
+}
+// The angle from one rotation to another in radians (of conj(a) * b, in double and by atan2: acos of a float dot is
+// coarse near 0).
+inline double AngleBetween(const Mth::Quaternion a, const Mth::Quaternion b) {
+    const double ax = a.x, ay = a.y, az = a.z, aw = a.w;
+    const double bx = b.x, by = b.y, bz = b.z, bw = b.w;
+    const double w = aw * bw + ax * bx + ay * by + az * bz;
+    const double x = aw * bx - ax * bw - ay * bz + az * by;
+    const double y = aw * by + ax * bz - ay * bw - az * bx;
+    const double z = aw * bz - ax * by + ay * bx - az * bw;
+    return 2.0 * std::atan2(std::sqrt(x * x + y * y + z * z), std::abs(w));
+}
+// Each node's rotation in model space: its own after all its parents'.
+inline std::vector<Mth::Quaternion> InModel(const std::vector<M::LocalTransform>& pose) {
+    const std::vector<M::Node> skeleton = Skeleton();
+    std::vector<Mth::Quaternion> out;
+    for (std::size_t i = 0; i < pose.size(); ++i) {
+        const std::uint32_t parent = skeleton[i].parent;
+        out.push_back(parent == M::kNoParent ? pose[i].rotation : Mth::Multiply(out[parent], pose[i].rotation));
+    }
+    return out;
 }
 inline bool Near(const Mth::Vec3 a, const Mth::Vec3 b, const float tolerance = 1e-5F) {
     return std::abs(a.x - b.x) <= tolerance && std::abs(a.y - b.y) <= tolerance && std::abs(a.z - b.z) <= tolerance;
