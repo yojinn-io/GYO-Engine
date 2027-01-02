@@ -825,6 +825,12 @@ TEST_CASE("world: the character loads with its skeleton, its clips, eighteen hit
     for (const auto& clip : rig.clips) CHECK(clip.duration > 0.0F);
     CHECK(ShippedContent()->characters.Player().hitShapes.size() == 18);
     CHECK_MESSAGE(rig.modelHeight == doctest::Approx(1.8F), "[rs-size] " << rig.modelHeight);
+    // As tall off the ground as on it.
+    auto lifted = *rig.body;
+    for (auto& node : lifted.nodes) {
+        if (node.parent == GYO::Engine::Model::kNoParent) node.rest.translation.y += 0.5F;
+    }
+    CHECK_MESSAGE(object_fps_pvp::character::RestHeight(lifted) == doctest::Approx(1.8F), "[pvp-model-height-lifted]");
     // The idle pose's head above the hips, both within the body.
     sim::AnimationInput input;
     const auto shapes = PosedShapes(sim::Locomotion{}, input);

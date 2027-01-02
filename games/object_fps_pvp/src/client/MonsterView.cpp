@@ -6,6 +6,7 @@
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/world/Areas.hpp"
+#include "object_fps_pvp/world/MonsterPose.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "world/Corpses.hpp"
 
@@ -92,7 +93,7 @@ const PW::MonsterBody& BodyNow(const RemoteView& remote, const K::EntityId monst
 PW::ActMoment MomentTold(const RemoteView& remote, const ClientView& sim, const K::EntityId monster, const character::CharacterDefinition& kind,
                          const PW::MonsterAct& act, const PW::MonsterHealth& health) {
     const PW::ActMoment now = MomentNow(remote, sim, monster);
-    if (now.act.attack < kind.attacks.size() && kind.attacks[now.act.attack].landings > 0) return now;
+    if (PW::ActsInOwnStep(kind, now.act)) return now;
     return PW::MomentOf(act, health, static_cast<std::uint64_t>(ShownTick(remote, sim)), sim.stepNanoseconds);
 }
 

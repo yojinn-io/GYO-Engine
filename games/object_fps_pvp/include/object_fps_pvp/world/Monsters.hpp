@@ -22,22 +22,33 @@
 
 namespace object_fps_pvp::world {
 
+// How the legs of a monster on a model go: where in a round of its walk it is, in 65536ths of it, and how much it walks, from 0
+// (it stands) to 255 (MonsterPose.hpp). The Match counts it and sends it: one who comes in the middle has no steps to count it
+// from. 0 of any other.
+struct MonsterGait final {
+    std::uint16_t round = 0;
+    std::uint8_t walking = 0;
+    friend bool operator==(const MonsterGait&, const MonsterGait&) = default;
+};
+
 // Where a monster stands: its feet and the way it faces (as PlayerBody's). Not a PlayerBody: a Client predicts its own
 // player's and rolls it back, a monster's is only the authority's to write. Decision data, never rolled back, replicated.
 struct MonsterBody final {
     Math::Vec3 feet{};
     float yaw = 0.0F;
+    MonsterGait gait{};
     friend bool operator==(const MonsterBody& a, const MonsterBody& b) noexcept {
-        return a.feet.x == b.feet.x && a.feet.y == b.feet.y && a.feet.z == b.feet.z && a.yaw == b.yaw;
+        return a.feet.x == b.feet.x && a.feet.y == b.feet.y && a.feet.z == b.feet.z && a.yaw == b.yaw && a.gait == b.gait;
     }
 };
 void HashValue(K::Hasher& h, const MonsterBody& v);
 
 // What a monster has left, in milli-points, and its death: the tick its HP was gone (0: it lives) and whose shot took
-// the last of it. Its body stays a while after (its kind's remains_seconds), struck by nothing. Decision data, never
+// the last of it. hurtTick: when its model was last seen to be hurt (0: not yet; Flinches). Its body stays a while after (its kind's remains_seconds), struck by nothing. Decision data, never
 // rolled back, replicated.
 struct MonsterHealth final {
     std::uint32_t hp = 0;
+    std::uint64_t hurtTick = 0;
     std::uint64_t deathTick = 0;
     K::EntityId killer = 0;
     [[nodiscard]] bool Alive() const { return deathTick == 0; }

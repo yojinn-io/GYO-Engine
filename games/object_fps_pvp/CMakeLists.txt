@@ -35,6 +35,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     PRIVATE_LIBRARIES GYO::Json
     SOURCES
     src/data/AmbienceFields.cpp
+    src/data/AnimEvents.cpp
     src/data/FieldTable.cpp
     src/data/JsonFields.cpp
     src/match/AdmissionRefusal.cpp
@@ -100,9 +101,14 @@ gyo_game_add_library(character OUT_TARGET object_fps_pvp_character
     PUBLIC_LIBRARIES ${object_fps_pvp_logic} GYO::Model GYO::Animation GYO::AnimationModel
     PRIVATE_LIBRARIES GYO::Asset GYO::IO GYO::Json
     SOURCES
+    src/character/BodyModel.cpp
     src/character/CharacterDefinition.cpp
     src/character/CharacterRig.cpp
-    src/character/PrivateAssets.cpp)
+    src/character/ModelFiles.cpp
+    src/character/MonsterModel.cpp
+    src/character/MonsterModelFile.cpp
+    src/character/PrivateAssets.cpp
+    src/character/Stride.cpp)
 target_include_directories(${object_fps_pvp_character} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
@@ -116,6 +122,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Bindings.cpp
     src/world/BodyHistory.cpp
     src/world/BodyHits.cpp
+    src/world/MonsterPose.cpp
     src/world/Carried.cpp
     src/world/CarriedWire.cpp
     src/world/Config.cpp

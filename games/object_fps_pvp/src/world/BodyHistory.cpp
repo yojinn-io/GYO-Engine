@@ -1,5 +1,7 @@
 #include "object_fps_pvp/world/BodyHistory.hpp"
 
+#include "object_fps_pvp/world/MonsterPose.hpp"
+
 #include "engine/base/Assert.hpp"
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/math/scalar/Angle.hpp"
@@ -17,6 +19,7 @@ BodySample BlendBodies(const BodySample& a, const BodySample& b, const float fra
     GYO_ASSERT(a.shapes.size() == b.shapes.size() && "one character keeps its kind, and its kind its shapes");
     out.feet = Math::Lerp(a.feet, b.feet, fraction);
     out.yaw = Math::LerpRadiansShortest(a.yaw, b.yaw, fraction);
+    out.gait = BlendGaits(a.gait, b.gait, fraction);
     for (std::size_t i = 0; i < out.shapes.size(); ++i) {
         character::HitShape& shape = out.shapes[i];
         const character::HitShape& next = b.shapes[i];
@@ -69,8 +72,12 @@ std::optional<BodySample> BodyHistory::At(const K::EntityId id, const double tim
     const BodySample* const before = Find(tick, id);
     if (before == nullptr) return std::nullopt;
     const auto fraction = static_cast<float>(time - whole);
-    const BodySample* const after = fraction > 0.0F ? Find(tick + 1, id) : nullptr;
-    return after != nullptr ? BlendBodies(*before, *after, fraction) : *before;
+    // At a step itself too: what hurt the body in that step is in the next one's sample (HurtAt).
+    const BodySample* const after = Find(tick + 1, id);
+    if (after == nullptr) return *before;
+    BodySample between = fraction > 0.0F ? BlendBodies(*before, *after, fraction) : *before;
+    between.hurtTick = HurtAt(before->hurtTick, after->hurtTick, time);
+    return between;
 }
 
 } // namespace object_fps_pvp::world

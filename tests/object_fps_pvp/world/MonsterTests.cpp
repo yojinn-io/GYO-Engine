@@ -293,6 +293,8 @@ TEST_CASE("world: monsters: two Clients, and a third that comes in the middle, s
     same(0, "whole");
     same(1, "whole");
     match.GetMut<PW::MonsterHealth>(out(701))->hp = 12'345;
+    match.GetMut<PW::MonsterHealth>(out(701))->hurtTick = 77;
+    match.GetMut<PW::MonsterBody>(out(701))->gait = {.round = 40'000, .walking = 200};
     match.GetMut<PW::PartHealth>(out(702))->hp.at(1) = 6'789;
     *match.GetMut<PW::MonsterHealth>(out(703)) = PW::MonsterHealth{.hp = 0, .deathTick = TickOf(match), .killer = PlayerOf(match, 1)};
     session.Frames(20);
@@ -322,6 +324,8 @@ TEST_CASE("world: monsters: two bodies are the same only when each of their valu
     CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.feet.y += 1.0F; }), "[mb-body-same] y");
     CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.feet.z += 1.0F; }), "[mb-body-same] z");
     CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.yaw += 1.0F; }), "[mb-body-same] yaw");
+    CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.gait.round += 1; }), "[mb-body-same] where in its walk");
+    CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.gait.walking += 1; }), "[mb-body-same] how much it walks");
 }
 
 TEST_CASE("world: monsters: a ray meets the same with the capsule around a body looked at first and without") {
@@ -375,8 +379,8 @@ TEST_CASE("world: monsters: a ray meets the same with the capsule around a body 
                     if (Math::Length(way) < 1e-3F) continue;
                     const Math::Ray ray{feet + from, Math::Normalize(way)};
                     for (const float range : {100.0F, 2.0F}) {
-                        const auto with = PW::StrikeStanding(kind, feet, yaw, {}, ray, range, std::nullopt);
-                        const auto without = PW::StrikeStanding(plain, feet, yaw, {}, ray, range, std::nullopt);
+                        const auto with = StrikeStanding(kind, feet, yaw, {}, ray, range, std::nullopt);
+                        const auto without = StrikeStanding(plain, feet, yaw, {}, ray, range, std::nullopt);
                         const bool same = with.has_value() == without.has_value() && (!with || (with->part == without->part && with->distance == without->distance));
                         if (!same) CHECK_MESSAGE(same, "[mb-capsule] yaw " << yaw << " from " << from.x << " " << from.y << " " << from.z);
                         ++(without ? met : passed);
@@ -389,8 +393,8 @@ TEST_CASE("world: monsters: a ray meets the same with the capsule around a body 
         elsewhere.enclosing->bottom += 50.0F;
         elsewhere.enclosing->top += 50.0F;
         const Math::Ray level{feet + Math::Vec3{0, 0.5F, 5}, {0, 0, -1}};
-        REQUIRE(PW::StrikeStanding(kind, feet, 0.0F, {}, level, 100.0F, std::nullopt).has_value());
-        if (!PW::StrikeStanding(elsewhere, feet, 0.0F, {}, level, 100.0F, std::nullopt)) ++spared;
+        REQUIRE(StrikeStanding(kind, feet, 0.0F, {}, level, 100.0F, std::nullopt).has_value());
+        if (!StrikeStanding(elsewhere, feet, 0.0F, {}, level, 100.0F, std::nullopt)) ++spared;
     }
     CHECK_MESSAGE(met > 1'000U, "[mb-capsule] rays that meet a shape: " << met);
     CHECK_MESSAGE(passed > 1'000U, "[mb-capsule] rays that meet none: " << passed);
@@ -605,7 +609,7 @@ TEST_CASE("world: monsters: the shipped spawn brings the hooded spirit, its weak
     const C::CharacterDefinition& kind = content.characters.kinds.at(spawn->character);
     CHECK(kind.name == "hooded_spirit");
     const auto struck = [&](const float yaw) {
-        const auto hit = PW::StrikeStanding(kind, {}, yaw, {}, Math::Ray{{0.0F, 1.1F, 5.0F}, {0.0F, 0.0F, -1.0F}}, 100.0F, std::nullopt);
+        const auto hit = StrikeStanding(kind, {}, yaw, {}, Math::Ray{{0.0F, 1.1F, 5.0F}, {0.0F, 0.0F, -1.0F}}, 100.0F, std::nullopt);
         REQUIRE(hit.has_value());
         return kind.parts.Find(hit->part);
     };
