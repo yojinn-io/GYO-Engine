@@ -6,6 +6,8 @@
 #include "ItemTestSupport.hpp"
 
 #include "object_fps_pvp/world/Effects.hpp"
+#include "object_fps_pvp/world/Monsters.hpp"
+#include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/UseItems.hpp"
 
 #include <algorithm>
@@ -41,17 +43,23 @@ std::shared_ptr<PW::GameContent> Content() {
     content->effects = {{.id = "bleeding", .name = {"effect.bleeding.name", "b"}, .every = sim::EffectBeat{2.0, -1, 1U}, .changes = {}},
                         {.id = "poison", .name = {"effect.poison.name", "p"}, .every = sim::EffectBeat{2.0, -30, std::nullopt}, .changes = {}},
                         {.id = "slow", .name = {"effect.slow.name", "s"}, .every = {}, .changes = sim::EffectChanges{-200}}};
+    // The content has a bandage of its own: this one stands in its place.
+    const auto put = [&](const sim::ItemDefinition& item) {
+        const auto same = std::ranges::find(content->items, item.id, &sim::ItemDefinition::id);
+        if (same != content->items.end()) *same = item;
+        else content->items.push_back(item);
+    };
     sim::ItemDefinition item = content->items[*PW::FindItem(MatchRules(*content), "nail_ammo")];
     item.ammoCaliber.reset();
     item.stack = 5;
     item.id = "bandage";
     item.name = {"item.bandage.name", "bandage"};
     item.take = sim::ItemTake{.seconds = 3.0, .walk = 500, .hp = 20, .gives = {}, .cures = {{"bleeding", kBleeding}}};
-    content->items.push_back(item);
+    put(item);
     item.id = "syrup";
     item.name = {"item.syrup.name", "syrup"};
     item.take = sim::ItemTake{.seconds = 1.0, .walk = 1000, .hp = std::nullopt, .gives = {{{"slow", kSlow}, 5.0}}, .cures = {{"slow", kSlow}}};
-    content->items.push_back(item);
+    put(item);
     return content;
 }
 
@@ -455,12 +463,11 @@ namespace {
 // After the backpack are two more pockets.
 constexpr std::uint32_t kQuick = kBackpack + 3;
 
-// Content's, the player with two slots of the kind quick after its others; what is used goes in them, in the pockets and in packs.
+// Content's, the player with a second slot of the kind quick after its own; what is used goes in them, in the pockets and in packs.
 std::shared_ptr<PW::GameContent> QuickContent() {
     auto content = Content();
     std::vector<sim::EquipmentSlot>& slots = content->characters.kinds[content->characters.player].equipmentSlots;
-    REQUIRE(slots.size() == kQuick - 1);
-    slots.push_back({"quick", "quick"});
+    REQUIRE((slots.size() == kQuick && slots.back() == sim::EquipmentSlot{"quick", "quick"}));
     slots.push_back({"quick_2", "quick"});
     for (sim::ItemDefinition& item : content->items) {
         if (item.take) item.slots = {"quick", "pocket", "pack"};
@@ -726,4 +733,62 @@ TEST_CASE("world: quick: empty-handed, Q again right after the last was used up:
         CHECK_MESSAGE(PW::ItemInSlot(*end, one, kQuick) != 0U, "[pvp-quick-early] the next in the slot");
     }
     CHECK_MESSAGE(*own.Get<PW::ActiveItem>(one) == *match.Get<PW::ActiveItem>(one), "[pvp-quick-early]");
+}
+
+// What the HUD's picture of the item reads (pvp-effects-screen declaration 3.1): the same answer JudgeUse gives.
+TEST_CASE("world: use: what it would do now: HP back while some is gone, a cure while there is one to cure, what it gives always") {
+    const auto content = Content();
+    const sim::ItemTake& bandage = *content->items[*PW::FindItem(MatchRules(*content), "bandage")].take;
+    const sim::ItemTake& syrup = *content->items[*PW::FindItem(MatchRules(*content), "syrup")].take;
+    PW::BodyEffects bleeding;
+    PW::GiveEffect(bleeding, PW::PlayerCombat{.life = sim::LifeState::Alive}, kBleeding, 1, 0);
+    REQUIRE(bleeding.list.size() == 1U);
+    CHECK_MESSAGE(PW::WhatTakeDoes(bandage, 100'000, 100'000, {}) == PW::TakeDoes{}, "[pvp-take-does]");
+    CHECK_FALSE(PW::TakeDoes{}.Any());
+    CHECK_MESSAGE(PW::WhatTakeDoes(bandage, 99'999, 100'000, {}) == PW::TakeDoes{.heals = true}, "[pvp-take-does]");
+    CHECK_MESSAGE(PW::WhatTakeDoes(bandage, 100'000, 100'000, bleeding) == PW::TakeDoes{.cures = true}, "[pvp-take-does] whole, and bleeding");
+    CHECK_MESSAGE(PW::WhatTakeDoes(syrup, 100'000, 100'000, {}) == PW::TakeDoes{.gives = true}, "[pvp-take-does]");
+}
+
+// The game as it ships, no name of an attack or a distance here: what the monster gives, what the item does and how much
+// are the files'.
+TEST_CASE("world: use: the shipped game: the training ground's monster strikes, one bleeds; Q stops it and gives HP back, for one bandage") {
+    PlayedMatch match(ContentAsShipped(), Survival());
+    K::World& world = match.World();
+    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
+    const K::EntityId player = match.AddPlayer({13.0F, 0.0F, 10.0F}, 0.0F, {Entry("bandage", "quick", 0, 2)});
+    const auto bleeds = [&] {
+        return std::ranges::any_of(world.Get<PW::BodyEffects>(player)->list, [&](const PW::BodyEffect& on) { return rules.effects[on.effect].id == "bleeding"; });
+    };
+    for (std::uint64_t step = 0; step < Ticks(10.0) && !bleeds(); ++step) match.Run(1);
+    REQUIRE_MESSAGE(bleeds(), "[pvp-shipped-bleeds] struck: " << match.Combat(player).hp);
+    // No second blow: with its point, which would bring another at once.
+    const K::EntityId point = PW::SceneEntity(701);
+    world.Despawn(world.Get<PW::MonsterSlot>(point)->monster);
+    world.Despawn(point);
+    const std::uint32_t struck = match.Combat(player).hp;
+    match.Run(static_cast<int>(Ticks(2.5)));
+    CHECK_MESSAGE(match.Combat(player).hp < struck, "[pvp-shipped-bleeds] it costs HP: " << match.Combat(player).hp);
+    const sim::ItemTake& take = *rules.items[*PW::FindItem(rules, "bandage")].take;
+    REQUIRE(take.hp.has_value());
+    // Low, so that what the file gives back (its author's to say) is seen up to the most HP there is.
+    world.GetMut<PW::PlayerCombat>(player)->hp = 10'000;
+    match.Press(player, PW::kPressQuickUse);
+    match.Run(1);
+    match.Release(player);
+    const PW::ItemUse use = *world.Get<PW::ItemUse>(player);
+    REQUIRE_MESSAGE(use.Using(), "[pvp-shipped-bandage] Q begins it");
+    CHECK_MESSAGE(use.endTick - use.startTick == Ticks(take.seconds), "[pvp-shipped-bandage]");
+    while (TickOf(world) + 1 < use.endTick) match.Run(1);
+    const std::uint32_t before = match.Combat(player).hp;
+    CHECK_MESSAGE(bleeds(), "[pvp-shipped-bandage] until its end");
+    match.Run(2);
+    CHECK_MESSAGE(!bleeds(), "[pvp-shipped-bandage] cured");
+    // A last beat of the bleeding may come in those steps.
+    const std::uint32_t gained = match.Combat(player).hp - before;
+    const std::uint32_t given = std::min(*take.hp * 1000, rules.characters.Player().stats.maximumHp - before);
+    CHECK_MESSAGE((gained <= given && gained + 1000 >= given), "[pvp-shipped-bandage] HP back: " << gained);
+    const K::EntityId left = PW::ItemInSlot(world, player, PW::QuickSlot(rules));
+    REQUIRE(left != 0U);
+    CHECK_MESSAGE(world.Get<PW::Stack>(left)->count == 1U, "[pvp-shipped-bandage] one used");
 }

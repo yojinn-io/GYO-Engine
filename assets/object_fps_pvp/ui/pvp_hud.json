@@ -1,6 +1,6 @@
 {
   "schema": "gyo.ui",
-  "version": 10,
+  "version": 11,
   "design_canvas": {"size": [1920, 1080], "scale_mode": "expand"},
   "fonts": {"ui": "object_fps_pvp.font.ui"},
   "default_font": "ui",
@@ -13,6 +13,9 @@
     "gray": "#C2C6CBFF",
     "soft": "#D6D9DDFF",
     "orange": "#F5A06CFF",
+    "green": "#86E0B4FF",
+    "faint": "#F2F3F566",
+    "edge": "#1D1F22FF",
     "red": "#FF8A78FF",
     "lost": "#F5C7BDFF",
     "key_edge": "#8E9399FF",
@@ -29,6 +32,24 @@
     {"id": "health_share", "type": "number", "preview": 0.72},
     {"id": "health_lost", "type": "number", "preview": 0.85},
     {"id": "health_low", "type": "boolean", "preview": false},
+    {"id": "show_effects", "type": "boolean", "preview": true},
+    {"id": "effects_top", "type": "number", "preview": 0.5},
+    {"id": "effects", "type": "list<object>",
+     "item_fields": {"from": "number", "to": "number", "divided": "boolean", "more": "boolean", "one": "boolean", "good": "boolean", "timed": "boolean",
+                     "words": "string", "seconds": "string"},
+     "preview": [
+      {"from": 0.5, "to": 0.6666, "divided": false, "more": true, "one": false, "good": false, "timed": false, "words": "2", "seconds": ""},
+      {"from": 0.6666, "to": 0.8333, "divided": true, "more": false, "one": true, "good": true, "timed": true, "words": "移動が速い", "seconds": "24"},
+      {"from": 0.8333, "to": 1, "divided": true, "more": false, "one": true, "good": false, "timed": false, "words": "出血している", "seconds": ""}
+     ]},
+    {"id": "show_quick", "type": "boolean", "preview": true},
+    {"id": "quick_look", "type": "enum", "values": ["idle", "useful", "needed"], "preview": "useful"},
+    {"id": "quick_picture", "type": "string", "preview": ""},
+    {"id": "quick_plain", "type": "boolean", "preview": true},
+    {"id": "quick_color", "type": "color", "preview": "#8FB3C9FF"},
+    {"id": "quick_count", "type": "string", "preview": "3"},
+    {"id": "quick_keyed", "type": "boolean", "preview": true},
+    {"id": "quick_key", "type": "string", "preview": "Q"},
     {"id": "show_weapons", "type": "boolean", "preview": true},
     {"id": "weapons_top", "type": "number", "preview": 0},
     {"id": "ammo", "type": "enum", "values": ["enough", "low", "empty", "reloading"], "preview": "enough"},
@@ -52,6 +73,7 @@
     {"id": "card_two_holds", "type": "boolean", "preview": true},
     {"id": "card_keyed", "type": "boolean", "preview": true},
     {"id": "card_keyless", "type": "boolean", "preview": false},
+    {"id": "card_marked", "type": "boolean", "preview": false},
     {"id": "card_name", "type": "string", "preview": "バックパック"},
     {"id": "card_first", "type": "string", "preview": "調べる"},
     {"id": "card_words", "type": "string", "preview": "長押し 拾う"},
@@ -132,7 +154,15 @@
            ]},
           {"type": "text", "id": "card_reason", "visible": {"binding": "card_keyless"}, "text": {"binding": "card_words"}, "point_size": 22,
            "text_color": {"select": {"binding": "card_tone", "cases": {"white": "white", "orange": "orange", "red": "red"}}},
-           "horizontal_align": "left", "vertical_align": "center", "rect": {"pivot": [0, 0], "position": [20, 0], "size_delta": [-40, 0]}}
+           "horizontal_align": "left", "vertical_align": "center", "rect": {"pivot": [0, 0], "position": [20, 0], "size_delta": [-40, 0]}},
+          {"type": "container", "id": "card_marked", "visible": {"binding": "card_marked"},
+           "children": [
+            {"type": "text", "id": "card_mark", "text": {"literal": "▼"}, "point_size": 18, "text_color": {"color": "red"},
+             "horizontal_align": "center", "vertical_align": "center",
+             "rect": {"anchor_max": [0, 1], "pivot": [0, 0.5], "position": [20, 0], "size_delta": [20, 0]}},
+            {"type": "text", "id": "card_marked_words", "text": {"binding": "card_words"}, "point_size": 22, "text_color": {"color": "white"},
+             "horizontal_align": "left", "vertical_align": "center", "rect": {"pivot": [0, 0], "position": [52, 0], "size_delta": [-72, 0]}}
+           ]}
          ]}
        ]},
       {"type": "panel", "id": "time_plate", "visible": {"binding": "show_time"}, "radius": 8,
@@ -181,6 +211,67 @@
             {"type": "panel", "id": "health_fill", "radius": 3,
              "color": {"select": {"binding": "health_low", "cases": {"true": "red", "false": "white"}}},
              "rect": {"anchor_max": [{"binding": "health_share"}, 1]}}
+           ]}
+         ]},
+        {"type": "container", "id": "effects_corner", "visible": {"binding": "show_effects"},
+         "rect": {"anchor_min": [0, 1], "anchor_max": [0, 1], "pivot": [0, 1], "position": [32, -116], "size_delta": [300, 216]},
+         "children": [
+          {"type": "panel", "id": "effects_plate", "radius": 8, "color": {"color": "plate"}, "rect": {"anchor_min": [0, {"binding": "effects_top"}]}},
+          {"type": "fixed_step_list", "id": "effect_rows", "binding": "effects", "max_items": 6, "item_step": [0, 0],
+           "template": [
+            {"type": "container", "id": "effect_row", "rect": {"anchor_min": [0, {"item_field": "from"}], "anchor_max": [1, {"item_field": "to"}]},
+             "children": [
+              {"type": "panel", "id": "effect_rule", "visible": {"item_field": "divided"}, "color": {"color": "rule"},
+               "rect": {"anchor_max": [1, 0], "pivot": [0, 0], "size_delta": [0, 1]}},
+              {"type": "text", "id": "effect_kind", "visible": {"item_field": "one"}, "point_size": 18,
+               "text": {"select": {"item_field": "good", "cases": {"true": "▲", "false": "▼"}}},
+               "text_color": {"select": {"item_field": "good", "cases": {"true": "green", "false": "red"}}},
+               "horizontal_align": "center", "vertical_align": "center",
+               "rect": {"anchor_max": [0, 1], "pivot": [0, 0.5], "position": [18, 0], "size_delta": [20, 0]}},
+              {"type": "text", "id": "effect_words", "visible": {"item_field": "one"}, "text": {"item_field": "words"}, "point_size": 20, "text_color": {"color": "white"},
+               "horizontal_align": "left", "vertical_align": "center", "text_overflow": "ellipsis",
+               "rect": {"anchor_max": [0, 1], "pivot": [0, 0.5], "position": [50, 0], "size_delta": [170, 0]}},
+              {"type": "text", "id": "effect_seconds", "visible": {"item_field": "timed"}, "text": {"item_field": "seconds"}, "point_size": 22,
+               "text_color": {"color": "gray"}, "horizontal_align": "right", "vertical_align": "center", "rect": {"size_delta": [-36, 0]}},
+              {"type": "text", "id": "effect_more", "visible": {"item_field": "more"},
+               "text": {"compose": {"format": "ほか {count}", "placeholders": {"count": {"item_field": "words"}}}}, "point_size": 20,
+               "text_color": {"color": "gray"}, "horizontal_align": "left", "vertical_align": "center", "rect": {"size_delta": [-36, 0]}}
+             ]}
+           ]}
+         ]},
+        {"type": "container", "id": "quick_corner", "visible": {"binding": "show_quick"},
+         "rect": {"anchor_min": [0, 1], "anchor_max": [0, 1], "pivot": [0, 1], "position": [340, -32], "size_delta": [76, 112]},
+         "children": [
+          {"type": "panel", "id": "quick_plate", "radius": 8, "color": {"color": "plate"},
+           "rect": {"anchor_min": [0, 1], "pivot": [0, 1], "size_delta": [0, 76]},
+           "children": [
+            {"type": "panel", "id": "quick_block", "visible": {"binding": "quick_plain"}, "radius": 6, "color": {"binding": "quick_color"},
+             "rect": {"size_delta": [-24, -24]}},
+            {"type": "image", "id": "quick_picture", "texture_asset": {"binding": "quick_picture"},
+             "tint": {"select": {"binding": "quick_look", "cases": {"idle": "faint", "useful": "white", "needed": "orange"}}},
+             "rect": {"size_delta": [-8, -8]}},
+            {"type": "text", "id": "quick_count_left", "text": {"binding": "quick_count"}, "point_size": 28, "text_color": {"color": "edge"},
+             "horizontal_align": "right", "vertical_align": "center",
+             "rect": {"anchor_min": [0, 1], "pivot": [0, 1], "position": [-9, -4], "size_delta": [0, 28]}},
+            {"type": "text", "id": "quick_count_right", "text": {"binding": "quick_count"}, "point_size": 28, "text_color": {"color": "edge"},
+             "horizontal_align": "right", "vertical_align": "center",
+             "rect": {"anchor_min": [0, 1], "pivot": [0, 1], "position": [-5, -4], "size_delta": [0, 28]}},
+            {"type": "text", "id": "quick_count_up", "text": {"binding": "quick_count"}, "point_size": 28, "text_color": {"color": "edge"},
+             "horizontal_align": "right", "vertical_align": "center",
+             "rect": {"anchor_min": [0, 1], "pivot": [0, 1], "position": [-7, -6], "size_delta": [0, 28]}},
+            {"type": "text", "id": "quick_count_down", "text": {"binding": "quick_count"}, "point_size": 28, "text_color": {"color": "edge"},
+             "horizontal_align": "right", "vertical_align": "center",
+             "rect": {"anchor_min": [0, 1], "pivot": [0, 1], "position": [-7, -2], "size_delta": [0, 28]}},
+            {"type": "text", "id": "quick_count", "text": {"binding": "quick_count"}, "point_size": 28, "text_color": {"color": "white"},
+             "horizontal_align": "right", "vertical_align": "center",
+             "rect": {"anchor_min": [0, 1], "pivot": [0, 1], "position": [-7, -4], "size_delta": [0, 28]}}
+           ]},
+          {"type": "panel", "id": "quick_key_box", "visible": {"binding": "quick_keyed"}, "radius": 4, "color": {"color": "plate"},
+           "border": {"width": 2, "color": {"color": "white"}},
+           "rect": {"anchor_min": [0.5, 0], "anchor_max": [0.5, 0], "pivot": [0.5, 0], "size_delta": [34, 30]},
+           "children": [
+            {"type": "text", "id": "quick_key", "text": {"binding": "quick_key"}, "point_size": 20, "text_color": {"color": "white"},
+             "horizontal_align": "center", "vertical_align": "center"}
            ]}
          ]},
         {"type": "container", "id": "weapons_corner", "visible": {"binding": "show_weapons"},

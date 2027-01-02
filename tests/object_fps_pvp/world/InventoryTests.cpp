@@ -144,7 +144,7 @@ std::size_t ItemsHeldBy(K::World& world, const K::EntityId holder) {
 const std::string kShippedSlots =
     R"("equipment_slots": [{"name": "primary", "kind": "weapon"}, {"name": "secondary", "kind": "weapon"},)"
     R"( {"name": "pocket_1", "kind": "pocket"}, {"name": "pocket_2", "kind": "pocket"}, {"name": "pocket_3", "kind": "pocket"},)"
-    R"( {"name": "pocket_4", "kind": "pocket"}, {"name": "backpack", "kind": "backpack"}])";
+    R"( {"name": "pocket_4", "kind": "pocket"}, {"name": "backpack", "kind": "backpack"}, {"name": "quick", "kind": "quick"}])";
 // A character's health of the shipped four parts, with these permilles (the arm's as shipped).
 std::string HealthOf(const std::string& maximum, const std::string& head, const std::string& body, const std::string& leg) {
     return R"("health": {"maximum_hp": )" + maximum + R"(, "parts": [{"name": "body", "permille": )" + body + R"(, "rank": 2}, {"name": "head", "permille": )" + head +
@@ -192,6 +192,17 @@ TEST_CASE("world: the shipped content: the weapons and items as their files say,
             CHECK_MESSAGE(content.weapons.at(*content.items[i].weapon).path == *file->weaponPath, "[pvp-shipped-item-weapon] resolved to the table's index");
         }
         file->weapon = content.items[i].weapon;
+        // An effect it names is resolved to that effect's place in the table, by which it is given and cured.
+        const auto resolve = [&](sim::NamedEffect& named) {
+            CAPTURE(named.id);
+            const auto found = std::ranges::find(content.effects, named.id, &sim::EffectDefinition::id);
+            REQUIRE_MESSAGE(found != content.effects.end(), "[pvp-shipped-item-effect] of the table");
+            named.effect = static_cast<std::uint16_t>(found - content.effects.begin());
+        };
+        if (file->take) {
+            for (sim::GivenEffect& given : file->take->gives) resolve(given.effect);
+            for (sim::NamedEffect& cured : file->take->cures) resolve(cured);
+        }
         CHECK_MESSAGE(content.items[i] == *file, "[pvp-shipped-item]");
     }
     // No item gives the character's default weapon; an empty hand fires it.
@@ -214,8 +225,9 @@ TEST_CASE("world: the shipped content: the weapons and items as their files say,
                   "[pvp-shipped-health]");
     const std::vector<sim::EquipmentSlot> slots = {{"primary", "weapon", true}, {"secondary", "weapon", true}, {"pocket_1", "pocket"},
                                                    {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"},
-                                                   {"backpack", "backpack", false, true}, {"pocket_5", "pocket"}, {"pocket_6", "pocket"}};
-    CHECK_MESSAGE(content.characters.Player().equipmentSlots == slots, "[pvp-shipped-slots] nine slots in order, the later pockets after the backpack");
+                                                   {"backpack", "backpack", false, true}, {"pocket_5", "pocket"}, {"pocket_6", "pocket"},
+                                                   {"quick", "quick"}};
+    CHECK_MESSAGE(content.characters.Player().equipmentSlots == slots, "[pvp-shipped-slots] ten slots in order, each one added after those there were");
     REQUIRE_FALSE(content.rules.teamRules.empty());
     for (std::size_t index = 0; index < content.rules.teamRules.size(); ++index) {
         CAPTURE(content.rules.teamRules[index].id);
@@ -428,10 +440,10 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-character-health-slots-refused] " << error << " names " << named);
     }
     // Names of 32 bytes; other health values: read as given, and another character digest. (The shipped items need a
-    // slot of each of their kinds: the guns a weapon one, the backpack a backpack one.)
+    // slot of each of their kinds: the guns a weapon one, the backpack a backpack one, the bandage a quick one.)
     const std::string longest(32, 'n');
     CharacterTail(folder, R"("equipment_slots": [)" + slot("primary", "weapon") + ", " + slot("secondary", "weapon") + ", " + slot(longest, "pocket") + ", " +
-                              slot("backpack", "backpack") + R"(], )" +
+                              slot("backpack", "backpack") + ", " + slot("quick", "quick") + R"(], )" +
                               HealthOf("80", "1500", "900", "600"));
     const auto other = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(other.has_value(), error);
@@ -442,7 +454,7 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
                                                               {.name = "arm", .permille = 1000, .rank = 1}}}),
                   "[pvp-character-health-read]");
     CHECK_MESSAGE(other->characters.Player().equipmentSlots ==
-                      (std::vector<sim::EquipmentSlot>{{"primary", "weapon"}, {"secondary", "weapon"}, {longest, "pocket"}, {"backpack", "backpack"}}),
+                      (std::vector<sim::EquipmentSlot>{{"primary", "weapon"}, {"secondary", "weapon"}, {longest, "pocket"}, {"backpack", "backpack"}, {"quick", "quick"}}),
                   "[pvp-character-slots-read]");
     CHECK(other->characterDigest != ShippedContent()->characterDigest);
 }

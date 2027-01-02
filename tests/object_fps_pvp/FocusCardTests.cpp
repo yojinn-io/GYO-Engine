@@ -181,16 +181,17 @@ TEST_CASE("Focus card settings: the shipped file; without one, no ring; each thi
     REQUIRE(shipped->ring.has_value());
     const FocusCardSettings::Ring& ring = *shipped->ring;
     CHECK_MESSAGE((ring.radiusPixels == 42.0F && ring.widthPixels == 6.0F && ring.edgePixels == 2.5F && ring.restAlpha == 0.3F && ring.edgeAlpha == 0.7F), "[pvp-focus-card-read]");
-    CHECK_MESSAGE(ring.holdColor != ring.reloadColor, "[pvp-focus-card-read]");
+    CHECK_MESSAGE((ring.holdColor != ring.reloadColor && ring.useColor != ring.holdColor && ring.useColor != ring.reloadColor), "[pvp-focus-card-read]");
     CHECK_MESSAGE(LeftOut(*shipped).empty(), "[pvp-focus-card-left-out] read: nothing left out");
     CHECK_MESSAGE(LeftOut(FocusCardSettings{}).size() == 1, "[pvp-focus-card-left-out]");
     const std::vector<std::array<std::string, 3>> refused = {
-        {R"("version": 3)", R"("version": 2)", "unsupported version"},
+        {R"("version": 4)", R"("version": 3)", "unsupported version"},
         {R"("radius_pixels": 42)", R"("radius_pixels": 0)", "ring.radius_pixels"},
         {R"("width_pixels": 6, )", "", "width_pixels"},
         {R"("rest_alpha": 0.3)", R"("rest_alpha": 1.5)", "ring.rest_alpha"},
         {R"("hold_color": [1.0, 1.0, 1.0])", R"("hold_color": [1.0, 1.0])", "hold_color"},
-        {R"("version": 3,)", R"("version": 3, "width": 3,)", "width"},
+        {R"("version": 4,)", R"("version": 4, "width": 3,)", "width"},
+        {R"("use_color")", R"("used_color")", "use"},
         {R"("edge_alpha": 0.7)", R"("edge_alpha": 0.7, "font": "a")", "font"},
     };
     for (const auto& [replaced, with, named] : refused) {
@@ -203,19 +204,21 @@ TEST_CASE("Focus card settings: the shipped file; without one, no ring; each thi
     }
 }
 
-TEST_CASE("Focus card: the one thing it says, the first of what there is: a pickup that failed, the thing looked at, another outcome of a hold, no round left, a reload") {
+TEST_CASE("Focus card: the one thing it says, the first of what there is: a pickup that failed, the thing looked at, another outcome of a hold, a bad effect just got, no round left, a reload") {
     const auto says = [](const auto& change) {
         // Everything at once; the rounds are none here, so that no round left and a reload exclude each other by carried.
-        CardMoment moment{.thing = true, .notice = true, .magazine = true, .dry = true, .mayFire = true, .mayReload = true};
+        CardMoment moment{.thing = true, .notice = true, .effect = true, .magazine = true, .dry = true, .mayFire = true, .mayReload = true};
         change(moment);
         return CardSaysOf(moment);
     };
     CHECK_MESSAGE(says([](CardMoment& m) { m.failed = true; }) == CardSays::Notice, "[pvp-hud-card-failed]");
+    CHECK_MESSAGE(CardSaysOf({}) == CardSays::Nothing, "[pvp-hud-card-nothing] a moment nothing is said of");
     CHECK_MESSAGE(says([](CardMoment&) {}) == CardSays::Thing, "[pvp-hud-card-order] [pvp-hud-card-stopped]");
     CHECK_MESSAGE(says([](CardMoment& m) { m.thing = false; }) == CardSays::Notice, "[pvp-hud-card-order]");
+    CHECK_MESSAGE(says([](CardMoment& m) { m.thing = m.notice = false; }) == CardSays::Effect, "[pvp-hud-card-effect]");
     const auto weapon = [&](const auto& change) {
         return says([&](CardMoment& m) {
-            m.thing = m.notice = false;
+            m.thing = m.notice = m.effect = false;
             change(m);
         });
     };

@@ -143,6 +143,8 @@ v8-product-pvp-effects-round1
 
 ### 3.5 怪物的招式（E）
 
+> E 的細節（版本、比對、判定、先後）以 [E 自己的宣告](pvp-effects-monster-declaration.zh-Hant.md)為準（2026-12-30）。
+
 ```json
 { "name": "slam", "damage": 25, "reach_metres": 1.0, "arc_degrees": 60,
   "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2.0,

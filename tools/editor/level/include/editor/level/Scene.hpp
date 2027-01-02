@@ -21,8 +21,8 @@ namespace editor::level {
 // One placed thing. It does not change: an edit makes another, so the steps of a history share what they did not touch.
 class SceneObject final {
 public:
-    // The object's JSON text: id, set, data and whatever else is there.
-    [[nodiscard]] static Result<std::shared_ptr<const SceneObject>> Read(std::string text, const std::string& where);
+    // The object's JSON text: id, set, data and whatever else is there. most: the largest id it can have.
+    [[nodiscard]] static Result<std::shared_ptr<const SceneObject>> Read(std::string text, const std::string& where, std::uint64_t most = kMaxObjectId);
 
     [[nodiscard]] std::uint64_t Id() const noexcept { return id_; }
     [[nodiscard]] const std::string& Kind() const noexcept { return kind_; }

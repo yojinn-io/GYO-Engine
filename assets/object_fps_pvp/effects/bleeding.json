@@ -1,0 +1,2 @@
+{ "version": 1, "id": "bleeding", "name": { "line": "effect.bleeding.name", "text": "出血" },
+  "good": false, "every": { "seconds": 2, "hp": -1, "stops_at": 1 } }

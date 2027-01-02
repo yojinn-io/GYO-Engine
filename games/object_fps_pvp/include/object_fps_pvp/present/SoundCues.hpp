@@ -25,17 +25,18 @@ namespace object_fps_pvp::present {
 
 enum class SoundCue : std::uint8_t {
     LocalShot, RemoteShot, HitTaken, HitConfirmed, Footstep, Landing, DoorOpen, DoorClose,
-    WeaponHolster, WeaponDraw, DryFire, PlayerDeath, ItemPickup
+    WeaponHolster, WeaponDraw, DryFire, PlayerDeath, ItemPickup,
+    UseBegin, UseEnd, EffectBad
 };
-inline constexpr std::size_t SoundCueCount = 13;
+inline constexpr std::size_t SoundCueCount = 16;
 
-// audio/sfx.json (version 7: the shot cues without a clip or a group): the clip
+// audio/sfx.json (version 8: a cue may start late): the clip
 // each cue plays, its volume and group, how far a spatial cue carries, and the
 // spatial and footstep tuning. Content, so it is edited without code. The sounds
 // of animation events and of shots are the weapon's own data, not here (its
 // event sounds); they name a group of these settings too. The shot cues
 // (IsShotCue) are how loud and how far a shot is heard: their clip is empty and
-// their group unused (a clip or a group written there is refused). What the file
+// their group unused (a clip, a group or a delay written there is refused). What the file
 // does not write is not played (a cue, the groups, the spatial, the footstep or
 // the ambience section); what it writes is complete and in range.
 struct SoundSettings final {
@@ -46,6 +47,8 @@ struct SoundSettings final {
         // (maximum_distance; absent: heard at any distance).
         float maximumDistance = std::numeric_limits<float>::infinity();
         std::size_t group{}; // its group: an index into groups
+        // How long after what it tells it starts (delay_seconds; absent: at once).
+        double delaySeconds{};
     };
     // By SoundCue; none: the content does not write it, and it is not played.
     std::array<std::optional<Cue>, SoundCueCount> cues{};
@@ -283,6 +286,12 @@ struct WeaponChangeTicks final {
     std::uint64_t readyTick = 0;
 };
 
+// The item a player is using as its picture shows it: since when, and the tick it is over (0: it uses none).
+struct UseTicks final {
+    std::uint64_t start = 0;
+    std::uint64_t end = 0;
+};
+
 // What of a player's state the sound fill's cues follow.
 struct PlayerSoundState final {
     std::optional<WeaponChangeTicks> held; // none: it holds no weapon
@@ -290,20 +299,25 @@ struct PlayerSoundState final {
     bool dead = false;
     std::uint64_t lifeTick = 0;            // dead: the tick it died
     std::optional<std::uint64_t> pickupTick; // its last pickup (none: not known yet)
+    std::optional<UseTicks> use;             // none: not known yet
+    std::uint64_t tick = 0;                  // the tick this picture of it is of
 };
 
 // The sound fill's cues of one player: putting a weapon away when a change
 // begins, taking one out when its ready tick moves on, an empty click, a
-// death, a pickup. Each follows a tick of the state with a RecordWatch; the
-// weapon's only while it holds one (with nothing in hand there is nothing to
-// put away, and the first observation that holds one is where it stands).
+// death, a pickup, a use that begins. Each follows a tick of the state with a
+// RecordWatch; the weapon's only while it holds one (with nothing in hand there
+// is nothing to put away, and the first observation that holds one is where it
+// stands). A use that is gone was over when its last tick has come, and is heard;
+// gone before, it was given up, which only the weapon taken out tells.
 class PlayerSoundWatch final {
 public:
     using Cues = std::bitset<SoundCueCount>; // indexed by SoundCue
     [[nodiscard]] Cues Observe(const PlayerSoundState& state) noexcept;
 
 private:
-    RecordWatch holster_, draw_, dry_, death_, pickup_;
+    RecordWatch holster_, draw_, dry_, death_, pickup_, use_;
+    UseTicks using_; // as last observed
 };
 
 } // namespace object_fps_pvp::present

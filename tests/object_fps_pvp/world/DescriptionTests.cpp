@@ -657,11 +657,14 @@ TEST_CASE("world: description: what it says a file of the content may be is what
     std::vector<PS::Brain> brains;
     for (const std::string& id : ReadList("brains")) brains.emplace_back().id = id;
     const std::map<std::string, File> files{
-        // The rest of a map is its own to read: a whole one, but for what the description says.
-        {"maps", {5, {}, {"maps"}, [](std::string text, std::string& error) {
-             if (text.front() == '{') text.insert(1, R"("width": 9, "depth": 9, "map": "a", "kill_height": -1, "spawns": [{"position": [1, 0, 1], "yaw": 0}, {"position": [8, 0, 8], "yaw": 0}], )");
+        // The rest of a map is its own to read: a whole one, but for what the description says. A new place is on a new map
+        // here, 1 m wide with its kill height at 1 m; a size or a place that leaves one outside is a rule's (ArenaTests).
+        {"maps", {5, {}, {"maps", ""}, [](std::string text, std::string& error) {
+             const std::string place = "[1.5, 0.0, -2.5]";
+             for (std::size_t at = 0; (at = text.find(place, at)) != std::string::npos;) text.replace(at, place.size(), "[0.5, 2.0, 0.5]");
+             if (text.front() == '{') text.insert(1, R"("map": "a", )");
              return PS::ParseArena(text, error).has_value();
-         }}},
+         }, "a spawn is below the floor, not above the kill height or outside the arena"}},
         {"weapons", {3, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
         // Two of what a use does, so that either may be left out: one that does nothing is refused (InventoryRulesTests),
         // as is an effect given twice.
@@ -704,7 +707,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
                          "is longer than recovery_seconds", "is not shorter than windup_seconds", "and width_metres, not with flies", "the character has no part '", "' twice"}}},
         {"expeditions", {5, {}, {}, [](const std::string& text, std::string& error) { return PW::ParseExpedition(text, error).has_value(); },
                          {" legs (counted from 1)"}}},
-        {"sound_settings", {7, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseSoundSettings(text, error).has_value(); }}},
+        {"sound_settings", {8, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseSoundSettings(text, error).has_value(); }}},
         // The ring of a hold comes before the hold ends.
         {"controls", {2, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseControlsSettings(text, error).has_value(); },
                       {"is not under pick_up_hold_seconds"}}},
@@ -900,7 +903,7 @@ TEST_CASE("world: description: every kind of the game the editor places is in it
 TEST_CASE("world: description: the box a monster point is drawn as holds every monster that walks one can bring out") {
     // The editor tells by it whether there is room. (It has one size for them all: with one as large as what stands in its
     // own hall, no room would do for the others. One that does not walk is told of by MonsterAreaTests.cpp if it is in a wall.)
-    const PW::GameContent& content = *ShippedContent();
+    const PW::GameContent& content = *ContentAsShipped();
     REQUIRE_FALSE(content.monsterSpawns.empty());
     for (const Json::ObjectView& kind : Kinds()) {
         if (Text(kind, "kind") != "monsters") continue;

@@ -35,11 +35,13 @@ struct ClipFields final {
     std::string clip;
     float volume = 0.0F;
     std::optional<float> maximumDistance{};
+    std::optional<double> delaySeconds{};
     Group group = Group::Effects;
 };
 struct CueFields final {
     std::optional<ShotFields> localShot, remoteShot;
-    std::optional<ClipFields> hitTaken, hitConfirmed, footstep, landing, doorOpen, doorClose, weaponHolster, weaponDraw, dryFire, playerDeath, itemPickup;
+    std::optional<ClipFields> hitTaken, hitConfirmed, footstep, landing, doorOpen, doorClose, weaponHolster, weaponDraw, dryFire, playerDeath, itemPickup,
+        useBegin, useEnd, effectBad;
 };
 struct GroupFields final {
     float effects = 0.0F;
@@ -95,6 +97,11 @@ Table<ClipFields> ClipTable(const bool isFromAPlace) {
         .Help({"▶ で聞けます。下の音量に、組の大きさを掛けた大きさです。距離と壁は入りません",
                "▶ plays it at the volume below times its group's, without distance or walls"});
     AddLoudness(table, isFromAPlace)
+        // Longer after what it tells, a sound tells nothing.
+        .Number("delay_seconds", &ClipFields::delaySeconds, {"遅らせる時間", "Starts after"},
+                {.range = {.min = 0.0, .max = 10.0}, .initial = 0.3, .unit = "s", .refusal = "is not in [0, 10]",
+                 .help = Words{"これだけ遅れて鳴り始めます。同時に鳴る別の音と重ねないために使います。未入力なら、すぐ鳴ります",
+                               "It starts this long after, so as not to be on top of another sound of the same moment. If empty, it starts at once"}})
         .Choice(kGroup, &ClipFields::group, {"音量の組", "Volume group"}, {{kEffects, Group::Effects, {"効果音", "Effects"}}})
         .Help({"音量に、この組の大きさ（下の「音量の組」）を掛けて鳴らします", "The volume is multiplied by how loud this group is (under Volume groups, below)"});
     return table;
@@ -110,7 +117,7 @@ struct CueNote final {
     bool isFromAPlace = true; // heard from where it happens, or at the listener's own ears: then it has no distance
 };
 constexpr std::size_t kShotCues = 2;
-constexpr std::size_t kClipCues = 11;
+constexpr std::size_t kClipCues = 14;
 static_assert(kShotCues + kClipCues == SoundCueCount, "every cue is in one of the two lists");
 
 const std::array<CueNote<ClipFields>, kClipCues>& ClipCues() {
@@ -128,6 +135,11 @@ const std::array<CueNote<ClipFields>, kClipCues>& ClipCues() {
         {SoundCue::DryFire, &CueFields::dryFire, {"弾切れ", "Out of ammunition"}, {"弾のない銃を撃とうとしたとき鳴ります", "As an empty gun is fired"}},
         {SoundCue::PlayerDeath, &CueFields::playerDeath, {"倒れた", "Someone dies"}, {"人が倒れたとき、その場所で鳴ります", "Where a player dies"}},
         {SoundCue::ItemPickup, &CueFields::itemPickup, {"拾った", "Picked up"}, {"物を拾ったとき鳴ります", "As something is picked up"}},
+        {SoundCue::UseBegin, &CueFields::useBegin, {"使い始め", "Use begins"}, {"包帯などを使い始めたとき鳴ります", "As someone begins to use a bandage or the like"}},
+        {SoundCue::UseEnd, &CueFields::useEnd, {"使い終わり", "Use is over"},
+         {"最後まで使い終わったとき鳴ります。途中でやめると鳴りません", "As it is used up. Not when it is given up before"}},
+        {SoundCue::EffectBad, &CueFields::effectBad, {"悪い効果を受けた", "Bad effect"},
+         {"自分が出血などの悪い効果を受けたとき、耳元で鳴ります", "At your ears, as you get a bad effect, such as bleeding"}, false},
     }};
     return cues;
 }
@@ -193,7 +205,7 @@ const Table<FileFields>& FileTable() {
                 .Group("menu", &Ambience::menu, {"タイトル画面", "Title screen"}, data::AmbienceTable())
                 .Help({"タイトルと、出発する前の画面で流れます。空なら環境音なし", "Plays on the title screen and until departure. Empty: no ambience"});
         return Table<FileFields>()
-            .Version(7)
+            .Version(8)
             .Group("cues", &FileFields::cues, {"いつ鳴る音", "When they are heard"}, CueTable())
             .Help({"クリアすると、ここの音はどれも鳴らなくなります", "Cleared, none of these is played"})
             .Group(kSoundGroupsField, &FileFields::groups, {"音量の組", "Volume groups"}, groups)
@@ -229,6 +241,7 @@ SoundSettings SettingsOf(const FileFields& file) {
         if (cue == nullptr) continue;
         const ClipFields& read = *((*file.cues).*note.fields);
         cue->clip = read.clip;
+        cue->delaySeconds = read.delaySeconds.value_or(0.0);
         cue->group = static_cast<std::size_t>(read.group);
     }
     return settings;

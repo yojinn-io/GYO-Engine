@@ -149,7 +149,7 @@
     - 座標換軸（Goxel 的 z 朝上、右手系 → gyo 的 y 朝上、左手系：y、z 互換，形狀不鏡像）。
   - 場景圖層的取出（轉成場景的標記）屬場景線，現在只排除，不轉。
 - **fixture**（`v8-arch-gyo2-big-map-gox-fixture`，使用者「照建議 (ii)」）：只把 `Kiriyu_Town_Graybox.gox`（0.2 MB）放進 repo，當 CI 的 fixture。兩張 250 m 的圖留在 GitHome，只在本機與 Linux 量測時用。
-- **烘好的 arena**（`.gox` 原始檔都不進 repo，只放 `import-gox`＋`build-map` 的輸出）：
+- **烘好的 arena**（這裡的幾張，`.gox` 原始檔都不進 repo，只放 `import-gox`＋`build-map` 的輸出。在編輯器裡開的地圖不同：`.gox` 一起放進 `maps-src/<代號>/`，推之前先給使用者看圖層清單，見 [tools-new-map-declaration.zh-Hant.md](tools-new-map-declaration.zh-Hant.md) 第 12 節）：
   - 2026-11-26 夜，使用者「只放烘好的 Extraction」：`kiriyu_extraction_250m`。
   - 同日改成三張都放，使用者「Town_Graybox 和 Incident 也做成 arena」：加 `kiriyu_town_graybox`（100 m）與 `kiriyu_incident_250m`。
   - Incident 的 16 個 region 裡有 15 個和 Extraction 逐位元組相同，git 共用同一個 blob，repo 實際只多一個 region。

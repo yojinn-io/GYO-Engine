@@ -51,6 +51,8 @@ Result<void> WriteDrafts(const Workspace& workspace, const std::vector<SaveReque
     return all;
 }
 
+} // namespace
+
 PendingSave::Ask EachInItsTime(PendingSave::Ask ask) {
     return [ask = std::move(ask)](const std::vector<Candidate>& candidates) {
         using Clock = PendingSave::Clock;
@@ -61,8 +63,6 @@ PendingSave::Ask EachInItsTime(PendingSave::Ask ask) {
         }
     };
 }
-
-} // namespace
 
 std::string OneSpelling(const std::string& folder) {
     const auto resolved = Os::Files::ResolvedPath(folder);

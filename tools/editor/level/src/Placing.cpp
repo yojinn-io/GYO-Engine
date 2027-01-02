@@ -19,7 +19,6 @@ namespace Json = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
 
 // How deep two boxes may be in each other and still only touch: positions are written to a tenth of a millimetre.
-constexpr float kTouch = 0.002F;
 // How far over what is under it a thing still stands on it.
 constexpr float kHeld = 0.1F;
 // How near a wall a thing's back is drawn to it, in metres.
@@ -86,6 +85,14 @@ std::string TextOfPlace(const Three& at) {
     writer.BeginArray();
     for (const double number : at) writer.Double(number);
     writer.EndArray();
+    GYO_ASSERT(writer.Finish().has_value());
+    return text;
+}
+
+std::string TextOfAngle(const double angle) {
+    std::string text;
+    Json::Writer writer(text);
+    writer.Double(angle);
     GYO_ASSERT(writer.Finish().has_value());
     return text;
 }

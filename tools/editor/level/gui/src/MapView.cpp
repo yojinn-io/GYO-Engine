@@ -64,11 +64,17 @@ std::optional<Math::Ray> MapView::Seen::RayAt(const ImVec2 mouse) const {
 MapView::MapView(MapShape shape, const MapEntry& map, std::optional<PlayerSize> player, const Solid& walls)
     : shape_(std::move(shape)), palette_(PaletteOf(shape_.index)), player_(player), low_(shape_.floor.value_or(0)), high_(low_),
       chunkCuts_(shape_.chunks.size()) {
-    if (map.width && map.depth) extent_ = {static_cast<float>(*map.width), static_cast<float>(*map.depth)};
+    Spread(map);
     for (const Math::Aabb& box : walls.Boxes()) {
         low_ = std::min(low_, box.minimum.y);
         high_ = std::max(high_, box.maximum.y);
     }
+}
+
+void MapView::Spread(const MapEntry& map) {
+    extent_.reset();
+    if (map.width && map.depth) extent_ = {static_cast<float>(*map.width), static_cast<float>(*map.depth)};
+    shownCut_.reset(); // the floor is drawn again with it
 }
 
 void MapView::LookFrom(const Gui::FlyView& from, const Solid& walls) {

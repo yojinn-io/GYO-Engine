@@ -20,6 +20,12 @@ Problems Together(const Problems& own, const Problems& games) {
     return all;
 }
 
+std::string Listed(const std::vector<std::string>& files) {
+    std::string all;
+    for (const std::string& file : files) all += (all.empty() ? "" : ", ") + file;
+    return all;
+}
+
 bool HasErrorIn(const Problems& problems, const std::string_view path) {
     return std::ranges::any_of(problems, [&](const Problem& problem) {
         return problem.severity == Severity::Error && problem.path == path;

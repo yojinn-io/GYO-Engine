@@ -544,7 +544,7 @@ TEST_CASE("world: check: what is wrong with the sounds or the controls is said a
     const Checked content;
     constexpr const char* kSounds = "audio/sfx.json";
     constexpr const char* kControls = "controls/controls.json";
-    const auto sounds = [](const std::string& more) { return PW::ReplacedFile{kSounds, R"({"version": 7)" + more + "}"}; };
+    const auto sounds = [](const std::string& more) { return PW::ReplacedFile{kSounds, R"({"version": 8)" + more + "}"}; };
     const auto controls = [](const std::string& holster, const std::string& shown) {
         return PW::ReplacedFile{kControls, R"({"version": 2, "holster_hold_seconds": )" + holster + R"(, "pick_up_hold_seconds": 0.4, "pick_up_shown_after_seconds": )" +
                                                shown + R"(, "pick_up_answer_seconds": 1, "pick_up_result_seconds": 1})"};

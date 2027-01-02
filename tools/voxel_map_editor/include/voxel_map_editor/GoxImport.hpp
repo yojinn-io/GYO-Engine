@@ -20,7 +20,8 @@
 // - Layers. The geometry is the visible layers that hold their own blocks, merged in file order, a later layer's voxel
 //   over an earlier one's (Goxel's view of the layers). A hidden layer, a layer that is a clone of another (base_id)
 //   or a procedural shape (shape), and a layer whose name matches an excluded pattern are left out: scene markers
-//   (spawns, monster stand-ins) are not geometry.
+//   (spawns, monster stand-ins) are not geometry. Where somebody chose the layers (options.layers), those are it instead,
+//   the hidden ones among them too: a hidden layer has its blocks in the file as any other.
 // - Voxels. Alpha below 127 is empty, as Goxel's exports have it; any other voxel is solid, its colour the RGB (the
 //   alpha is not kept: a block is opaque).
 // - Axes. Goxel's z is up and its space right-handed; gyo's y is up and its space left-handed
@@ -37,6 +38,9 @@ using Rgb = std::array<std::uint8_t, 3>;
 struct GoxImportOptions final {
     // Patterns of layer names to leave out: '*' matches any run of characters, '?' one character, case-sensitive.
     std::vector<std::string> excludeLayers;
+    // The geometry, by their numbers in file order; excludeLayers and what is hidden do not count then. Two layers may
+    // have one name, and a name may hold a '*'.
+    std::optional<std::vector<std::size_t>> layers{};
     // A shape name of DefaultShapes for a colour; the other colours are cubes.
     std::map<Rgb, std::string> blockShapes;
     float cellSize = 0.5F;
@@ -72,10 +76,28 @@ struct GoxImport final {
     std::vector<Rgb> unusedShapeColours; // colours the options give a shape that no geometry voxel has
 };
 
+// What a .gox holds, without making anything of it.
+struct GoxContent final {
+    struct Layer final {
+        std::string name;
+        bool isVisible = true;
+        bool hasBlocks = true;  // false for a clone or a procedural shape: it cannot be chosen
+        std::size_t voxels{};   // solid ones
+        std::vector<std::string> unread; // entries of its dictionary nothing here reads
+    };
+    std::vector<Layer> layers; // in file order
+    std::vector<std::string> unread; // the types of the other chunks, each once: a preview, cameras, materials
+};
+// InvalidGox as ImportGox says it of the file itself. One without a voxel has its layers all the same.
+[[nodiscard]] Result<GoxContent> ReadGoxContent(std::span<const std::byte> bytes);
+
 // InvalidGox: not a .gox of version 2, a chunk that does not fit, a BL16 that is not a 64 x 64 PNG, a layer naming a
-// block that is not there, a shape name DefaultShapes has not, a cell beyond the grid's range, no voxel at all, or more
-// than 256 colours. The grid read back with ParseGrid(WriteGrid(grid)) (InvalidGox with its message otherwise).
+// block that is not there, a chosen layer that is not there or has no blocks, a shape name DefaultShapes has not, a cell
+// beyond the grid's range, no voxel at all, or more than 256 colours. The grid read back with ParseGrid(WriteGrid(grid))
+// (InvalidGox with its message otherwise).
 [[nodiscard]] Result<GoxImport> ImportGox(std::span<const std::byte> bytes, const GoxImportOptions& options);
+// How many colours that geometry has, also when they are too many: one who chose the layers is told by how far.
+[[nodiscard]] Result<std::size_t> CountGoxColours(std::span<const std::byte> bytes, const GoxImportOptions& options);
 
 // Whether a layer name matches a pattern ('*' any run, '?' one character).
 [[nodiscard]] bool MatchesPattern(std::string_view pattern, std::string_view name) noexcept;

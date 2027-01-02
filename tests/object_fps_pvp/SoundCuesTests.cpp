@@ -83,11 +83,17 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
              {SoundCue::WeaponDraw, "object_fps_pvp.audio.weapon_draw"},
              {SoundCue::DryFire, "object_fps_pvp.audio.dry_fire"},
              {SoundCue::PlayerDeath, "object_fps_pvp.audio.player_death"},
-             {SoundCue::ItemPickup, "object_fps_pvp.audio.item_pickup"}}) {
+             {SoundCue::ItemPickup, "object_fps_pvp.audio.item_pickup"},
+             {SoundCue::UseBegin, "object_fps_pvp.audio.weapon_holster"},
+             {SoundCue::UseEnd, "object_fps_pvp.audio.item_pickup"},
+             {SoundCue::EffectBad, "object_fps_pvp.audio.hit_flesh"}}) {
         CAPTURE(SoundCueName(cue));
         REQUIRE(settings.cues[static_cast<std::size_t>(cue)]);
         CHECK(settings.cues[static_cast<std::size_t>(cue)]->clip == clip);
     }
+    // The blow that gives a bad effect sounds with the same clip: the effect's starts after it.
+    CHECK_MESSAGE(settings.cues[static_cast<std::size_t>(SoundCue::EffectBad)]->delaySeconds == doctest::Approx(0.3), "[sound-delay]");
+    CHECK_MESSAGE(settings.cues[static_cast<std::size_t>(SoundCue::HitTaken)]->delaySeconds == 0.0, "[sound-delay] not written: at once");
     // Every cue with a clip is in the effects group, at full volume.
     const auto effects = FindGroup(settings, "effects");
     REQUIRE(effects);
@@ -102,7 +108,7 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
     std::string error;
     // A file that writes only its version writes nothing else: every cue and every section is left out, and named
     // (sound-required declaration section 3; without the groups no cue plays, told once); without a version it is refused.
-    const auto onlyVersion = ParseSoundSettings("{\"version\":7}", error);
+    const auto onlyVersion = ParseSoundSettings("{\"version\":8}", error);
     REQUIRE_MESSAGE(onlyVersion, "[sound-only-version] " << error);
     for (const std::optional<SoundSettings::Cue>& cue : onlyVersion->cues) CHECK_FALSE(cue);
     CHECK_FALSE(onlyVersion->groups);
@@ -114,24 +120,24 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
                                                             "the footstep section (no footstep or landing is played)",
                                                             "the ambience section (no place has any)"});
     // The ambience section without the title screen's: silent there, as its author has it, and nothing is left out.
-    const auto silentMenu = ParseSoundSettings(R"({"version": 7, "ambience": {"volume": 0.5, "fade_seconds": 2}})", error);
+    const auto silentMenu = ParseSoundSettings(R"({"version": 8, "ambience": {"volume": 0.5, "fade_seconds": 2}})", error);
     REQUIRE_MESSAGE(silentMenu, "[pvp-ambience-settings] " << error);
     REQUIRE(silentMenu->ambience);
     CHECK_FALSE(silentMenu->ambience->menu);
     CHECK_MESSAGE(LeftOut(*silentMenu).size() == LeftOut(*onlyVersion).size() - 1, "[pvp-ambience-settings] no title screen's is not left out");
     CHECK_MESSAGE(LeftOut(settings).empty(), "[pvp-ambience-settings] the file the tests play says all of it");
-    const auto withMenu = ParseSoundSettings(R"({"version": 7, "ambience": {"volume": 0.5, "fade_seconds": 2, "menu": {"clip": "title", "volume": 1.5}}})", error);
+    const auto withMenu = ParseSoundSettings(R"({"version": 8, "ambience": {"volume": 0.5, "fade_seconds": 2, "menu": {"clip": "title", "volume": 1.5}}})", error);
     REQUIRE_MESSAGE(withMenu, "[pvp-ambience-settings] " << error);
     CHECK((withMenu->ambience->volume == 0.5F && withMenu->ambience->fadeSeconds == 2.0));
     CHECK(withMenu->ambience->menu == object_fps_pvp::data::Ambience{"title", 1.5F});
     CHECK_FALSE(ParseSoundSettings("{}", error));
     CHECK_FALSE(error.empty());
     for (const auto& [what, text] : std::vector<std::pair<std::string, std::string>>{
-             {"version 6", Changed("\"version\": 7", "\"version\": 6")},
+             {"version 7", Changed("\"version\": 8", "\"version\": 7")},
              // Event sounds are the weapon's own data since version 3.
              {"version 2's animation_events",
-              Changed("\"version\": 7,",
-                      "\"version\": 7, \"animation_events\": {\"magazine_in\": {\"cue\": \"reload\", \"sync_seconds\": 0.33}},")},
+              Changed("\"version\": 8,",
+                      "\"version\": 8, \"animation_events\": {\"magazine_in\": {\"cue\": \"reload\", \"sync_seconds\": 0.33}},")},
              // Without the groups a written cue is still read whole (and then left out).
              {"no groups, a volume above 4",
               Changed("\"volume\": 0.9, \"group\"", "\"volume\": 9.0, \"group\"", Changed("\"groups\": { \"effects\": 1.0 },", ""))},
@@ -143,6 +149,9 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
                                                 "\"local_shot\": { \"clip\": \"object_fps_pvp.audio.gun_shoot\", \"volume\": 0.8 }")},
              {"a shot cue with a member no cue has", Changed("\"local_shot\": { \"volume\": 0.8 }", "\"local_shot\": { \"volume\": 0.8, \"maximum_distanse\": 9 }")},
              {"a shot cue with a group", Changed("\"remote_shot\": { \"volume\": 1.0,", "\"remote_shot\": { \"group\": \"effects\", \"volume\": 1.0,")},
+             {"a shot cue that starts late", Changed("\"local_shot\": { \"volume\": 0.8 }", "\"local_shot\": { \"volume\": 0.8, \"delay_seconds\": 0.1 }")},
+             {"a delay below 0", Changed("\"delay_seconds\": 0.3", "\"delay_seconds\": -0.3")},
+             {"a delay above 10", Changed("\"delay_seconds\": 0.3", "\"delay_seconds\": 10.5")},
              {"a volume above 4", Changed("\"volume\": 0.8", "\"volume\": 9.0")},
              {"a cue with an empty clip", Changed("\"hit_taken\": { \"clip\": \"object_fps_pvp.audio.hit_flesh\"", "\"hit_taken\": { \"clip\": \"\"")},
              {"no occluded gain", Changed(", \"occluded_gain\": 0.25", "")},
@@ -255,7 +264,7 @@ TEST_CASE("PvP sound settings leave out a cue or a section the file does not wri
 
 TEST_CASE("PvP sound settings: a character's file says what its monsters sound like, each cue by its place, and what is misspelt is refused") {
     std::string error;
-    const auto settings = ParseSoundSettings(R"({"version": 7, "groups": {"effects": 1}})", error);
+    const auto settings = ParseSoundSettings(R"({"version": 8, "groups": {"effects": 1}})", error);
     REQUIRE_MESSAGE(settings, error);
     // Its slam exposes a part, its kick none; more: other members of the attack.
     const auto text = [](const std::string& slam, const std::string& kick, const std::string& others = {}) {
@@ -354,7 +363,7 @@ TEST_CASE("PvP spatial gains are ones the mixer takes, from whichever side a sou
 
 TEST_CASE("PvP sound settings: a character's file says what its moods and its steps sound like, and what is misspelt or out of range is refused") {
     std::string error;
-    const auto settings = ParseSoundSettings(R"({"version": 7, "groups": {"effects": 1}})", error);
+    const auto settings = ParseSoundSettings(R"({"version": 8, "groups": {"effects": 1}})", error);
     REQUIRE_MESSAGE(settings, error);
     const auto text = [](const std::string& moods, const std::string& sounds = {}) {
         return CharacterWith(R"("moods": [)" + moods + "]" + (sounds.empty() ? "" : R"(, "sounds": {)" + sounds + "}"));
@@ -753,6 +762,35 @@ TEST_CASE("PvP player sounds: an empty click and a pickup each sound once for a 
     CHECK(Has(heard, SoundCue::ItemPickup));
     CHECK(heard.count() == 1U);
     CHECK(watch.Observe(state).none());
+}
+
+TEST_CASE("PvP player sounds: a use begun, and one over at its tick; one given up before, a join in the middle of one and a new use at once") {
+    const auto using_ = [](const std::uint64_t start, const std::uint64_t end, const std::uint64_t tick) {
+        PlayerSoundState state;
+        state.use = UseTicks{start, end};
+        state.tick = tick;
+        return state;
+    };
+    PlayerSoundWatch watch;
+    CHECK(watch.Observe(using_(0, 0, 90)).none());
+    Cues heard = watch.Observe(using_(100, 292, 100));
+    CHECK_MESSAGE((Has(heard, SoundCue::UseBegin) && heard.count() == 1U), "[sound-use-begin]");
+    CHECK_MESSAGE(watch.Observe(using_(100, 292, 291)).none(), "[sound-use-begin] once");
+    heard = watch.Observe(using_(0, 0, 292));
+    CHECK_MESSAGE((Has(heard, SoundCue::UseEnd) && heard.count() == 1U), "[sound-use-end]");
+    CHECK_MESSAGE(watch.Observe(using_(0, 0, 293)).none(), "[sound-use-end] once");
+    // Given up a tick before its end.
+    CHECK(Has(watch.Observe(using_(300, 492, 300)), SoundCue::UseBegin));
+    CHECK_MESSAGE(watch.Observe(using_(0, 0, 491)).none(), "[sound-use-given-up]");
+    CHECK_MESSAGE(watch.Observe(using_(0, 0, 600)).none(), "[sound-use-given-up] nor later");
+    // Over, and the next one begun, between two observations.
+    CHECK(Has(watch.Observe(using_(700, 800, 700)), SoundCue::UseBegin));
+    heard = watch.Observe(using_(805, 905, 806));
+    CHECK_MESSAGE((Has(heard, SoundCue::UseBegin) && Has(heard, SoundCue::UseEnd)), "[sound-use-end] the next at once");
+    // Seen first in the middle of one: it did not begin now; its end is heard.
+    PlayerSoundWatch late;
+    CHECK_MESSAGE(late.Observe(using_(100, 292, 200)).none(), "[sound-use-first-seen]");
+    CHECK_MESSAGE(Has(late.Observe(using_(0, 0, 292)), SoundCue::UseEnd), "[sound-use-first-seen]");
 }
 
 TEST_CASE("sound: every sound in the catalog loads with the Engine's WavLoader as 48 kHz PCM16, and every cue's clip is one") {

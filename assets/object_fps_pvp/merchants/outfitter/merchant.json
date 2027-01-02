@@ -20,6 +20,14 @@
       "items": [
         {"item": "pack_basic"}
       ]
+    },
+    {
+      "id": "medicine",
+      "name": "包帯と俊足薬（無料）",
+      "items": [
+        {"item": "bandage", "count": 5},
+        {"item": "swift_tonic", "count": 3}
+      ]
     }
   ]
 }
