@@ -326,6 +326,9 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
         r.Message<JoinServerWorld>({.name = "JoinServerWorld"});
         Kernel::SystemOptions apply = Detail::MountedAt("ApplyReplication", Orchestration::DefaultSchedules::first);
         apply.mounts.front().after.push_back(ReceiveNetSystem{});
+        // A rollback that decides in this stage too decides with this frame's confirmed point (WriteWaiting, after it,
+        // takes that point as decided).
+        apply.mounts.front().before.push_back(Rollback::RunRollbackSystem{});
         r.AddSystem<&Detail::ApplyReplication>(std::move(apply));
         r.AddSystem<&Detail::NotifyReplica>(Detail::MountedAt("NotifyReplica", Orchestration::DefaultSchedules::preUpdate));
         r.AddSystem<&Detail::TakeJoin>(Detail::MountedAt(std::string(TakeJoinSystem::kName), Orchestration::DefaultSchedules::last));
@@ -354,13 +357,31 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
         // (the rollback Module's KeepThroughRollback), or the first rollback to a point before it connected removes it.
         const auto* k3 = setup.Options<Rollback::RollbackOptions>();
         if (k3 != nullptr && k3->strategy != nullptr) {
+            // The schedule of RunRollback (RollbackOptions::frameSchedule).
+            const auto* time = setup.Options<WorldTime::WorldTimeOptions>();
+            const auto besideRollback = [&](const std::string_view name) {
+                Kernel::SystemOptions options = Detail::MountedAt(std::string(name), k3->decideStage);
+                if (!k3->frameSchedule.empty()) {
+                    options.mounts.front().schedule = k3->frameSchedule;
+                } else if (time != nullptr) {
+                    options.mounts.front().schedule = time->frameSchedule;
+                }
+                return options;
+            };
             // In the rollback's decide stage, before it decides: the Peer ReceiveNet spawned is there after First's
             // sync point.
-            Kernel::SystemOptions keep = Detail::MountedAt("KeepPeerInBeing", k3->decideStage);
-            if (!k3->frameSchedule.empty()) keep.mounts.front().schedule = k3->frameSchedule;
+            Kernel::SystemOptions keep = besideRollback("KeepPeerInBeing");
             keep.mounts.front().before.push_back(Rollback::RunRollbackSystem{});
             r.AddSystem<&KeepPeerInBeing>(std::move(keep));
             Detail::MarkOneEnd(setup, "KeepPeerInBeing", "the net Module keeps the client's own Peer out of its rollbacks");
+            // The values that wait for an entity a rollback brings back: in the rollback, before the steps run again
+            // (they see the entity whole), and after the decision for a confirmed point that needed no rollback.
+            Kernel::SystemOptions write = besideRollback("WriteWaiting");
+            write.mounts.front().after.push_back(Rollback::RunRollbackSystem{});
+            write.mounts.push_back(Kernel::Mount{.schedule = std::string(Rollback::kRollbackRestoredSchedule),
+                                                 .stage = std::string(Rollback::kRollbackRestoredStage)});
+            r.AddSystem<&Detail::WriteWaiting>(std::move(write));
+            Detail::MarkOneEnd(setup, "WriteWaiting", "the net Module writes the server's values at the client");
         }
     }
 
