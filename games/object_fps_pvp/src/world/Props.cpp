@@ -1,8 +1,9 @@
 #include "object_fps_pvp/world/Props.hpp"
 
-#include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/character/BodyModel.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
+#include "character/ModelFiles.hpp"
 #include "world/AssetKinds.hpp"
 #include "world/Placeables.hpp"
 #include "world/SceneFields.hpp"
@@ -268,12 +269,12 @@ PropModels PropModelsUnder(std::string root) {
         std::string why;
     };
     struct Known final {
-        std::optional<character::CatalogModels> catalog;
+        std::optional<character::ModelFiles> catalog;
         std::map<std::string, Read> models;
     };
     return [root = std::move(root), known = std::make_shared<Known>()](const std::string& id, const std::string& at) {
         if (!known->catalog) known->catalog.emplace(root);
-        const std::string* const path = known->catalog->PathOf(id);
+        const std::string* const path = known->catalog->FindPath(id);
         if (path == nullptr || !IsOfKind(kPropModel, id, *path)) {
             throw data::FieldRefused(at, "'" + id + "' is no prop model of the catalog",
                                      Words{"小道具のモデルの一覧にありません", "Not in the list of prop models"});
@@ -282,7 +283,7 @@ PropModels PropModelsUnder(std::string root) {
         Read& read = entry->second;
         if (isNew) {
             try {
-                read.model = std::make_shared<const PropModel>(PropModelOf(known->catalog->Read(id)));
+                read.model = std::make_shared<const PropModel>(PropModelOf(known->catalog->Fbx(id)));
             } catch (const std::exception& failure) {
                 read.why = failure.what();
             }

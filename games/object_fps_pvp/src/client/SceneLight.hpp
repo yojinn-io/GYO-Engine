@@ -12,6 +12,7 @@
 //                                    not load: an even light instead, told once
 //   spawning      MaterialOf         the material of each thing of the arena's
 
+#include "object_fps_pvp/present/BlockBodies.hpp"
 #include "object_fps_pvp/present/Skies.hpp"
 #include "object_fps_pvp/present/Surfaces.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
@@ -78,6 +79,10 @@ void BuildSceneLight(GYO::Engine::Orchestration::WorldSetup& setup);
 [[nodiscard]] GYO::Engine::Render::MeshMaterial3d MaterialOf(const SceneLight& light, const GYO::Engine::Render::Mesh3d& mesh);
 [[nodiscard]] GYO::Engine::Render::MeshMaterial3d MaterialOf(const SceneLight& light, const GYO::Engine::Render::Mesh3d& mesh,
                                                              const GYO::Engine::Model::ModelData& model);
+// ... tinted. In a lit arena the colour tinted to is light the surface gives off, so that a dark one is seen to be hit too.
+// Where nothing is lit a material can only multiply its picture: by as much as the tint makes of a middle grey.
+[[nodiscard]] GYO::Engine::Render::MeshMaterial3d MaterialOf(const SceneLight& light, const GYO::Engine::Render::Mesh3d& mesh,
+                                                             const GYO::Engine::Model::ModelData& model, const present::LookTint& tint);
 
 // A map's colours come with their shade painted in, each face darker by the way it looks (the top is the colour itself):
 // in a lit arena every face takes the top's, or it would be shaded twice.

@@ -1,5 +1,7 @@
 #include "client/RemoteView.hpp"
 
+#include "object_fps_pvp/world/MonsterPose.hpp"
+
 #include <algorithm>
 
 namespace object_fps_pvp::client {
@@ -11,6 +13,11 @@ double ShownTick(const RemoteView& remote, const ClientView& sim) noexcept {
 std::optional<double> TimeShown(const present::InterpolationTimeline& timeline, const std::optional<std::uint64_t> newest) noexcept {
     if (!timeline.synced || !newest) return std::nullopt;
     return std::min(timeline.tick, static_cast<double>(*newest));
+}
+
+double PosedTick(const RemoteView& remote, const ClientView& sim) noexcept {
+    const double shown = ShownTick(remote, sim);
+    return sim.latestConfirmed ? std::min(shown, static_cast<double>(*sim.latestConfirmed)) : shown;
 }
 
 // present::BlendPose: where it stands and looks, not across a new life or a portal.
@@ -34,6 +41,12 @@ MonsterSample Blend(const MonsterSample& a, const MonsterSample& b, const double
     const present::RemotePose blended = present::BlendPose({.feet = a.body.feet, .yaw = a.body.yaw}, {.feet = b.body.feet, .yaw = b.body.yaw}, fraction);
     out.body.feet = blended.feet;
     out.body.yaw = blended.yaw;
+    out.body.gait = PW::BlendGaits(a.body.gait, b.body.gait, static_cast<float>(fraction));
+    const double time = static_cast<double>(a.tick) + fraction * static_cast<double>(b.tick - a.tick);
+    out.health.hurtTick = PW::HurtAt(a.health.hurtTick, b.health.hurtTick, time);
+    // An attack begun by then, and its death, too: a picture that did not come leaves steps between the two.
+    if (!b.health.Alive() && static_cast<double>(b.health.deathTick) <= time) out.health = b.health;
+    if (static_cast<double>(b.act.since) <= time) out.act = b.act;
     return out;
 }
 

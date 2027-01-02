@@ -2,10 +2,13 @@
 
 #include "client/BoxModel.hpp"
 #include "client/ClientScreen.hpp"
+#include "client/ModelDraw.hpp"
+#include "client/MonsterModelView.hpp"
 #include "client/SceneLight.hpp"
 #include "client/SystemMounts.hpp"
-#include "object_fps_pvp/client/Overhead.hpp"
+#include "object_fps_pvp/character/MonsterModel.hpp"
 #include "object_fps_pvp/world/Areas.hpp"
+#include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "world/Corpses.hpp"
 
@@ -92,8 +95,28 @@ const PW::MonsterBody& BodyNow(const RemoteView& remote, const K::EntityId monst
 PW::ActMoment MomentTold(const RemoteView& remote, const ClientView& sim, const K::EntityId monster, const character::CharacterDefinition& kind,
                          const PW::MonsterAct& act, const PW::MonsterHealth& health) {
     const PW::ActMoment now = MomentNow(remote, sim, monster);
-    if (now.act.attack < kind.attacks.size() && kind.attacks[now.act.attack].landings > 0) return now;
-    return PW::MomentOf(act, health, static_cast<std::uint64_t>(ShownTick(remote, sim)), sim.stepNanoseconds);
+    if (PW::ActsInOwnStep(kind, now.act)) return now;
+    return PW::MomentOf(act, health, static_cast<std::uint64_t>(PosedTick(remote, sim)), sim.stepNanoseconds);
+}
+
+PW::SeenMonster SeenAs(const RemoteView& remote, const ClientView& sim, const K::EntityId monster, const PW::MonsterBody& body,
+                       const PW::MonsterAct& act, const PW::MonsterHealth& health) {
+    return {.id = monster, .time = PosedTick(remote, sim), .body = body, .act = act, .hurtTick = health.hurtTick,
+            .deathTick = health.Alive() ? 0 : health.deathTick, .now = MomentNow(remote, sim, monster)};
+}
+
+std::vector<AimShape> LivingMonsters::Shapes(const Math::Ray* const ray, const float range) {
+    std::vector<AimShape> shapes;
+    character::MonsterPoser poser;
+    monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kindId, const PW::MonsterBody& body, const PW::MonsterAct& act, const PW::MonsterHealth& health) {
+        const character::CharacterDefinition& kind = PW::KindOf(*rules, kindId);
+        // One of a kind the content has no blocks for is not drawn (MonsterPartsNow).
+        if (!health.Alive() || kind.blocks.empty()) return;
+        const PW::SeenMonster seen = SeenAs(*remote, *sim, id, body, act, health);
+        if (ray != nullptr && !PW::MetFrom(kind, seen, *ray, range)) return;
+        for (const character::HitShape& shape : PW::StruckShapes(kind, seen, poser)) shapes.push_back(AimShape{shape, id});
+    });
+    return shapes;
 }
 
 std::vector<PW::PlacedPart> MonsterPartsNow(const character::CharacterDefinition& kind, const PW::MonsterBody& body, const PW::ActMoment& moment) {
@@ -103,11 +126,17 @@ std::vector<PW::PlacedPart> MonsterPartsNow(const character::CharacterDefinition
     return PW::PlaceParts(kind, body.feet, body.yaw, moment);
 }
 
+namespace {
+// A body fallen backwards: its up turned to its back and its front to up ...
+Math::Quaternion OntoItsBack() { return Math::MakeQuaternionFromAxisAngle(Math::Vec3{1.0F, 0.0F, 0.0F}, -0.5F * std::numbers::pi_v<float>); }
+// ... and raised, so that its back is on the floor.
+Math::Vec3 RaisedOnItsBack(const character::CharacterDefinition& kind) { return {0.0F, kind.bodySize.radius, 0.0F}; }
+} // namespace
+
 std::vector<character::HitShape> FallenShapes(const character::CharacterDefinition& kind, const PW::Corpse& corpse) {
     if (kind.blocks.empty()) return {};
-    // Its up turns to its back, its front to up.
-    const Math::Quaternion back = Math::MakeQuaternionFromAxisAngle(Math::Vec3{1.0F, 0.0F, 0.0F}, -0.5F * std::numbers::pi_v<float>);
-    const Math::Vec3 raised{0.0F, kind.bodySize.radius, 0.0F};
+    const Math::Quaternion back = OntoItsBack();
+    const Math::Vec3 raised = RaisedOnItsBack(kind);
     std::vector<character::HitShape> shapes = character::PlaceHitShapes(kind.hitShapes, nullptr, Math::Vec3{}, 0.0F);
     for (character::HitShape& shape : shapes) {
         GYO_ASSERT(shape.box && "a kind drawn as blocks has only boxes");
@@ -197,14 +226,41 @@ MonsterPictures::Drawn DrawnShape(const character::CharacterDefinition& kind, co
     return drawn;
 }
 
+// The look of one on a model, or of its corpse (dead). What a clip of its model tells its colours do not: a blow it is about to
+// strike (windup: one with no clip), its fall.
+present::BlockLook LookOnModel(const character::CharacterDefinition& kind, const bool dead, const bool windup, const std::optional<double> hurtAt, const double now,
+                               const present::BlockBodySettings& settings) {
+    const bool falls = kind.monster->model->fall.has_value();
+    return present::BlockLookAt({.alive = !dead || falls, .windup = windup && !dead, .lastHurt = hurtAt}, now, settings);
+}
+
+// How a monster on a model is shown as its corpse. Of a model with a fall: it falls, from what it was in while the monster
+// that died is still there (shown) to tell it, and its corpse lies as it fell. Of one without: as one of blocks, on its back
+// and dark, whatever it was in.
+MonsterFigure FigureOf(const character::CharacterDefinition& kind, const PW::Corpse& corpse, const PW::SeenMonster& shown, const std::optional<double> hurtAt,
+                       const double now, const present::BlockBodySettings& settings) {
+    const bool falls = kind.monster->model->fall.has_value();
+    MonsterFigure figure{.kind = corpse.character, .seen = shown, .look = LookOnModel(kind, true, false, hurtAt, now, settings)};
+    if (falls) {
+        figure.seen.deathTick = corpse.tick;
+        figure.at = FromSimilarity(character::BodyToWorld(corpse.at, corpse.yaw));
+    } else {
+        // Of the step it died in: it does not breathe on.
+        figure.seen = {.id = corpse.of, .time = static_cast<double>(corpse.tick), .now = {.stepNanoseconds = shown.now.stepNanoseconds}};
+        figure.at = PW::CorpsePose(PW::CorpseShape{RaisedOnItsBack(kind), {}}, corpse);
+        figure.at.rotation = Math::Multiply(figure.at.rotation, OntoItsBack());
+    }
+    return figure;
+}
+
 // Frame World, Main/Update: every monster as the boxes a shot is judged by, one entity each, where it stands and in the
 // colours of its look; a corpse of a kind drawn so, lying and dark from the frame its death is shown, in the monster's
-// place. A box goes with what it is of.
+// place. A box goes with what it is of. One on a model: a figure for ShowMonsterModels.
 K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules, K::Res<WT::ActiveTime> time, K::Res<SceneLight> light,
                              K::Res<RemoteView> remote, K::Res<ClientView> sim,
                              K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>, K::Read<PW::MonsterHealth>, K::Read<PW::MonsterAct>> monsters,
                              K::Query<K::Read<PW::Corpse>> corpses, K::Query<K::Read<MonsterPart>, K::Write<T::Transform>, K::Write<R::Mesh3d>, K::Write<R::MeshMaterial3d>> parts,
-                             K::ResMut<MonsterPictures> pictures,
+                             K::ResMut<MonsterPictures> pictures, K::ResMut<MonsterFigures> figures,
                              K::Spawn<K::Bundle<R::Mesh3d, R::MeshMaterial3d, T::Transform, T::GlobalTransform, MonsterPart>> spawn, K::Despawn despawn) {
     MonsterPictures& kept = pictures.Get();
     const present::BlockBodySettings& settings = screen->presentation->blockBodies;
@@ -222,6 +278,13 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
         GYO_ASSERT(placed.box && "a kind drawn as blocks has only boxes");
         shown[{id, shape}] = Shown{T::Transform{placed.a, placed.box->rotation}, &drawn->second[static_cast<std::size_t>(look)]};
     };
+    std::map<K::EntityId, MonsterFigure>& onModels = figures.Get().figures;
+    onModels.clear();
+    monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId&, const PW::MonsterBody&, const PW::MonsterHealth& health, const PW::MonsterAct&) {
+        MonsterPictures::Seen& seen = kept.seen.try_emplace(id, MonsterPictures::Seen{health.hp, std::nullopt}).first->second;
+        if (health.hp < seen.hp) seen.hurtAt = now;
+        seen.hp = health.hp;
+    });
     corpses.ForEach([&](const K::EntityId id, const PW::Corpse& corpse) {
         // As a player's corpse (PoseCharacters): not before its death is shown, nor after, when the timeline jumps back
         // before it (present::Advance): the monster stands until then.
@@ -230,23 +293,35 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
             return;
         }
         const character::CharacterDefinition& kind = PW::KindOf(*rules, corpse);
+        const bool there = monsters.Contains(corpse.of);
+        if (there) kept.fallen.insert(corpse.of);
+        if (kind.monster) {
+            const PW::SeenMonster seen = there ? SeenAs(*remote, *sim, corpse.of, *monsters.Get<PW::MonsterBody>(corpse.of), *monsters.Get<PW::MonsterAct>(corpse.of),
+                                                        *monsters.Get<PW::MonsterHealth>(corpse.of))
+                                               : PW::SeenMonster{.id = corpse.of, .time = PosedTick(*remote, *sim), .now = {.stepNanoseconds = sim->stepNanoseconds}};
+            onModels.emplace(id, FigureOf(kind, corpse, seen, there ? kept.seen.at(corpse.of).hurtAt : std::nullopt, now, settings));
+            return;
+        }
         const std::vector<character::HitShape> lying = FallenShapes(kind, corpse);
         for (std::uint32_t shape = 0; shape < lying.size(); ++shape) show(id, corpse.character, kind, shape, lying[shape], present::BlockLook::Dead);
-        if (monsters.Contains(corpse.of)) kept.fallen.insert(corpse.of);
     });
     monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kindId, const PW::MonsterBody& body, const PW::MonsterHealth& health,
                          const PW::MonsterAct& act) {
-        const character::CharacterDefinition& kind = PW::KindOf(*rules, kindId);
-        MonsterPictures::Seen& seen = kept.seen.try_emplace(id, MonsterPictures::Seen{health.hp, std::nullopt}).first->second;
-        if (health.hp < seen.hp) seen.hurtAt = now;
-        seen.hp = health.hp;
         if (kept.fallen.contains(id)) return;
+        const character::CharacterDefinition& kind = PW::KindOf(*rules, kindId);
+        const std::optional<double> hurtAt = kept.seen.at(id).hurtAt;
         const PW::ActMoment told = MomentTold(*remote, *sim, id, kind, act, health);
         // One with landings is told on the ground (MarkGround).
         const bool windup = PW::PhaseOf(kind, told.act, told.tick, told.stepNanoseconds) == PW::AttackPhase::Windup && kind.attacks[told.act.attack].landings == 0;
+        if (kind.monster) {
+            const bool plays = told.act.attack < kind.monster->attacks.size() && kind.monster->attacks[told.act.attack].has_value();
+            onModels.emplace(id, MonsterFigure{kindId.value, SeenAs(*remote, *sim, id, body, act, health), FromSimilarity(character::BodyToWorld(body.feet, body.yaw)),
+                                               LookOnModel(kind, !health.Alive(), windup && !plays, hurtAt, now, settings)});
+            return;
+        }
         const std::vector<PW::PlacedPart> placed = MonsterPartsNow(kind, body, MomentNow(*remote, *sim, id));
         for (std::uint32_t shape = 0; shape < placed.size(); ++shape) {
-            const present::BlockState state{.alive = !told.stopped.has_value(), .covered = placed[shape].covered, .windup = windup, .lastHurt = seen.hurtAt};
+            const present::BlockState state{.alive = !told.stopped.has_value(), .covered = placed[shape].covered, .windup = windup, .lastHurt = hurtAt};
             show(id, kindId.value, kind, shape, placed[shape].shape, present::BlockLookAt(state, now, settings));
         }
     });
@@ -291,7 +366,8 @@ K::SystemResult TagMonsterOverheads(K::Res<ClientScreen> screen, K::Res<PW::Game
             if (now) commands.Remove<Overhead>(id);
             return;
         }
-        Overhead label{body.feet + Math::Vec3{0.0F, kind.bodySize.height + settings->headClearanceMetres, 0.0F}, {},
+        const float top = std::max(kind.bodySize.height, kind.monster ? kind.monster->model->standsTo : 0.0F);
+        Overhead label{body.feet + Math::Vec3{0.0F, top + settings->headClearanceMetres, 0.0F}, {},
                        present::HealthFraction(health.hp, kind.stats.maximumHp), present::OverheadPolicy::Engaged};
         if (now) {
             now.Get() = std::move(label);
@@ -313,13 +389,15 @@ void RegisterMonsterViewTypes(O::WorldSetup& setup) {
     r.Component<PW::MonsterMood>({.name = "MonsterMood"});
     r.Component<MonsterPart>({.name = "object_fps_pvp.MonsterPart"});
     r.Resource<MonsterPictures>({.name = "object_fps_pvp.MonsterPictures"});
+    RegisterMonsterModelTypes(setup);
 }
 
 void BuildMonsterView(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
     r.AddSystem<&InterpolateMonsters>(
         InFrame("object_fps_pvp.InterpolateMonsters", O::DefaultSchedules::preUpdate, {InterpolateRemotesSystem{}}));
-    r.AddSystem<&ShowMonsters>(InUpdate("object_fps_pvp.ShowMonsters"));
+    r.AddSystem<&ShowMonsters>(InUpdate(std::string(ShowMonstersSystem::kName)));
+    BuildMonsterModelView(setup);
     r.AddSystem<&TagMonsterOverheads>(InUpdate("object_fps_pvp.TagMonsterOverheads"));
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(MonsterPictures{});

@@ -6,6 +6,7 @@
 // wherever this header is included.
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/character/MonsterModel.hpp"
 #include "object_fps_pvp/sim/AfterExtractRules.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"

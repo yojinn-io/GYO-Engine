@@ -533,6 +533,37 @@
       ]
     },
     {
+      "name": "monster_models",
+      "label": {
+        "ja": "モンスターの見た目",
+        "en": "Monster looks"
+      },
+      "files": {
+        "index": "monster_models/monster_models.json",
+        "member": "monster_models",
+        "new": "monster_models/{id}.json"
+      },
+      "id": "id",
+      "register": {
+        "type": "text",
+        "id": "object_fps_pvp.monster_model.{id}"
+      },
+      "fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "model", "type": "text", "label": {"ja": "モデル", "en": "Model"}, "help": {"ja": "モンスターの体として表示するモデル", "en": "The model shown as the monster's body"}, "min_bytes": 1},
+        {"name": "events", "type": "text", "label": {"ja": "アニメーションの印", "en": "Animation marks"}, "help": {"ja": "「hit」の印が、攻撃の当たる瞬間になります", "en": "The mark \"hit\" is when an attack strikes"}, "optional": true, "min_bytes": 1},
+        {"name": "private", "type": "boolean", "label": {"ja": "非公開のアニメーション", "en": "Private animations"}, "help": {"ja": "非公開のアニメーションがないビルドでは、モンスターは箱で表示されます", "en": "A build without the private animations shows the monsters as blocks"}, "optional": true, "initial": false},
+        {"name": "feet", "type": "list", "label": {"ja": "足のボーン", "en": "Foot bones"}, "help": {"ja": "歩く動きを、進んだ距離に合わせます。足がなければ未入力", "en": "The walk goes with the ground covered. Empty for one without feet"}, "optional": true, "min": 2, "max": 2, "of": {"type": "text", "label": {"ja": "ボーン", "en": "Bone"}, "min_bytes": 1}},
+        {"name": "fade_seconds", "type": "number", "label": {"ja": "動きの切り替え時間", "en": "Blend time"}, "help": {"ja": "前の動きから次の動きに移り終わるまで", "en": "How long one move takes to give way to the next"}, "unit": "s", "above": 0.0, "initial": 0.15},
+        {"name": "stand", "type": "group", "label": {"ja": "立つ", "en": "Stand"}, "help": {"ja": "ほかの動きがない間の動き", "en": "What it does while it does nothing else"}, "fields": [{"name": "model", "type": "text", "label": {"ja": "アニメーションのファイル", "en": "Animation file"}, "help": {"ja": "この動きが入っているアニメーションのファイル", "en": "The animation file this move is in"}, "min_bytes": 1}, {"name": "clip", "type": "text", "label": {"ja": "クリップ", "en": "Clip"}, "help": {"ja": "ファイルの中にある、この動きの名前", "en": "The name of this move in its file"}, "min_bytes": 1}]},
+        {"name": "walk", "type": "group", "label": {"ja": "歩く", "en": "Walk"}, "help": {"ja": "未入力なら、立ったまま進みます", "en": "If empty, it slides as it stands"}, "optional": true, "fields": [{"name": "model", "type": "text", "label": {"ja": "アニメーションのファイル", "en": "Animation file"}, "help": {"ja": "この動きが入っているアニメーションのファイル", "en": "The animation file this move is in"}, "min_bytes": 1}, {"name": "clip", "type": "text", "label": {"ja": "クリップ", "en": "Clip"}, "help": {"ja": "ファイルの中にある、この動きの名前", "en": "The name of this move in its file"}, "min_bytes": 1}]},
+        {"name": "run", "type": "group", "label": {"ja": "走る", "en": "Run"}, "help": {"ja": "速く進むほど「歩く」から移ります。足のボーンが必要です。未入力なら、速くても歩きます", "en": "The faster it goes, the more it runs. Needs the foot bones. If empty, it walks however fast it goes"}, "optional": true, "fields": [{"name": "model", "type": "text", "label": {"ja": "アニメーションのファイル", "en": "Animation file"}, "help": {"ja": "この動きが入っているアニメーションのファイル", "en": "The animation file this move is in"}, "min_bytes": 1}, {"name": "clip", "type": "text", "label": {"ja": "クリップ", "en": "Clip"}, "help": {"ja": "ファイルの中にある、この動きの名前", "en": "The name of this move in its file"}, "min_bytes": 1}]},
+        {"name": "hurt", "type": "group", "label": {"ja": "撃たれる", "en": "Hurt"}, "help": {"ja": "撃たれた瞬間の動き。未入力なら、体の色だけが変わります", "en": "What it does as it is shot. If empty, only its colour changes"}, "optional": true, "fields": [{"name": "model", "type": "text", "label": {"ja": "アニメーションのファイル", "en": "Animation file"}, "help": {"ja": "この動きが入っているアニメーションのファイル", "en": "The animation file this move is in"}, "min_bytes": 1}, {"name": "clip", "type": "text", "label": {"ja": "クリップ", "en": "Clip"}, "help": {"ja": "ファイルの中にある、この動きの名前", "en": "The name of this move in its file"}, "min_bytes": 1}]},
+        {"name": "fall", "type": "group", "label": {"ja": "倒れる", "en": "Fall"}, "help": {"ja": "倒れるときの動き。未入力なら、死体の残るモンスターは立った姿勢のまま後ろに倒れます", "en": "What it does as it dies. If empty, one that leaves a corpse goes over backward as it stands"}, "optional": true, "fields": [{"name": "model", "type": "text", "label": {"ja": "アニメーションのファイル", "en": "Animation file"}, "help": {"ja": "この動きが入っているアニメーションのファイル", "en": "The animation file this move is in"}, "min_bytes": 1}, {"name": "clip", "type": "text", "label": {"ja": "クリップ", "en": "Clip"}, "help": {"ja": "ファイルの中にある、この動きの名前", "en": "The name of this move in its file"}, "min_bytes": 1}]},
+        {"name": "attacks", "type": "list", "label": {"ja": "攻撃の動き", "en": "Attacks"}, "help": {"ja": "動きのない攻撃は、立ったまま当たります", "en": "An attack without a clip strikes as it stands"}, "optional": true, "unique": "attack", "of": {"type": "group", "label": {"ja": "攻撃", "en": "Attack"}, "fields": [{"name": "attack", "type": "text", "label": {"ja": "攻撃", "en": "Attack"}, "help": {"ja": "この動きを使う攻撃。モンスターの「攻撃」にある名前です", "en": "The attack this is the move of, by its name among the monster's attacks"}, "min_bytes": 1}, {"name": "model", "type": "text", "label": {"ja": "アニメーションのファイル", "en": "Animation file"}, "help": {"ja": "この動きが入っているアニメーションのファイル", "en": "The animation file this move is in"}, "min_bytes": 1}, {"name": "clip", "type": "text", "label": {"ja": "クリップ", "en": "Clip"}, "help": {"ja": "ファイルの中にある、この動きの名前", "en": "The name of this move in its file"}, "min_bytes": 1}]}}
+      ]
+    },
+    {
       "name": "effects",
       "label": {
         "ja": "効果",

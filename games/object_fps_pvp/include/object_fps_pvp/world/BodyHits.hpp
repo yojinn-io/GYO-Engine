@@ -5,14 +5,17 @@
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/sim/BodyParts.hpp"
+#include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/Components.hpp"
-#include "object_fps_pvp/world/MonsterParts.hpp"
+#include "object_fps_pvp/world/MonsterPose.hpp"
 
 #include "engine/math/geometry/Ray.hpp"
 #include "engine/physics_3d/Queries.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace object_fps_pvp::world {
 
@@ -32,10 +35,33 @@ struct BodyHit final {
 // struck though the part behind it is behind the wall too. nullopt: no shape is met.
 [[nodiscard]] std::optional<BodyHit> StrikeBody(std::span<const character::HitShape> shapes, const sim::BodyParts& parts, const Math::Ray& ray,
                                                 float range, std::optional<float> wall);
-// ... of a character of a kind without a skeleton, standing at feet and facing yaw, its parts where what it does has them:
-// a covered one is met by nothing. A ray that misses the capsule around its shapes (CharacterDefinition::enclosing) meets
-// none of them, and they are not placed, unless one may be out of it (PartsAway).
-[[nodiscard]] std::optional<BodyHit> StrikeStanding(const character::CharacterDefinition& kind, const Math::Vec3& feet, float yaw,
-                                                    const ActMoment& moment, const Math::Ray& ray, float range, std::optional<float> wall);
+// How far along a ray a monster may first be met, by the capsule around its shapes: they are met no nearer. 0: anywhere on it
+// (it has none, or a part may be out of it: PartsAway). nullopt: nowhere, and its shapes need not be placed.
+[[nodiscard]] std::optional<float> MetFrom(const character::CharacterDefinition& kind, const SeenMonster& seen, const Math::Ray& ray, float range);
+
+// A body a shot may meet, and how far along it at the nearest.
+template <typename Body>
+struct BodyAhead final {
+    Body body;
+    float from = 0.0F;
+};
+// What a shot meets of the bodies ahead of it, for sim::ChooseShotOutcome, which has the same of these as of all of them:
+// strike(body) gives a std::optional<sim::BodyHitCandidate>, and is not asked of a body all of which is behind the nearest met
+// before it, or behind the wall.
+template <typename Body, typename Strike>
+[[nodiscard]] std::vector<sim::BodyHitCandidate> StrikeNearest(std::vector<BodyAhead<Body>> ahead, const std::optional<float> wall, const Strike& strike) {
+    std::ranges::stable_sort(ahead, {}, &BodyAhead<Body>::from);
+    std::vector<sim::BodyHitCandidate> met;
+    std::optional<float> nearest = wall;
+    for (const BodyAhead<Body>& next : ahead) {
+        // (One just as far is asked: of two at one distance the lower id is struck.)
+        if (nearest && next.from > *nearest) break;
+        const std::optional<sim::BodyHitCandidate> hit = strike(next.body);
+        if (!hit) continue;
+        met.push_back(*hit);
+        nearest = std::min(nearest.value_or(hit->distance), hit->distance);
+    }
+    return met;
+}
 
 } // namespace object_fps_pvp::world
