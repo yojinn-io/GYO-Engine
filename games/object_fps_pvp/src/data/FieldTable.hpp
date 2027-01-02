@@ -89,6 +89,8 @@ struct FieldNote final {
     FieldRange range{};
     // A number's most decimals.
     std::optional<int> decimals{};
+    // How far the editor's buttons change a number or an angle; the game takes any (game-contract 2.3).
+    std::optional<double> step{};
     // A text's, an id's, or a line's text's; a line's line id's.
     std::optional<std::size_t> minBytes{};
     std::optional<std::size_t> maxBytes{};
@@ -156,6 +158,7 @@ struct RecordNote final {
 struct NumberSpec final {
     FieldRange range{};
     std::optional<double> initial{};
+    std::optional<double> step{};
     std::string unit{};
     std::string refusal{};
     std::optional<Words> help{};
@@ -709,7 +712,7 @@ private:
                                             spec.range.above.value_or(0.0) == 0.0) &&
                    "a range has its refusal, but for a float that is only above 0");
         FieldNote note{.name = std::move(name), .type = type, .label = std::move(label), .help = std::move(spec.help), .unit = std::move(spec.unit),
-                       .range = spec.range, .decimals = spec.decimals};
+                       .range = spec.range, .decimals = spec.decimals, .step = spec.step};
         if (spec.initial) note.initial = *spec.initial;
         return Add(std::move(note), member,
                    [range = spec.range, decimals = spec.decimals.value_or(0), refusal = std::move(spec.refusal)](

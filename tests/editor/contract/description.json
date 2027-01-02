@@ -23,7 +23,7 @@
       "against_wall": false,
       "fields": [
         {"name": "hinge", "type": "position", "label": {"ja": "蝶番の位置", "en": "Hinge position"}, "unit": "m"},
-        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "step": 0.2617994, "initial": 0},
         {"name": "width", "type": "number", "label": {"ja": "幅", "en": "Width"}, "unit": "m", "above": 0, "initial": 1},
         {"name": "height", "type": "number", "label": {"ja": "高さ", "en": "Height"}, "unit": "m", "above": 0, "initial": 2.1},
         {"name": "thickness", "type": "number", "label": {"ja": "厚さ", "en": "Thickness"}, "unit": "m", "above": 0, "initial": 0.1},
