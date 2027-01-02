@@ -3680,6 +3680,20 @@ TEST_CASE("a number with a step goes as far as its bounds, and comes back from b
     click("801", "###less"); // it is more than 0
     CHECK(has(801, "0.1"));
     CHECK_FALSE(user.Map().Document().CanUndo());
+    // It can be taken out as well: once it is changed two icons are beside the button, which is where it was, and as high
+    // as the row.
+    user.MoveOver({"properties", "801", "reach", "###more"});
+    user.MoveBy(0, 6);
+    user.Click();
+    user.Settle();
+    CHECK(has(801, "0.2"));
+    user.Click();
+    user.Settle();
+    CHECK(has(801, "0.3"));
+    user.Command(KeyCode::Z);
+    user.Command(KeyCode::Z);
+    CHECK(has(801, "0.1"));
+    CHECK_FALSE(user.Map().Document().CanUndo());
     // Held beside the button too.
     user.MoveOver({"properties", "801", "reach", "###more"});
     user.Press(MouseButton::Left);
