@@ -396,7 +396,7 @@ Engine 機制
 | OS 層沒有取得家目錄的 API | 控制台卡（#676）最後回報，2026-12-28 | 有功能真的要用到家目錄時 |
 | 天空的光的兩個效能問題，畫面都正確：地圖各區塊的原點相同，「先畫近的」沒有作用；`StandardMaterial` 會讀沒給的貼圖。先量再改 | #675 的說明（天空的光卡最後回報，2026-12-28） | Windows 實機量到有天空光的地圖整幀接近 16.7 ms 時 |
 | 在不准用物品的地圖要求使用，拒絕的字是「ここでは捨てられない」（#682 給丟東西寫的）；要不要改成「ここではできない」問使用者（畫面用詞） | 受傷與用藥 B 的設計審查，2026-12-29 | `v8-product-pvp-effects-inventory` 動工前 |
-| AssetBuilder 的物品轉換器輸出版本 5，但寫不出 `use` 與 `look.icon`；出貨的物品檔是手寫的，現在不受影響 | 受傷與用藥 B 的純淨審查，2026-12-29 | 可以使用的物品要由 AssetBuilder 產生時 |
+| AssetBuilder 的物品轉換器輸出版本 5，但寫不出 `use`、`look.icon` 與 `value`；出貨的物品檔是手寫的，現在不受影響 | 受傷與用藥 B 的純淨審查，2026-12-29 | 可以使用的物品要由 AssetBuilder 產生時 |
 | 自動突變用 `tests/common/mutation/select.json` 的對應表決定跑哪個測試執行檔，一個檔案只能寫一個；由兩個執行檔守的檔案會誤報成沒抓到（#696：`UiText.cpp` 4 條，由 `gyo_ui_text_cache_tests` 守；#693：11 條，由 `world` 守）。讓一個檔案可以寫多個執行檔 | #696、#693 的突變分類，2026-12-29 | `v8-arch-gyo2-tools-data-h4` 合併後（它也改這個檔） |
 | `games/object_fps_pvp/src/client/ClientWorld.cpp` 的 `ShowOverheads` 一個函式做完名牌的狀態、位置和更新，太大；拆成自己的檔案 | `v8-product-pvp-hud-crosshair` 的純淨審查，2026-12-29 | 下次要改名牌的功能時 |
 | `games/object_fps_pvp/src/client/HudView.cpp` 的 `SetCard`：牌的版面用七個互斥的布林表示，加一種版面要改三處；改成 enum | `v8-product-pvp-hud-crosshair` 的純淨審查，2026-12-29 | 要加第三種牌的版面時 |
@@ -407,11 +407,114 @@ Engine 機制
 | `gyo.ui` 沿用上一幀時，晚載好的圖在那之後會畫出來：讀程式確認過，沒有測試（寫死的與讀來的圖都一樣，#696 起的行為）；編輯器預覽做不出代替的圖時不畫，也沒有測試 | `v8-arch-gyo2-ui-image-source`（#715）的說明，2026-12-29 | 下次改 `ui_render` 的取圖或沿用時 |
 | 「死了就結束」又有出發門的圖，按門出發後才死的人，可能活著被帶到下一張 | #716 說明的已知情況，2026-12-29 | 第一次做同時有出發門、死了就結束、又帶自己東西進去的圖時 |
 | `pvp-stage-item-rules-declaration.zh-Hant.md` 第 614 行還寫斷線的人「會被請離，不改」，#716 之後不是這樣 | #716 宣告第 4.2 節，2026-12-29 | 下次改那份文件，最晚存檔第 5 個 PR |
+| 編輯器的資料頁：把錯的數字改對後馬上存檔，舊的錯誤訊息還留著，約一秒後的自動檢查回來才消失（存進去的資料是對的） | 工具「資料」卡量 ⌘S 時重現，E8 沒有動到這段，2026-12-29 | 工具「資料」第 2 段動工，或使用者試用時提到 |
+| **Mac 在本機檢查的建置目錄直接跑全部 `cpu` 測試，`authority.authority_sources` 會失敗、`authority.sources_scan` 跟著不跑**：本機檢查的 Mac 段設了 `CCACHE_BASEDIR`，編出來的檔裡記的原始檔路徑變成相對路徑，這個測試認不得；那一段只建置、不跑測試，所以平常看不到。暫時的處理：刪掉該目錄 `gyo_authority_tests` 底下 `sources_fixture` 的 `.o` 再重建。要修就二選一：測試的掃描接受相對路徑，或 `build/ci/local/` 對這個目標不設 `CCACHE_BASEDIR`（規則類）〔會動到：`authority` 的測試、`build/ci/local/`〕 | 怪物繞路 M3 第 1 個 PR，2026-12-29（原因由卡片查出；刪檔重建後是否通過，等它的重跑結果） | #712 合併後：下一次改 `build/ci/local/` 或 `authority` 測試的卡一起處理 |
+| **編輯器照怪物的種類畫生成點的盒子大小**：現在所有怪物都畫 1×1.5×1 m；Boss 約 3×6×3 m，盒子裝不下，也就不會提醒牠卡在牆裡。Boss 第 2 個 PR 先把測試改成只要求裝得下會走的怪物，Boss 自己的位置另外用測試確認〔會動到：`games/object_fps_pvp/src/world/` 的 scene 種類說明、`tools/editor/` 畫物件盒子的地方、`tests/object_fps_pvp/world/DescriptionTests.cpp`〕 | Boss 第 2 個 PR 動工前核對，2026-12-30（宣告 `082966336` 第 9.2、12 節） | `v8-product-pvp-boss-inn` 合併後：工具「資料」第 2 步第 6 段（怪物的數值）一起做 |
+| **聲音從玩家正右方傳來時，遊戲會直接關掉**（master 上已經有）：`SpatialGains` 的左聲道音量因小數誤差變成約 −0.00000004，`Mixer` 把負音量當成程式錯誤而中止；約每 7,400 個方向有 1 個。所有照位置播放的聲音都會碰到〔會動到：`games/object_fps_pvp/src/present/SoundCues.cpp`、`tests/object_fps_pvp/SoundCuesTests.cpp`〕 | Boss 第 2 個 PR 的測試抓到，2026-12-30（`308831f8d`；主會話讀過 `Mixer.cpp:250`、`:306` 核對） | **馬上做**：Boss 卡拆成小 PR，和怪物掉落 #721 同一輪 L1 合併 |
+| **玩家送來的視角是 NaN 時，整場 Match 會停掉**（master 上已經有）：`InputOptions()` 解碼 `PlayerInput` 不檢查四個 float 是不是有限的數，開火、按 E 或撿東西時 `P::CastRay` 的 `GYO_ASSERT(IsValid(ray))` 中止（丟東西會不會，卡片寫測試時確認）；`forward`／`right` 是 NaN 時不中止，但人在空中會停住不往下掉。沒改過的 Client 不會送，改過的一個封包就行〔會動到：`games/object_fps_pvp/src/world/PvpWorld.cpp`〕 | 查同類錯誤的報告，2026-12-30（`v8-arch-gyo2-review-value-contract`；只讀程式，沒有實際跑過）；主會話讀過整條路核對 | **馬上做**：延遲補償卡，`claude/pvp-input-finite` |
+| 體素地圖編輯器的方向滑桿可以用 Ctrl＋點擊輸入 0～23 以外的數字，會越界讀取或中止；加 `ImGuiSliderFlags_AlwaysClamp`，同檔別的滑桿已經這樣做〔會動到：`tools/voxel_map_editor/src/gui/EditorWindow.cpp`〕 | 查同類錯誤的報告，2026-12-30（`v8-arch-gyo2-review-value-contract`；只讀程式，沒有實際跑過）；主會話核對過那一行 | 下次動到 `EditorWindow.cpp` 時 |
+| `gyo.ui` 的字級乘上縮放超過 16384 時，排版會中止（`TextContext.cpp:174`）；驗證只要求大於 0。要在編輯器或文件多打幾個零才會碰到〔會動到：`engine/modules/ui/src/UiValidation.cpp`〕 | 查同類錯誤的報告，2026-12-30（`v8-arch-gyo2-review-value-contract`；只讀程式，沒有實際跑過） | 下次動到 `UiValidation.cpp` 時 |
+| **自動突變的時限 900 秒不夠跑整套客戶端測試**：`gyo_object_fps_pvp_client_tests` 在 Linux 2 核約 785 秒到超過 900 秒，基準一逾時，整段 0 條有結果（#720 白跑 45 分鐘；#755 在 2026-12-31 又發生一次，56 條只跑到 16 條，合併晚約 45 分鐘）。先由各卡只在自己的計劃檔改成 2,700 秒；長期要調 `auto_timeout`，或讓基準不必在一條裡跑完整套〔會動到：`tests/common/mutation/select.json`，規則類〕 | 黑洞天空卡回報，2026-12-30；主會話讀過 `run_mutations.py` 核對 | #712 合併後，和別的突變工具修正一起出規則類 PR |
+| **net：輸入訊息讀到一半失敗時，略過清理**：`Replication.hpp` 的 `fill` 遇到讀不懂的一步就先返回，前面已存的步留著、後面刪除舊步的迴圈不跑。有人持續故意送「前幾步好、最後一步壞」的訊息時，存的輸入一直變多，之後一則正常訊息要一筆一筆從頭刪，Match 會卡住（審查者粗估累積 30 分鐘約卡 20 秒，沒有重現過）。改法：讀不讀得懂都清理，並一次刪掉整段〔會動到：`engine/modules/net/include/engine/net/Replication.hpp`〕 | 延遲補償卡做 `claude/pvp-input-finite` 時的審查，2026-12-30；主會話讀過 `fill` 核對 | `claude/pvp-input-finite` 合併後（Engine 的錯誤修正，先寫會失敗的測試） |
+| **關閉再重開 PR 後的第一輪 CI，可能取到舊的合併版本**：GitHub 還沒重算 merge ref 就觸發，`ci_scope.py` 照舊的 base 判定「之前驗過」而略過 L1，`CI gate` 仍是綠的（#712 的 run 52582175430 測 `3f85910f5`，當時 master 是 `2727525e7`）。只看事後抓的 merge ref 看不出來，要看 `Select CI scope` 的 log「HEAD is now at … into <base>」，而且 `L1 /` 的 job 真的有跑；不對就再重開一次。合併腳本會另外比對 base〔會動到：`card-flow.zh-Hant.md` 第 5.2 節，規則類〕 | 主會話，2026-12-30 | 下次出 card-flow 的規則類 PR 時 |
+| **打倒 Boss 時的演出**：滿天的眼睛一個個閉起來（打倒才有，不是每次被打中）。和時間到相反：時間到是一起盯住、全黑。給設計的人（測試卡整理，不是使用者說的）：現在的眼睛只有一個「全部一起閉」的數字，一個個閉要另外加每隻的先後；還沒定的是 Boss 戰時天空本來有沒有眼睛（現在剩 12 秒前沒有）、閉完之後天空變成什麼、時限還走不走。只是記下，沒有核准動工 | 使用者 2026-12-30，測試卡，原話「記一個演出，boss被打到之後。也有相關的演出。」「打倒才有，大概是那種眼睛一個個閉起來的感覺。」 | 寫 Boss 第 3 個 PR 的範圍給使用者核准之前 |
+| **突變選取的對應表補一行**：`SkyCourse.cpp` 的測試在 `logic_tests`，`select.json` 只讓它跑 `client_tests`，存活一條約要 28 分鐘。加上 `logic_tests`；順便看還有沒有別的檔案測試在 `logic_tests` 而沒列。同類兩件（都只派了 World 的測試，查它的案例在 `client_tests`）：延遲補償的「歷史紀錄不該算進摘要」、怪物掉落的「哪種怪物會留屍體」 | 黑洞天空卡回報，2026-12-30（#720 的突變）；同日延遲補償（#701）、怪物掉落（#730）；先在各自的計劃檔指定 | 和自動突變時限（`auto_timeout`）同一個規則類 PR |
+| 本機檢查：Linux 排不到位子而降級時（`build/ci/local/local_check.py` 的 `BUILT`、`build_reusable`），紀錄是 `passed: true`、結束碼 0，之後直接重跑會沿用那筆、不補跑 Linux。主機連不上時降級放行是原設計（L1 把關），要改的只有「排隊逾時」：不當作可沿用的通過，或結束碼與完整通過分開。先寫會失敗的測試。在那之前用 `run --only linux` 補跑 | 黑洞眼睛卡 2026-12-30（`714422c16`，排隊 20 分鐘後降級；補跑後 Linux 28 分鐘通過） | 下一個動到 `build/ci/local/` 或 `select.json` 的規則類 PR |
+| **補一條測試：受傷震動時相機往上**。把方向改成往下，現有的測試不會發現（只看左右傾斜）。這批之前就有的缺口，不在黑洞眼睛的宣告範圍〔會動到：客戶端測試〕 | 黑洞天空卡回報，2026-12-30（#729 的自動突變） | 下次改受傷表現或 `PlaceCamera` 的 PR |
+| **怪物屍體躺平後的明暗**：現在是方塊，看不出哪一面亮，先不改。使用者：「沒看明白，耶沒有那個面是亮的呀。不過先這樣。後面我上模型了在改。」〔會動到：怪物的外觀〕 | 使用者試玩怪物掉落-1，2026-12-30（測試卡，原話已核對） | 怪物換成正式模型的 PR |
+| **怪物的出現設定能在編輯器裡改（含屍體留幾秒）**：使用者：「怪物屍體的殘留時間在編輯器裡可以調的，還有就是。怪物重生點的配置，也是可以調整的。這個需求請反饋給工具」。重生點（位置、方向、種類、再出現秒數）場景編輯器已經有；`spawns/*.json` 的 `loot.table`／`to`／`seconds` 還沒有，原排在工具「資料」第 6 段。工具「資料」卡在估提前的小批（一種 `records`，新增、看、改、刪一起），動工前問使用者〔會動到：遊戲的說明檔〕 | 使用者試玩怪物掉落-1 後，2026-12-30（測試卡，原話已核對） | `#730` 合併後 |
+| **地圖邊緣看得到斷層**：做法已研究（牆外由烘地圖的工具長一圈只能看的地形；A 山坡、B 密林、C 兩者，圖在主 checkout `build/evidence/v8-product-pvp-map-edge/`，研究 `483f61c37`、原型 `claude/pvp-map-edge-trial` 都只在本機，要留住）。現在的地圖都是試驗場，先不做〔會動到：烘地圖的工具〕 | 使用者 2026-12-30「正式地圖，我還需要重新設計。」 | 使用者開始設計正式地圖 |
+| **存檔版本撞號**：`kSaveVersion` 現在是 {4, 1}（4 給了 `entry.leg`）；商人的次數與任務擊殺次數（QB3 的研究寫「版本 4」，已過時）都要新版本。先合併的拿 5，另一張拿 6；動工前和存檔卡對格式〔會動到：存檔〕 | 商人定稿的實作摘要，2026-12-30（主 checkout `build/evidence/v8-product-pvp-merchant-ui-design/merchant-implementation-summary.zh-Hant.md`） | 商人的規則或 QB3 開卡 |
+| **商人與貨幣的實作分五張**：貨幣 → 商人的規則 → 商人的畫面 → 工具的表 → 試抽（最後一項沒核准）；合計約 4,000～5,300 行，照摘要第 5 節，接在存檔第 5 個 PR 後面〔會動到：存檔、物品格式〕 | 同上 | 存檔第 5 個 PR 合併後，動工前問使用者 |
+| **任務檔改成欄位表**：`Quests.cpp` 是手寫解析，編輯器看不到；粗估 400～700 行，QB2 原估的約 1,900 行沒算進去〔會動到：任務的格式〕 | 任務頁設計稿的實作摘要，2026-12-30（主 checkout `build/evidence/v8-product-pvp-quest-ui-design/quest-implementation-summary.zh-Hant.md`） | QB2 開卡 |
+| **編輯器不能從空的新增一筆資料**：只能複製現有的，所以商人、任務的總清單不收空的，最後一筆刪不掉〔會動到：`tools/editor` 的資料頁〕 | 任務頁宣告 `1a29a4305` 第 3.2 節，2026-12-30 | 工具「資料」第 3 步（搜尋、改名、換掉再刪）寫宣告時 |
+| **角色檔讀錯時，回報的位置多半只到資料夾**（`characters/<角色>`），檔名只寫在訊息裡；編輯器要跳到那一格，得指到檔案〔會動到：角色的讀檔〕 | 怪物掉落卡（#730）的回報，2026-12-30；原本就有的行為 | 工具「資料」第 2 步（角色與行為）寫宣告時 |
+| 工具「資料」的角色頁（2-2）：招式多一欄 `gives`（選填的 `list`，一列是 `effect`〔`reference`〕與選填的 `seconds`〔`number`〕），接上 E 寫好的欄位表。在那之前「哪一招會造成出血」要手改 `character.json` | `pvp-effects-monster-declaration.zh-Hant.md` 第 3 節（2026-12-30） | 工具「資料」2-2 的宣告 |
+| 測試裡寫死的 `character.json` 版本號收成一處：現在每次升版本要改約 10 個測試檔，兩個分支寫同一號時 git 與測試都不會提醒 | 同一份宣告第 9 節（純淨審查 L4）；12-30 晚上讓 E 紅了兩輪、1a 紅一輪 | 併進怪物行為 1a（E、Boss 合併後跟上 master 時做，2026-12-30 主會話） |
+| 商人的 `cost`、`buys.other`「同一種物品寫兩次」改用欄位表的「不重複」，編輯器才擋得住〔會動到：`tools/editor` 的資料頁〕 | 商人規則的審查處置 `build/evidence/v8-product-pvp-merchant-rules/review-1-dispositions.zh-Hant.md`（主 checkout），2026-12-30 | 商人第 4 步（編輯器的表）的宣告 |
+| 黑洞結尾：關掉相機晃動的設定、時間到的音效；Windows 的繪圖效能還沒量 | 黑洞卡的收尾回報，2026-12-30 | 設定頁再改版時（晃動）；要做時間到的聲音時；使用者下次在 Windows 試玩時（效能） |
+| 替撤離圖 `kiriyu_extraction_250m` 烘出怪物走的面（只有資料，約 5.7 MB），一次把箱子、撤離點、Boss 的碰撞盒都加進去〔會動到：`assets/object_fps_pvp/maps/kiriyu_extraction_250m`〕 | 怪物繞路的收尾回報（#731），2026-12-30；主會話決定不先烘，免得 repo 留兩份。做法、碰撞盒座標與設定檔：`build/evidence/v8-product-pvp-monster-path-walk/extraction-surface/README.zh-Hant.md`（主 checkout）；會多一個重烘整張地圖的測試（上限 60 秒，Windows 沒量過） | Boss 第 2 個 PR 合併後（和 Boss 第 3 個的動工一起問使用者） |
+| 只把附近的怪物傳給玩家 | 怪物繞路的收尾回報（#731），2026-12-30 | 有一張地圖放到 20 隻以上會走的怪物 |
+| 怪物走過門、往下跳 | 怪物繞路的收尾回報（#731），2026-12-30；尋路第 3 批的宣告 | 有地圖用門封住門洞，或有卡片要怪物開門 |
+| 怪物在窄道互相避讓 | 怪物繞路的收尾回報（#731），2026-12-30 | 使用者看到兩隻迎面卡住，或有地圖在同一間房放 3 隻以上 |
+| 怪物躲開打得到牠、牠卻走不到的人；隔著矮牆站住不繞 | 怪物繞路的收尾回報（#731），2026-12-30 | 怪物行為第 2 批的宣告；或有地圖放了這種牆 |
+| 突變清單有兩條的 `find` 已經對不上程式，現在不會跑、也守不住原本的性質：`pvp-dry-not-carried`（#718 後）、`pvp-door-state-not-replicated`（#726 後）（原有第三條 `mc-shop-carried-stage-given`，#749 已拿掉）。逐條決定：對到新的程式，或退役（退役要確認有別的測試守著） | `merge_step.py catalogs` 每次合併都列出；延遲補償卡 2026-12-30 再提一次 | 發 release 前的集中退役 |
+| 突變的選取工具要自己擋住「自動突變每個 PR 最多 70 條」（使用者定的上限）：現在只有 `cap_per_file` 7 × 檔數，存檔 4(a) 28 檔算出 196，選了 86 條自動突變也沒有提醒 | 存檔 4(a) 的計劃檔 `build/evidence/pvp-save-stash-736-1/plan.json`（主 checkout），主會話 2026-12-30 核對時發現 | 下一個改 `select.json` 的規則類 PR（和 `auto_timeout` 同一個） |
+| `docs/object_fps_pvp/assets.zh-Hant.md` 寫的檢查 `tests/object_fps_pvp/test_asset_catalog.py` 已不存在（重建時 `a8387b7a7` 刪掉）：第 5、300、323、339 行附近要改成現況，並看哪些約束現在由別的測試守著、哪些沒有守 | 延遲補償卡 2026-12-30 發現，主會話核對過 | 圖書管理員下次掃描 `docs/object_fps_pvp/` 時 |
+| 怪物追到一半會丟失視野，使用者說「後面會改」，沒有說怎麼改：怪物行為第 1 批合併後，在試玩「怪物行為-1」時問他要怎麼改 | 使用者 2026-12-30 試玩怪物繞路-1，HANDOFF `v8-product-pvp-monster-path-play-1` | 怪物行為第 1 批合併後 |
+| 怪物的代號換成正式名字：`hooded_spirit`→`hooded_wraith`、`inn_keeper`→`doll_matriarch`（一個只改名的 PR） | `v8-product-pvp-monster-names` | Boss 第 2 個 PR 與怪物行為 1a、1b 都合併後 |
+| `character.json` 加顯示用的名字（日文、英文），編輯器的角色頁與「モンスター」頁用它 | 同上 | 工具「資料」第 2 步的角色頁動工時 |
+| Boss（大雛御前）換成模型：`moves`、`exposes`、`solid_part` 對到骨頭 | 同上；有模型的怪物宣告第 4.3 節 | 有模型的怪物第 4 個 PR 合併、使用者打過方塊版 Boss 後 |
+| 編輯器導入角色模型時，由模型的高度帶出 `body.height` 的起始值，並把模型和碰撞膠囊疊在一起給人看 | `v8-arch-gyo2-asset-real-size`（模型照真實大小畫，不再跟著 `body.height` 放大） | 工具「資料」第 2 步的角色頁，或第 3 步素材匯入，先動工的那一個 |
+| 步行、慢跑的 `native_speed`（`characters/player/presentation.json`）改由動作檔算，只算腳著地的格。現在的值沒有錯（檔案 0.93、6.0；審核卡重量是 0.97、6.02），目的是匯入新動作時不必猜數字。值差一點點，混合比重與命中形狀仍會有小變動，所以不放進真實大小那一批 | `v8-arch-gyo2-asset-real-size`（審核卡與「有模型的怪物」卡；先前寫的「慢跑 3.05」是量錯，已更正） | 使用者要匯入新的走路、跑步動作時（玩家移動動作那張卡） |
+| 店的資料裡沒有那個商人時，「取引できるものはありません」（`merchant.nothing`，`src/client/ClientWorld.cpp:2205`）一出現就被清掉，玩家幾乎看不到。搬字之前就有；只有關卡指到不存在的商人才會碰到。原因：`:2205` 只把字寫進畫面、沒存回 `visit->result`，焦點一變（`:2235-2241`）`:2271` 就用空的蓋掉；存回去即可。修的時候補測試（自動突變 `06fc70f2c395` 因此存活） | 文字搬家第 2 批 #737 的突變 | 商人第 3 步（商店畫面重做）的宣告 |
+| 文字搬家剩下的三塊：(1) 人物站的位置與結算頁底色搬進資料（`-figures`，要另寫細部宣告）；(2) 背包頁的字與頁碼；(3) 設定頁解析度中間的「 × 」（`src/client/Settings.cpp:193`），和 (2) 一起做 | 文字搬家卡的最後回報，2026-12-31（#729、#737 之後） | 背包小視窗的倉庫頁（`v8-product-pvp-pack-window-stash`）合併後 |
+| net 對新東西分兩次寫：會回滾的欄位先寫，不回滾的欄位（是什麼物品、在哪一格）晚一個 frame，中間那個 frame Client 算錯。從倉庫換槍時手閃一格，先在兩處繞開：`ClientWorld.cpp`（那個玩家沿用舊的手）與預測端的 `SwitchWeapons`（有槍還沒到齊就先不判斷手空了；範圍是整個 World，所以別處有槍沒到齊時丟掉手上的槍，手會晚一點才換成拳頭） | 存檔 5(a) 的 L11 與純淨審查，2026-12-31（一個 step 畫四個 frame 時第一版不夠，才加第二處） | 存檔第 5 個 PR 合併後（已經是第二處，觸發已到）：改成在 net／rollback 一次寫齊，並拿掉這兩處；動到 `engine/**`，動工前給使用者核准 |
+| 客戶端測試分段又偏長：Windows 上 `client.21` 186 秒、`client.17` 153 秒、`client.1` 151 秒（目標 133，硬上限 200） | #736 的 L1，2026-12-31 | 下一次有 PR 改客戶端分段清單時，或任一段超過 190 秒 |
+| 角色有兩個 Q 格時，背包頁兩格都標 Q；出貨的角色只有一格 | 受傷與用藥 F2 的審查，2026-12-31 | 任何角色的 `equipment_slots` 出現第二個 `kind` 是 `quick` 的格子時：背包頁只在 Q 鍵真正會用的那一格標 Q |
+| `doctest::Approx` 的容許誤差是「比例 ×（1＋數值）」，比很小的數（例如一個 frame 走多遠，約 0.05 公尺）時太寬，差一倍也可能算相等。`PortalRoomTests.cpp:87` 比每一步的長度，容許約 0.01 公尺（一步的兩成左右）；`MonsterMindTests.cpp` 的同類由怪物行為 1b 改成比每秒的速度 | 怪物行為 1b 的手寫突變，2026-12-31（全部測試查過寫明 `epsilon` 的，其餘比的數夠大或本來就比 0） | 下一次改 `PortalRoomTests.cpp` 時（改成比每秒的速度）；card-flow 下次規則類 PR 寫進設計審查：比小數值先換成每秒或加 `.scale(0)` |
+| 編輯器搬動會擋路的東西（箱子、撤離點、Boss）後，不會提醒「怪物走的面過期了」，要到跑測試才知道；遊戲照樣開得起來，但怪物會想從新箱子的位置穿過去而卡住，也會繞開已搬走的箱子。建議：一行黃色、不擋存檔，列出沒跟上的物件與重烘的指令。測試裡已有這個比對，它讀的 `.nav.json` 從 #764 起在 `assets/object_fps_pvp/maps-src/`。畫面用詞先給使用者看 | 怪物行為卡 2026-12-31（旅館烘面時查的）；訓練場現在就有同樣情況 | `v8-product-pvp-monster-patrol` 的 #770 合併後（使用者 2027-01-01 已答應做，`v8-arch-gyo2-tools-nav-stale-notice`；用詞先給他看）：遊戲端 200～300 行由怪物行為卡另開小 PR，接在巡邏 PR 1 之後；編輯器約 15 行併進巡邏編輯器的路線 PR。做法：`.nav.json` 已在 `assets/object_fps_pvp/maps-src/`，檢查直接從內容資料夾讀；查「物件和 `solids` 對不上」與「設定改了沒重烘（`settings_sha256`）」；過期時只說過期、不說走不到；盒子由各系統抽共用函式，不開 World。用詞草稿在場景編輯器卡 12-31 的回報 |
+| 分段調色（`engine/modules/render/shaders/Tonemapping.hlsli` 的 `SectionalColorGrading`）在陰影與中間調的過渡區混到高光的設定，應該混陰影的；Bevy 同樣寫法，測試參考 `tests/common/render/ColorGradingReference.hpp` 也照抄。遊戲目前沒有用到分段調色。修之前先寫會失敗的測試 | 授權卡 2026-12-31（`shader-licence-upstreams.md` 第 1 項） | 第一個產品使用分段調色時 |
+| 編輯器加「重算怪物的路」按鈕：工具自己產生烘的設定（擋路的東西不用手寫）、烘、登記；先前估的 260 行沒算產生設定，動工前重估 | `v8-arch-gyo2-nav-bake-by-architect`（使用者 2026-12-31：「先由你那邊重算，按鈕之後再做」）；`v8-arch-gyo2-tools-nav-bake-button`（2027-01-01：「編輯器裡的「重算」按鈕得加。」） | 觸發已到：怪物行為卡寫宣告（和黃字提醒同一份），檢查後問使用者動工 |
+| 設定頁加「BGM」「効果音」兩列（約 95 行，做法在環境音宣告的舊版 Q1） | `v8-product-pvp-bgm-settings-rows`（使用者 2026-12-31 23:18） | Boss 房的配樂動工時 |
+| 擺在某個位置的環境音（風口、樹林、遠處的聲響；整張圖的底聲由環境音那一批做）：使用者要的，「聲音也在說故事」。作者在編輯器裡在某個位置放一個會循環的聲音；跟「効果音」的音量走，不跟 BGM（玩家關掉就更容易聽到腳步聲）；不能蓋掉腳步聲。先由工具設計卡設計，再給使用者核准 | `v8-product-pvp-bgm-where`（使用者 2026-12-31 21:42，BGM 卡） | BGM 的 PR 合併後 |
+| **Boss 大廳的測試綁著出貨的 Boss**：`tests/object_fps_pvp/world/MonsterAreaTests.cpp` 三例（`the shipped hall: …`，斷言 `[boss-hall-begins]`、`[boss-hall-weak]`、`[boss-hall-door]`）讀出貨的 `inn_keeper`，作者大改它的數值會紅。改用測試自己的 Boss，同時加兩個黃色提醒，不擋存檔：(1) 招式寫了 `exposes`，但打下去那一刻從哪個站位都打不到那個部位，用 `PlaceParts`、`StrikeStanding`、`GroundCovered` 算，約 180 行；(2) 眼睛高過牠所在範圍（`areas`）的頂，看不到玩家、不出招，約 40 行，原因是推測，先查證。必做的例子：出貨數值乘 0.6 的 Boss 要出現 (1)。在門口打不到人，兩個提醒都接不住 | 角色卡 `v8-arch-gyo2-tools-data-characters` 的 C-11 試跑（2026-12-31；主 checkout `build/evidence/v8-arch-gyo2-tools-data-characters/c11-*.log`）；主會話裁定這一輪不做 | 大雛御前的攻擊那個 PR（開卡時補批次代號） |
+| 聲音編輯器（Audio Editor）接上真的音訊輸出那一行沒有測試；壞掉時整個編輯器沒聲音（自動突變存活，`EditorWindow.cpp`）。優先補 | #760 核准頁 | 下一個動 `tools/audio_editor` 的 PR |
+| 編輯器清單搜尋缺「只有代號符合」的例子；另有 4 條只影響外觀的存活（選取標示、自動捲動、頁首灰字、▶ 的寬度），可以不補 | #760 核准頁 | 下一個動 `DataWindow.cpp` 的 PR |
+| 擺設的併組：角度以 0.0001 弧度分格，剛好落在格線兩側時不併，地板接縫可能絆一下（編輯器的整數度、半度碰不到）。做法已寫好：排序後相鄰差在容許值內歸同組 | 擺設 PR 2 純淨審查，主會話 2027-01-01 裁定不修 | 有人回報真的絆到時 |
+| 用新編輯器的「素材」看怪物的模型與動作（使用者 2027-01-01：「我還以為你用的是新版的工具，結果還是老的。」「不急，如果沒做完就沒必要開」）。在那之前不再用舊的 `gyo_model_viewer` 開給他看；由測試卡排 | 測試卡 `local_e56ffaa1` 轉原話 | 素材 PR 6、7（匯入模型、匯入動作）合併後 |
+| `docs/` 裡有 16 份還在用的突變清單（`target/v2/scripts` 12 份、`plans/*/scripts` 4 份），該放 `tests/`。台帳記的是路徑，搬的時候要一起處理對應；不放進搬文件的 PR | 圖書管理員 2027-01-01（`build/evidence/v8-docs-retire-audit/`） | 圖書管理員搬文件的 PR 合併後 |
+| 從 `tests/editor/mutations.json` 拿掉 `editor-draft-with-content`：同一行的自動突變讓同一個斷言失敗，不符合長期清單的條件 | #765 核准頁 | `#765` 合併後（場景編輯器卡的下一個 PR） |
+| `gyo_expect_links` 會丟掉名字是 CMake 假值的連結項目（以 `if(entry AND …)` 過濾，`tests/common/support/ExpectLinks.cmake:21`）；`GYO::Base` 也沒有設定期的連結檢查，一起補 | 圖書管理員 2027-01-01 退役檢查（`docs/architecture/plans/os-subsystem/HANDOFF.md:1023、1031`） | 下次改連結檢查 |
+| os 規格寫明 `PathForMessage` 的例外（`docs/architecture/os.md` 的 Invariant 5、7）；改條文要使用者同意 | 圖書管理員 2027-01-01 退役檢查（同檔 :986） | 下次改 `docs/architecture/os.md` |
+| `scheduleDelay` 在 Windows、Linux 的量測 | 圖書管理員 2027-01-01 退役檢查（`docs/architecture/target/v2/sdl.zh-Hant.md:180`） | Windows 實機走第一包時 |
+| 編輯器顯示怪物走得到的面；存檔時自動重烘（現在用黃字提醒＋「重算」按鈕，自動重烘要不要留由那份宣告定） | 圖書管理員 2027-01-01 退役檢查（`navigation-declaration.zh-Hant.md:325、446`） | 觸發已到：併進 `v8-arch-gyo2-tools-nav-bake-button` 的宣告 |
+| 素材盤點腳本照引擎改過的讀檔方向：`FRONT_AHEAD` 改成預設、比對的方向一起改（`docs/architecture/target/v2/scripts/asset_audit_dump.c:36`） | 圖書管理員 2027-01-01 退役檢查（`research/asset-number-audit.zh-Hant.md` 第 8 節） | 下次用這支腳本盤點素材（#755 已合併） |
+| 改名那批一起決定：`OrchestrationError` 要不要拆成兩型 | 圖書管理員 2027-01-01 退役檢查（`error-levels-declaration.zh-Hant.md:1028`） | 錯誤型別改名的批次開卡 |
+| 通用 Relationship 的結構整理（約 9 項，只抽查過，開工時逐項核對還在不在） | 圖書管理員 2027-01-01 退役檢查（`kernel-relationship-general-declaration.zh-Hant.md` 第 17 節） | 下次改 Relationship |
+| 問使用者兩件：CI 要不要加 TSan 的 job（`docs/checkup/architecture/2026_11_04_architecture.zh-Hant.md:112、168`）；決定性那條線 DET-0～DET-3 正式結掉（問的 `sweep_fraction`、`authority_digest` 已不在程式裡；`docs/architecture/plans/determinism/HANDOFF.md`） | 圖書管理員 2027-01-01 退役檢查 | 退役的搬移 PR 開之前，一次一題問 |
+| 多人遊戲：交出身上的東西之前，先比對整條遠征每一關的內容。現在一關一關比，走到第二關才發現對方沒有那張圖，回大廳、這一場作廢，身上的東西沒有還回來（倉庫與單人不受影響）。讀程式推得，還沒實跑；動工第一步先重現 | 遠征宣告第 4 版第 4.2 節（`tools-expeditions-declaration-draft.zh-Hant.md`），主會話 2027-01-01 同意要修 | `v8-arch-gyo2-tools-expeditions` 合併後 |
+| 過場演到一半換畫面時，過場的聲音沒有人停。讀程式看到的，演出 PR 1 之前就有 | 演出機制卡 `422703c88` 的審查 | 演出 PR 2 合併後 |
+| 編輯器左欄的長名字和右邊的數量疊在一起：英文「Box leading to a room」一列就會。名字太長時截短，或數量先佔位 | README 拍圖（2027-01-01，主會話看圖） | `v8-arch-gyo2-tools-new-map` 合併後 |
+| 編輯器對「區域」也提醒「一部が壁にめり込んでいます」：區域本來就會包住房子（撤離圖 1101 包住旅館），那張圖因此一直有一條問題。區域這一類不該檢查 | 同上 | `v8-arch-gyo2-tools-new-map` 合併後 |
+| 遠征頁「ルール」的說明寫死四個規則的代號，作者改了規則內容就過時：改由規則檔自己帶日英說明 | 遠征的審查（2027-01-01，聲音／說明卡） | 工具的「規則」頁（第 2 步第 7 項）動工時一起做 |
+| 編輯器左側清單的英文「Box leading to a room」太長，會和數字疊在一起（README 截圖時發現） | #776 | 素材 #769 合併後，由說明文字卡看英文字長 |
+| 突變清單 `pvp-extract-coop-never-asked` 的案例過時，會一直存活（`find` 對得上，掃描找不到它）；改指到現在守這件事的案例，或照退役規則處理。`sv-solo-entry-not-given` 的 `find` 對不上，要修、不要刪。兩條的改法在主 checkout `build/evidence/v8-product-pvp-save-safehouse-taken/5b-pr-notes.md` | #770、#771、#784 的突變分類 | 發 release 前整理突變清單時 |
+| 怪物行動檔的視野在編輯器裡是整段編輯，裡面的欄位沒有逐欄說明；拆成逐欄、補日英說明 | `v8-product-pvp-monster-remembers-2s`（2027-01-01） | 角色頁（角色-2）合併後 |
+| `world/ContentCheckTests.cpp` 每檢查一次就把 8 張地圖與全部內容重讀一遍（Mac 一次約 1.2 秒），整檔在 Mac 佔 `world` 351 秒裡的 133 秒。讓它用較小的測試內容，斷言不變 | #784 的 Windows L1 逾時（2027-01-01），場景編輯器卡量測 | 新地圖五個 PR 合併後，下一次動這個測試檔的批；或 `world` 任一段在 Windows 又超過 200 秒 |
+| **狀態效果在編輯器裡完整可編**：新增、看、改、刪一起；(1) 效果本身：名字、好壞、每隔幾秒變多少體力、走路速度（「データ」的「効果」已有）、受到的傷害（〈呪い〉PR 加欄位表）；(2) 誰給、給多久：藥與包帯（物品的「使う」）、怪物的招式（角色頁）；(3) 刪掉還有人用的效果時，要指得出是哪個物品或哪隻怪物在用；(4) 遊戲之後多一種變化時，同一個 PR 補欄位表與日英說明。動工前把 (1)～(3) 在真的編輯器走一遍，只補缺的 | 使用者 2027-01-01（`v8-arch-gyo2-tools-status-effects`，不急）；`pvp-effects-monster-declaration.zh-Hant.md` 第 98、104 行 | F1＋F2、〈呪い〉、角色-2 都合併後 |
+| **樓梯一階的高度要讓玩家也走得上去**：工具設計寫一階 0.25 公尺，只核對了怪物（一步跨 0.5 公尺）；玩家沒有跨台階，只靠圓底滑上矮的邊（2D 計算約 0.19 公尺以下），0.25 公尺很可能每階要跳。用真的 `WalkBody` 量過再定；要不要讓玩家也跨 0.5 公尺由使用者決定（改 `v8-arch-gyo2-1223-navigation-approved` Q1-A 的「玩家不變」） | 重做地圖卡查出（2027-01-01）；`tools-design.zh-Hant.md` 第 645 行、`MovementAbility.hpp:49`、`pvp-monster-brain-declaration.zh-Hant.md` 第 123 行 | 做樓梯零件（建築模式）之前 |
+| 網路不好時，空手從倉庫拿槍會少一聲收拳聲（來回 50 ms 就會發生；遊戲的規則造成，不是網路層） | 手閃根因的量測，2027-01-01 | 改換武器的聲音或規則時 |
+| rollback 沒有對外說「決定到哪一點」，net 自己推算；官方策略下沒有問題，要改會多一個公開介面 | 手閃根因的審查，2027-01-01 | 有第二種 rollback 策略，或改 net 的等待規則時 |
+| 平滑地面（弱）的正式做法：先寫一份含遊戲與編輯器的計畫，再給使用者核准 | `v8-product-pvp-smooth-ground-later`、`-weak`；試作 `claude/pvp-smooth-ground-trial-058034`；衝突清單在共用筆記夾 `tools-design-pending.zh-Hant.md` | 地圖、Boss、怪物調整完，編輯器也做完之後，使用者說要做時 |
+| `run_mutations.py` 的 `related_cases` 遇到 `first_cases: null` 會中止，後面的自動突變整段沒跑，而外層接著跑下一份清單，看起來像正常 | `v8-product-pvp-effects-inventory`，2027-01-01 19:38，`gyo-mut-pvp-effects-inventory-3-0`；`tests/common/mutation/run_mutations.py:228` | 和選擇工具、70 條上限一起修的那張規則類 PR |
+| 編輯器上方列寬度不夠時的縮短條件，差不到 1 像素也會縮短；沒有測試守（突變存活一條） | #788 `tools/editor/app/gui/EditorWindow.cpp` | 下次改編輯器上方列時 |
+| L1 前在本機用 clang 加 `-Wshadow-all` 掃改到的檔：MSVC 的 C4456／C4458（名字遮蔽）GCC 與 clang 預設都不報，#800、#805 各白跑一輪 L1 | 2027-01-01，run 53129219050、53134138999 | 下一張規則類 PR，和 GCC 缺初始值掃描一起放進本機檢查 |
+| 地圖接線缺的三種，一般用得到，不是 Boss 房專用：(1) 區域「有人走進來」的事件（活著的玩家從外面走進來就觸發，不等全員；Boss 房用大廳那個區域）；(2) 怪物生成點「倒下」的事件；(3) 撤離地點的開與關，和「打開」的動作（關著時不能用、畫面與地圖也不顯示） | `v8-product-pvp-boss-hall-seals`、`-no-way-back`；`docs/scene-format.zh-Hant.md` 第 3.1 節；查 master `2bdbc4d11` | Boss 房的設計定案後寫宣告，先於 Boss 房實作；使用者核准才動工 |
+| 接線的「過幾秒再做」：踏進大廳約 2.5 秒後才關門（紅眼先掃完）。由權威端計時，不由畫面的演出叫門關（演出只在各自的 Client 播，不能決定擋不擋人）。同時定：撤離地點的欄位用 `open`（沒寫＝開著），和門、開關的意思一致；「有人走進來」接「切換」時編輯器要提醒 | `v8-product-pvp-boss-hall-seals`；工具設計卡的 `tools-design-pending` 筆記最後一節 | 和上一列同一份宣告 |
+| 無間座敷要的機制：往兩旁滑開的門（襖）；走進一間就開前面（襖全程不關，入口由螢幕堆擋住，`v8-product-pvp-boss-hall-35-12`）；紅眼進大廳後分左右兩邊沿螢幕跑、會合時叫醒 Boss；會往前蔓延、碰到就持續扣血的範圍（權威端決定，扣多快與蔓延多快可在編輯器調） | `v8-product-pvp-boss-zashiki-trial` | 已到（2027-01-02 定稿，`v8-product-pvp-boss-entrance-final`）；和上面幾列同一份宣告，核准才動工 |
+| 撤離地點可以寫過場：撤離成功後先播、再進結算（照安全屋出發的 `DeployCutscene` 延伸） | 同上；`client/GameEnd.cpp`、`client/Departure.hpp` | 同上，接在演出機制之後 |
+| 門換成從上面掉下來的螢幕堆：新的動法＋樣子（現在的門只會繞門軸轉開） | 同上；`world/Doors.hpp` | Boss 房實作時 |
+| 大地圖的檔案大小：1,018 公尺的地圖加走路面約 206 MB、506 公尺約 51 MB，進 repo 與 `assets/` 壓縮檔前要看 | 同上 | 新地圖的邊長定為 500 公尺以上時 |
+| **測試分段清單不要寫死案例的編號**：`tests/object_fps_pvp/CMakeLists.txt` 的 `gyo_object_fps_pvp_parts` 寫著「第幾條到第幾條」，每張加測試的 PR 都要改同一行；01-02 開著的 21 張 PR 有 15 張和 master 衝突，多半撞在這個檔。改成照檔案分、或建置時自動切，讓加測試的 PR 不必碰它；每段的時間上限（估計 133 秒、硬上限 200 秒）要照舊守住 | 主會話 2027-01-02（`v8-arch-gyo2-linux-cache-20g`，使用者問「我發現有一堆的無法合併。」） | 這一批疊著的 PR（#800、#789、#806、#794、場景編輯器四張）都合併後 |
+| rollback 沒有對外說「已經決定到哪一步」：net 現在自己推算，用內建的策略時正確 | #815 收尾，2027-01-02 | 有人把自己寫的策略和 net 一起用時 |
+| net 的兩個測試缺口：只在時間 Module 改 frame schedule 的名字；Kernel 拒絕寫入關係時，錯誤有沒有傳出來 | #815 的突變存活（範圍外），2027-01-02 | 有產品改那個名字時；找到會走到那裡的資料時 |
+| 地圖編輯器寫 JSON 失敗時沒有檢查（`NavTexts.cpp`、`JsonRules.hpp`）；2027-01-02 沒有重查現況 | #673 的審查 | 下次改到這兩個檔時 |
+| 本機檢查的 Linux 段：分支重整過歷史時，容器 volume 裡的舊紀錄接不上，抓取就停（`build/ci/local/local_check.py` 第 510 行附近的 fetch 要能覆寫自己 volume 裡的參照） | 素材 PR 6 的檢查，2027-01-02 | 和下一個改本機檢查的規則類 PR 一起（排隊降級、只跑 Mac 段） |
+| `card-flow.zh-Hant.md` 第 2 節〈合併與分支〉加一個子項（規則類；做法與文字使用者 01-02 19:29 已選定，合併還要他說「合併」）：「**`git push`、`git pull` 單獨下一個指令**：同一個指令裡不接別的事（查 CI、改 PR 說明、grep），也不接管線；分支名直接寫出來，不用 `$(…)` 產生。禁止 force push 與 rebase 的權限規則會比對後面整段文字，`cut -f1`、`grep -r`、`tail -n +2` 都會被當成強推或 rebase（2026-12-17～2027-01-02 查到 4 次，全是誤擋）。已經被擋下的，照第 7 節先停下回報，不自己拆開重送。」 | 風紀委員 2027-01-02，`v8-arch-gyo2-placed-sound-push-and-deny-rules` | 下一個改 card-flow 的規則類 PR；開好後把 PR 號碼給風紀委員核對條文；合併前給使用者看全文、等他說「合併」 |
+| 編輯器視窗測試 `gyo_editor_window_tests` 是一整支、接近時限：2027-01-02 master 上 Windows 110.8 秒、Linux 88.6 秒，Mac 忙時 128 秒；時限 120。先由 #816 放寬到 240，根本做法是像遊戲的測試那樣分段 | #766 的 Mac 檢查；L1 run 53273051514 | 和「測試分段清單不寫死號碼」同一批做 |
+| `tests/object_fps_pvp/client/ClientTests.cpp` 拆成幾個檔：GCC `-O2` 編這一個檔要約 7.7 GiB、8 分鐘以上，5 GiB 的突變容器靠交換空間才編得過；改到共用標頭的每一條突變都要重編它一次 | 2027-01-02 22:2x 主會話看 `gyo-mut-monster-stack-seed`（head `751470058`，記憶體 5 GiB 滿、交換 2.7 GiB、`oom_kill` 0） | 額度重置後，和測試分段清單那一列一起做；在那之前突變容器的編譯變慢先看這個檔 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| **matches 服務在對局中重啟，斷線的人連不回去**：執行中的 Match 只記在 matches 的記憶體，重啟後一律回 410 `match_ended`；重連的 Client 會清掉那一局的進場紀錄，帶進去的東西拿不回來，舊 port 也可能再被挑到（`services/matches/matches.go:176-191`；Client 那一半是圖書管理員讀程式得到的，沒有重現） | 圖書管理員 2027-01-01（#774 的唯讀檢查） | 服務放到常駐的主機、給別人連之前 |
+| **水方塊的工具側** | 圖書管理員 2027-01-01 退役檢查（`docs/tools/plans/v8/voxel-map-editor-HANDOFF.md:40`） | 第一張需要水的地圖 |
+| **尋路的跳躍、跳下、梯子；斜放的盒子** | 圖書管理員 2027-01-01 退役檢查（`navigation-3-declaration.zh-Hant.md` 第 9 節） | 有地圖或怪物需要；有地圖要斜裝門 |
+| **編輯器的 `against_wall`、對齊的手感、觸控板手勢** | 圖書管理員 2027-01-01 退役檢查（`tools-level-objects-declaration.zh-Hant.md:822`） | 試用的人反映擺放不順手 |
+| **接線圖「把整張圖的線都畫出來」的開關** | 圖書管理員 2027-01-01 退役檢查（`tools-wiring-declaration.zh-Hant.md:362`） | 線多到要一個一個點才找得到 |
+| **把按下那一瞬間的視角與時刻送出去**（補最後約 2 cm，要改輸入格式） | 圖書管理員 2027-01-01 退役檢查（`pvp-lag-compensation-declaration.zh-Hant.md:521`） | 多人試玩反映常打不中，而且探針證明剩的是這一段 |
 | **`client: departure cutscene: multiplayer: seen late` 偶發失敗**：超載下按 E 沒被 Match 收下（推測輸入晚於 Match 的步而被丟，未確認；放寬到 600 幀仍 5／24 失敗，不是窗口問題）。過場卡 dev_log `2026_12_03_gyo2_cutscene` 第 280～284 行記過、沒登記；2026-12-11 I4-search #475 的 L1 linux-x64 又出現一次（`ClientTests.cpp:7588`，120 幀內過場沒出現） | I4-search 卡回報（2026-12-11）；主會話對照過場卡 dev_log 補登 | 再出現一次：先看輸入有沒有在 Match 端被丟（延遲 8 的案例） |
 | **上線前的資安與防作弊**：(1) Client↔Gateway 加 TLS、網路宣告 Q7 的加密與認證、PV19 的 rate limit 與防偽造；(2) Gateway 的 UDP 中繼：先直連，要藏 Match 位址、在入口擋攻擊時再加（Q2 留了路）；(3) Match 不信任 Client 輸入：已知一個洞——同一步把手上的槍移走、再放進另一把同型槍，會跳過拔槍時間（重現測試 `[sw-swap-same-step]`，未提交）（#483 B4；只有改過的 Client 做得到；修法候選：`HeldItemLeft` 決定訊息，或 `ActiveItem` 記件〔改 wire〕） | 使用者 2026-11-25（(1)「現在不用考慮資安」、上線前再議；(2)「先直連」）；(3) 使用者 2026-12-12 不修（`-1212-483-swap-same-step-known`） | 第一次對外開放連線之前 |
 | **素材授權不進包**：`assets/<遊戲>/LICENSES/`（字型以外的美術、音效素材授權）不在 T1b 的授權告示機制內，遊戲包裡沒有素材的授權告示。同時做：ProggyClean 的 MIT 全文（上游樹裡沒有，告示只收了上游的三行）、專案授權頁「沒有未登記的第三方庫」的人工確認（T1b）。做法可沿用 T1b 的告示格式，由 asset 登記帶授權檔 | 工具移植卡 T1b 宣告第 7.5 節第 5 點（2026-12-11） | 第一次發遊戲包之前 |
