@@ -6409,6 +6409,32 @@ TEST_CASE("the rows of what has some are put away and brought back, and change n
     CHECK_FALSE(Says("バックパック"));
 }
 
+TEST_CASE("while a name is typed, what is put away stays so and what is not stays shown; four of a list are all said, of five that there are more") {
+    const auto root = MakeTownWithData("window-record-fold-typing");
+    BuildGameWithData(root, "[]");
+    OnRecord on(root, "merchants/smith/merchant.json");
+    on.Press({"offers", "1", "###field.fold"});
+    REQUIRE((Says("ネイラー一式") && !Says("バックパック")));
+    on.user.Enter(on.At({"offers", "0", "id", "##value"}), "another");
+    on.user.Settle();
+    REQUIRE(on.Holds(R"("id":"another")"));
+    CHECK((Says("ネイラー一式") && !Says("バックパック")));
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK((Says("ネイラー一式") && !Says("バックパック")));
+
+    on.Press({"offers", "###field.add"});
+    for (const bool isMore : {false, true}) {
+        CAPTURE(isMore);
+        on.Press({"offers", "###field.add"});
+        on.Press({"offers", "###field.fold"});
+        REQUIRE(Says("another, pack, "));
+        const std::string_view line = SaidFrom("another, pack, ", "\n");
+        CHECK((line.find("\xE2\x80\xA6") != std::string_view::npos) == isMore);
+        on.Press({"offers", "###field.fold"});
+    }
+}
+
 TEST_CASE("rows of one case are told apart by their names: each goes back to what it was itself") {
     const auto root = MakeTownWithData("window-record-named-cases");
     const std::string offer = R"("of": {"type": "group", "label": {"ja": "品物", "en": "Offer"}, "fields": [)";
