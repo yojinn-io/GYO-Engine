@@ -593,6 +593,20 @@ TEST_CASE("a file that the editor wrote by another way than a save is read again
     CHECK(Save(session).at(kLoot).state == SaveState::Saved);
 }
 
+TEST_CASE("when the game is read again the steps stay of what is saved and the same, and of a list") {
+    const DataGame project("documents-followed");
+    Session session = project.Open();
+    Documents& open = session.documents;
+    REQUIRE(open.Set(kCrate, "pools[0].rolls", "[1, 5]").has_value());
+    REQUIRE(Save(session).at(kCrate).state == SaveState::Saved);
+    Copied(session, "loot_tables", "crate", "inn");
+    REQUIRE(open.Undo(kLoot));
+    project.example.Write(kLoot, R"({"version": 1, "tables": ["kit.json"]})");
+    open.Follow(Need(OpenProject(Utf8(project.example.root))), Said{});
+    CHECK(open.CanUndo(kCrate));
+    CHECK(open.CanRedo(kLoot));
+}
+
 TEST_CASE("a file that changed outside is not written over; a draft made from what it was is set aside when it opens again") {
     const DataGame project("documents-outside");
     Session session = project.Open();

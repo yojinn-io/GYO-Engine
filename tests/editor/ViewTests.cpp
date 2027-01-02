@@ -268,6 +268,12 @@ TEST_CASE("the language, the games opened and where one was looked at are rememb
     CHECK(view->pitch == -0.25);
     CHECK(view->build == "/builds/one");
     CHECK(Near(Gui::ViewOf(*view).eye, {1.25F, -2, 3}));
+    LastView drawn = *view;
+    drawn.terrains = {{"inn", "/made/宿.gox"}, {"town", "/made/town.gox"}};
+    REQUIRE(WriteLastView(workspace, drawn).has_value());
+    const auto read = ReadLastView(workspace);
+    REQUIRE(read.has_value());
+    CHECK(read->terrains == drawn.terrains);
     REQUIRE(WriteLastView(workspace, {"town", {1e300, 0, 0}, 7, 9, {}}).has_value());
     const auto wild = ReadLastView(workspace);
     REQUIRE(wild.has_value());

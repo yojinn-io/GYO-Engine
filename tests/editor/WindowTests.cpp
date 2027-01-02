@@ -7934,7 +7934,12 @@ TEST_CASE("no map is made when the game says no, a list changed meanwhile or ano
     const fs::path trips = ContentFolder(root) / "trips/trips.json";
     User user(root, ProjectFolder(root));
     user.Settle();
+    WriteFile(WaitOf(root), "");
     AskNewMap(user, "inn");
+    user.Tap(KeyCode::Escape); // it is no longer looked at when the answer comes
+    user.Settle();
+    CHECK(context->OpenPopupStack.Size == 0);
+    fs::remove(WaitOf(root));
     user.Until([] { return Says("too small"); });
     AnswerInn(GivenOf(root), "");
 
@@ -8004,6 +8009,9 @@ TEST_CASE("the map that is open is removed with what is not saved; another opens
     };
     AskNewMap(user, "inn");
     opens("inn");
+    WriteFile(ContentFolder(root) / "maps/arenas.json", R"({"version": 1, "arenas": ["inn.json", "town.json", "bare.json"]})"); // it is the first
+    user.Until([&] { return user.Window().Game()->maps.front().id == "inn"; });
+    user.Settle();
     asksToRemoveOneWithAChest();
     opens("town");
     CHECK(context->OpenPopupStack.Size == 0);
@@ -8081,6 +8089,9 @@ TEST_CASE("the ground of a map that was made here is one of Goxel's: a file, its
     ChooseGox(user, 1, root / "none.gox", "このファイルは読み込めません");
     ChooseGox(user, 2, root / "yard.gox", "Tower");
     CHECK(Says("Goxel で非表示"));
+    CHECK(said.find("Goxel で非表示") == said.rfind("Goxel で非表示")); // of the tower alone
+    CHECK(Says("yard.gox"));
+    CHECK_FALSE(Says("地形を Goxel から更新"));
     press("###now");
     CHECK(Says("先に保存してください"));
     user.Tap(KeyCode::Escape);
@@ -8148,6 +8159,14 @@ TEST_CASE("the ground of a map that was made here is one of Goxel's: a file, its
     user.Activate({"list", "###terrain"});
     user.Settle();
     CHECK(Says("地形を Goxel から更新"));
+
+    // With another open by then, that one stays.
+    user.Window().OpenMap("town");
+    user.Settle();
+    user.Activate({OpenPopup(), "###now"});
+    user.Until([] { return Says("マップ「inn」の地形を読み込みました"); });
+    user.Settle();
+    CHECK(user.Map().Document().Map().id == "town");
 }
 
 TEST_CASE("what the data says of a map is saved before its ground is another, stays with it, and is changed and saved after it") {
@@ -8258,6 +8277,7 @@ TEST_CASE("where players start is chosen, dragged, copied and taken out as a thi
     user.Command(KeyCode::Z);
     CHECK(Starts(user) == before);
     CHECK_FALSE(user.Map().CanUndo());
+    CHECK(user.Map().CanRedo());
     user.Command(KeyCode::Y);
     CHECK(Starts(user)[0].at == Three{1, 1, 13});
     user.Command(KeyCode::Z);
@@ -8288,6 +8308,18 @@ TEST_CASE("where players start is chosen, dragged, copied and taken out as a thi
     CHECK(Starts(user)[0].at == Three{2, 1, 13});
     CHECK(PlaceOf(user, 801).at == Three{2, 1, 4});
     user.Command(KeyCode::Z);
+
+    // All that are chosen.
+    user.Map().Choose({kFirstStart, kFirstStart + 1});
+    drag(held, {0, 0, 1});
+    CHECK(Starts(user)[0].at == Three{2, 1, 13});
+    CHECK(Starts(user)[1].at == Three{4, 1, 14.5});
+    user.Command(KeyCode::Z);
+    user.Map().Choose({kFirstStart, kFirstStart + 1});
+    user.Tap(KeyCode::Delete);
+    CHECK(Starts(user).empty());
+    user.Command(KeyCode::Z);
+    user.Activate({"list", "###" + user.Map().Document().KindOfStarts().kind});
 
     // Into the wall it does not go.
     user.Map().Choose({804});

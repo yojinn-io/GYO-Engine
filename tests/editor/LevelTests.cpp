@@ -1001,4 +1001,10 @@ TEST_CASE("where one starts is put elsewhere with the rest of its row as it was,
     const auto box = session.level.BoxOf(*session.level.Starts().front());
     REQUIRE(box.has_value());
     CHECK(box->half.y == doctest::Approx(1.5));
+
+    const std::uint64_t start = session.level.Starts().front()->Id();
+    CHECK(session.level.Thing(start) == session.level.Starts().front());
+    CHECK(session.level.Thing(start + 1) == nullptr);
+    REQUIRE(session.level.Thing(801) != nullptr);
+    CHECK(session.level.Thing(801) == session.level.Objects().Find(801));
 }

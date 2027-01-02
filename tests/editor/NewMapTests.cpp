@@ -359,6 +359,7 @@ TEST_CASE("only a map that was opened here is removed, when nothing else leads t
         CHECK(refused.problems.front().path == path);
     }
     CHECK(town.Removal("inn", {}, leads("notes/far.json", "no map inn")).change.has_value());
+    CHECK(town.Removal("inn", {}, leads("tripe/far.json", "no map inn")).change.has_value());
 
     const std::string trip = "trips/inn.json";
     const std::string further = R"({"id": "inn", "name": "宿", "legs": [{"map": "inn", "stage": "field"}, {"map": "town", "stage": "field"}]})";
@@ -375,8 +376,15 @@ TEST_CASE("only a map that was opened here is removed, when nothing else leads t
     CHECK_FALSE(staysWith({{trip, R"({"id": "inn", "name": "別の宿", "legs": [{"map": "inn", "stage": "boss"}], "after": "leave"})"}}));
     CHECK(staysWith({{trip, further}}));
     CHECK(staysWith({{trip, R"({"id": "inn", "name": "宿", "legs": [{"map": "town", "stage": "field"}]})"}}));
+    CHECK(staysWith({{trip, R"({"id": "inn", "name": "宿", "legs": ["inn"]})"}}));
     REQUIRE(town.Kept().Keep(KeptKind::Draft, trip, {further, {}}).has_value());
     CHECK(staysWith({}));
+    // One that is in no list is what is left of a removal that stopped: it goes, whatever is in it.
+    WriteFile(town.content / kTrips, R"({"version": 1, "trips": []})");
+    const MapPlan rest = town.Removal();
+    REQUIRE(rest.change.has_value());
+    CHECK(std::ranges::find(rest.change->gone, trip) != rest.change->gone.end());
+    WriteFile(town.content / kTrips, before.at(kTrips));
 
     REQUIRE(town.Kept().Keep(KeptKind::Draft, kTrips, {"{}", {}}).has_value());
     CHECK(word(town.Removal()) == "maps.save_first");
@@ -605,6 +613,7 @@ TEST_CASE("where the game would not let one start is said also when it is by a m
     CHECK(WhyNoStart(grounds, {4.7, 0, 5}) == nullptr);
     CHECK(WhyNoStart(grounds, {4.701, 0, 5}) == std::string_view("spawn.in_wall"));
     CHECK(WhyNoStart(grounds, {2, -0.001, 5}) == std::string_view("spawn.in_wall"));
+    for (const Three& off : {Three{0.2, 0, 5}, Three{9.8, 0, 5}, Three{2, 0, 0.2}, Three{2, 0, 9.8}}) CHECK(WhyNoStart(grounds, off) == std::string_view("spawn.off_map"));
 }
 
 TEST_CASE("no ground is made of another map's, of no layers, of too many colours, too large or where nobody can stand; nor while one of its files is not saved") {
@@ -648,6 +657,18 @@ TEST_CASE("no ground is made of another map's, of no layers, of too many colours
     CHECK(town.All() == before);
 }
 
+TEST_CASE("of ground that is low enough to die on one is told, also where the rest is higher") {
+    const Town town("terrain-low");
+    REQUIRE(Do(town.Steps(kInn)).has_value());
+    std::string map = town.Text("maps/inn.json");
+    WriteFile(town.content / "maps/inn.json", map.insert(map.find('{') + 1, R"("kill_height": 0.5,)"));
+    for (const int top : {1, 2}) { // of the east, in cells of half a metre
+        const MapPlan plan = town.Terrain(Gox({{"Ground", {{{0, 0, 0}, {24, 2, 16}}, {{24, 0, 0}, {28, top, 16}}}}}));
+        REQUIRE(plan.change.has_value());
+        CHECK(std::ranges::count(plan.change->notes, "terrain.too_low", &Phrase::word) == (top == 1 ? 1 : 0));
+    }
+}
+
 TEST_CASE("the command line lists the layers of a file and makes the ground of those that are named, or of those of the last time") {
     const Town town("terrain-command");
     REQUIRE(Do(town.Steps(kInn)).has_value());
@@ -666,6 +687,10 @@ TEST_CASE("the command line lists the layers of a file and makes the ground of t
     CHECK(ends(op::kTerrainLayers, {"--file", file}) == 0);
     CHECK(said.str().find("1  used      \"Ground\"  768 blocks") != std::string::npos);
     CHECK(said.str().find("2  not used  \"Draft of a tower\"  64 blocks, hidden in Goxel") != std::string::npos);
+    CHECK(said.str().ends_with("hidden in Goxel\n")); // there is nothing else in it
+    WriteFile(town.root / "drawn.gox", ReadFile(town.root / "made.gox") + "PREV" + std::string(8, '\0'));
+    CHECK(ends(op::kTerrainLayers, {"--file", Utf8(town.root / "drawn.gox")}) == 0);
+    CHECK(said.str().ends_with("hidden in Goxel\nThe file also has: PREV\n"));
     CHECK(ends(op::kImportTerrain, {file, "--layers", "3"}) == 4);
     CHECK(ends(op::kImportTerrain, {file, "--layers", "1", "--layers", "2"}) == 0);
     CHECK(said.str().find("were moved to the ground nearby") != std::string::npos);
