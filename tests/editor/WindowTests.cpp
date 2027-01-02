@@ -8045,6 +8045,10 @@ namespace {
 // tag: how many files were asked for by now.
 void ChooseGox(User& user, const std::uint64_t tag, const fs::path& file, const char* const until) {
     user.Activate({OpenPopup(), "###file"});
+    user.MoveTo(0, 0); // beside it meanwhile: it opens again with the answer
+    user.Click();
+    user.Settle();
+    CHECK(context->OpenPopupStack.Size == 0);
     W::FileDialogResult result;
     result.tag = tag;
     result.outcome = W::FileDialogOutcome::Chosen;

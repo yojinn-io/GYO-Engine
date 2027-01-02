@@ -139,11 +139,9 @@ struct GoxFile final {
             }
             Entry(data, "name", layer.name);
             if (layer.visible) Entry(data, "visible", std::string(1, *layer.visible ? '\x01' : '\x00'));
-            if (layer.clone) {
-                std::string id;
-                Little(id, 7);
-                Entry(data, "base_id", id);
-            }
+            std::string id;
+            Little(id, layer.clone ? 7 : 0); // as Goxel writes it: 0 is none
+            Entry(data, "base_id", id);
             if (layer.shape) Entry(data, "shape", "sphere");
             Little(data, 0);
             Chunk(layerChunks, "LAYR", data);
@@ -222,6 +220,7 @@ TEST_CASE("gox: alpha below 127 is empty, 127 and above solid, and the block kee
     CHECK(imported->grid.At({2, 0, 0}) == Cell{1, 0});
     REQUIRE(imported->grid.blocks.size() == 1);
     CHECK(imported->grid.blocks[0].color == std::array<std::uint8_t, 4>{9, 9, 9, 255});
+    CHECK(ReadGoxContent(AsBytes(file.Bytes()))->layers[0].voxels == 2); // as many as it makes
 }
 
 TEST_CASE("gox: geometry is the visible layers with their own blocks, minus the excluded names, later over earlier") {
@@ -272,6 +271,7 @@ TEST_CASE("gox: what a file holds is told without importing it, and the layers c
     REQUIRE(content->layers.size() == 4);
     const auto& [ground, hidden, clone, empty] = std::tie(content->layers[0], content->layers[1], content->layers[2], content->layers[3]);
     CHECK((ground.name == "Ground" && ground.isVisible && ground.hasBlocks && ground.voxels == 2));
+    CHECK(ground.unread.empty());
     CHECK((hidden.name == "Ground" && !hidden.isVisible && hidden.hasBlocks && hidden.voxels == 3));
     CHECK((clone.name == "Clone" && !clone.hasBlocks && clone.voxels == 0));
     CHECK((empty.hasBlocks && empty.voxels == 0));
