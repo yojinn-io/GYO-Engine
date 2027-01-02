@@ -2699,55 +2699,12 @@ SystemResult ApplyReplication(ReplicaWorld world) {
         }
     }
     if (rolling != nullptr) {
-        // The confirmed point the rollback has decided at by now (written last frame; it decides in the frame's
-        // decide stage, after this System).
-        const std::optional<std::uint32_t> decided = state.inboxConfirmed;
         // K3: the confirmed point (D-7: every value part of C processed, the structure they need applied; it falls
         // only on ticks the server sent values for) goes to the rollback Module.
         if (state.latestConfirmed && state.inboxConfirmed != state.latestConfirmed) {
             const std::uint64_t point = *state.latestConfirmed;
             Inbox(world, [point](Rollback::RollbackInbox& inbox) { inbox.ConfirmedThrough(point); });
             state.inboxConfirmed = state.latestConfirmed;
-        }
-        // The values of components that do not roll back, for entities a rollback has put back since.
-        for (auto it = state.waitingDirect.begin(); it != state.waitingDirect.end();) {
-            const NetReplicaState::WaitingDirect& direct = it->second;
-            if (!rolling->Alive(it->first) || (direct.notBefore != 0 && (!decided || *decided < direct.notBefore))) {
-                ++it;
-                continue;
-            }
-            if (direct.whole) {
-                // The spawn's set is whole: a component that does not roll back and is not in it is taken off.
-                for (std::uint16_t wire = 0; wire < registry->components.size(); ++wire) {
-                    if (rolling->Component(wire) || state.waitingRelationships.count({it->first, wire}) != 0) continue;
-                    const bool carried = std::any_of(direct.values.begin(), direct.values.end(),
-                                                     [wire](const auto& value) { return value.first == wire; });
-                    if (!carried) (void)registry->components[wire]->remove(world, it->first);
-                }
-            }
-            for (const auto& [wire, bytes] : direct.values) {
-                if (registry->components[wire]->apply(world, it->first, bytes, ApplyMode::Set) == ApplyOutcome::Failed) {
-                    result = Base::Err(Kernel::KernelError(Kernel::KernelErrorCode::SystemFailed, "the net Module could not apply a value"));
-                }
-            }
-            it = state.waitingDirect.erase(it);
-        }
-        // The relationships' sources that waited, once the source and its target are in the World as the server means
-        // them (net-relationship declaration 6.4).
-        for (auto it = state.waitingRelationships.begin(); it != state.waitingRelationships.end();) {
-            const Kernel::EntityId entity = it->first.first;
-            const std::uint16_t wire = it->first.second;
-            const std::optional<Kernel::EntityId> target = registry->components[wire]->source->targetOfBytes(it->second);
-            if (target && SourceWaits(state, *rolling, entity, *target)) {
-                ++it;
-                continue;
-            }
-            if (!target) {
-                Drop(state, ReplicaDrop::Malformed);
-            } else if (SystemResult written = WriteSource(world, *registry, state, entity, wire, it->second, ApplyMode::Set, alive); !written) {
-                result = written;
-            }
-            it = state.waitingRelationships.erase(it);
         }
     }
     // The confirmation: only after the parts were processed (written into the World).
@@ -2793,6 +2750,73 @@ SystemResult ApplyReplication(ReplicaWorld world) {
         state.replacedGenerations.push_back(client->Announced());
     }
     if (result) result = MarkNotReceivingAll(world, state.receiving);
+    (void)world.Modify<NetReplicaState>([&](NetReplicaState& kept) { kept = std::move(state); });
+    return result;
+}
+
+SystemResult WriteWaiting(ReplicaWorld world) {
+    const auto waits = world.Read<NetReplicaState>(
+        [](const NetReplicaState& kept) { return !kept.waitingDirect.empty() || !kept.waitingRelationships.empty(); });
+    if (!waits || !waits->value_or(false)) return {};
+    std::shared_ptr<const NetRegistry> registry;
+    std::vector<bool> rollbackComponents;
+    (void)world.Read<NetWorldLink>([&](const NetWorldLink& link) {
+        registry = link.registry;
+        rollbackComponents = link.rollbackComponents;
+    });
+    const std::vector<Kernel::EntityId> alive = world.Entities();
+    RollingBack rolling;
+    rolling.components = &rollbackComponents;
+    rolling.alive = &alive;
+    const std::uint64_t now = world.Read<WorldTime::Tick>([](const WorldTime::Tick& t) { return t.value; })->value_or(0);
+    NetReplicaState state;
+    (void)world.Modify<NetReplicaState>([&](NetReplicaState& kept) { state = std::move(kept); });
+    SystemResult result;
+    // The rollback has decided at the confirmed point handed to it, unless the point is ahead of this World's step: it
+    // decides at that one only once the step has run.
+    const auto decidedSince = [&state, now](const std::uint32_t tick) {
+        return state.inboxConfirmed && *state.inboxConfirmed >= tick && *state.inboxConfirmed <= now;
+    };
+    // The values of components that do not roll back, for entities a rollback has put back since.
+    for (auto it = state.waitingDirect.begin(); it != state.waitingDirect.end();) {
+        const NetReplicaState::WaitingDirect& direct = it->second;
+        if (!rolling.Alive(it->first) || (direct.notBefore != 0 && !decidedSince(direct.notBefore))) {
+            ++it;
+            continue;
+        }
+        if (direct.whole) {
+            // The spawn's set is whole: a component that does not roll back and is not in it is taken off.
+            for (std::uint16_t wire = 0; wire < registry->components.size(); ++wire) {
+                if (rolling.Component(wire) || state.waitingRelationships.count({it->first, wire}) != 0) continue;
+                const bool carried = std::any_of(direct.values.begin(), direct.values.end(),
+                                                 [wire](const auto& value) { return value.first == wire; });
+                if (!carried) (void)registry->components[wire]->remove(world, it->first);
+            }
+        }
+        for (const auto& [wire, bytes] : direct.values) {
+            if (registry->components[wire]->apply(world, it->first, bytes, ApplyMode::Set) == ApplyOutcome::Failed) {
+                result = Base::Err(Kernel::KernelError(Kernel::KernelErrorCode::SystemFailed, "the net Module could not apply a value"));
+            }
+        }
+        it = state.waitingDirect.erase(it);
+    }
+    // The relationships' sources that waited, once the source and its target are in the World as the server means
+    // them (net-relationship declaration 6.4).
+    for (auto it = state.waitingRelationships.begin(); it != state.waitingRelationships.end();) {
+        const Kernel::EntityId entity = it->first.first;
+        const std::uint16_t wire = it->first.second;
+        const std::optional<Kernel::EntityId> target = registry->components[wire]->source->targetOfBytes(it->second);
+        if (target && SourceWaits(state, rolling, entity, *target)) {
+            ++it;
+            continue;
+        }
+        if (!target) {
+            Drop(state, ReplicaDrop::Malformed);
+        } else if (SystemResult written = WriteSource(world, *registry, state, entity, wire, it->second, ApplyMode::Set, alive); !written) {
+            result = written;
+        }
+        it = state.waitingRelationships.erase(it);
+    }
     (void)world.Modify<NetReplicaState>([&](NetReplicaState& kept) { kept = std::move(state); });
     return result;
 }
