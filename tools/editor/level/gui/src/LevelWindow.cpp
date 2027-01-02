@@ -1317,6 +1317,12 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech, const Gui::Referred&
     }
     const Kind* kind = KindOf(*objects.front());
     if (kind == nullptr) Gui::ColoredWrapped(color::kWarning, speech("level.unknown_kind"));
+    // Said under how it is turned: what a turn brings and takes away does not move the buttons that turn it.
+    if (kind != nullptr && !kind->yaw.empty()) {
+        for (Problem& problem : own) {
+            if (problem.severity == Severity::Warning && problem.member == kind->at) problem.member = kind->yaw;
+        }
+    }
     // Under the links, which say how it starts too.
     const bool hasStart = one != nullptr && kind != nullptr && !kind->starts.empty();
     std::vector<std::string> elsewhere;

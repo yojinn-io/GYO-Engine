@@ -117,6 +117,7 @@ TEST_CASE("a new map is flat ground with somewhere to start; it is in the game's
     CHECK(town.Text("trips/inn.json").find("{id}の宿") != std::string::npos); // what was typed is no place
     const std::string arena = town.Text("maps/inn.json");
     for (const char* const spawn : {"[9.0, 0.0, 5.0]", "[11.0, 0.0, 7.0]", "[11.0, 0.0, 5.0]", "[9.0, 0.0, 7.0]"}) CHECK_MESSAGE(arena.find(spawn) != std::string::npos, arena);
+    CHECK_MESSAGE(arena.find("0.785", arena.find("[9.0, 0.0, 5.0]")) < arena.find("[11.0, 0.0, 7.0]"), arena); // each looks at the middle
     // A part of the ground is registered by its file's name, which others in it change.
     const std::string part = FilesUnder(Utf8(town.content / "maps/inn/regions")).front();
     CHECK(project->PathOfId("sample.map.inn." + part.substr(0, part.size() - 5)) == "maps/inn/regions/" + part);
@@ -214,6 +215,16 @@ TEST_CASE("one that the game does not take, or did not get to, is not written; w
     CHECK(std::get<Phrase>(stopped.problems.front().message).word == "maps.not_reached");
     CHECK(saying("loot/crate.json", "").change.has_value());
     CHECK(town.All() == before);
+
+    // An id that became another file's while it was worked out, whichever it is.
+    const MapPlan late = town.Plan(kInn);
+    REQUIRE(late.change.has_value());
+    REQUIRE(late.change->registrations.size() > 1);
+    for (const auto& one : late.change->registrations) {
+        WriteFile(town.content / "asset_catalog.json", R"({"version": 1, "assets": [{"id": "sample.map.town", "type": "voxel_map", "path": "maps/town/map.json"}, {"id": ")" + one.id + R"(", "type": ")" + one.type + R"(", "path": "maps/town.json"}]})");
+        const auto steps = StepsOf(*late.change, town.Read(), town.Kept());
+        CHECK_MESSAGE((!steps && steps.error().code == ErrorCode::ChangedOutside), one.id);
+    }
 }
 
 TEST_CASE("an id that is taken, by a map, a file or a registration, and what is no id, no name or no size are refused before the game is asked") {
@@ -401,6 +412,7 @@ TEST_CASE("the command line opens one and removes it, or says why not, also by h
     const std::string name(op::kNewMap);
     const std::string game = ProjectFolder(town.root);
     CHECK(ends({name}) == 2);
+    CHECK(MapCommandsHelp().find(name) != std::string::npos);
     CHECK(ends({name, game, "inn"}) == 2);
     CHECK(ends({name, game, "inn", "宿", "--width", "7"}) == 2);
     CHECK(ends({name, Utf8(town.root / "nowhere"), "inn", "宿"}) == 3);
@@ -464,10 +476,15 @@ TEST_CASE("the first ground from a file begins at 0 and the map is as large as i
     CHECK(HasOwnTerrain(town.Read(), "inn"));
     CHECK_FALSE(IsImported(town.Read(), "inn"));
     const Files before = town.All();
+    const auto flat = GridOf(town); // 20 m by 12 m of whole cells
+    CHECK(flat.blocks.front().shape == 0);
+    CHECK(flat.At({39, -1, 23}).block != 0);
+    CHECK((flat.At({40, -1, 23}).block == 0 && flat.At({39, -1, 24}).block == 0));
     const MapPlan plan = town.Terrain(kYard);
     REQUIRE(plan.change.has_value());
     CHECK(town.All() == before);
     CHECK(WordsOf(plan.change->notes) == std::vector<std::string>{"terrain.spawns_moved"});
+    CHECK(plan.change->notes.front().values.front().second == "4");
     // Registered by another while it was worked out.
     const std::string note = R"({"id": "sample.note", "type": "text", "path": "note.txt"}, )";
     std::string catalog = town.Text("asset_catalog.json");
@@ -485,11 +502,13 @@ TEST_CASE("the first ground from a file begins at 0 and the map is as large as i
     // More of it to the west and the east, and none in the north: what is on it stands where it stood.
     const MapPlan next = town.Terrain(Gox({{"Ground", {{{-10, 0, 14}, {24, 2, 26}}}}, {"Walls", {{{2, 2, 14}, {10, 8, 26}, 0x803020}}}}));
     REQUIRE(next.change.has_value());
-    CHECK(WordsOf(next.change->notes).back() == "terrain.outside");
+    CHECK(WordsOf(next.change->notes) == std::vector<std::string>{"terrain.outside"});
     REQUIRE(Do(Need(StepsOf(*next.change, town.Read(), town.Kept()))).has_value());
     CheckWhole(town);
     CHECK(GridOf(town).origin == first.origin);
     CHECK(sizeOf() == std::pair<std::optional<double>, std::optional<double>>{15.0, 8.0});
+    // To both sides of where it began more than there may be.
+    CHECK(WordsOf(town.Terrain(Gox({{"Ground", {{{-300, 0, 14}, {-299, 2, 26}}, {{0, 0, 14}, {204, 2, 26}}}}})).problems) == "terrain.too_large");
 
     // The same again changes nothing.
     const Files after = town.All();
@@ -601,8 +620,11 @@ TEST_CASE("one starts on the ground that is nearest: under a roof and not on it,
     REQUIRE(beside.has_value());
     CHECK((*beside)[0][0] == doctest::Approx(3.5));
     CHECK(std::hypot((*beside)[0][0] - (*beside)[1][0], (*beside)[0][2] - (*beside)[1][2]) >= 0.6);
+    // Walls are looked up by parts of 4 m: one that ends just before the next, and one that is only in the last.
+    CHECK(moved({ground, box(3, 0, 0, 3.702F, 9, kEnd)}, {{4, 0, 5}}) == std::vector<Three>{{4.25, 0, 5}});
+    CHECK(moved({ground, box(8.5F, 0, 0, 9.5F, 9, kEnd)}, {{9, 0, 5}}) == std::vector<Three>{{8, 0, 5}});
     // Out of the map, and where one dies.
-    CHECK(moved({ground}, {{-3, 0, 5}}) == std::vector<Three>{{0.3, 0, 5}});
+    CHECK(moved({ground}, {{-3, 0, 5}, {13, 0, 5}, {5, 0, 13}}) == std::vector<Three>{{0.3, 0, 5}, {9.7, 0, 5}, {5, 0, 9.7}});
     CHECK_FALSE(moved({box(0, -7, 0, kEnd, -6, kEnd)}, {{5, 0, 5}}).has_value());
     CHECK_FALSE(moved({box(5, 0, 5, 5.5F, 1, 5.5F)}, {{1, 0, 1}, {2, 0, 2}, {3, 0, 3}}).has_value()); // no room for three
 }
@@ -614,6 +636,17 @@ TEST_CASE("where the game would not let one start is said also when it is by a m
     CHECK(WhyNoStart(grounds, {4.701, 0, 5}) == std::string_view("spawn.in_wall"));
     CHECK(WhyNoStart(grounds, {2, -0.001, 5}) == std::string_view("spawn.in_wall"));
     for (const Three& off : {Three{0.2, 0, 5}, Three{9.8, 0, 5}, Three{2, 0, 0.2}, Three{2, 0, 9.8}}) CHECK(WhyNoStart(grounds, off) == std::string_view("spawn.off_map"));
+}
+
+TEST_CASE("each of those who cannot start where it says is said by its number") {
+    const Town town("starts-wrong");
+    REQUIRE(Do(town.Steps(kInn)).has_value());
+    std::string map = town.Text("maps/inn.json");
+    for (const std::string at : {"[9.0, 0.0, 5.0]", "[11.0, 0.0, 7.0]"}) map.replace(map.find(at), at.size(), "[-1, 0, 5]");
+    WriteFile(town.content / "maps/inn.json", map);
+    const Problems wrong = Need(Level::Open(std::make_shared<const Project>(town.Read()), town.Kept(), "inn")).Check();
+    REQUIRE(wrong.size() == 2);
+    CHECK(std::get<Phrase>(wrong.back().message).values.front().second == "2");
 }
 
 TEST_CASE("no ground is made of another map's, of no layers, of too many colours, too large or where nobody can stand; nor while one of its files is not saved") {
@@ -634,7 +667,10 @@ TEST_CASE("no ground is made of another map's, of no layers, of too many colours
     const MapPlan colours = town.Terrain(Gox({{"Many", many}}));
     CHECK(why(colours) == "terrain.colours");
     CHECK(std::get<Phrase>(colours.problems.front().message).values.front().second == "257");
-    CHECK(why(town.Terrain(Gox({{"Far", {{{0, 0, 0}, {24, 2, 16}}, {{501, 0, 0}, {502, 2, 16}}}}}))) == "terrain.too_large");
+    const MapPlan far = town.Terrain(Gox({{"Far", {{{0, 0, 0}, {24, 2, 16}}, {{501, 0, 0}, {502, 2, 16}}}}}));
+    CHECK(why(far) == "terrain.too_large");
+    CHECK(std::get<Phrase>(far.problems.front().message).values.front().second == "251.0");
+    CHECK(town.Terrain(Gox({{"As far as may be", {{{0, 0, 0}, {24, 2, 16}}, {{499, 0, 0}, {500, 2, 16}}}}})).change.has_value());
     CHECK(why(town.Terrain(Gox({{"Post", {{{0, 0, 0}, {1, 9, 1}}}}}))) == "terrain.no_ground");
     const MapPlan games = town.Terrain(kYard, {}, [](const std::vector<Candidate>& candidates) {
         CheckAnswer answer = Need(Taken(candidates));
@@ -648,6 +684,10 @@ TEST_CASE("no ground is made of another map's, of no layers, of too many colours
         CHECK(why(town.Terrain(kYard)) == "maps.save_first");
         REQUIRE(town.Kept().Drop(KeptKind::Draft, file).has_value());
     }
+    std::string beyond = before.at("maps/inn.json");
+    WriteFile(town.content / "maps/inn.json", beyond.replace(beyond.find("[9.0,"), 5, "[1e7,"));
+    CHECK_FALSE(PlanTerrain(town.Read(), town.Kept(), {"inn", Utf8(town.root / "made.gox"), {0}, {}}, Taken).has_value());
+    WriteFile(town.content / "maps/inn.json", before.at("maps/inn.json"));
     // A file of it that changed while it was worked out.
     const MapPlan late = town.Terrain(kYard);
     REQUIRE(late.change.has_value());
@@ -692,6 +732,7 @@ TEST_CASE("the command line lists the layers of a file and makes the ground of t
     CHECK(ends(op::kTerrainLayers, {"--file", Utf8(town.root / "drawn.gox")}) == 0);
     CHECK(said.str().ends_with("hidden in Goxel\nThe file also has: PREV\n"));
     CHECK(ends(op::kImportTerrain, {file, "--layers", "3"}) == 4);
+    CHECK(ends(op::kImportTerrain, {file, "--layers", "0"}) == 2); // they are numbered from 1
     CHECK(ends(op::kImportTerrain, {file, "--layers", "1", "--layers", "2"}) == 0);
     CHECK(said.str().find("were moved to the ground nearby") != std::string::npos);
     CHECK(ends(op::kTerrainLayers, {}) == 0);

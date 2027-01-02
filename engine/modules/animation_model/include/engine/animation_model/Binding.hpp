@@ -77,6 +77,10 @@ struct SkeletalBinding final {
     std::vector<std::vector<std::uint8_t>> keyed;
     // Per mask of the profile (CompiledProfile::masks): one weight per node.
     std::vector<std::vector<float>> masks;
+    // Per layer of the profile: per node, 1 where a mask of one of the layer's override rules changes weight from the
+    // node's parent, so what it masks begins (or ends) there; empty for a layer without such a node. By layer, not by
+    // the rule that plays: a node would jump when a fading rule leaves.
+    std::vector<std::vector<std::uint8_t>> edges;
 };
 
 // A profile's clip name to its index in the caller's pool, or a failure (UnknownClip, say) Bind returns as it is.

@@ -101,9 +101,8 @@ Base::Result<void, P::Physics3dError> Follow(const Sightlines& walls, const Game
     Math::Vec3 moved = aim.feet ? body.feet - *aim.feet : Math::Vec3{};
     moved.y = 0.0F;
     aim.feet = body.feet;
-    const bool crouched = body.crouched != 0;
-    for (const float height : {0.5F * sim::BodyHeight(kind.bodySize, crouched), sim::EyeHeight(kind.bodySize, crouched)}) {
-        const Math::Vec3 place = body.feet + Math::Vec3{0.0F, height, 0.0F};
+    const Math::Vec3 middle = body.feet + Math::Vec3{0.0F, 0.5F * sim::BodyHeight(kind.bodySize, body.crouched != 0), 0.0F};
+    for (const Math::Vec3& place : {middle, EyeOf(kind.bodySize, body)}) {
         auto clear = ClearBetween(walls, eyes, place);
         if (!clear) return Base::Err(std::move(clear).error());
         if (!*clear) continue;
