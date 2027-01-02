@@ -167,7 +167,7 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         {true, {{"movement", ""}}, "missing member movement"},
         {false, {{"movement", "{}"}}, "missing member mode"},
         // What a movement must say depends on whose it is.
-        {true, {{"movement", R"({"mode": "walk", "movement_speed": 3, "step_height": 0.5})"}}, "step_height of the players' character"},
+        {true, {{"movement", R"({"mode": "walk", "movement_speed": 3, "turn_degrees_per_second": 240})"}}, "turn_degrees_per_second of the players' character"},
         {false, {{"movement", R"({"mode": "walk", "movement_speed": 3})"}}, "missing member turn_degrees_per_second"},
         // A misspelt member is not the same as none.
         {false, {{"movment", R"({"mode": "walk"})"}}, "the character takes no 'movment'"},
