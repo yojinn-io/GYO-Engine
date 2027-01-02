@@ -896,7 +896,7 @@ TEST_CASE("world: check: a character not saved yet is read, and one that is wron
     std::filesystem::create_directories(content.folder.root / "characters/guard");
     content.folder.Write(good.path, good.text);
     const std::string player = "characters/player/character.json";
-    says(content.With(player, R"("movement": {)", R"("movement": {"step_height": 0.5, )"), "movement.step_height", "プレイヤー");
+    says(content.With(player, R"("movement": {)", R"("movement": {"turn_degrees_per_second": 240, )"), "movement.turn_degrees_per_second", "プレイヤー");
     says(content.With(player, R"("id": "player")", R"("id": "player", "remains_seconds": 1)"), "remains_seconds", "プレイヤー");
     says(content.With(player, R"("permille")", R"("color": [1, 1, 1], "permille")"), "health.parts[0].color", "モデルのある");
     const PW::ReplacedFile renamed{list.path, R"({"version": 2, "player": "hero", "characters": ["player/character.json", "guard/character.json"]})"};

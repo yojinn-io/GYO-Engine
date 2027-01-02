@@ -74,15 +74,18 @@ Table<BoltThrow> BoltTable() {
                            .Number("metres", &Flies::metres, {"飛ぶ距離", "Flies at most"}, Metres(12.0))
                            .Help({"ここまで飛ぶと消えます。投げ始める距離は「届く距離」です", "It is gone after so far. How near it must be to throw is its reach"})
                            .Number("metres_per_second", &Flies::metresPerSecond, {"飛ぶ速さ", "Speed"}, {.range = {.above = 0.0}, .initial = 10.0, .unit = "m/s"})
+                           .Help({"まっすぐ、この速さのまま飛びます。遅いほど避けやすくなります", "It flies straight, always this fast. The slower, the easier to get away from"})
                            .Number("radius_metres", &Flies::radiusMetres, {"球の半径", "Radius of the ball"}, Metres(0.2))
+                           .Help({"当たりの大きさ。大きいほど避けにくくなります", "How big it is as it strikes. The bigger, the harder to get away from"})
                            .Number("from_height_metres", &Flies::fromHeightMetres, {"出る高さ（足元から）", "Sets out above its feet"}, Metres(1.1))
                            .Help({"低い壁の上から投げられるかが、これで決まります", "Whether it throws over a low wall goes by this"});
     return Table<BoltThrow>()
         .Group("flies", &BoltThrow::flies, {"球の飛び方", "How the ball flies"}, flies)
+        .Help({"壁、地面、プレイヤーに当たると止まります。ほかのモンスターには当たりません", "A wall, the ground or a player stops it. It goes through other monsters"})
         .Number("lock_seconds", &BoltThrow::lockSeconds, {"投げる何秒前に狙いを決めるか", "Its way is chosen before it throws"}, Seconds(0.3))
         .Help({"ここから先は、相手が動いても狙いを変えません。予備動作より短くします", "From then on it does not follow whom it aims at. Shorter than the wind-up"})
-        .Number("lead", &BoltThrow::lead, {"相手の動きの先読み（0～1）", "Leads whom it aims at (0 to 1)"},
-                {.range = {.min = 0.0, .max = 1.0}, .initial = 1.0, .refusal = "is not from 0 to 1"})
+        .Number("lead", &BoltThrow::lead, {"相手の動きの先読み", "Leads whom it aims at"},
+                {.range = {.min = 0.0, .max = 1.0}, .initial = 1.0, .unit = "×", .refusal = "is not from 0 to 1"})
         .Help({"0 は今いる場所、1 はそのまま動いたときに球が届く場所を狙います", "0: where they are now. 1: where they will be when the ball gets there, if they go on"});
 }
 

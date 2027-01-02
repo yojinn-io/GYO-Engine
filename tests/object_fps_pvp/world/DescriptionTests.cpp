@@ -692,7 +692,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
          }, {"is the players'"}}},
         // A monster without a model, with what goes with what else it has; ContentCheckTests and CharacterFileTests have the
         // rules. A part is named as the first of its list is here.
-        {"characters", {19, {{"hitbox", R"("a/hitbox.json")"}, {"remains_seconds", ""}, {"color", ""}, {"corpse_name", ""}, {"turn_degrees_per_second", ""},
+        {"characters", {20, {{"hitbox", R"("a/hitbox.json")"}, {"remains_seconds", ""}, {"color", ""}, {"corpse_name", ""}, {"turn_degrees_per_second", ""},
                              {"crouch_height", ""}, {"crouch_eye_height", ""}, {"part", R"("e0")"}},
                         {}, [](const std::string& text, std::string& error) { return object_fps_pvp::character::ParseCharacter(text, false, error).has_value(); },
                         {"an eye is above the top of its body", "a body is shorter than its two caps", "the crouched body is not shorter than the standing one",
@@ -700,7 +700,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
                          "missing member turn_degrees_per_second in movement", "missing member corpse_name", "missing member name", "lethal without a maximum_hp of its own",
                          "to_seconds is under its seconds", "exposes a part for longer than recovery_seconds", "covers is of an attack that exposes nothing",
                          "several landings at one target (aim turns has one for each)", "for a landing it does not have", "is longer than windup_seconds",
-                         "is longer than recovery_seconds", "the character has no part '", "' twice"}}},
+                         "is longer than recovery_seconds", "is not shorter than windup_seconds", "and width_metres, not with flies", "the character has no part '", "' twice"}}},
         {"expeditions", {5, {}, {}, [](const std::string& text, std::string& error) { return PW::ParseExpedition(text, error).has_value(); },
                          {" legs (counted from 1)"}}},
         {"sound_settings", {7, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseSoundSettings(text, error).has_value(); }}},
