@@ -60,6 +60,9 @@ struct PlayerBody final {
     // The portals it went through in this life. A picture between two states of other counts is of one of them, never of a
     // place between the two.
     std::uint32_t crossings = 0;
+    // From 0, standing, to 1, walking, by the way it really went, over the time its pose takes for it (StepBody): a crouched
+    // eye goes up and down with the pose (sim::EyeHeight). 0 for a kind without a model: it has no pose.
+    float walking = 0.0F;
     // Bit by bit (each float compares its bits), the same equality HashValue hashes: a rollback compares with it.
     friend bool operator==(const PlayerBody& a, const PlayerBody& b) noexcept;
 };
@@ -68,7 +71,8 @@ inline bool operator==(const PlayerBody& a, const PlayerBody& b) noexcept {
     const auto same = [](const float x, const float y) { return std::bit_cast<std::uint32_t>(x) == std::bit_cast<std::uint32_t>(y); };
     return same(a.feet.x, b.feet.x) && same(a.feet.y, b.feet.y) && same(a.feet.z, b.feet.z) &&
            same(a.verticalVelocity, b.verticalVelocity) && same(a.yaw, b.yaw) && same(a.pitch, b.pitch) &&
-           a.grounded == b.grounded && a.crouched == b.crouched && same(a.viewBasis, b.viewBasis) && a.crossings == b.crossings;
+           a.grounded == b.grounded && a.crouched == b.crouched && same(a.viewBasis, b.viewBasis) && a.crossings == b.crossings &&
+           same(a.walking, b.walking);
 }
 
 // A player's life and its shots. Ticks are the World's fixed steps. The weapon's magazine and timing are on the weapon

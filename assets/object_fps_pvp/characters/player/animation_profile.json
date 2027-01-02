@@ -99,10 +99,10 @@
     { "id": "action.rifle_reload", "layer": "action", "when": { "reloading": "yes", "equipment": "rifle" }, "priority": 20, "reference": { "same_clip_at": 0 },
       "source": { "clip": { "library": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Reload" },
                   "time": { "mode": "progress", "clock": "reload" } } },
-    { "id": "action.hit_body", "layer": "action", "when": { "hit": "any" }, "priority": 30, "reference": { "same_clip_at": 0 },
+    { "id": "action.hit_body", "layer": "action", "when": { "hit": "any" }, "priority": 30, "mask": "UpperBodyNoFingers", "reference": { "same_clip_at": 0 },
       "source": { "clip": { "library": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Hit_Chest" },
                   "time": { "mode": "progress", "clock": "hit" } } },
-    { "id": "action.hit_head", "layer": "action", "when": { "hit": "head" }, "priority": 30, "reference": { "same_clip_at": 0 },
+    { "id": "action.hit_head", "layer": "action", "when": { "hit": "head" }, "priority": 30, "mask": "UpperBodyNoFingers", "reference": { "same_clip_at": 0 },
       "source": { "clip": { "library": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Hit_Head" },
                   "time": { "mode": "progress", "clock": "hit" } } }
   ]

@@ -44,6 +44,8 @@ Table<BodyFields> BodyTable() {
         .Help({"しゃがむのは、いまはプレイヤーだけです。目の高さも書いてください", "Only the players' character crouches so far; with its eye height"})
         .Number("crouch_eye_height", &BodyFields::crouchEyeHeight, {"しゃがんだ目の高さ", "Eye height crouched"}, Above0(1.0, "m"))
         .Help({"しゃがむのは、いまはプレイヤーだけです", "Only the players' character crouches so far"})
+        .Number("crouch_walk_eye_height", &BodyFields::crouchWalkEyeHeight, {"しゃがんで歩く目の高さ", "Eye height walking crouched"}, Above0(1.05, "m"))
+        .Help({"しゃがむのは、いまはプレイヤーだけです。未入力なら、しゃがんで止まっているときと同じです", "Only the players' character crouches so far. If empty, as it is still"})
         // It would crouch with the eyes of one who stands, or the other way about.
         .Rule("crouch_eye_height", {"しゃがんだ高さを書くなら、目の高さも必要です", "With a height crouched it needs an eye height crouched"},
               [](const BodyFields& read, const data::NoTables&) {
@@ -51,7 +53,7 @@ Table<BodyFields> BodyTable() {
               })
         .Rule("crouch_height", {"しゃがんだ目の高さを書くなら、しゃがんだ高さも必要です", "With an eye height crouched it needs a height crouched"},
               [](const BodyFields& read, const data::NoTables&) {
-                  return !read.crouchHeight && read.crouchEyeHeight ? std::optional<std::string>("missing member crouch_height") : std::nullopt;
+                  return !read.crouchHeight && (read.crouchEyeHeight || read.crouchWalkEyeHeight) ? std::optional<std::string>("missing member crouch_height") : std::nullopt;
               })
         .Rule("eye_height", {"目が体より上にあります", "The eye is above the top of the body"},
               [](const BodyFields& read, const data::NoTables&) {
@@ -61,6 +63,13 @@ Table<BodyFields> BodyTable() {
               [](const BodyFields& read, const data::NoTables&) {
                   return read.crouchHeight && *read.crouchEyeHeight > *read.crouchHeight ? std::optional<std::string>("an eye is above the top of its body")
                                                                                          : std::nullopt;
+              })
+        // Not held to the crouched body's top: that one is what it collides with, and stays as low while it walks.
+        .Rule("crouch_walk_eye_height", {"しゃがんだ目の高さから、立っているときの目の高さまでにしてください", "From the eye height crouched to the one standing"},
+              [](const BodyFields& read, const data::NoTables&) {
+                  return read.crouchWalkEyeHeight && (*read.crouchWalkEyeHeight < *read.crouchEyeHeight || *read.crouchWalkEyeHeight > read.eyeHeight)
+                             ? std::optional<std::string>("the crouched walk's eye is not between the crouched one and the standing one")
+                             : std::nullopt;
               })
         .Rule("crouch_height", {"しゃがんだ高さは、身長より低くしてください", "Crouched, it is not shorter"},
               [](const BodyFields& read, const data::NoTables&) {
@@ -170,7 +179,7 @@ const Table<CharacterFile>& FileTable() {
                 .Group("falls", &SoundFields::falls, {"倒れたときの声", "As it is dead"}, CueTable())
                 .Help({"未入力なら、鳴りません", "If empty, none"});
         return Table<CharacterFile>()
-            .Version(20)
+            .Version(21)
             .Id("id", &CharacterFile::id, {"ID", "Id"}, kMaxItemIdBytes)
             .Help({"モンスターの設定が、これでキャラクターを指します", "Monsters name the character by it"})
             .Line("name", &CharacterFile::name, {"名前", "Name"}, line("character.{id}.name"))
@@ -238,11 +247,13 @@ CharacterFile ReadCharacterFile(const std::string_view text) {
 
 BodySize BodyOf(const BodyFields& read) {
     // One that does not crouch is as tall crouched.
+    const float crouchEyeHeight = read.crouchEyeHeight.value_or(read.eyeHeight);
     return {.height = read.height,
             .radius = read.radius,
             .eyeHeight = read.eyeHeight,
             .crouchHeight = read.crouchHeight.value_or(read.height),
-            .crouchEyeHeight = read.crouchEyeHeight.value_or(read.eyeHeight)};
+            .crouchEyeHeight = crouchEyeHeight,
+            .crouchWalkEyeHeight = read.crouchWalkEyeHeight.value_or(crouchEyeHeight)};
 }
 
 MovementAbility AbilityOf(const MovementFields& read) {

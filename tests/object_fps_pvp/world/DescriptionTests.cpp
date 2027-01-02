@@ -692,10 +692,11 @@ TEST_CASE("world: description: what it says a file of the content may be is what
          }, {"is the players'"}}},
         // A monster without a model, with what goes with what else it has; ContentCheckTests and CharacterFileTests have the
         // rules. A part is named as the first of its list is here.
-        {"characters", {20, {{"hitbox", R"("a/hitbox.json")"}, {"remains_seconds", ""}, {"color", ""}, {"corpse_name", ""}, {"turn_degrees_per_second", ""},
-                             {"crouch_height", ""}, {"crouch_eye_height", ""}, {"part", R"("e0")"}},
+        {"characters", {21, {{"hitbox", R"("a/hitbox.json")"}, {"remains_seconds", ""}, {"color", ""}, {"corpse_name", ""}, {"turn_degrees_per_second", ""},
+                             {"crouch_height", ""}, {"crouch_eye_height", ""}, {"crouch_walk_eye_height", ""}, {"part", R"("e0")"}},
                         {}, [](const std::string& text, std::string& error) { return object_fps_pvp::character::ParseCharacter(text, false, error).has_value(); },
                         {"an eye is above the top of its body", "a body is shorter than its two caps", "the crouched body is not shorter than the standing one",
+                         "the crouched walk's eye is not between the crouched one and the standing one",
                          "missing member crouch_height", "missing member crouch_eye_height", ", of a character without a model", "missing member remains_seconds",
                          "missing member turn_degrees_per_second in movement", "missing member corpse_name", "missing member name", "lethal without a maximum_hp of its own",
                          "to_seconds is under its seconds", "exposes a part for longer than recovery_seconds", "covers is of an attack that exposes nothing",

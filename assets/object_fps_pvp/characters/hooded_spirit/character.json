@@ -1,5 +1,5 @@
 {
-  "version": 20,
+  "version": 21,
   "id": "hooded_spirit",
   "hitbox": "hooded_spirit/hitbox.json",
   "body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},

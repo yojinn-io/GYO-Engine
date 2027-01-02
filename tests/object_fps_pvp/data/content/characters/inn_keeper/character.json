@@ -1,5 +1,5 @@
 {
-  "version": 20,
+  "version": 21,
   "id": "inn_keeper",
   "hitbox": "inn_keeper/hitbox.json",
   "body": {"height": 6.0, "radius": 1.5, "eye_height": 4.5},

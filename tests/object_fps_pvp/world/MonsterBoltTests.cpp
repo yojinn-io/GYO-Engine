@@ -10,6 +10,7 @@
 #include "object_fps_pvp/world/Effects.hpp"
 #include "object_fps_pvp/world/Flights.hpp"
 #include "object_fps_pvp/world/MonsterStrike.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
 
 #include "engine/math/scalar/Angle.hpp"
 
@@ -273,6 +274,23 @@ TEST_CASE("world: bolts: over a low wall it throws at the head, which a crouch s
     match.AddPlayer(kFive);
     match.Run(static_cast<int>(Ticks(3.0)));
     CHECK_MESSAGE(match.Act().since == 0U, "[pbolt-hidden]");
+}
+
+TEST_CASE("world: bolts: one who walks crouched behind a wall that hides a still one's eyes is aimed at by the eyes it sees him by") {
+    BoltMatch match("hex", {{{2.0F, 0.0F, 8.0F}, {8.0F, 1.04F, 8.2F}}});
+    const K::EntityId prey = match.AddPlayer({3.5F, 0.0F, 9.0F});
+    match.Steer(prey, Crouch());
+    match.Run(static_cast<int>(Ticks(3.0)));
+    REQUIRE_MESSAGE(match.Act().since == 0U, "the premise: still, he is hidden");
+    PW::PlayerInput walk = Walk(kRight);
+    walk.Hold(PW::kHoldCrouch, true);
+    match.Steer(prey, walk);
+    match.Begin();
+    match.RunTo(match.Locks() - 1);
+    const PW::BoltAim& aim = *match.World().Get<PW::BoltAim>(match.monster);
+    const Math::Vec3 eyes = PW::EyeOf(match.World().Resource<PW::GameRules>()->characters.Player().bodySize, match.Body(prey));
+    CHECK_MESSAGE(Math::Distance(aim.place, eyes) < 1e-4F, "[pbolt-crouch-walks]");
+    CHECK_MESSAGE(Math::Length(aim.velocity) > 1.0F, "[pbolt-crouch-walks] in view, he is led");
 }
 
 TEST_CASE("world: bolts: one who hides is thrown at where he was last seen, whoever else is there; one who dies, at another") {

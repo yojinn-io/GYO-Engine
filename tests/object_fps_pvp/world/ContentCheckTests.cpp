@@ -834,6 +834,7 @@ TEST_CASE("world: check: a character not saved yet is read, and one that is wron
     says({good.path, CharacterHead() + R"("id": "player", "hitbox": "one.json", )" + body + ", " + whole + "}"}, "id", "同じID");
     says(guard(R"("body": {"height": 1.5, "radius": 0.4, "eye_height": 1.6}, )" + whole), "body.eye_height", "目が体より上");
     says(guard(R"("body": {"height": 1.5, "radius": 0.4, "eye_height": 1.1, "crouch_height": 1.5, "crouch_eye_height": 1}, )" + whole), "body.crouch_height", "身長より低く");
+    says(guard(R"("body": {"height": 1.5, "radius": 0.4, "eye_height": 1.1, "crouch_height": 1.2, "crouch_eye_height": 1, "crouch_walk_eye_height": 1.2}, )" + whole), "body.crouch_walk_eye_height", "立っているときの目の高さまで");
     says(guard(R"("body": {"height": 1.5, "radius": 0.8, "eye_height": 1.1}, )" + whole), "body.radius", "2 倍");
     // What a monster needs, and what goes with something else of it.
     says(guard(body + ", " + parts()), "remains_seconds", "モンスターには必要");

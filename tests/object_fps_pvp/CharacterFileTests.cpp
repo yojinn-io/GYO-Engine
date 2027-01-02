@@ -164,8 +164,8 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         std::string why;
     };
     const std::vector<Refused> refused{
-        {true, {{"version", "19"}}, "unsupported version"},
-        {true, {{"version", "21"}}, "unsupported version"},
+        {true, {{"version", std::to_string(std::stoi(CharacterVersion()) - 1)}}, "unsupported version"},
+        {true, {{"version", std::to_string(std::stoi(CharacterVersion()) + 1)}}, "unsupported version"},
         {true, {{"id", ""}}, "missing member id"},
         {true, {{"id", R"("Player 1")"}}, "id 'Player 1' is not only a to z, 0 to 9 and _"},
         {true, {{"hitbox", ""}}, "missing member hitbox"},
