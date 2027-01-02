@@ -121,6 +121,9 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `new` | 選填，`false`：只能看和換，不能匯入新的 |
 | `private` | 選填，`true`：不能放進公開的 repo。能匯入新的 `clips` 一定要寫，沒寫就整份不收 |
 | `pictures` | 選填：模型的貼圖，`path` 與 `id` |
+| `unscaled`、`bones`、`front` | 選填，`true`，`model` 用：節點的縮放都要是 1（差 0.0001 以內算 1）；要有骨頭；有正面（+Z），工具用箭頭標出來 |
+| `ground_metres` | 選填，`model` 用：最低點離 0 多遠以內。超過只提醒；沒寫就不看 |
+| `nodes` | 選填，`model` 用：應該要有的節點，`[{"name", "without"}]`。`without` 是少了會怎樣的一句，只提醒 |
 | `moves` | 選填，`clips` 用：播在哪幾種模型上，全部一起播 |
 | `markers` | 選填，`clips` 用：片段的記號（`gyo.anim_events`），一套一個檔。`path`、`id`、`events` |
 | `sounds` | 選填，要先有 `markers`：哪一刻放哪個聲音（`gyo.event_sounds`），一套一個檔。`path`、`id`；`groups` 是音量的組；`events` 是不在片段上的時刻，例：開槍；`from` 見下。能選的聲音，是 `kinds` 裡第一個 `holds` 是 `sound` 的種類：音樂、環境音這些別的種類寫在它後面 |
@@ -128,6 +131,8 @@ gyo_<product>-inspect describe <寫到哪個檔>
 - 樣板裡：`{owner}` 是那一套的名字，在路徑裡第一次出現時是一整個資料夾名，之後都要相同；`{file}` 是檔名，在路徑的最後；`{name}` 是代號裡分辨同一種的那一段。有 `owner` 的，每個路徑都要有 `{owner}`；沒有的，路徑和代號都不能有。一套一個檔的（`markers`、`sounds`），代號只能用 `{owner}`。
 - 一個現有的檔，路徑與代號都合樣板才算那一種。貼圖（`pictures`）只看路徑，代號的樣板只用在新的圖。`.json` 是資料，在同一個資料夾裡也不算模型、動作、貼圖或聲音。`{file}` 與 `{name}` 各自比，不必對應。
 - `moves`、`markers`、`sounds` 只有 `clips` 能寫。
+- 貼圖的位置由模型的檔決定：FBX 裡寫的相對路徑，從 `path` 算過去，要剛好是 `pictures` 的樣板寫的位置。所以兩個樣板的資料夾要對得上，例 `x/models/{file}` 與 `x/textures/{file}`，FBX 裡寫 `../textures/skin.png`。
+- 沒寫 `owner` 的 `model`，所有的模型共用一個貼圖資料夾：同名的圖內容相同就共用一份，內容不同就不能匯入。
 - `events` 的一筆：`event`（檔裡寫的字，不能重複）、`label`、選填的 `help`，和選填的 `once`（一個片段裡最多一次）。`sounds` 的 `events` 另有選填的 `at`：遊戲的檔在哪個成員底下寫到某段動作，那個時刻就列在那段動作上，例 `"Shoot"`；沒寫就每一段都列。
 - `from`：遊戲從哪個檔找到記號與配的聲音。`path` 是那個檔，`markers`、`sounds` 是它的哪兩個成員寫著代號。三個檔要一起寫進遊戲（`data-contract` 第 4 節）。
 - 登記的 `type`：模型與動作 `model`，貼圖 `image`，聲音 `sound`，記號與配的聲音 `text`。`type` 不對的不算那一種。
@@ -172,7 +177,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 gyo_<product>-inspect check <問的檔> <答的檔>
 ```
 
-**問** `gyo.check_request`：`content` 是內容根；`replace` 是一串 `{"path", "file"}`：讀 `path` 時，改讀 `file`。收哪些檔、沒有人提到的檔怎麼辦，見 `data-contract` 第 4 節。
+**問** `gyo.check_request`：`content` 是內容根；`replace` 是一串 `{"path", "file"}`：讀 `path` 時，改讀 `file`，照位元組讀（模型是二進位的檔；只有開頭的 UTF-8 BOM 會拿掉）；`file` 的檔名沒有意義。收哪些檔、沒有人提到的檔怎麼辦，見 `data-contract` 第 4 節。
 
 **答** `gyo.check_answer`：
 

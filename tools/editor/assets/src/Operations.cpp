@@ -1,5 +1,7 @@
 #include "editor/assets/Operations.hpp"
 
+#include "editor/foundation/Settings.hpp"
+
 #include "engine/base/Error.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/shell/CommandLine.hpp"
@@ -45,6 +47,10 @@ Credit CreditIn(const Arguments& arguments) {
     return {StringOr(arguments, arg::kMadeBy), StringOr(arguments, arg::kLicense), StringOr(arguments, arg::kFrom)};
 }
 
+bool IsWrong(const Problems& problems) {
+    return std::ranges::any_of(problems, [](const Problem& one) { return one.severity == Severity::Error; });
+}
+
 Reply List(Session& session, const Arguments& arguments) {
     const std::string kind = StringOr(arguments, arg::kKind);
     std::vector<std::pair<std::string, std::string>> lines;
@@ -88,6 +94,12 @@ Reply Replace(Session& session, const Arguments& arguments) {
     const auto incoming = session.assets.LookAt(*asset, std::string(arguments.String(arg::kFile)));
     if (!incoming) return Base::Err(incoming.error());
     session.problems = incoming->checked.problems;
+    if (incoming->checked.model && !IsWrong(session.problems)) {
+        const auto newly = NewlyWrong(session.ask, {asset->path, incoming->checked.bytes});
+        if (!newly) return Base::Err(newly.error());
+        session.problems.insert(session.problems.end(), newly->begin(), newly->end());
+        if (IsWrong(session.problems)) return Base::Err(Error::Make(ErrorCode::CannotPlace, "the game would not take it", asset->id));
+    }
     const bool withSame = arguments.Has(arg::kSame) && arguments.Boolean(arg::kSame);
     const Credit credit = CreditIn(arguments);
     const auto done = session.assets.Replace(*asset, *incoming, withSame ? *same : std::vector<Asset>(),
@@ -125,10 +137,10 @@ OperationTable MakeOperations() {
                {credit(arg::kBase, "Another content folder: a file that is the same there is left out")}, Effect::ReadOnly}, &Check);
     table.Add({std::string(op::kImport), "Bring a file in as a new asset.",
                {Positional(std::string(arg::kKind), "A kind of the game's description"), Positional(std::string(arg::kFile), "The file"),
-                credit(arg::kName, "Its name; the file's without it"), Shell::Required(std::string(arg::kMadeBy), ValueShape::String(), "Who made it"),
+                credit(arg::kName, "Its name, or its set's for a kind that is in sets; the file's without it"), Shell::Required(std::string(arg::kMadeBy), ValueShape::String(), "Who made it"),
                 license, from},
                Effect::WritesOutside}, &Import);
-    table.Add({std::string(op::kReplace), "Put a file in the place of an asset; its id stays.",
+    table.Add({std::string(op::kReplace), "Put a file in the place of an asset; its id stays. A picture of a model that there is another of already stays as it is.",
                {asset, Positional(std::string(arg::kFile), "The file"),
                 Shell::Optional(std::string(arg::kSame), ValueShape::Boolean(), "Also those that are the same now"),
                 credit(arg::kMadeBy, "Who made it, when that changes"), license, from},
@@ -168,13 +180,14 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
     auto opened = OpenProject(words[1]);
     if (!opened) return Failed(err, Base::Describe(opened.error()), 3);
     const auto project = std::make_shared<const Project>(std::move(*opened));
-    auto assets = Assets::Open(project, Workspace(userFolder, project->description.product, project->folder, project->content));
+    const Workspace workspace(userFolder, project->description.product, project->folder, project->content);
+    auto assets = Assets::Open(project, workspace);
     if (!assets) return Failed(err, Base::Describe(assets.error()), 3);
-    Session session{std::move(*assets)};
+    Session session{std::move(*assets), AskGame(project, workspace)};
     const auto called = Operations().CallText(session, info->name, *arguments);
     if (!called) return Failed(err, Base::Describe(called.error()), 2);
     Print(out, session.problems, AllWords());
-    const bool isWrong = std::ranges::any_of(session.problems, [](const Problem& one) { return one.severity == Severity::Error; });
+    const bool isWrong = IsWrong(session.problems);
     if (!*called) return Failed(err, Base::Describe(called->error()), isWrong ? 5 : 4);
     out << (*called)->text;
     return isWrong ? 5 : 0;

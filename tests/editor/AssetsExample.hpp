@@ -5,6 +5,8 @@
 #include <regex>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 // The bytes of raw material, made here: sounds, pictures, and a model with a picture.
 namespace editor_tests {
@@ -202,6 +204,59 @@ inline std::string FbxOfTwo(const std::string& picture, const std::string& other
     objects = std::regex_replace(objects, std::regex("::"), "::Other");
     const std::string connections = std::regex_replace(within(first, "Connections"), std::regex(",([1-4])"), ",1$1");
     return first.substr(0, first.find("Objects:")) + "Objects:  {" + within(first, "Objects") + objects.substr(1) + "}\nConnections:  {" + within(first, "Connections") + connections.substr(1) + "}\n";
+}
+
+inline std::string Swapped(std::string text, const std::string& from, const std::string& to) {
+    const std::size_t at = text.find(from);
+    return at == std::string::npos ? "there is none of: " + from : text.replace(at, from.size(), to);
+}
+
+// The example's description with a kind of models that are brought in, each set's with its pictures and clips, and one
+// that has a set of its own there.
+inline std::string WithBeasts(const std::string& description) {
+    return Swapped(description, R"({"name": "noise")", R"({"name": "pet_model", "label": {"ja": "ペット", "en": "Pet"}, "holds": "model", "new": false,
+       "path": "beasts/pet/models/{file}", "id": "example.model.pet.{name}"},
+      {"name": "beast_model", "label": {"ja": "けもの", "en": "Beast"}, "holds": "model", "owner": {"ja": "まとまり", "en": "Set"},
+       "path": "beasts/{owner}/models/{file}", "id": "example.model.beast.{owner}",
+       "pictures": {"path": "beasts/{owner}/pictures/{file}", "id": "example.picture.beast.{owner}.{name}"},
+       "unscaled": true, "front": true, "ground_metres": 0.001},
+      {"name": "beast_clip", "label": {"ja": "けものの動き", "en": "Beast animation"}, "holds": "clips", "owner": {"ja": "まとまり", "en": "Set"},
+       "path": "beasts/{owner}/clips/{file}", "id": "example.clip.beast.{owner}.{name}", "private": true, "moves": ["beast_model"]},
+      {"name": "noise")");
+}
+
+// A file as the binary ones are, of texts alone: each in a node of that name, which is in another.
+inline std::string BinaryFbx(const std::uint32_t version, const std::vector<std::pair<std::string, std::string>>& texts) {
+    const int wide = version >= 7500 ? 8 : 4;
+    std::string file("Kaydara FBX Binary  \0\x1A\0", 23);
+    Put(file, version, 4);
+    const auto length = [&](std::string& to, const std::size_t value) {
+        Put(to, static_cast<std::uint32_t>(value), 4);
+        if (wide == 8) Put(to, 0, 4);
+    };
+    const std::string last(static_cast<std::size_t>(3 * wide + 1), '\0');
+    const auto node = [&](const std::size_t at, const std::string& name, const std::uint32_t count, const std::string& values, const std::string& within) {
+        std::string one;
+        length(one, at + static_cast<std::size_t>(3 * wide + 1) + name.size() + values.size() + within.size());
+        length(one, count);
+        length(one, values.size());
+        return one + static_cast<char>(name.size()) + name + values + within;
+    };
+    const std::size_t outer = file.size();
+    std::string within;
+    for (const auto& [name, text] : texts) {
+        // Beside it a number, a list as it is and one that is packed: what is to be gone past.
+        std::string values = "I";
+        Put(values, 7, 4);
+        values += 'd';
+        for (const std::uint32_t number : {1U, 0U, 8U}) Put(values, number, 4);
+        values += std::string(8, 'S') + 'i';
+        for (const std::uint32_t number : {100U, 1U, 3U}) Put(values, number, 4);
+        values += "SSSS";
+        Put(values, static_cast<std::uint32_t>(text.size()), 4);
+        within += node(outer + static_cast<std::size_t>(3 * wide + 1) + 7 + within.size(), name, 4, values + text, {});
+    }
+    return file + node(outer, "Objects", 0, {}, within + last) + last + "the end";
 }
 
 } // namespace editor_tests

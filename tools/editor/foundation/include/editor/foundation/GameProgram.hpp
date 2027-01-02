@@ -58,7 +58,7 @@ struct CheckRequest final {
 
 struct CheckAnswer final {
     // The replaced paths the game really read.
-    std::vector<std::string> checked;
+    std::vector<std::string> checked{};
     Problems problems;
     // Not read to its end, because another file is wrong; a scene one by one, by its objects.
     struct Unread final {
@@ -78,10 +78,10 @@ struct CheckAnswer final {
 [[nodiscard]] std::string WriteCheckRequest(const CheckRequest& request);
 [[nodiscard]] Result<CheckAnswer> ParseCheckAnswer(std::string_view text);
 
-// The text a content file would have.
+// What a content file would have in it.
 struct Candidate final {
     std::string path; // a content path
-    std::string text;
+    std::string text; // its bytes: a model's are no text
 };
 
 // Asks what the game says with the candidates in their files' places, none of them for what is on the disk, and waits.

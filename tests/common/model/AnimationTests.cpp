@@ -1497,3 +1497,29 @@ TEST_CASE("Retarget: a clip made for another node count is a Programmer Error") 
     const std::vector<JointBinding> bindings{{1, 1}};
     GYO_CHECK_ASSERTS((void)Model::Retarget(source, Chain(), ArmClip(), bindings));
 }
+
+TEST_CASE("BindClip binds a model to a clip's nodes by name when they hang together in the same way and every joint is there") {
+    const ModelData model = ValidModel(); // arm and hand are joints
+    const auto bound = Model::BindClip(Chain(), model);
+    REQUIRE(bound.has_value());
+    CHECK(bound->bindings.size() == 3);
+
+    std::vector<Node> more = Chain();
+    more.push_back(MakeNode("camera", 0)); // what only the clip has is left out
+    CHECK(Model::BindClip(more, model).has_value());
+    const auto failsWith = [&](const std::vector<Node>& source, const RetargetCode code, const std::string& node) {
+        const auto failed = Model::BindClip(source, model);
+        REQUIRE_FALSE(failed.has_value());
+        CHECK(failed.error().code == code);
+        CHECK(failed.error().detail == node);
+    };
+    std::vector<Node> moved = Chain();
+    moved[2].parent = 0;
+    failsWith(moved, RetargetCode::OtherParent, "hand");
+    std::vector<Node> under = Chain();
+    under[0].name = "world"; // the arm hangs from something of another name
+    failsWith(under, RetargetCode::OtherParent, "arm");
+    std::vector<Node> less = Chain();
+    less.pop_back();
+    failsWith(less, RetargetCode::UnboundJoint, "hand");
+}

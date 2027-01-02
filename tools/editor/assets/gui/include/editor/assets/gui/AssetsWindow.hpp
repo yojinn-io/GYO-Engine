@@ -4,6 +4,7 @@
 #include "editor/assets/Soundings.hpp"
 #include "editor/assets/gui/Preview.hpp"
 #include "editor/assets/gui/Timeline.hpp"
+#include "editor/foundation/Background.hpp"
 #include "editor/foundation/gui/Look.hpp"
 
 #include <imgui.h>
@@ -42,14 +43,14 @@ public:
     // It is shown again: what uses an asset may have changed meanwhile.
     void LookAgain();
 
-    // A file it wants: one to bring in of a kind or in place of an asset, or where a copy of one goes.
+    // A file it wants: one to bring in of a kind, or all of a folder, or in place of an asset, or where a copy of one goes.
     struct Wish final {
         // A sound that is brought in for a clip: at which moment; empty: a new one where the time is.
         struct Onto final {
             std::string clip;
             std::string event;
         };
-        enum class To : std::uint8_t { Import = 1, Replace, Export } to;
+        enum class To : std::uint8_t { Import = 1, ImportFolder, Replace, Export } to;
         std::string of; // the kind or the asset
         std::string extension;
         std::string name; // what a copy is called at first
@@ -121,6 +122,11 @@ private:
         std::vector<Asset> same;
         bool alsoSame = true;
         Maker maker;
+        std::map<std::string, std::string> others{}; // by a picture's path, the other models that are seen with it
+        // Of a model: the game's answer, which there has to be one of. It comes after what is wrong with the file itself.
+        enum class Asks : std::uint8_t { Nothing = 1, Waits, Goes } asks = Asks::Nothing;
+        std::size_t own = 0;
+        std::string noAnswer{};
     };
     struct Row final {
         std::string file;
@@ -179,7 +185,10 @@ private:
     // Says why it was not done; whether it was.
     bool Done(const Result<void>& result);
 
-    void Add(const std::string& kind, const std::string& file, const std::optional<Wish::Onto>& onto = std::nullopt);
+    // name: as LookAt's.
+    void Add(const std::string& kind, const std::string& file, const std::optional<Wish::Onto>& onto = std::nullopt, std::optional<std::string> name = std::nullopt);
+    bool AddRow(const std::string& kind, const std::string& file, const std::optional<Wish::Onto>& onto, std::optional<std::string> name);
+    void AddAll(const std::string& kind, const std::string& folder);
     // Its name or the kind is another.
     void LookAgainAt(Row& row);
     void ShowRow();
@@ -187,6 +196,12 @@ private:
     [[nodiscard]] Problems WrongWith(const Importing& importing, std::size_t row) const;
     void BeginReplace(const Asset& asset, std::string file); // of its own: it may be the one of before
     void ShowReplaced();
+    // Anew: what it reads may be another by now.
+    void AskTheGame();
+    void HearTheGame();
+    // A model that is not in yet, with the pictures it would have.
+    [[nodiscard]] Subject ModelIn(const Incoming& incoming, const ModelRules& rules);
+    void DrawNewPictures(const editor::gui::Speech& speech);
 
     void DrawImported(const editor::gui::Speech& speech);
     void DrawRow(const editor::gui::Speech& speech);
@@ -202,6 +217,7 @@ private:
 
     Assets assets_;
     std::shared_ptr<const Project> project_;
+    Workspace workspace_;
     Elsewhere elsewhere_;
     std::string author_;
     Problems problems_;
@@ -225,11 +241,14 @@ private:
     std::string soundFilter_;
 
     std::optional<Replacing> replacing_;
+    std::optional<Background<Problems>> game_; // also of one that is not waited for any more: it cannot be stopped
+    Background<Problems>::Clock::time_point gameUntil_{};
     float replacingHeight_ = 0; // of the question about it
     std::optional<Importing> importing_;
     std::optional<Wish> wish_;
     std::optional<Use> use_;
     std::string notDone_; // why, until the next change
+    std::string noneIn_;  // the extension a folder had no file of
 };
 
 } // namespace editor::assets::gui

@@ -8,6 +8,7 @@
 
 #include "adapters/ufbx/UfbxImport.hpp"
 #include "engine/json/Document.hpp"
+#include "engine/model/FbxFacts.hpp"
 #include "engine/model/Tangents.hpp"
 
 namespace GYO::Engine::Model {
@@ -102,6 +103,10 @@ Base::Result<ModelData, Asset::LoaderFailure<FbxLoaderCode>> FbxLoader::Load(con
         }
     }
     return std::move(*imported);
+}
+
+Base::Result<FbxFacts, Base::Error<FbxLoaderCode>> ReadFbxFacts(const std::span<const std::byte> bytes) {
+    return Detail::ReadFacts(bytes, MemoryLimit(bytes.size()));
 }
 
 } // namespace GYO::Engine::Model

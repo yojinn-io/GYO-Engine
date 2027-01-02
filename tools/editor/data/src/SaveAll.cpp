@@ -200,8 +200,16 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
         // One that already says the same was written by a save that did not get to drop its draft.
         const bool changed = !there || (*there != request.document.base && *there != VersionOf(request.document.text));
         Part& part = parts.emplace_back(path, request.document.text, changed);
-        if (const auto files = project->description.SoundingWith(path); !files || files->from != path) continue;
+        const auto files = project->description.SoundingWith(path);
+        if (!files || files->from != path) continue;
         if (auto text = ReadText(project->PathOf(path))) part.there = std::move(*text);
+        for (const AssetPlace& place : {files->markers, files->sounds}) {
+            // Written by a save that did not get to register it: it is no request any more, and nothing may name it yet.
+            const bool isNamed = request.document.text.find(detail::Quoted(place.id)) != std::string::npos;
+            if (!isNamed || requests.contains(place.path) || !catalogs || IsRegistered(*catalogs, place.path)) continue;
+            static_cast<void>(version(place.path));
+            if (auto text = ReadText(project->PathOf(place.path))) parts.push_back({place.path, std::move(*text)});
+        }
     }
 
     Batch batch(std::move(now), catalogs ? std::optional(std::move(*catalogs)) : std::nullopt, std::move(parts), indexes);

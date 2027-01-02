@@ -298,6 +298,13 @@ TEST_CASE("assets: a description's kinds of raw material are there to use, and a
     CHECK_FALSE(description.SoundingWith("weapons/smith/held/clips/a.fbx").has_value());
 
     CHECK(Written("\"holds\": \"model\"", "\"holds\": \"later\"").assets.front().moves.empty());
+    const auto ruled = [](const std::string& rules) { return ParseDescription(Instead(ReadFile(kData / "description.json"), "\"holds\": \"model\",", "\"holds\": \"model\", " + rules + ",")); };
+    const ModelRules none = model.rules;
+    CHECK((!none.isUnscaled && !none.hasBones && !none.hasFront && !none.ground && none.nodes.empty()));
+    const ModelRules all = Need(ruled(R"("unscaled": true, "bones": true, "front": true, "ground_metres": 0.5, "nodes": [{"name": "grip", "without": {"ja": "ない", "en": "None"}}])")).assets.front().rules;
+    CHECK((all.isUnscaled && all.hasBones && all.hasFront && all.ground == 0.5 && all.nodes.size() == 1 && all.nodes[0].name == "grip" && all.nodes[0].without.en == "None"));
+    CHECK_FALSE(ruled(R"("nodes": [{"name": "grip"}])").has_value());
+    CHECK_FALSE(ParseDescription(Instead(ReadFile(kData / "description.json"), "\"holds\": \"sound\",", "\"holds\": \"sound\", \"bones\": true,")).has_value());
     const Description before = Written("\"assets\": {", "\"later\": {");
     CHECK((before.assets.empty() && !before.IsAssetFile("audio/a.wav") && before.records.size() == description.records.size()));
 }

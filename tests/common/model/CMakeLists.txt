@@ -1,15 +1,20 @@
 # The model Module's tests (docs/architecture/target/v2/model.zh-Hant.md):
 # the model data rules, skeletal animation's first layer and retargeting on
 # node lists written in the test (gyo_model_animation_tests), the tangents of
-# normal mapping on meshes written in the test (gyo_model_tangent_tests), and the
-# "model"/"fbx" Data Contract on contract/skinned_bar.fbx, written by Blender
-# from contract/make_skinned_bar.py (gyo_model_fbx_tests). Offline: no device,
+# normal mapping on meshes written in the test (gyo_model_tangent_tests), measures
+# of a model (gyo_model_measure_tests), and the "model"/"fbx" Data Contract on
+# contract/skinned_bar.fbx, written by Blender from contract/make_skinned_bar.py
+# (gyo_model_fbx_tests), with what else that file says (gyo_model_facts_tests). Offline: no device,
 # no SDL, no product's assets.
-foreach(suite IN ITEMS animation tangent fbx)
+foreach(suite IN ITEMS animation tangent measure fbx facts)
     if(suite STREQUAL "animation")
         set(source AnimationTests.cpp)
     elseif(suite STREQUAL "tangent")
         set(source TangentTests.cpp)
+    elseif(suite STREQUAL "measure")
+        set(source MeasureTests.cpp)
+    elseif(suite STREQUAL "facts")
+        set(source FbxFactsTests.cpp)
     else()
         set(source FbxLoaderTests.cpp)
     endif()

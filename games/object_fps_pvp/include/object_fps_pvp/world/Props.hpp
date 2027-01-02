@@ -10,6 +10,7 @@
 // of them (the lowest id): who hits it learns that it is a prop, not which. That also takes the seams out of a floor laid
 // of many, which a body would catch on (BoxSetFlags::FixInternalEdges).
 
+#include "object_fps_pvp/data/GivenFiles.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -32,8 +33,9 @@ struct PropModel final {
 // As it is drawn, at rest. Throws std::runtime_error: it has no surface, or is too large for boxes.
 [[nodiscard]] PropModel PropModelOf(const GYO::Engine::Model::ModelData& model);
 
-// The prop models of the content under root (PropModels), each read once, when a scene first names it.
-[[nodiscard]] PropModels PropModelsUnder(std::string root);
+// The prop models of the content under root (PropModels), each read once, when a scene first names it. given: read in
+// place of those on the disk, and outlives them.
+[[nodiscard]] PropModels PropModelsUnder(std::string root, data::GivenFiles* given = nullptr);
 
 // A prop as a Client draws it.
 struct PlacedProp final {

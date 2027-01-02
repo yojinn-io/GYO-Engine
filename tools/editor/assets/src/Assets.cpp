@@ -1,5 +1,6 @@
 #include "editor/assets/Assets.hpp"
 
+#include "editor/assets/Shown.hpp"
 #include "editor/assets/Soundings.hpp"
 #include "editor/foundation/Files.hpp"
 #include "editor/foundation/JsonRead.hpp"
@@ -10,6 +11,8 @@
 #include "engine/audio/WavLoader.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/image/PngLoader.hpp"
+#include "engine/json/Writer.hpp"
+#include "engine/model/FbxLoader.hpp"
 #include "engine/os/Files.hpp"
 
 #include <algorithm>
@@ -28,6 +31,7 @@ namespace Os = GYO::Engine::OS;
 constexpr std::string_view kEditorsFolder = "_editor/";
 constexpr std::string_view kMapSourcesFolder = "maps-src/"; // what maps are baked from
 constexpr std::string_view kLicensesFolder = "LICENSES/";
+constexpr std::string_view kSourcesSchema = "gyo.editor_sources"; // on this computer alone
 
 Error Cannot(std::string message, std::string detail) {
     return Error::Make(ErrorCode::CannotPlace, std::move(message), std::move(detail));
@@ -78,6 +82,13 @@ std::string FileNameOf(const std::string_view path) {
     return std::string(path.substr(path.find_last_of("/\\") + 1)); // npos + 1 is 0
 }
 
+std::string StemOf(const std::string_view path) {
+    const std::string file = FileNameOf(path);
+    return file.substr(0, file.find_last_of('.'));
+}
+
+std::string SourcesPath(const Workspace& workspace) { return workspace.Folder() + "/sources.json"; }
+
 std::string SizeOf(const PictureFacts& facts) {
     return std::to_string(facts.width) + " × " + std::to_string(facts.height);
 }
@@ -95,6 +106,14 @@ std::vector<SavePlan::Write> InOrder(const std::vector<SavePlan::Write>& files, 
 Result<Assets> Assets::Open(std::shared_ptr<const Project> project, Workspace workspace) {
     Assets assets(std::move(project), std::move(workspace));
     if (auto read = assets.ReadAgain(); !read) return Base::Err(std::move(read).error());
+    // One that cannot be read is as none: a file has to be chosen once more.
+    const auto text = ReadTextIfPresent(SourcesPath(assets.workspace_));
+    const auto document = detail::ReadFormat(text && *text ? std::string_view(**text) : std::string_view(), kSourcesSchema, "sources.json");
+    if (const auto files = document ? document->Root().AsObject()->Find("files") : std::nullopt; files && files->AsObject()) {
+        for (const Json::Member one : *files->AsObject()) {
+            if (const auto file = one.value.AsString()) assets.sources_.emplace(one.key, *file);
+        }
+    }
     return assets;
 }
 
@@ -181,6 +200,58 @@ Result<std::vector<Asset>> Assets::SameAs(const Asset& asset) const {
     return same;
 }
 
+std::optional<std::string> Assets::SourceOf(const std::string_view id) const {
+    const auto found = sources_.find(id);
+    if (found == sources_.end()) return std::nullopt;
+    const auto isThere = Os::Files::Exists(found->second);
+    return isThere && *isThere ? std::optional(found->second) : std::nullopt;
+}
+
+void Assets::Remember(const Incoming& incoming) {
+    if (incoming.source.empty() || OneSpelling(incoming.source) == OneSpelling(project_->PathOf(incoming.path))) return; // that is the asset
+    sources_.insert_or_assign(incoming.id, incoming.source);
+    std::string text;
+    Json::Writer writer(text, {.indent = 2});
+    writer.BeginObject();
+    writer.Key("schema");
+    writer.String(kSourcesSchema);
+    writer.Key("version");
+    writer.Int(1);
+    writer.Key("files");
+    writer.BeginObject();
+    for (const auto& [id, file] : sources_) {
+        writer.Key(id);
+        writer.String(file);
+    }
+    writer.EndObject();
+    writer.EndObject();
+    // Without it only this has to be chosen again the next time.
+    if (writer.Finish()) static_cast<void>(WriteTextReplacing(SourcesPath(workspace_), text));
+}
+
+const std::optional<std::vector<std::string>>& Assets::PicturesOf(const Asset& model) const {
+    const std::string file = project_->PathOf(model.path);
+    return pictures_.Of(file, [&]() -> std::optional<std::vector<std::string>> {
+        const auto bytes = ReadTextIfPresent(file, kMostSourceBytes);
+        auto shown = bytes && *bytes ? std::optional(ReadModel(**bytes, model.path)) : std::nullopt;
+        if (!shown || !*shown) return std::nullopt;
+        std::vector<std::string> pictures = std::move((*shown)->pictures);
+        std::ranges::sort(pictures);
+        pictures.erase(std::ranges::unique(pictures).begin(), pictures.end());
+        std::erase(pictures, std::string());
+        return pictures;
+    });
+}
+
+std::vector<Asset> Assets::ModelsWith(const std::string_view picture) const {
+    std::vector<Asset> models;
+    for (const Asset& one : all_) {
+        if (one.isPicture || one.kind->holds != AssetHolds::Model) continue;
+        if (const auto& its = PicturesOf(one); its && std::ranges::find(*its, picture) != its->end()) models.push_back(one);
+    }
+    return models;
+}
+
 Problems Assets::Check() const {
     Problems problems;
     std::set<std::string, std::less<>> registered;
@@ -190,6 +261,15 @@ Problems Assets::Check() const {
     for (const Asset& asset : all_) {
         const auto isThere = Os::Files::Exists(project_->PathOf(asset.path));
         if (isThere && !*isThere) problems.push_back(OfFile(asset.path, {"asset.no_file", {{"id", asset.id}}}));
+    }
+    for (const Asset& asset : all_) {
+        if (asset.isPicture || asset.kind->holds != AssetHolds::Model) continue;
+        for (const std::string& path : PicturesOf(asset).value_or(std::vector<std::string>())) {
+            // One that is there and not registered is said below, one that is registered and not there above.
+            if (registered.contains(path)) continue;
+            const auto isThere = Os::Files::Exists(project_->PathOf(path));
+            if (isThere && !*isThere) problems.push_back(OfFile(asset.path, {"asset.no_picture", {{"file", FileNameOf(path)}, {"at", path}}}));
+        }
     }
     for (const std::string& path : FilesUnder(project_->content)) {
         if (FileNameOf(path).starts_with('.') || registered.contains(path)) continue;
@@ -239,16 +319,19 @@ Problems Assets::CheckAll(const std::string& base) const {
             problems.push_back(std::move(one));
         }
         if (!credits_.contains(asset.id)) problems.push_back(OfFile(asset.path, {"asset.no_credit", {}}, Severity::Warning));
-        const auto bytes = status->sizeBytes > most || (!asset.isPicture && asset.kind->holds != AssetHolds::Sound) ? std::nullopt : std::optional(BytesOf(asset));
+        const auto bytes = status->sizeBytes > most || (!asset.isPicture && asset.kind->holds == AssetHolds::Clips) ? std::nullopt : std::optional(BytesOf(asset));
         if (!bytes || !*bytes) continue;
-        const Checked checked = asset.isPicture ? CheckPicture(**bytes) : CheckSound(**bytes, FileNameOf(asset.path));
+        const bool isModel = !asset.isPicture && asset.kind->holds == AssetHolds::Model;
+        const Checked checked = asset.isPicture ? CheckPicture(**bytes) : isModel ? CheckModel(**bytes, *asset.kind, asset.owner, asset.path) : CheckSound(**bytes, FileNameOf(asset.path));
         for (Problem one : checked.problems) {
-            if (!size.empty() && std::get<Phrase>(one.message).word == std::get<Phrase>(size.front().message).word) continue;
+            if (!size.empty() && one.message == size.front().message) continue;
             one.path = asset.path;
             problems.push_back(std::move(one));
         }
         if (HasErrorIn(checked.problems, {}) || checked.bytes == **bytes) continue;
-        if (asset.isPicture || checked.sound->isRead) {
+        if (isModel) {
+            problems.push_back(OfFile(asset.path, {"asset.has_paths", {{"count", std::to_string(checked.model->paths)}}}, Severity::Warning));
+        } else if (asset.isPicture || checked.sound->isRead) {
             problems.push_back(OfFile(asset.path, {"asset.has_extras", {}}, Severity::Warning));
         } else {
             problems.push_back(OfFile(asset.path, {"asset.not_as_played", {}}));
@@ -258,7 +341,7 @@ Problems Assets::CheckAll(const std::string& base) const {
 }
 
 Problems Assets::PlaceProblems(const Incoming& incoming) const {
-    const auto taken = [&] { return Problems{OfFile(incoming.path, {"asset.name_taken", {{"name", FileNameOf(incoming.path)}}})}; };
+    const auto taken = [&] { return Problems{OfFile(incoming.path, {incoming.checked.picture ? "asset.picture_taken" : "asset.name_taken", {{"name", FileNameOf(incoming.path)}}})}; };
     if (!Catalogs::IsValidAssetId(incoming.id)) return {OfFile(incoming.path, {"asset.id_too_long", {}})};
     for (const Catalogs::Catalog& catalog : content_.catalogs) {
         for (const Catalogs::CatalogEntry& entry : catalog.assets) {
@@ -270,41 +353,112 @@ Problems Assets::PlaceProblems(const Incoming& incoming) const {
     for (const std::string& name : FilesUnder(project_->PathOf(folder.substr(0, folder.size() - (folder.empty() ? 0 : 1))))) {
         if (LowerCase(folder + name) != LowerCase(incoming.path)) continue;
         const auto there = FileAt(folder + name);
-        if (folder + name != incoming.path || !there || *there != incoming.checked.bytes) return taken();
+        const bool isItself = OneSpelling(incoming.source) == OneSpelling(project_->PathOf(incoming.path));
+        if (folder + name != incoming.path || !there || (*there != incoming.checked.bytes && !isItself)) return taken();
     }
     return {};
 }
 
 Result<Incoming> Assets::LookAt(const std::string_view kind, const std::string& file, std::optional<std::string> name) const {
     const auto found = std::ranges::find(project_->description.assets, kind, &AssetKind::name);
-    if (found == project_->description.assets.end() || !found->canAdd || found->holds != AssetHolds::Sound) {
+    if (found == project_->description.assets.end() || !found->canAdd || found->holds == AssetHolds::Clips) {
         return Base::Err(Error::Make(ErrorCode::Unknown, "no kind of assets new ones are brought in of", std::string(kind)));
     }
-    const auto bytes = ReadText(file, kMostSourceBytes);
-    if (!bytes) return Base::Err(bytes.error());
-    Incoming incoming{{}, {}, CheckSound(*bytes, FileNameOf(file))};
-    Problems& problems = incoming.checked.problems;
+    const bool isModel = found->holds == AssetHolds::Model;
+    const bool isInSets = !found->owner.Empty();
     const std::string source = FileNameOf(file);
-    const auto called = AssetName(name ? *name : source.substr(0, source.find_last_of('.')));
-    if (!called) {
-        problems.push_back(OfFile({}, {"asset.needs_name", {{"file", name.value_or(source)}}}));
+    const auto called = AssetName(name && !isInSets ? *name : StemOf(file));
+    const auto owner = isInSets ? SetName(name ? *name : StemOf(file)) : std::optional(std::string());
+    const bool isNamed = owner && (called || isInSets);
+    // With no name yet it is looked at as if it had one: what is wrong with it is to be said all the same.
+    const std::string set = owner.value_or("_");
+    const std::string stem = called.value_or(isInSets ? set : "_");
+    AssetPlace place = PlaceOf(found->place, set, stem + "." + std::string(isModel ? GYO::Engine::Model::FbxLoader::kFormats.front() : GYO::Engine::Audio::WavLoader::kFormats.front()), LowerCase(stem));
+    Incoming incoming{.id = std::move(place.id), .path = std::move(place.path), .checked = {}, .source = file, .owner = set};
+    if (isModel) {
+        auto looked = LookAtModel(*found, std::move(incoming), true);
+        if (!looked) return looked;
+        incoming = std::move(*looked);
     } else {
-        AssetPlace place = PlaceOf(found->place, {}, *called + "." + std::string(GYO::Engine::Audio::WavLoader::kFormats.front()), LowerCase(*called));
-        incoming.id = std::move(place.id);
-        incoming.path = std::move(place.path);
-        const Problems wrong = PlaceProblems(incoming);
-        problems.insert(problems.end(), wrong.begin(), wrong.end());
+        const auto bytes = ReadText(file, kMostSourceBytes);
+        if (!bytes) return Base::Err(bytes.error());
+        incoming.checked = CheckSound(*bytes, source);
     }
+    Problems& problems = incoming.checked.problems;
+    if (!isNamed) {
+        problems.push_back(OfFile({}, {"asset.needs_name", {{"file", name.value_or(source)}}}));
+        incoming.id.clear();
+        incoming.path.clear();
+        return incoming;
+    }
+    const bool isOthers = std::ranges::any_of(project_->description.assets, [&](const AssetKind& one) { return &one != &*found && OwnerIn(one.place.path, incoming.path); });
+    const Problems wrong = isOthers ? Problems{OfFile(incoming.path, {"asset.set_taken", {{"name", set}}})} : PlaceProblems(incoming);
+    problems.insert(problems.end(), wrong.begin(), wrong.end());
     return incoming;
 }
 
+Result<Incoming> Assets::LookAtModel(const AssetKind& kind, Incoming at, const bool isNew) const {
+    const auto bytes = ReadText(at.source, kMostSourceBytes);
+    if (!bytes) return Base::Err(bytes.error());
+    at.checked = CheckModel(*bytes, kind, at.owner, at.path);
+    Problems& problems = at.checked.problems;
+    if (at.checked.model && at.checked.model->paths > 0) problems.push_back(OfFile({}, {"asset.paths_gone", {{"count", std::to_string(at.checked.model->paths)}}}, Severity::Warning));
+    for (const NamedPicture& picture : at.checked.pictures) {
+        Incoming one = LookAtPicture(kind, at, picture, isNew);
+        std::ranges::copy(one.checked.problems, std::back_inserter(problems));
+        at.pictures.push_back(std::move(one));
+    }
+    return at;
+}
+
+Incoming Assets::LookAtPicture(const AssetKind& kind, const Incoming& model, const NamedPicture& picture, const bool isNew) const {
+    const std::string name = FileNameOf(picture.written);
+    // An exporter that is not told otherwise writes the whole place on the computer.
+    const bool isWhole = picture.written.starts_with('/') || picture.written.starts_with('\\') || picture.written.find(':') == 1;
+    Incoming one{.id = PlaceOf(*kind.pictures, model.owner, name, LowerCase(StemOf(name))).id, .path = picture.path, .checked = {},
+                 .source = (isWhole ? "" : model.source.substr(0, model.source.find_last_of("/\\") + 1)) + picture.written, .owner = model.owner};
+    const auto bytes = ReadTextIfPresent(one.source, kMostSourceBytes);
+    if (!bytes || !*bytes) {
+        one.checked.problems.push_back(OfFile({}, {"asset.no_picture", {{"file", name}, {"at", picture.written}}}));
+        return one;
+    }
+    one.checked = CheckPicture(**bytes);
+    if (HasError(one)) {
+        one.checked.problems.insert(one.checked.problems.begin(), OfFile({}, {"asset.picture_wrong", {{"file", name}}})); // which one it is
+        return one;
+    }
+    if (AssetName(name) != name) {
+        one.checked.problems.push_back(OfFile({}, {"asset.picture_named", {{"file", name}}}));
+        return one;
+    }
+    const auto there = std::ranges::find(all_, one.path, &Asset::path);
+    if (there == all_.end()) {
+        std::ranges::move(PlaceProblems(one), std::back_inserter(one.checked.problems));
+        return one;
+    }
+    one.id = there->id;
+    if (const auto now = BytesOf(*there)) { // one that is gone is brought in again
+        one.goesIn = false;
+        one.isOther = CheckPicture(*now).bytes != one.checked.bytes;
+        if (one.isOther && isNew) one.checked.problems.push_back(OfFile({}, {"asset.picture_taken", {{"name", name}}}));
+    }
+    return one;
+}
+
 Result<Incoming> Assets::LookAt(const Asset& instead, const std::string& file) const {
-    if (!instead.isPicture && instead.kind->holds != AssetHolds::Sound) {
+    if (!instead.isPicture && instead.kind->holds == AssetHolds::Clips) {
         return Base::Err(Error::Make(ErrorCode::Unknown, "not of a kind that is exchanged", instead.id));
+    }
+    Incoming incoming{.id = instead.id, .path = instead.path, .checked = {}, .source = file, .owner = instead.owner};
+    if (!instead.isPicture && instead.kind->holds == AssetHolds::Model) {
+        auto looked = LookAtModel(*instead.kind, std::move(incoming), false);
+        if (!looked || HasError(*looked)) return looked;
+        std::ranges::move(MovesProblems(instead, looked->checked.bytes), std::back_inserter(looked->checked.problems));
+        return looked;
     }
     const auto bytes = ReadText(file, kMostSourceBytes);
     if (!bytes) return Base::Err(bytes.error());
-    Incoming incoming{instead.id, instead.path, instead.isPicture ? CheckPicture(*bytes) : CheckSound(*bytes, FileNameOf(file))};
+    incoming.checked = instead.isPicture ? CheckPicture(*bytes) : CheckSound(*bytes, FileNameOf(file));
     const auto now = incoming.checked.picture ? BytesOf(instead) : Result<std::string>(std::string());
     if (const auto before = now && instead.isPicture ? CheckPicture(*now).picture : std::nullopt; before && incoming.checked.picture) {
         const std::string sizes[] = {SizeOf(*before), SizeOf(*incoming.checked.picture)};
@@ -315,31 +469,67 @@ Result<Incoming> Assets::LookAt(const Asset& instead, const std::string& file) c
     return incoming;
 }
 
+Problems Assets::MovesProblems(const Asset& model, const std::string_view after) const {
+    const auto bytes = BytesOf(model);
+    const auto before = bytes ? ReadModel(*bytes, model.path) : Result<ShownModel>(Base::Err(bytes.error()));
+    const auto then = ReadModel(after, model.path);
+    if (!before || !then) return {}; // one that is gone had nothing that moved it
+    std::vector<NamedClips> clips;
+    for (const Asset& one : all_) {
+        const bool isOfIt = one.kind->holds == AssetHolds::Clips && std::ranges::find(one.kind->moves, model.kind->name) != one.kind->moves.end() &&
+                            (one.owner.empty() || model.owner.empty() || one.owner == model.owner);
+        if (!isOfIt) continue;
+        const auto file = BytesOf(one);
+        if (auto read = file ? ReadClips(*file) : Result<std::shared_ptr<const GYO::Engine::Model::ModelData>>(Base::Err(file.error()))) {
+            clips.push_back({StemOf(one.path), std::move(*read)});
+        }
+    }
+    return CheckMoves(*before->model, *then->model, clips);
+}
+
 Result<void> Assets::Import(const std::string_view kind, std::vector<Incoming> incoming, const Credit& credit) {
     const auto found = std::ranges::find(project_->description.assets, kind, &AssetKind::name);
     if (found == project_->description.assets.end()) return Base::Err(Error::Make(ErrorCode::Unknown, "no such kind of assets", std::string(kind)));
     if (!credit.IsWhole()) return Base::Err(NoCredit(kind));
     Step step;
     std::set<std::string> places;
-    for (Incoming& one : incoming) {
+    const auto add = [&](Incoming& one, const bool isPicture) -> Result<void> {
         // Its place may have been taken since it was looked at.
-        if (HasError(one) || !PlaceProblems(one).empty()) return Base::Err(Cannot("there is something wrong with it", one.path));
-        if (!places.insert(LowerCase(one.path)).second) return Base::Err(Cannot("two would have the same name", one.path));
+        const bool isRegistered = isPicture && std::ranges::find(all_, one.path, &Asset::path) != all_.end(); // and its file was gone
+        if (HasError(one) || (!isRegistered && !PlaceProblems(one).empty())) return Base::Err(Cannot("there is something wrong with it", one.path));
+        if (!places.insert(LowerCase(one.path)).second || step.registrations.contains(one.id)) {
+            // Two models of a set are seen with one picture.
+            const auto before = step.files.find(one.path);
+            if (isPicture && before != step.files.end() && before->second.after == one.checked.bytes) return {};
+            return Base::Err(Cannot("two would have the same name", one.path));
+        }
         // One that was there, and only not registered, is there after going back too.
         auto there = FileAt(one.path);
         if (!there) return Base::Err(std::move(there).error());
+        if (isRegistered && *there && **there != one.checked.bytes) return Base::Err(Cannot("there is another picture by now", one.path));
         step.files[one.path] = {std::move(*there), std::move(one.checked.bytes)};
-        step.registrations[one.id].after = Registration{{}, std::string(TypeOf(*found, false)), one.path, {}};
+        if (!isRegistered) step.registrations[one.id].after = Registration{{}, std::string(TypeOf(*found, isPicture)), one.path, {}};
         step.credits[one.id] = {CreditOf(one.id), credit};
+        return {};
+    };
+    for (Incoming& one : incoming) {
+        if (auto added = add(one, false); !added) return added;
+        for (Incoming& picture : one.pictures) {
+            if (!picture.goesIn) continue;
+            if (auto added = add(picture, true); !added) return added;
+        }
     }
-    return Do(std::move(step), {});
+    if (auto done = Do(std::move(step), {}); !done) return done;
+    for (const Incoming& one : incoming) Remember(one);
+    return {};
 }
 
-Result<void> Assets::Replace(const Asset& asset, const Incoming& incoming, const std::vector<Asset>& also, const std::optional<Credit>& credit) {
+Result<void> Assets::Replace(const Asset& asset, const Incoming& incoming, const std::vector<Asset>& also, const std::optional<Credit>& credit, const std::span<const Candidate> open) {
     if (incoming.id != asset.id || HasError(incoming)) return Base::Err(Cannot("there is something wrong with it", asset.path));
     if (credit && !credit->IsWhole()) return Base::Err(NoCredit(asset.id));
     const auto same = SameAs(asset);
     if (!same) return Base::Err(same.error());
+    if (!also.empty() && !asset.isPicture && asset.kind->holds == AssetHolds::Model) return Base::Err(Cannot("the others have pictures of their own", asset.id));
     std::vector<Asset> all{asset};
     for (const Asset& one : also) {
         if (std::ranges::find(*same, one.id, &Asset::id) == same->end()) return Base::Err(Cannot("it is not the same as the one that is replaced", one.id));
@@ -352,8 +542,58 @@ Result<void> Assets::Replace(const Asset& asset, const Incoming& incoming, const
         if (*bytes != incoming.checked.bytes) step.files[one.path] = {std::move(*bytes), incoming.checked.bytes};
         if (credit && CreditOf(one.id) != credit) step.credits[one.id] = {CreditOf(one.id), credit};
     }
-    if (step.files.empty() && step.credits.empty()) return {}; // it is that one already
-    return Do(std::move(step), {});
+    for (const Incoming& picture : incoming.pictures) {
+        if (!picture.goesIn) continue;
+        auto bytes = FileAt(picture.path);
+        if (!bytes) return Base::Err(std::move(bytes).error());
+        step.files[picture.path] = {std::move(*bytes), picture.checked.bytes};
+        const auto by = credit ? credit : CreditOf(asset.id);
+        if (by && CreditOf(picture.id) != by) step.credits[picture.id] = {CreditOf(picture.id), by};
+        if (std::ranges::find(all_, picture.id, &Asset::id) == all_.end()) {
+            step.registrations[picture.id].after = Registration{{}, std::string(TypeOf(*asset.kind, true)), picture.path, {}};
+        }
+    }
+    if (auto taken = TakeOutPictures(asset, incoming.pictures, step, open); !taken) return taken;
+    if (!step.files.empty() || !step.credits.empty()) {
+        if (auto done = Do(std::move(step), open); !done) return done;
+    } // else it is that one already
+    Remember(incoming);
+    return {};
+}
+
+Result<void> Assets::TakeOut(const std::string& id, Step& step) const {
+    for (std::size_t index = 0; index < content_.catalogs.size(); ++index) {
+        for (const Catalogs::CatalogEntry& entry : content_.catalogs[index].assets) {
+            if (entry.id.Text() != id) continue;
+            // Going back could not register it as it was.
+            if (entry.format || !entry.extra.empty()) return Base::Err(Cannot("its registration says more than the editor writes", id));
+            auto bytes = FileAt(entry.path); // one that is gone is taken out of the catalog
+            if (!bytes) return Base::Err(std::move(bytes).error());
+            step.files[entry.path].before = std::move(*bytes);
+            step.registrations[id].before = Registration{content_.manifest.catalogs[index], entry.type, entry.path, entry.settings};
+            if (const auto credit = CreditOf(id)) step.credits[id].before = credit;
+            return {};
+        }
+    }
+    return Base::Err(Error::Make(ErrorCode::Unknown, "no such asset", id));
+}
+
+Result<void> Assets::TakeOutPictures(const Asset& model, const std::vector<Incoming>& staying, Step& step, const std::span<const Candidate> open) const {
+    if (model.isPicture || model.kind->holds != AssetHolds::Model) return {};
+    std::set<std::string, std::less<>> kept;
+    for (const Incoming& one : staying) kept.insert(one.path);
+    for (const Asset& one : all_) {
+        if (one.id == model.id || one.isPicture || one.kind->holds != AssetHolds::Model) continue;
+        const auto& its = PicturesOf(one);
+        if (!its) return {}; // it may have any of them
+        kept.insert(its->begin(), its->end());
+    }
+    for (const std::string& path : PicturesOf(model).value_or(std::vector<std::string>())) {
+        const auto picture = std::ranges::find(all_, path, &Asset::path);
+        if (picture == all_.end() || !picture->isPicture || kept.contains(path) || !UsesOf(picture->id, open).empty()) continue;
+        if (auto taken = TakeOut(picture->id, step); !taken) return taken;
+    }
+    return {};
 }
 
 Result<void> Assets::Export(const Asset& asset, const std::string& file, const bool isOver) const {
@@ -370,24 +610,13 @@ Result<void> Assets::Export(const Asset& asset, const std::string& file, const b
 }
 
 Result<void> Assets::Remove(const Asset& asset, const std::span<const Candidate> open) {
-    if (asset.isPicture || !asset.kind->canAdd || asset.kind->holds != AssetHolds::Sound) {
+    if (asset.isPicture || !asset.kind->canAdd || asset.kind->holds == AssetHolds::Clips) {
         return Base::Err(Error::Make(ErrorCode::Unknown, "not of a kind that is taken out", asset.id));
     }
-    for (std::size_t index = 0; index < content_.catalogs.size(); ++index) {
-        for (const Catalogs::CatalogEntry& entry : content_.catalogs[index].assets) {
-            if (entry.id.Text() != asset.id) continue;
-            // Going back could not register it as it was.
-            if (entry.format || !entry.extra.empty()) return Base::Err(Cannot("its registration says more than the editor writes", asset.id));
-            auto bytes = FileAt(asset.path); // one that is gone is taken out of the catalog
-            if (!bytes) return Base::Err(std::move(bytes).error());
-            Step step;
-            step.files[asset.path].before = std::move(*bytes);
-            step.registrations[asset.id].before = Registration{content_.manifest.catalogs[index], entry.type, entry.path, entry.settings};
-            if (const auto credit = CreditOf(asset.id)) step.credits[asset.id].before = credit;
-            return Do(std::move(step), open);
-        }
-    }
-    return Base::Err(Error::Make(ErrorCode::Unknown, "no such asset", asset.id));
+    Step step;
+    if (auto taken = TakeOut(asset.id, step); !taken) return taken;
+    if (auto taken = TakeOutPictures(asset, {}, step, open); !taken) return taken;
+    return Do(std::move(step), open);
 }
 
 Result<void> Assets::Do(Step step, const std::span<const Candidate> open) {
@@ -453,6 +682,25 @@ Result<void> Assets::Write(const Step& step, const bool back, const std::span<co
         if (auto written = write.text ? WriteTextReplacing(path, *write.text) : RemoveIfPresent(path); !written) return written;
     }
     return ReadAgain();
+}
+
+Result<Problems> NewlyWrong(const PendingSave::Ask& ask, const Candidate& candidate) {
+    const auto now = ask({});
+    if (!now) return Base::Err(now.error());
+    const auto then = ask({candidate});
+    if (!then) return Base::Err(then.error());
+    Problems newly;
+    for (const Problem& one : then->problems) {
+        const bool isOld = std::ranges::any_of(now->problems, [&](const Problem& old) {
+            return old.path == one.path && old.object == one.object && old.member == one.member && old.detail == one.detail;
+        });
+        if (!isOld && one.severity == Severity::Error) newly.push_back(one);
+    }
+    if (!newly.empty()) return newly;
+    for (const CheckAnswer::Unread& one : then->unread) {
+        if (one.path == candidate.path) newly.push_back(OfFile(one.path, {"asset.game_waits", {{"file", one.because}}}));
+    }
+    return newly;
 }
 
 } // namespace editor::assets

@@ -8160,6 +8160,117 @@ TEST_CASE("of a model's two pictures only the one that is exchanged is seen as t
     CHECK(PicturesShown() == std::vector<char>{'a', 'b', 's', 's'});
 }
 
+namespace {
+
+// Beasts can be brought in there, and two are outside, one with a picture that is none.
+fs::path MakeTownWithBeasts(const std::string& name) {
+    const auto root = MakeTownWithAssets(name);
+    const fs::path description = DescriptionPath(ProjectFolder(root));
+    WriteFile(description, WithBeasts(ReadFile(description)));
+    for (const std::string set : {"maw", "jaw"}) WriteFile(root / "outside" / set / "models" / (set + ".fbx"), Fbx("../pictures/Skin.png"));
+    WriteFile(root / "outside/maw/pictures/Skin.png", Png(4, 2, 'm'));
+    WriteFile(root / "outside/jaw/pictures/Skin.png", "\xFF\xD8\xFF\xE0 and so on");
+    WriteFile(root / "outside/notes/read.txt", "no model");
+    return root;
+}
+
+} // namespace
+
+TEST_CASE("the models of a folder are looked at together, and the good one comes in with its picture and its front") {
+    const auto root = MakeTownWithBeasts("window-assets-folder");
+    OnAsset on(root, "example.model.bow");
+    const auto choose = [&](const std::string& folder) {
+        on.Press({"list", "###import"});
+        on.Press({"##Combo_00", "###folder_beast_model"});
+        on.Answer(folder);
+    };
+    choose("notes");
+    CHECK(Says("このフォルダーに .fbx のファイルがありません"));
+    choose(".");
+    CHECK((Says("画像「Skin.png」が使えません") && Says("中身は JPEG")));
+    CHECK(HowOften("このままでは取り込めません") == 1);
+    on.Press({"list", "###row1"});
+    for (const char* const word : {"取り込めます", "まとまりの名前", "beasts/maw/models/maw.fbx", "beasts/maw/pictures/Skin.png", "高さ 2 m", "正面"}) CHECK_MESSAGE(Says(word), word);
+    CHECK(PicturesShown() == std::vector<char>{'m'});
+    on.user.Enter({"properties", "###name"}, "fang");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(Says("beasts/fang/models/maw.fbx"));
+    on.user.Enter({"properties", "###asset.maker_name"}, "Mika");
+    on.Press({"list", "###import_now"});
+    CHECK(on.Has("beasts/fang/pictures/Skin.png"));
+    CHECK_FALSE(on.Has("beasts/jaw/models/jaw.fbx"));
+    on.Press({"list", "###stop"});
+    on.Go("example.model.beast.fang");
+    CHECK(PicturesShown() == std::vector<char>{'m'});
+    CHECK(Says("正面"));
+}
+
+TEST_CASE("a model is exchanged once the game has nothing against it, its picture only when that is asked for, and from the same file again") {
+    const auto root = MakeTownWithBeasts("window-assets-model");
+    OnAsset on(root, "example.model.bow");
+    on.Press({"list", "###import"});
+    on.Press({"##Combo_00", "###beast_model"});
+    on.Answer("maw/models/maw.fbx");
+    on.user.Enter({"properties", "###asset.maker_name"}, "Mika");
+    on.Press({"list", "###import_now"});
+    REQUIRE(on.Assets().Place() == "example.model.beast.maw");
+
+    const auto ends = [&] { return !Says("ゲームで確かめています"); };
+    const std::string model = "beasts/maw/models/maw.fbx";
+    const std::string taller = Swapped(Fbx("../pictures/Skin.png"), "0,2,0", "0,3,0");
+    WriteFile(on.outside / "maw/pictures/Skin.png", Png(4, 2, 'n'));
+    WriteFile(on.outside / "maw/models/maw.fbx", taller);
+    on.Press({"properties", "###import_again"});
+    on.user.Until(ends);
+    on.user.Settle();
+    CHECK(Says("ゲームで確かめられなかったので、入れ替えられません")); // it is not built
+    on.Press({"replacing", "###replace_now"});
+    CHECK(on.At(model) != taller);
+    on.Press({"replacing", "###stop"});
+
+    BuildGameWithData(root);
+    const fs::path given = WaitOf(root).parent_path() / "given_answer.json";
+    WriteFile(given, Swapped(ReadFile(given), "\"checked\"", "\"unlisted\": [\"" + model + "\"], \"checked\""));
+    on.ReadAgain();
+    on.Press({"properties", "###import_again"});
+    on.user.Until(ends);
+    on.user.Settle();
+    CHECK(Says("「Skin.png」も新しい絵に入れ替える"));
+    CHECK(PicturesShown() == std::vector<char>{'m', 'm'});
+    // What the game said before its data was another does not count.
+    const std::string answer = ReadFile(given);
+    fs::remove(given);
+    on.ReadAgain();
+    on.user.Until(ends);
+    on.user.Settle();
+    CHECK(Says("ゲームで確かめられなかったので、入れ替えられません"));
+    WriteFile(given, answer);
+    on.Press({"replacing", "###check"});
+    on.user.Until(ends);
+    on.user.Settle();
+    on.Press({"replacing", "###beasts/maw/pictures/Skin.png"});
+    CHECK(PicturesShown() == std::vector<char>{'m', 'n'});
+    on.Press({"replacing", "###replace_now"});
+    CHECK(on.At(model) == taller);
+    CHECK(on.At("beasts/maw/pictures/Skin.png") == Png(4, 2, 'n'));
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK(on.At(model) == Fbx("../pictures/Skin.png"));
+    CHECK(on.At("beasts/maw/pictures/Skin.png") == Png(4, 2, 'm'));
+
+    // A picture that is not registered is, with its model.
+    const fs::path catalog = ContentFolder(root) / "asset_catalog.json";
+    WriteFile(catalog, Swapped(Swapped(ReadFile(catalog), "beasts/maw/pictures/Skin.png", "beasts/maw/pictures/Gone.png"), "example.picture.beast.maw.skin", "example.picture.beast.maw.gone"));
+    on.ReadAgain();
+    REQUIRE(on.Assets().GoTo("beasts/maw/pictures/Skin.png"));
+    on.user.Settle();
+    on.user.Until(ends);
+    on.user.Settle();
+    on.Press({"replacing", "###replace_now"});
+    CHECK(ReadFile(catalog).find("beasts/maw/pictures/Skin.png") != std::string::npos);
+}
+
 TEST_CASE("the bar has room in a window of 1280 for all workspaces, the data's arrows and a draft") {
     const auto root = MakeTownWithAssets("window-bar-room");
     User user(root, ProjectFolder(root));

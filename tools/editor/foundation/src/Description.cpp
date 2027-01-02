@@ -561,6 +561,29 @@ private:
         return {};
     }
 
+    Result<void> Rules(const Json::ObjectView& object, const std::string& where, AssetKind& kind) {
+        ModelRules& rules = kind.rules;
+        for (const auto& [name, into] : {std::pair{"unscaled", &rules.isUnscaled}, std::pair{"bones", &rules.hasBones}, std::pair{"front", &rules.hasFront}}) {
+            if (auto read = detail::Optional(object, name, where, *into); !read) return read;
+        }
+        if (auto read = detail::Optional(object, "ground_metres", where, rules.ground); !read) return read;
+        if (!object.Find("nodes")) return {};
+        const auto nodes = detail::RequireArray(object, "nodes", where);
+        if (!nodes) return Base::Err(nodes.error());
+        for (const Json::Value value : *nodes) {
+            const std::string in = detail::JoinPlace(Join(where, "nodes"), rules.nodes.size());
+            const auto node = value.AsObject();
+            if (!node) return Base::Err(Invalid("not an object", in));
+            ModelRules::Node one;
+            if (auto read = Text(*node, "name", in, one.name); !read) return read;
+            auto without = Label(*node, "without", in, true);
+            if (!without) return Base::Err(std::move(without).error());
+            one.without = std::move(*without);
+            rules.nodes.push_back(std::move(one));
+        }
+        return {};
+    }
+
     Result<void> ReadAsset(const Json::ObjectView& object, const std::string& where, AssetKind& kind) {
         auto label = Label(object, "label", where, true);
         if (!label) return Base::Err(std::move(label).error());
@@ -585,6 +608,10 @@ private:
         if (kind.holds != AssetHolds::Clips && (object.Find("moves") || object.Find("markers") || object.Find("sounds"))) {
             return Base::Err(Invalid("only clips move something, and sound", where));
         }
+        for (const char* const rule : {"unscaled", "bones", "front", "ground_metres", "nodes"}) {
+            if (kind.holds != AssetHolds::Model && object.Find(rule)) return Base::Err(Invalid("only a model has it", Join(where, rule)));
+        }
+        if (auto read = Rules(object, where, kind); !read) return read;
         if (object.Find("moves")) {
             if (auto read = Strings(object, "moves", where, kind.moves); !read) return read;
         }

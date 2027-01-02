@@ -24,8 +24,34 @@ using Pose = std::vector<GYO::Engine::Math::Matrix4>; // of each node, in the mo
 
 // A file of clips, read as the game reads one. An error is InvalidFormat, also for one without a clip.
 [[nodiscard]] Result<std::shared_ptr<const GYO::Engine::Model::ModelData>> ReadClips(std::string_view bytes);
-// How long each clip of a file takes, by its name. A file is read again only when it has changed: reading one takes a
-// frame or two.
+// Which bytes a file has, as far as its size and its time tell; none when it is not there.
+struct FileStamp final {
+    std::uint64_t size = 0;
+    std::chrono::nanoseconds modified{};
+    [[nodiscard]] friend bool operator==(const FileStamp&, const FileStamp&) = default;
+};
+[[nodiscard]] std::optional<FileStamp> StampOf(const std::string& file);
+// What is in files, by their paths. One is read again only when it has changed: reading one takes a frame or two.
+template <class T>
+class Remembered final {
+public:
+    // read(): std::optional<T>; none for a file that is not there or cannot be read.
+    template <class Read>
+    [[nodiscard]] const std::optional<T>& Of(const std::string& file, const Read& read) {
+        const auto stamp = StampOf(file);
+        const auto known = known_.find(file);
+        if (stamp && known != known_.end() && known->second.stamp == stamp) return known->second.value;
+        return known_.insert_or_assign(file, Known{stamp, read()}).first->second.value;
+    }
+
+private:
+    struct Known final {
+        std::optional<FileStamp> stamp;
+        std::optional<T> value;
+    };
+    std::map<std::string, Known> known_;
+};
+// How long each clip of a file takes, by its name.
 class ClipLengths final {
 public:
     using Lengths = std::map<std::string, double, std::less<>>;
@@ -33,12 +59,7 @@ public:
     [[nodiscard]] const std::optional<Lengths>& Of(const std::string& file);
 
 private:
-    struct Known final {
-        std::uint64_t size = 0;
-        std::chrono::nanoseconds modified{};
-        std::optional<Lengths> lengths;
-    };
-    std::map<std::string, Known> known_;
+    Remembered<Lengths> known_;
 };
 // The clip on a model, node by node of the same name; none when the clip's file has not every joint of the model, or
 // nothing of it, as the game has it. One moved alone keeps its own proportions. Those moved together are where the clip's

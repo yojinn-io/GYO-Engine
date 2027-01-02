@@ -32,6 +32,7 @@ struct Moved final {
 // One of the four, or why there is none.
 struct Subject final {
     std::optional<ShownModel> model{};
+    bool hasFront = false; // the model: which way that is, is shown
     std::vector<editor::gui::ImageRef> images{}; // of each material of the model; null: it has none, or it cannot be read
     editor::gui::ImageRef picture{};
     GYO::Engine::Audio::Clip sound{};

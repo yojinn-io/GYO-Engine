@@ -1,4 +1,5 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/character/MonsterModel.hpp"
 #include "object_fps_pvp/world/Bindings.hpp"
 #include "object_fps_pvp/world/BodyHistory.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
@@ -26,6 +27,7 @@
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WalkableGround.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
+#include "character/Records.hpp"
 #include "sim/Records.hpp"
 #include "world/ContentReading.hpp"
 #include "world/ContentText.hpp"
@@ -2700,6 +2702,34 @@ bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameCon
     return true;
 }
 
+// monster_models/monster_models.json and the files it lists. nullopt: one of them does not read. None is read to its end
+// yet: what they name is, with the characters (not what a private one names in a build without the pack).
+std::optional<std::vector<character::MonsterModelFile>> ReadMonsterModels(ContentReading& reading) {
+    const auto list = [](const std::string_view text, std::string& error) {
+        data::Refusal refusal;
+        // None is a game whose monsters are all blocks.
+        auto files = data::ReadOrRefuse(refusal, [&] {
+            return data::ParseFileList(text, "monster_models", "monster model", "a monster model file", data::EmptyList::Taken);
+        });
+        error = std::move(refusal.detail);
+        return files;
+    };
+    const auto files = reading.List(character::MonsterModelList(), list);
+    if (!files || reading.Wrong()) return std::nullopt;
+    std::vector<character::MonsterModelFile> models;
+    for (const ContentReading::File& file : *files) {
+        data::Refusal refusal;
+        auto model = character::ParseMonsterModel(*file.text, refusal);
+        if (!model) {
+            reading.Refuse(file.path, std::move(refusal));
+            return std::nullopt;
+        }
+        model->path = file.path;
+        models.push_back(std::move(*model));
+    }
+    return models;
+}
+
 // The characters, and what the arenas and the weapons owe them. False: the reading stopped.
 bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& list, GameContent& content, sim::LineTexts& lines) {
     const std::string& root = reading.Root();
@@ -2708,12 +2738,17 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
         reading.Refuse(refusal.path, std::move(refusal.what));
         return reading.Stop();
     }
-    auto characters = character::LoadCharacters(root, content.weapons, refusal);
+    const std::optional<std::vector<character::MonsterModelFile>> models = ReadMonsterModels(reading);
+    if (!models) return reading.Stop();
+    auto characters = character::LoadCharacters(root, content.weapons, {*models, content.privateAssets.has_value()}, refusal, &reading.Given());
     if (!characters) {
         reading.Refuse(refusal.path, std::move(refusal.what));
         return reading.Stop();
     }
     content.characters = std::move(*characters);
+    reading.ReadGiven();
+    reading.EndGiven(CheckedWith::Characters);
+    for (const character::MonsterModelFile& model : *models) reading.Read(model.path);
     for (const character::CharacterDefinition& kind : content.characters.kinds) {
         if (auto wrong = character::AddLines(lines, kind)) {
             reading.Refuse("characters/" + kind.name + "/character.json", std::move(*wrong));
@@ -2754,8 +2789,9 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
                 const std::vector<UnreadRecord>& unreadSpawns, GameContent& content) {
     ContentRead& read = reading.Result();
     const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns, content.characters.kinds,
-                             content.brains, PropModelsUnder(reading.Root())};
+                             content.brains, PropModelsUnder(reading.Root(), &reading.Given())};
     std::set<std::string> met;
+    std::string unsure; // the first that may have a prop whose model was not come to
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent& scene = content.scenes.emplace_back();
         const std::optional<std::string>& relative = content.arenas[a].scene;
@@ -2774,6 +2810,7 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
         std::string why;
         const auto text = reading.Text(*relative, why);
         if (!text) {
+            if (unsure.empty()) unsure = *relative;
             if (first) {
                 std::string said = its + ": " + path + ": " + why;
                 read.problems.push_back({.path = *relative, .what = {.detail = std::move(why)}, .error = std::move(said)});
@@ -2781,6 +2818,10 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
             continue;
         }
         SceneRead parsed = ReadScene(*text, content.kinds, tables);
+        // An object that only waits for another file was read up to the name of that, which no prop has.
+        if (unsure.empty() && !std::ranges::all_of(parsed.problems, [](const SceneProblem& problem) { return problem.because.has_value(); })) {
+            unsure = *relative;
+        }
         if (first) {
             if (std::ranges::none_of(parsed.problems, [](const SceneProblem& problem) { return problem.because.has_value(); })) reading.Read(*relative);
             for (SceneProblem& problem : parsed.problems) refuse(std::move(problem));
@@ -2788,14 +2829,17 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
         scene = std::move(parsed.scene);
         // Over the whole file, once every object of it reads. Another arena of the same scene may have a fault of its own;
         // an object is said once.
-        if (!parsed.problems.empty()) continue;
-        auto fault = LinkScene(scene, content.kinds, SceneSite{content.arenas[a], content.characters.Player().bodySize});
+        auto fault = parsed.problems.empty() ? LinkScene(scene, content.kinds, SceneSite{content.arenas[a], content.characters.Player().bodySize})
+                                             : std::nullopt;
         if (fault && std::ranges::none_of(read.problems, [&](const ContentProblem& known) {
                 return known.path == *relative && known.what.object == fault->object;
             })) {
             refuse(std::move(*fault));
         }
+        // The prop models it is the first to name.
+        reading.ReadGiven(*relative);
     }
+    reading.EndGiven(CheckedWith::Scenes, std::move(unsure));
 }
 
 // Everything a World is made with. withClientContent: the merchants and the quests too, which the Client alone reads.

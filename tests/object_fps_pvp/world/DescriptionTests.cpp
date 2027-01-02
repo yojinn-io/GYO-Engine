@@ -7,6 +7,7 @@
 #include "SceneFieldSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/character/MonsterModel.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/SoundCues.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
@@ -675,6 +676,12 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         {"monster_spawns", {3, {{"character", "\"monster\""}}, {}, [&](const std::string& text, std::string& error) {
              return PW::ParseMonsterSpawn(text, characters, brains, tables.loot, error).has_value();
          }}},
+        {"monster_models", {1, {}, {}, [](const std::string& text, std::string& error) {
+             object_fps_pvp::data::Refusal refusal;
+             const bool model = object_fps_pvp::character::ParseMonsterModel(text, refusal).has_value();
+             error = refusal.detail;
+             return model;
+         }, "' twice"}},
         {"expeditions", {5, {}, {}, [](const std::string& text, std::string& error) { return PW::ParseExpedition(text, error).has_value(); },
                          " legs (counted from 1)"}},
         {"sound_settings", {7, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseSoundSettings(text, error).has_value(); }}},
@@ -816,7 +823,7 @@ TEST_CASE("world: description: sounds, music and props can be added, a weapon's 
         if (const auto isNew = kind.Find("new"); !isNew || isNew->AsBool().value()) added.insert(Text(kind, "name"));
         if (const auto moves = kind.Find("moves"); moves && Written(*moves) != "[]") moving.insert(Text(kind, "name"));
     }
-    CHECK(added == std::set<std::string>{"sound", "music", "ambience", "prop"});
+    CHECK(added == std::set<std::string>{"monster_model", "sound", "music", "ambience", "prop"});
     CHECK(moving == std::set<std::string>{"body_clip", "player_clip", "viewmodel_clip"});
 }
 

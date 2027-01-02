@@ -2,6 +2,7 @@
 #include "RecordsExample.hpp"
 
 #include "editor/assets/Assets.hpp"
+#include "editor/assets/FbxPaths.hpp"
 #include "editor/assets/Motion.hpp"
 #include "editor/assets/Operations.hpp"
 #include "editor/assets/Shown.hpp"
@@ -790,10 +791,372 @@ TEST_CASE("[assets] what the game would stop at stays a draft, all three files o
     CHECK(mine.AllOf(KeptKind::Draft).size() == 1);
 }
 
+TEST_CASE("[assets] a save that stopped before it registered what it wrote goes to its end the next time") {
+    const Silent axe("sounding-stopped");
+    const assets::SoundingTexts texts = Need(std::move(assets::SoundingEdit(*axe.of, {{}, {}, kAxeHeld}).AddSound(1.5, {"example.audio.click", 0, 1, "effects"})).Done());
+    axe.content.example.Write(kAxe + "events.json", *texts.markers);
+    axe.content.example.Write(kAxe + "sounds.json", *texts.sounds);
+    REQUIRE(axe.content.Mine().Keep(KeptKind::Draft, axe.files->from, {texts.from, VersionOf(kAxeHeld)}));
+    assets::Soundings all(axe.project, axe.content.Mine());
+    REQUIRE(all.WhereKept() == KeptIn::Draft);
+    axe.Save(all);
+    CHECK(all.WhereKept() == KeptIn::File);
+    CHECK(axe.content.At(axe.files->from) == texts.from);
+    for (const std::string id : {"example.events.axe", "example.sounds.axe"}) CHECK(axe.content.At("asset_catalog.json").find('"' + id + '"') != std::string::npos);
+}
+
 TEST_CASE("[assets] a sound is loudest where it is farthest from nothing, whichever way") {
     CHECK(assets::LoudestOf(Need(assets::ReadSound(Wav(48000, 1, 16, 128)))) == 0);
     std::vector<std::int16_t> samples(9600);
     samples[2 * 1200] = 900;
     samples[2 * 2400 + 1] = -901;
     CHECK(assets::LoudestOf(Need(Audio::Clip::Make(std::move(samples), 2, 48000))) == doctest::Approx(0.05));
+}
+
+// ---- models
+
+namespace {
+
+const std::string kSkin = "../pictures/Skin.png";
+const std::string kMawModel = "beasts/maw/models/Maw.fbx";
+const std::string kMawSkin = "beasts/maw/pictures/Skin.png";
+
+// The content with a kind of models that are brought in, and a folder outside with one and its picture.
+struct Beasts final {
+    explicit Beasts(const std::string& name) : content(name) {
+        const fs::path description = content.example.root / "editor/description.json";
+        WriteFile(description, WithBeasts(ReadFile(description)));
+        file = content.Outside("Maw/models/Maw.fbx", Fbx(kSkin));
+        content.Outside("Maw/pictures/Skin.png", Png(4, 2, 's'));
+    }
+    AssetKind Kind() const { return *std::ranges::find(content.Game()->description.assets, "beast_model", &AssetKind::name); }
+    Said Wrong(const std::string& fbx) const { return WordsOf(assets::CheckModel(fbx, Kind(), "maw", kMawModel).problems); }
+    void Bring(Assets& all) const {
+        std::vector<Incoming> one{Need(all.LookAt("beast_model", file, "maw"))};
+        REQUIRE(all.Import("beast_model", std::move(one), kMine));
+    }
+
+    Content content;
+    std::string file;
+};
+
+// The phrase of the only problem there is.
+Phrase OnlyOf(const Problems& problems) {
+    REQUIRE(problems.size() == 1);
+    return std::get<Phrase>(problems.front().message);
+}
+
+} // namespace
+
+TEST_CASE("[assets] what is wrong with a model is said in the words of its kind's rules, and a good one names its pictures") {
+    const Beasts beasts("assets-model-rules");
+    const auto good = assets::CheckModel(Fbx(kSkin), beasts.Kind(), "maw", kMawModel);
+    CHECK(WordsOf(good.problems).empty());
+    CHECK(good.bytes == Fbx(kSkin));
+    REQUIRE(good.pictures.size() == 1);
+    CHECK((good.pictures[0].written == kSkin && good.pictures[0].path == kMawSkin && good.model->paths == 0));
+    CHECK(beasts.Wrong("RIFF") == Said{"asset.not_fbx"});
+
+    const auto with = [&](const std::string& from, const std::string& to) { return Swapped(Fbx(kSkin), from, to); };
+    const std::string scaled = with("Model: 2, \"Model::Face\", \"Mesh\" {", R"(Model: 2, "Model::Face", "Mesh" {
+		Properties70:  {
+			P: "Lcl Scaling", "Lcl Scaling", "", "A",1.5,1.5,1.5
+		})");
+    CHECK(OnlyOf(assets::CheckModel(scaled, beasts.Kind(), "maw", kMawModel).problems) == Phrase{"asset.scaled", {{"node", "Face"}, {"scale", "1.5"}, {"more", "0"}}});
+    // A camera beside it is not what has to be put right.
+    const std::string filmed = Swapped(Swapped(scaled, "Model: 2,", R"(Model: 7, "Model::Camera", "Null" {
+		Properties70:  {
+			P: "Lcl Scaling", "Lcl Scaling", "", "A",100,100,100
+		}
+	}
+	Model: 2,)"), "C: \"OO\",2,0", "C: \"OO\",7,0\n\tC: \"OO\",2,0");
+    CHECK(OnlyOf(assets::CheckModel(filmed, beasts.Kind(), "maw", kMawModel).problems) == Phrase{"asset.scaled_more", {{"node", "Face"}, {"scale", "1.5"}, {"more", "1"}}});
+    AssetKind loose = beasts.Kind();
+    loose.rules = {};
+    CHECK(WordsOf(assets::CheckModel(scaled, loose, "maw", kMawModel).problems).empty());
+    loose.rules.hasBones = true;
+    loose.rules.nodes = {{"tail", LocalText{"尾", "No tail"}}, {"Face", LocalText{"顔", "No face"}}};
+    const auto bare = assets::CheckModel(Fbx(kSkin), loose, "maw", kMawModel).problems;
+    REQUIRE(bare.size() == 2);
+    CHECK(std::get<Phrase>(bare[0].message).word == "asset.no_bones");
+    CHECK((std::get<LocalText>(bare[1].message).en == "No tail" && bare[1].severity == Severity::Warning));
+
+    const Said moving = WordsOf(assets::CheckModel(FbxClip("Walk", "Face", 1), AssetKind{}, {}, kMawModel).problems);
+    CHECK(moving == Said{"asset.animated"});
+    CHECK(OnlyOf(assets::CheckModel(Fbx("tex/Skin.png"), beasts.Kind(), "maw", kMawModel).problems) == Phrase{"asset.picture_place", {{"at", "tex/Skin.png"}, {"model", "models/Maw.fbx"}, {"to", "pictures/Skin.png"}}});
+    CHECK(beasts.Wrong(FbxOfTwo("tex/Skin.png", "tex/Skin.png")) == Said{"asset.picture_place"}); // once
+    const auto windows = assets::CheckModel(Fbx("..\\pictures\\Skin.png"), beasts.Kind(), "maw", kMawModel);
+    CHECK(WordsOf(windows.problems).empty());
+    CHECK((windows.model && windows.pictures.size() == 1 && windows.pictures[0].path == kMawSkin));
+    const std::string normals = Swapped(with("Texture: 4,", "Texture: 5, \"Texture::Bumps\", \"\" {\n\t\tRelativeFilename: \"../pictures/Bumps.png\"\n\t}\n\tTexture: 4,"),
+                                        "C: \"OP\",4,3, \"DiffuseColor\"", "C: \"OP\",4,3, \"DiffuseColor\"\n\tC: \"OP\",5,3, \"NormalMap\"");
+    CHECK(OnlyOf(assets::CheckModel(normals, beasts.Kind(), "maw", kMawModel).problems) == Phrase{"asset.other_picture", {{"file", "Bumps.png"}}});
+    const std::string inside = Swapped(with("Texture: 4,", "Video: 6, \"Video::Sheet\", \"Clip\" {\n\t\tType: \"Clip\"\n\t\tRelativeFilename: \"" + kSkin + "\"\n\t\tContent: , \"iVBORw0KGgo=\"\n\t}\n\tTexture: 4,"),
+                                       "C: \"OP\",4,3, \"DiffuseColor\"", "C: \"OP\",4,3, \"DiffuseColor\"\n\tC: \"OO\",6,4");
+    CHECK(OnlyOf(assets::CheckModel(inside, beasts.Kind(), "maw", kMawModel).problems) == Phrase{"asset.embedded", {{"file", "Skin.png"}}});
+    CHECK(beasts.Wrong(Swapped(FbxOfTwo(kSkin, kSkin), "OtherFace\", \"Mesh\" {\n\t\tVersion", "Face\", \"Mesh\" {\n\t\tVersion")) == Said{"asset.node_twice"});
+    const auto high = assets::CheckModel(with("a: 0,0,0,1,0,0,0,2,0", "a: 0,0.5,0,1,0.5,0,0,2,0"), beasts.Kind(), "maw", kMawModel).problems;
+    CHECK((OnlyOf(high) == Phrase{"asset.off_ground", {{"height", "0.5"}}} && high[0].severity == Severity::Warning));
+}
+
+TEST_CASE("[assets] the places on a computer go from a model, which is as long and the same after it; a name with the user's is for the author to change") {
+    const Beasts beasts("assets-model-paths");
+    const std::string made = Swapped(Fbx(kSkin), "FileName: \"" + kSkin, "FileName: \"C:\\Users\\mika\\Maw\\Skin.png");
+    const auto checked = assets::CheckModel(Swapped(made, "FBXHeaderExtension:", "; by mika\nFBXHeaderExtension:"), beasts.Kind(), "maw", kMawModel);
+    CHECK(WordsOf(checked.problems).empty());
+    CHECK(checked.model->paths == 2);
+    CHECK(checked.bytes.size() == made.size() + 10);
+    CHECK(checked.bytes.find("mika") == std::string::npos);
+    CHECK(checked.bytes.find("RelativeFilename: \"" + kSkin) != std::string::npos);
+    CHECK(OnlyOf(assets::CheckModel(Swapped(made, "Model::Face", "Model::mika_face"), beasts.Kind(), "maw", kMawModel).problems) ==
+          Phrase{"asset.account_name", {{"name", "mika_face"}}});
+    const std::string named = Swapped(made, "RelativeFilename: \"" + kSkin, "RelativeFilename: \"../pictures/mika_skin.png");
+    CHECK(OnlyOf(assets::CheckModel(named, beasts.Kind(), "maw", kMawModel).problems) == Phrase{"asset.account_name", {{"name", "../pictures/mika_skin.png"}}});
+
+    for (const std::uint32_t version : {7400U, 7500U}) {
+        CAPTURE(version);
+        const std::string hand("mika's hand\0\1Model", 18);
+        const std::string fbx = BinaryFbx(version, {{"FileName", "/Users/mika/Skin.png"}, {"Model", hand}, {"Comment", "mikado, mika"}, {"RelativeFilename", "../home/a.png"}});
+        const auto without = assets::BlankPaths(fbx);
+        REQUIRE(without.has_value());
+        CHECK(without->bytes == BinaryFbx(version, {{"FileName", std::string(20, '_')}, {"Model", hand}, {"Comment", "mikado, ____"}, {"RelativeFilename", "../home/a.png"}}));
+        CHECK(without->count == 2);
+        CHECK(without->named == Said{"mika's hand"});
+        for (const std::size_t size : {std::size_t{25}, std::size_t{60}, fbx.size() - 40}) CHECK_FALSE(assets::BlankPaths(fbx.substr(0, size)).has_value());
+    }
+    for (const std::string path : {"C:\\Users\\美香\\a.png", "/home/美香/a.png", "D:/Work/a.png", "\\\\server\\art\\a.png", "file:///a.png"}) {
+        CAPTURE(path);
+        const auto without = assets::BlankPaths(BinaryFbx(7400, {{"FileName", path}}));
+        REQUIRE(without.has_value());
+        CHECK(without->bytes == BinaryFbx(7400, {{"FileName", std::string(path.size(), '_')}}));
+    }
+    const auto everyones = assets::BlankPaths(BinaryFbx(7400, {{"FileName", "/Users/Shared/a.png"}, {"Model", std::string("Shared_Arm\0\1Model", 17)}}));
+    REQUIRE(everyones.has_value());
+    CHECK((everyones->count == 1 && everyones->named.empty()));
+    CHECK_FALSE(assets::BlankPaths("no model").has_value());
+}
+
+TEST_CASE("[assets] a model comes in with its pictures as one step, into the set that is said, and goes with those only it has") {
+    const Beasts beasts("assets-model-import");
+    const Content& content = beasts.content;
+    Assets all = content.Open();
+    // The editor writes the catalog in lines of its own, which going back leaves.
+    beasts.Bring(all);
+    REQUIRE(all.Undo());
+    const std::string catalog = content.At("asset_catalog.json");
+    CHECK(catalog.find("beast") == std::string::npos);
+    const Incoming maw = Need(all.LookAt("beast_model", beasts.file));
+    CHECK(WordsOf(maw.checked.problems).empty());
+    CHECK((maw.id == "example.model.beast.maw" && maw.path == kMawModel && maw.owner == "maw"));
+    REQUIRE(maw.pictures.size() == 1);
+    CHECK((maw.pictures[0].id == "example.picture.beast.maw.skin" && maw.pictures[0].path == kMawSkin && maw.pictures[0].goesIn));
+    REQUIRE(all.Import("beast_model", {maw}, kMine));
+    CHECK(content.At(kMawModel) == Fbx(kSkin));
+    CHECK(content.At(kMawSkin) == Png(4, 2, 's'));
+    CHECK(all.CreditOf("example.picture.beast.maw.skin") == kMine);
+    CHECK(Need(all.Find("example.picture.beast.maw.skin")).isPicture);
+    CHECK(content.Open().SourceOf("example.model.beast.maw") == beasts.file);
+    CHECK(all.Check().empty());
+    CHECK(WordsOf(Need(all.LookAt("beast_model", beasts.file)).checked.problems) == Said{"asset.name_taken"});
+
+    REQUIRE(all.Undo());
+    CHECK((!content.Has(kMawModel) && !content.Has(kMawSkin) && content.At("asset_catalog.json") == catalog));
+    REQUIRE(all.Redo());
+    REQUIRE(all.Remove(Need(all.Find("example.model.beast.maw"))));
+    CHECK((!content.Has(kMawModel) && !content.Has(kMawSkin)));
+    REQUIRE(all.Undo());
+    // One that data names is in use, whoever's picture it is.
+    content.example.Write("audio/sounds.json", R"({"door": "example.picture.beast.maw.skin"})");
+    REQUIRE(all.Remove(Need(all.Find("example.model.beast.maw"))));
+    CHECK((!content.Has(kMawModel) && content.Has(kMawSkin)));
+
+    for (const auto& [set, word] : {std::pair{"pet", "asset.set_taken"}, std::pair{"../maw", "asset.needs_name"}}) {
+        CHECK(WordsOf(Need(all.LookAt("beast_model", beasts.file, set)).checked.problems) == Said{word});
+    }
+}
+
+TEST_CASE("[assets] a picture that is not there, is none, or is another than the set's keeps a model out; the same is shared") {
+    const Beasts beasts("assets-model-pictures");
+    const Content& content = beasts.content;
+    Assets all = content.Open();
+    beasts.Bring(all);
+    const auto look = [&](const std::string& folder, const std::string& picture) {
+        const std::string file = content.Outside(folder + "/models/Jaw.fbx", Fbx(kSkin));
+        if (!picture.empty()) content.Outside(folder + "/pictures/Skin.png", picture);
+        return Need(all.LookAt("beast_model", file, folder));
+    };
+    CHECK(OnlyOf(look("gone", "").checked.problems) == Phrase{"asset.no_picture", {{"file", "Skin.png"}, {"at", kSkin}}});
+    const std::string catalog = content.At("asset_catalog.json");
+    CHECK(CodeOf(all.Import("beast_model", {look("gone", "")}, kMine)) == ErrorCode::CannotPlace);
+    CHECK((!content.Has("beasts/gone/models/Jaw.fbx") && content.At("asset_catalog.json") == catalog));
+    CHECK(WordsOf(look("photo", "\xFF\xD8\xFF\xE0 and so on").checked.problems) == Said{"asset.picture_wrong", "asset.is_jpeg"});
+    CHECK(WordsOf(look("jaw", Png(4, 2, 'j')).checked.problems).empty()); // of another set
+    // All that is wrong is said at once, of a picture where it is now.
+    const auto parts = [&](const std::string& written) {
+        const std::string scaled = Swapped(Fbx(written), "Model: 2, \"Model::Face\", \"Mesh\" {", "Model: 2, \"Model::Face\", \"Mesh\" {\n\t\tProperties70:  {\n\t\t\tP: \"Lcl Scaling\", \"Lcl Scaling\", \"\", \"A\",2,2,2\n\t\t}");
+        return Need(all.LookAt("beast_model", content.Outside("parts/Door.fbx", scaled), "door")).checked.problems;
+    };
+    CHECK(WordsOf(parts("Wood.png")) == Said{"asset.scaled", "asset.picture_place", "asset.no_picture"});
+    const std::string jpeg = content.Outside("parts/Wood.jpg", "\xFF\xD8\xFF\xE0 and so on");
+    for (const std::string& written : {std::string("Wood.jpg"), jpeg}) {
+        const Problems problems = parts(written);
+        CHECK(WordsOf(problems) == Said{"asset.scaled", "asset.picture_place", "asset.picture_wrong", "asset.is_jpeg"});
+        CHECK(std::ranges::find(problems, decltype(Problem::message)(Phrase{"asset.picture_place", {{"at", written}, {"model", "models/Door.fbx"}, {"to", "pictures/Wood.png"}}}), &Problem::message) != problems.end());
+    }
+    content.Outside("parts/Wood.png", Png(4, 2, 'w'));
+    CHECK(WordsOf(parts("Wood.png")) == Said{"asset.scaled", "asset.picture_place"});
+    // One that has no name at all: FBX has it by a clip that says nothing of a file.
+    const std::string nameless = Swapped(Swapped(Fbx(""), "\tTexture: 4,", "\tVideo: 6, \"Video::Sheet\", \"Clip\" {\n\t\tType: \"Clip\"\n\t}\n\tTexture: 4,"),
+                                         "\tC: \"OP\",4,3,", "\tC: \"OO\",6,4\n\tC: \"OP\",4,3,");
+    const auto unnamed = Need(all.LookAt("beast_model", content.Outside("parts/Door.fbx", nameless), "door"));
+    CHECK(WordsOf(unnamed.checked.problems) == Said{"asset.picture_place"});
+    CHECK(unnamed.pictures.empty());
+
+    // The set's model is gone, and its picture is there.
+    content.example.Write("audio/sounds.json", R"({"door": "example.picture.beast.maw.skin"})");
+    REQUIRE(all.Remove(Need(all.Find("example.model.beast.maw"))));
+    CHECK(WordsOf(look("maw", Png(4, 2, 'j')).checked.problems) == Said{"asset.picture_taken"});
+    const Incoming same = look("maw", Png(4, 2, 's'));
+    CHECK(WordsOf(same.checked.problems).empty());
+    CHECK_FALSE(same.pictures[0].goesIn);
+    REQUIRE(all.Import("beast_model", {same}, kMine));
+
+    // Its picture is registered, and the file is gone.
+    REQUIRE(all.Undo());
+    REQUIRE(fs::remove(content.example.root / "content" / kMawSkin));
+    const std::string registered = content.At("asset_catalog.json");
+    const Incoming back = look("maw", Png(4, 2, 'j'));
+    CHECK(WordsOf(back.checked.problems).empty());
+    REQUIRE(all.Import("beast_model", {back}, kMine));
+    CHECK(content.At(kMawSkin) == Png(4, 2, 'j'));
+    CHECK(Need(all.Find("example.picture.beast.maw.skin")).path == kMawSkin);
+    REQUIRE(all.Undo());
+    CHECK((!content.Has(kMawSkin) && content.At("asset_catalog.json") == registered));
+}
+
+TEST_CASE("[assets] a model is exchanged under its id: a picture there stays unless it is asked for, one it has no more goes, and one step brings all back") {
+    const Beasts beasts("assets-model-replace");
+    const Content& content = beasts.content;
+    Assets all = content.Open();
+    beasts.Bring(all);
+    assets::Asset maw = Need(all.Find("example.model.beast.maw"));
+    const std::string file = content.Outside("New/models/Other.fbx", FbxOfTwo(kSkin, "../pictures/Eye.png"));
+    content.Outside("New/pictures/Skin.png", Png(4, 2, 'n'));
+    content.Outside("New/pictures/Eye.png", Png(4, 2, 'e'));
+    Incoming incoming = Need(all.LookAt(maw, file));
+    CHECK(WordsOf(incoming.checked.problems).empty());
+    REQUIRE(incoming.pictures.size() == 2);
+    CHECK((incoming.pictures[0].isOther && !incoming.pictures[0].goesIn && !incoming.pictures[1].isOther && incoming.pictures[1].goesIn));
+    REQUIRE(all.Replace(maw, incoming));
+    CHECK(content.At(kMawModel) == FbxOfTwo(kSkin, "../pictures/Eye.png"));
+    CHECK(content.At(kMawSkin) == Png(4, 2, 's'));
+    CHECK(content.At("beasts/maw/pictures/Eye.png") == Png(4, 2, 'e'));
+    CHECK(all.CreditOf("example.picture.beast.maw.eye") == kMine);
+    CHECK(content.Open().SourceOf(maw.id) == file);
+
+    incoming = Need(all.LookAt(maw, file));
+    incoming.pictures[0].goesIn = true;
+    REQUIRE(all.Replace(maw, incoming));
+    CHECK(content.At(kMawSkin) == Png(4, 2, 'n'));
+    // One that is named in what is open, and saved nowhere, is in use.
+    const std::vector<Candidate> open{{"audio/sounds.json", R"({"door": "example.picture.beast.maw.eye"})"}};
+    REQUIRE(all.Replace(maw, Need(all.LookAt(maw, beasts.file)), {}, {}, open));
+    CHECK(content.Has("beasts/maw/pictures/Eye.png"));
+    REQUIRE(all.Undo());
+    REQUIRE(all.Replace(maw, Need(all.LookAt(maw, beasts.file))));
+    CHECK_FALSE(content.Has("beasts/maw/pictures/Eye.png"));
+    CHECK_FALSE(all.Find("example.picture.beast.maw.eye"));
+    REQUIRE(all.Undo());
+    CHECK((content.At("beasts/maw/pictures/Eye.png") == Png(4, 2, 'e') && content.At(kMawSkin) == Png(4, 2, 'n')));
+    CHECK(all.Check().empty());
+
+    // A picture that another model has too stays.
+    content.example.Write("beasts/pet/models/Twin.fbx", Fbx("../../maw/pictures/Eye.png"));
+    content.example.Change("asset_catalog.json", R"("assets": [)", R"("assets": [{"id": "example.model.pet.twin", "type": "model", "path": "beasts/pet/models/Twin.fbx"},)");
+    REQUIRE(all.Follow(content.Game()));
+    maw = Need(all.Find(maw.id)); // its kind is the project's
+    CHECK(all.ModelsWith("beasts/maw/pictures/Eye.png").size() == 2);
+    REQUIRE(all.Replace(maw, Need(all.LookAt(maw, beasts.file))));
+    CHECK(content.Has("beasts/maw/pictures/Eye.png"));
+    REQUIRE(all.Undo());
+    content.example.Write("beasts/pet/models/Twin.fbx", "no model"); // nobody knows which it has
+    REQUIRE(all.Replace(maw, Need(all.LookAt(maw, beasts.file))));
+    CHECK(content.Has("beasts/maw/pictures/Eye.png"));
+    CHECK(WordsOf(Need(all.LookAt(maw, content.Outside("New/models/Moves.fbx", FbxClip("Walk", "Face", 1)))).checked.problems) == Said{"asset.animated"});
+}
+
+TEST_CASE("[assets] a model that its animations no longer fit does not go in its place; what only stops moving is said") {
+    const Beasts beasts("assets-model-moves");
+    const Content& content = beasts.content;
+    Assets all = content.Open();
+    beasts.Bring(all);
+    content.example.Write("beasts/maw/clips/Bite.fbx", FbxClip("Bite", "Face", 1));
+    content.example.Change("asset_catalog.json", R"("assets": [)", R"("assets": [{"id": "example.clip.beast.maw.bite", "type": "model", "path": "beasts/maw/clips/Bite.fbx"},)");
+    REQUIRE(all.Follow(content.Game()));
+    const assets::Asset maw = Need(all.Find("example.model.beast.maw"));
+    CHECK(Need(all.LookAt(maw, beasts.file)).checked.problems.empty());
+    content.Outside("Maw/models/Head.fbx", Swapped(Fbx(kSkin), "Model::Face", "Model::Head"));
+    const auto gone = Need(all.LookAt(maw, Utf8(content.outside / "Maw/models/Head.fbx"))).checked.problems;
+    CHECK((OnlyOf(gone) == Phrase{"asset.node_gone", {{"node", "Face"}, {"clips", "Bite"}}} && gone[0].severity == Severity::Warning));
+
+    namespace Model = GYO::Engine::Model;
+    const auto model = [](const std::uint32_t parentOfHand, const std::string& finger) {
+        Model::ModelData data;
+        data.nodes = {{"root", Model::kNoParent, {}}, {"arm", 0, {}}, {"hand", parentOfHand, {}}, {finger, 2, {}}};
+        data.skins.push_back({{1, 2, 3}, std::vector<GYO::Engine::Math::Matrix4>(3)});
+        return data;
+    };
+    const auto clips = std::make_shared<const Model::ModelData>(model(1, "finger"));
+    const auto wrong = [&](const Model::ModelData& before, const Model::ModelData& after) { return assets::CheckMoves(before, after, {{"Bite", clips}}); };
+    CHECK(wrong(model(1, "finger"), model(1, "finger")).empty());
+    CHECK(OnlyOf(wrong(model(1, "finger"), model(0, "finger"))) == Phrase{"asset.hangs_elsewhere", {{"node", "hand"}, {"clips", "Bite"}}});
+    CHECK(OnlyOf(wrong(model(1, "finger"), model(1, "claw"))) == Phrase{"asset.bone_unknown", {{"node", "claw"}, {"clips", "Bite"}}});
+    CHECK(wrong(model(0, "finger"), model(0, "claw")).empty()); // it did not fit before either
+}
+
+TEST_CASE("[assets] the game keeps out what it would newly stop at, and nothing for what was wrong before") {
+    const Problem old{.path = "a.json", .message = Phrase{"old", {}}, .detail = "old"};
+    const Problem added{.path = "b.json", .message = Phrase{"new", {}}, .detail = "new"};
+    const auto newly = [&](const CheckAnswer& now, const CheckAnswer& then) {
+        return assets::NewlyWrong([&](const std::vector<Candidate>& given) -> Result<CheckAnswer> { return given.empty() ? now : then; }, {kMawModel, "bytes"});
+    };
+    CHECK(Need(newly({.problems = {old}}, {.problems = {old}})).empty());
+    const Problems said = Need(newly({.problems = {old}}, {.problems = {old, added}}));
+    REQUIRE(said.size() == 1);
+    CHECK(said[0].path == "b.json");
+    // Something else keeps it from coming to the model.
+    CHECK(OnlyOf(Need(newly({.problems = {old}}, {.problems = {old}, .unread = {{kMawModel, {}, "a.json"}}}))) == Phrase{"asset.game_waits", {{"file", "a.json"}}});
+    CHECK_FALSE(assets::NewlyWrong([](const std::vector<Candidate>&) -> Result<CheckAnswer> { return GYO::Engine::Base::Err(Error::Make(ErrorCode::NotBuilt, "no build")); }, {kMawModel, ""}));
+}
+
+TEST_CASE("[assets] of the models there it is said what is wrong in them and which picture is gone, and the command line has the game asked") {
+    const Beasts beasts("assets-model-check");
+    const Content& content = beasts.content;
+    Assets all = content.Open();
+    beasts.Bring(all);
+    const auto of = [&](const Problems& problems) {
+        Said words;
+        for (const Problem& one : problems) {
+            if (one.path == kMawModel) words.push_back(std::get<Phrase>(one.message).word);
+        }
+        return words;
+    };
+    CHECK(of(all.CheckAll({})).empty());
+    content.example.Write(kMawModel, Swapped(Fbx(kSkin), "FileName: \"" + kSkin, "FileName: \"/Users/mika/Skin.png"));
+    CHECK(of(all.CheckAll({})) == Said{"asset.has_paths"});
+    content.example.Write(kMawModel, Fbx("../pictures/Later.png"));
+    CHECK(of(all.Check()) == Said{"asset.no_picture"});
+    content.example.Write(kMawModel, FbxClip("Walk", "Face", 1));
+    CHECK(of(all.CheckAll({})) == Said{"asset.animated"});
+
+    const auto run = [&](std::vector<std::string> words) {
+        words.insert(words.begin() + 1, Utf8(content.example.root));
+        std::ostringstream out;
+        return assets::RunCommand(words, content.user, out, out);
+    };
+    CHECK(run({"assets.import", "beast_model", beasts.file, "--name", "jaw", "--made-by", "Mika"}) == 0);
+    CHECK(content.Has("beasts/jaw/pictures/Skin.png"));
+    CHECK(run({"assets.replace", "example.model.beast.jaw", beasts.file}) == 4); // there is no build to ask
+    CHECK(run({"assets.delete", "example.model.beast.jaw"}) == 0);
+    CHECK_FALSE(content.Has("beasts/jaw/pictures/Skin.png"));
 }

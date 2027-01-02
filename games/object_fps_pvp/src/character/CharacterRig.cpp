@@ -1,197 +1,26 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 
+#include "character/ModelFiles.hpp"
 #include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
 
-#include "engine/asset/LoadContext.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/base/Log.hpp"
-#include "engine/io/fs/NativeFileSystem.hpp"
-#include "engine/io/helpers/ReadAllBytes.hpp"
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/animation_model/BoneMasks.hpp"
 #include "engine/model/Animation.hpp"
-#include "engine/model/FbxLoader.hpp"
-#include "engine/model/Retarget.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <map>
-#include <sstream>
 #include <stdexcept>
 #include <string_view>
 
 namespace object_fps_pvp::character {
 
-namespace A = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
-namespace IO = GYO::Engine::IO;
 
 namespace {
-
-std::vector<std::byte> ReadBytes(IO::FS::NativeFileSystem& fs, const std::string& path) {
-    auto uri = IO::FS::NativeFileUri(path);
-    if (!uri) throw std::runtime_error(path + ": " + Base::Describe(uri.error()));
-    auto bytes = IO::Helpers::ReadAllBytes(fs, *uri);
-    if (!bytes) throw std::runtime_error(path + ": " + Base::Describe(bytes.error()));
-    return std::move(*bytes);
-}
-
-std::string ReadText(IO::FS::NativeFileSystem& fs, const std::string& path) {
-    const std::vector<std::byte> bytes = ReadBytes(fs, path);
-    return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-}
-
-// One catalog entry: its path under the content root and its settings (asset_catalog.json, the game's Data Contract with
-// the asset Module).
-using CatalogEntry = CatalogModels::Entry;
-
-std::map<std::string, CatalogEntry> ReadCatalog(IO::FS::NativeFileSystem& fs, const std::string& root) {
-    const std::string text = ReadText(fs, root + "/asset_catalog.json");
-    const auto document = data::ParseDocument(text);
-    const auto catalog = data::AsObject(document.Root(), "asset_catalog.json");
-    const auto assets = data::Member(catalog, "assets").AsArray();
-    if (!assets) throw std::runtime_error("asset_catalog.json: assets is not an array");
-    std::map<std::string, CatalogEntry> entries;
-    for (const auto item : assets.value()) {
-        const auto asset = data::AsObject(item, "a catalog entry");
-        CatalogEntry entry;
-        entry.path = data::String(data::Member(asset, "path"), "path");
-        if (data::HasMember(asset, "settings")) {
-            const auto settings = data::AsObject(data::Member(asset, "settings"), "settings");
-            if (data::HasMember(settings, "meshes")) {
-                const auto meshes = data::Member(settings, "meshes").AsBool();
-                entry.meshes = meshes ? *meshes : true;
-            }
-        }
-        entries[data::String(data::Member(asset, "id"), "id")] = entry;
-    }
-    return entries;
-}
-
-Model::ModelData LoadFbx(IO::FS::NativeFileSystem& fs, const std::string& root, const std::map<std::string, CatalogEntry>& catalog,
-                         const std::string& id) {
-    const auto found = catalog.find(id);
-    if (found == catalog.end()) throw std::runtime_error("asset_catalog.json has no '" + id + "'");
-    const std::string path = root + "/" + found->second.path;
-    const std::vector<std::byte> bytes = ReadBytes(fs, path);
-    Model::FbxLoader loader;
-    Model::FbxSettings settings;
-    settings.textures = false;  // no texture is needed here (the Client draws the store's copy, which has them)
-    settings.meshes = found->second.meshes;
-    A::LoadContext context(A::AssetId(id), found->second.path, bytes.size());
-    auto model = loader.Load(bytes, settings, context);
-    if (!model) throw std::runtime_error(path + ": " + Base::Describe(model.error()));
-    if (const auto scaled = ScaleRefusal(*model)) throw std::runtime_error(path + ": " + *scaled);
-    return std::move(*model);
-}
-
-// The text of a catalog entry the character names.
-std::string CatalogText(IO::FS::NativeFileSystem& fs, const std::string& root, const std::map<std::string, CatalogEntry>& catalog,
-                        const std::string& id) {
-    const auto found = catalog.find(id);
-    if (found == catalog.end()) throw std::runtime_error("asset_catalog.json has no '" + id + "'");
-    return ReadText(fs, root + "/" + found->second.path);
-}
-
-// As a person writes it: 1.8, not 1.800000.
-std::string Written(const float value) {
-    std::ostringstream out;
-    out << value;
-    return out.str();
-}
-
-// The bones of the model, by node: the nodes a skin moves, and those between two of them (one with no vertex of its own
-// still carries what hangs from it).
-std::vector<bool> BonesOf(const Model::ModelData& model) {
-    std::vector<bool> joints(model.nodes.size(), false);
-    for (const Model::Skin& skin : model.skins) {
-        for (const std::uint32_t joint : skin.joints) joints[joint] = true;
-    }
-    std::vector<bool> bones = joints;
-    for (std::uint32_t joint = 0; joint < joints.size(); ++joint) {
-        if (!joints[joint]) continue;
-        std::uint32_t above = model.nodes[joint].parent;
-        while (above != Model::kNoParent && !joints[above]) above = model.nodes[above].parent;
-        if (above == Model::kNoParent) continue;
-        for (std::uint32_t between = model.nodes[joint].parent; between != above; between = model.nodes[between].parent) bones[between] = true;
-    }
-    return bones;
-}
-
-// How much larger the body is than the skeleton its clips were made on. 1 when the bones both have stand at the same
-// places at rest; else the ratio of the heights of the first such bone, in the body's order, that is off the ground in both.
-// No bone is known by its name: skeletons call their hips differently. nullopt: no such bone.
-std::optional<float> LibraryScale(const Model::ModelData& library, const Model::ModelData& body) {
-    // The same pose, but for what an exporter rounds off.
-    constexpr float kSamePlace = 1e-4F;
-    // Lower, a root on the ground: how much larger one is does not show in it.
-    constexpr float kOffGround = 0.01F;
-    const std::vector<bool> bones = BonesOf(body);
-    const std::vector<Math::Matrix4> from = RestNodes(library), to = RestNodes(body);
-    const auto at = [](const Math::Matrix4& m) { return Math::Vec3{m.values[12], m.values[13], m.values[14]}; };
-    bool shared = false, same = true;
-    std::optional<float> scale;
-    for (std::size_t i = 0; i < body.nodes.size(); ++i) {
-        if (!bones[i]) continue;
-        const std::optional<std::uint32_t> source = library.FindNode(body.nodes[i].name);
-        if (!source) continue;
-        shared = true;
-        const Math::Vec3 a = at(from[*source]), b = at(to[i]);
-        same = same && Math::Length(b - a) <= kSamePlace;
-        if (!scale && a.y > kOffGround && b.y > kOffGround) scale = b.y / a.y;
-    }
-    return shared && same ? 1.0F : scale;
-}
-
-// The clips the profile and the presentation's gait name, each retargeted onto the body once: each library read once and
-// bound to the body by node name (BindLibrary).
-class ClipPool final {
-public:
-    ClipPool(IO::FS::NativeFileSystem& fs, const std::string& root, const std::map<std::string, CatalogEntry>& catalog,
-             const Model::ModelData& body, std::vector<Model::AnimationClip>& clips)
-        : fs_(fs), root_(root), catalog_(catalog), body_(body), clips_(clips) {}
-
-    // The pool index of a clip, retargeting it the first time.
-    std::uint32_t Index(const sim::ClipRef& ref) {
-        const auto key = std::make_pair(ref.model, ref.clip);
-        if (const auto found = indices_.find(key); found != indices_.end()) return found->second;
-        const Library& library = LibraryOf(ref.model);
-        const auto clip = library.model.FindClip(ref.clip);
-        if (!clip) throw std::runtime_error("the animation library '" + ref.model + "' has no clip '" + ref.clip + "'");
-        auto retargeted = Model::Retarget(library.model.nodes, body_.nodes, library.model.clips[*clip], library.binding.bindings, library.binding.settings);
-        if (!retargeted) throw std::runtime_error("retargeting '" + ref.clip + "': " + Base::Describe(retargeted.error()));
-        clips_.push_back(std::move(*retargeted));
-        const auto index = static_cast<std::uint32_t>(clips_.size() - 1);
-        indices_.emplace(key, index);
-        return index;
-    }
-
-private:
-    struct Library final {
-        Model::ModelData model;
-        LibraryBinding binding;
-    };
-
-    const Library& LibraryOf(const std::string& id) {
-        if (const auto found = libraries_.find(id); found != libraries_.end()) return found->second;
-        Library library{LoadFbx(fs_, root_, catalog_, id), {}};
-        std::string error;
-        auto binding = BindLibrary(library.model, body_, error);
-        if (!binding) throw std::runtime_error("the animation library '" + id + "' (" + catalog_.at(id).path + "): " + error);
-        library.binding = std::move(*binding);
-        return libraries_.emplace(id, std::move(library)).first->second;
-    }
-
-    IO::FS::NativeFileSystem& fs_;
-    const std::string& root_;
-    const std::map<std::string, CatalogEntry>& catalog_;
-    const Model::ModelData& body_;
-    std::vector<Model::AnimationClip>& clips_;
-    std::map<std::string, Library> libraries_;
-    std::map<std::pair<std::string, std::string>, std::uint32_t> indices_;
-};
 
 // The player's state the profile picks by: each dimension, its values, and which of them a player's values mean.
 struct StateDimension final {
@@ -316,130 +145,10 @@ ProfileSlots FindSlots(const Animation::CompiledProfile& profile, const sim::Bod
     return slots;
 }
 
-// The model's height in its rest pose.
-float RestHeight(const Model::ModelData& model) {
-    float minimum = std::numeric_limits<float>::max(), maximum = -minimum;
-    for (const std::vector<Math::Vec3>& mesh : RestPositions(model)) {
-        for (const Math::Vec3& p : mesh) {
-            minimum = std::min(minimum, p.y);
-            maximum = std::max(maximum, p.y);
-        }
-    }
-    return maximum - minimum;
-}
-
 } // namespace
 
-std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model) {
-    std::vector<Model::LocalTransform> rest(model.nodes.size());
-    Model::RestPose(model.nodes, rest);
-    std::vector<Math::Matrix4> nodes(model.nodes.size());
-    Model::ComputeModelSpace(model.nodes, rest, nodes);
-    return nodes;
-}
-
-std::vector<std::vector<Math::Vec3>> RestPositions(const Model::ModelData& model) {
-    const std::vector<Math::Matrix4> nodes = RestNodes(model);
-    std::vector<std::vector<Math::Vec3>> meshes;
-    for (const Model::Mesh& mesh : model.meshes) {
-        std::vector<Math::Vec3>& placed = meshes.emplace_back();
-        for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
-            if (mesh.skin == Model::kNoSkin) {
-                placed.push_back(Math::TransformPoint(nodes[mesh.node], mesh.positions[v]));
-                continue;
-            }
-            const Model::Skin& skin = model.skins[mesh.skin];
-            Math::Vec3 p{};
-            for (std::size_t w = 0; w < 4; ++w) {
-                const float weight = mesh.vertexWeights[v][w];
-                if (weight == 0.0F) continue;
-                const std::uint16_t joint = mesh.vertexJoints[v][w];
-                const Math::Matrix4 m = Math::Multiply(nodes[skin.joints[joint]], skin.inverseBindMatrices[joint]);
-                p = p + Math::TransformPoint(m, mesh.positions[v]) * weight;
-            }
-            placed.push_back(p);
-        }
-    }
-    return meshes;
-}
-
-CatalogModels::CatalogModels(std::string root) : root_(std::move(root)) {
-    IO::FS::NativeFileSystem fs;
-    entries_ = ReadCatalog(fs, root_);
-}
-
-const std::string* CatalogModels::PathOf(const std::string& id) const {
-    const auto found = entries_.find(id);
-    return found != entries_.end() ? &found->second.path : nullptr;
-}
-
-Model::ModelData CatalogModels::Read(const std::string& id) const {
-    IO::FS::NativeFileSystem fs;
-    return LoadFbx(fs, root_, entries_, id);
-}
-
-std::optional<std::string> ScaleRefusal(const Model::ModelData& model) {
-    // What an exporter rounds off.
-    constexpr float kTolerance = 1e-4F;
-    // The factor of a scale farthest from 1; nullopt: they are all 1.
-    const auto offOne = [](const Math::Vec3& scale) -> std::optional<float> {
-        const auto [low, high] = std::minmax({scale.x, scale.y, scale.z});
-        const float farthest = 1.0F - low > high - 1.0F ? low : high;
-        return std::fabs(farthest - 1.0F) > kTolerance ? std::optional<float>{farthest} : std::nullopt;
-    };
-    std::string first;
-    std::size_t scaled = 0;
-    for (const Model::Node& node : model.nodes) {
-        const auto off = offOne(node.rest.scale);
-        if (off && scaled++ == 0) first = "node \"" + node.name + "\" has scale " + Written(*off);
-    }
-    if (scaled > 0) {
-        return first + ", it must be 1" + (scaled > 1 ? " (" + std::to_string(scaled) + " nodes are scaled)" : "") +
-               ": in Blender, select the object, apply its scale (Ctrl+A, Scale), then export the FBX with Scale 1.0 and Apply Scalings \"FBX All\"";
-    }
-    for (const Model::AnimationClip& clip : model.clips) {
-        for (const Model::Track& track : clip.tracks) {
-            for (const Math::Vec3& key : track.scale.values) {
-                if (const auto off = offOne(key)) {
-                    return "the clip \"" + clip.name + "\" scales the node \"" + model.nodes[track.node].name + "\" to " + Written(*off) +
-                           ", it must stay 1: take the scale keys out of the animation";
-                }
-            }
-        }
-    }
-    return std::nullopt;
-}
-
-std::optional<LibraryBinding> BindLibrary(const Model::ModelData& library, const Model::ModelData& body, std::string& error) {
-    error.clear();
-    auto bound = Model::BindByName(library.nodes, body.nodes);
-    if (!bound) {
-        error = "binding the nodes: " + Base::Describe(bound.error());
-        return std::nullopt;
-    }
-    const std::vector<bool> bones = BonesOf(body);
-    std::vector<std::string> still;
-    for (std::size_t i = 0; i < bones.size(); ++i) {
-        if (!bones[i]) still.push_back(body.nodes[i].name);
-    }
-    // Every body node the library animates, or one that may stay still (a library of another skeleton stops here instead
-    // of leaving the body still).
-    if (auto covered = AnimationModel::CheckCoverage(*bound, body.nodes, still); !covered) {
-        error = "the nodes: " + Base::Describe(covered.error());
-        return std::nullopt;
-    }
-    const std::optional<float> scale = LibraryScale(library, body);
-    if (!scale) {
-        error = "it and the body share no bone off the ground: how much larger one is cannot be told";
-        return std::nullopt;
-    }
-    LibraryBinding binding{std::move(bound->bindings), {}};
-    binding.settings.translationScale = *scale;
-    return binding;
-}
-
 std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const CharacterDefinition& kind, const std::string_view characterText,
-                                             const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal) {
+                                             const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal, data::GivenFiles* const given) {
     return data::ReadOrRefuse(refusal.what, [&] {
         // A weapon does not go with this kind: that is wrong in the weapon's file.
         const auto refuse = [&refusal](const sim::WeaponDefinition& weapon, const std::string& member, const std::string& value, const std::string& why) {
@@ -447,18 +156,16 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const Char
             throw data::FieldRefused("third_person." + member, "third_person " + member + " '" + value + "'" + why);
         };
         std::string error;
-        IO::FS::NativeFileSystem fs;
-        const std::string dir = root + "/characters/" + kind.name + "/";
+        ModelFiles files(root, given);
         CharacterRig rig;
-        const std::map<std::string, CatalogEntry> catalog = ReadCatalog(fs, root);
         // character.json: the body model.
         const auto characterDocument = data::ParseDocument(characterText);
         const auto character = data::AsObject(characterDocument.Root(), "character.json");
         rig.bodyAssetId = data::String(data::Member(character, "model_asset_id"), "model_asset_id");
-        auto body = std::make_shared<Model::ModelData>(LoadFbx(fs, root, catalog, rig.bodyAssetId));
-        ClipPool pool(fs, root, catalog, *body, rig.clips);
+        auto body = std::make_shared<Model::ModelData>(files.Fbx(rig.bodyAssetId));
+        ClipPool pool(files, *body, rig.clips);
         // presentation.json: the rules; its gait's clips set the cycle distances.
-        auto presentation = sim::ParsePresentation(ReadText(fs, dir + "presentation.json"), error);
+        auto presentation = sim::ParsePresentation(files.TextAt("characters/" + kind.name + "/presentation.json"), error);
         if (!presentation) throw std::runtime_error("presentation.json: " + error);
         rig.presentation = *presentation;
         const auto gaitSeconds = [&pool, &rig](const sim::ClipRef& clip, const std::string& what) {
@@ -474,7 +181,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const Char
         // holds (sim::AnimationInput::holding: 0 no weapon, w + 1 weapon w): the equipment, none without a weapon or a
         // weapon's third_person, else its hold; the weapon, none unless it has rules of its own; the shot's span, a
         // weapon's third_person's, else the presentation's.
-        auto profile = Animation::ParseProfile(CatalogText(fs, root, catalog, data::String(data::Member(character, "animation_profile_asset_id"),
+        auto profile = Animation::ParseProfile(files.Text(data::String(data::Member(character, "animation_profile_asset_id"),
                                                                                              "animation_profile_asset_id")));
         if (!profile) throw std::runtime_error("animation_profile.json: " + Base::Describe(profile.error()));
         std::vector<Animation::RulesDocument> owned(weapons.size());
@@ -493,7 +200,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const Char
             const auto refuseRules = [&](const std::string& why) { refuse(weapon, "rules", *weapon.thirdPerson->rules, ": " + why); };
             std::string text;
             try {
-                text = CatalogText(fs, root, catalog, *weapon.thirdPerson->rules);
+                text = files.Text(*weapon.thirdPerson->rules);
             } catch (const std::exception& e) {
                 refuseRules(e.what());
             }
@@ -527,7 +234,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const Char
         }
         rig.slots = FindSlots(rig.profile, kind.parts, equipmentValues, weaponValues);
         auto masks = AnimationModel::ParseBoneMasks(
-            CatalogText(fs, root, catalog, data::String(data::Member(character, "bone_masks_asset_id"), "bone_masks_asset_id")));
+            files.Text(data::String(data::Member(character, "bone_masks_asset_id"), "bone_masks_asset_id")));
         if (!masks) throw std::runtime_error("bone_masks.json: " + Base::Describe(masks.error()));
         auto weights = AnimationModel::BuildMasks(*masks, body->nodes);
         if (!weights) throw std::runtime_error("bone_masks.json: " + Base::Describe(weights.error()));
@@ -618,11 +325,6 @@ std::vector<Math::Matrix4> FinalDeathPose(const CharacterRig& rig) {
     std::vector<Math::Matrix4> modelSpace;
     PoseBody(rig, poser, modelSpace);
     return modelSpace;
-}
-
-void ModelSpace(const CharacterRig& rig, const std::vector<Model::LocalTransform>& local, std::vector<Math::Matrix4>& out) {
-    out.resize(rig.body->nodes.size());
-    Model::ComputeModelSpace(rig.body->nodes, local, out);
 }
 
 Math::Matrix4 BodyToWorld(const Math::Vec3& feet, const float yaw) {

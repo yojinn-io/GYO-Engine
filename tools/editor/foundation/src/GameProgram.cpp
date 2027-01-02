@@ -292,7 +292,8 @@ Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content
     CheckRequest request{content, {}};
     std::vector<std::string> made{question, answer};
     for (const Candidate& candidate : candidates) {
-        made.push_back(files + "candidate-" + std::to_string(request.replace.size()) + ".json");
+        // Of no kind by its name: the game goes by the path it is given for.
+        made.push_back(files + "candidate-" + std::to_string(request.replace.size()));
         request.replace.push_back({candidate.path, made.back()});
     }
     const detail::Litter litter(std::move(made));
