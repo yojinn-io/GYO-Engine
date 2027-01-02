@@ -47,6 +47,15 @@ inline void HashValue(Kernel::Hasher& h, const RollbackPending& v) {
     for (const RollbackAbandoned& note : v.abandoned) HashValue(h, note);
 }
 
+// The schedule of a World with a strategy that RunRollback runs once in each rollback, after Restore and before
+// Resimulate. A Module that holds values of the entities a rollback brings back (the net Module) writes them here, so
+// that the steps run again see those entities whole; there is no such moment between the frame's Systems. The data
+// that rolls back and the alive entities are the target step's; the Tick, the time and the inputs are still the
+// present's (Resimulate rewinds them), and "resimulating" is raised. Only data that does not roll back is written here:
+// the step's first run had no such write, so one of data that rolls back would make the two runs differ (R-2).
+inline constexpr std::string_view kRollbackRestoredSchedule = "RollbackRestored";
+inline constexpr std::string_view kRollbackRestoredStage = "Update";
+
 // RunRollback as an order target: a System of the decide stage that must run before it orders itself `before` it.
 struct RunRollbackSystem final {
     static constexpr std::string_view kName = "RunRollback";
