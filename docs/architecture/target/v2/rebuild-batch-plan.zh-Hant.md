@@ -502,6 +502,7 @@ Engine 機制
 | 地圖編輯器寫 JSON 失敗時沒有檢查（`NavTexts.cpp`、`JsonRules.hpp`）；2027-01-02 沒有重查現況 | #673 的審查 | 下次改到這兩個檔時 |
 | 本機檢查的 Linux 段：分支重整過歷史時，容器 volume 裡的舊紀錄接不上，抓取就停（`build/ci/local/local_check.py` 第 510 行附近的 fetch 要能覆寫自己 volume 裡的參照） | 素材 PR 6 的檢查，2027-01-02 | 和下一個改本機檢查的規則類 PR 一起（排隊降級、只跑 Mac 段） |
 | `card-flow.zh-Hant.md` 第 2 節〈合併與分支〉加一個子項（規則類，還沒核准）：「**`git push`、`git pull` 單獨下一個指令**：同一個指令裡不接別的事（查 CI、改 PR 說明、grep），也不接管線；分支名直接寫出來，不用 `$(…)` 產生。禁止 force push 與 rebase 的權限規則會比對後面整段文字，`cut -f1`、`grep -r`、`tail -n +2` 都會被當成強推或 rebase（2026-12-17～2027-01-02 查到 4 次，全是誤擋）。已經被擋下的，照第 7 節先停下回報，不自己拆開重送。」 | 風紀委員 2027-01-02，`v8-arch-gyo2-placed-sound-push-and-deny-rules` | 下一個改 card-flow 的規則類 PR；合併前給使用者看全文、等他說「合併」 |
+| 編輯器視窗測試 `gyo_editor_window_tests` 是一整支、接近時限：2027-01-02 master 上 Windows 110.8 秒、Linux 88.6 秒，Mac 忙時 128 秒；時限 120。先由 #816 放寬到 240，根本做法是像遊戲的測試那樣分段 | #766 的 Mac 檢查；L1 run 53273051514 | 和「測試分段清單不寫死號碼」同一批做 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
