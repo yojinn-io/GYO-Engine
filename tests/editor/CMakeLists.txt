@@ -5,8 +5,8 @@
 # RecordDescriptionTests.cpp and RecordsTests.cpp, contract/data; DocumentsTests.cpp; with a map, TogetherTests.cpp). What a
 # window stands on (ViewTests.cpp), and in the gui variant the window (WindowTests.cpp; WindowGpuTests.cpp on a GPU). No
 # game is linked.
-add_executable(gyo_editor_tests AssetsTests.cpp BatchTests.cpp ChancesTests.cpp DescriptionTests.cpp DocumentsTests.cpp LevelTests.cpp LinksTests.cpp PlayTests.cpp ProjectTests.cpp RecordDescriptionTests.cpp RecordsTests.cpp RoutesTests.cpp SaveAllTests.cpp SavingTests.cpp TestMain.cpp TogetherTests.cpp ViewTests.cpp)
-target_link_libraries(gyo_editor_tests PRIVATE gyo_editor_foundation_gui gyo_editor_assets gyo_editor_data gyo_editor_level GYO::Audio GYO::Image GYO::Json GYO::Model doctest::doctest)
+add_executable(gyo_editor_tests AssetsTests.cpp BatchTests.cpp ChancesTests.cpp DescriptionTests.cpp DocumentsTests.cpp LevelTests.cpp LinksTests.cpp NewMapTests.cpp PlayTests.cpp ProjectTests.cpp RecordDescriptionTests.cpp RecordsTests.cpp RoutesTests.cpp SaveAllTests.cpp SavingTests.cpp TestMain.cpp TogetherTests.cpp ViewTests.cpp)
+target_link_libraries(gyo_editor_tests PRIVATE gyo_editor_foundation_gui gyo_editor_assets gyo_editor_data gyo_editor_level gyo_voxel_map_terrain GYO::Audio GYO::Image GYO::Json GYO::Model doctest::doctest)
 target_compile_definitions(gyo_editor_tests PRIVATE
     GYO_EDITOR_CONTRACT="${CMAKE_CURRENT_SOURCE_DIR}/contract"
     GYO_EDITOR_INSPECT_PROBE="$<TARGET_FILE:gyo_editor_inspect_probe>"

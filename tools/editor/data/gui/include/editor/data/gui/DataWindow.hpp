@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,9 +44,17 @@ public:
     void DrawList(const editor::gui::Speech& speech);
     // Where the author clicked to go, if it is a map's: that is not this workspace's to show.
     [[nodiscard]] std::optional<Use> DrawPage(const editor::gui::Speech& speech);
-    // What the record of that file says, a line for each field but its id, beside what another workspace shows; it is
-    // changed on its page. Where the author clicked to go; nothing is drawn for a file that is no record.
-    [[nodiscard]] std::optional<Use> DrawFieldsOf(const editor::gui::Speech& speech, std::string_view path) const;
+    // The fields of the record of that file, to be changed beside what another workspace shows, and what refers to it; or
+    // those of one row of a list in it, "spawns[2]". elsewhere: the fields of the record that have another place; its id is
+    // never there. Where the author clicked to go; nothing is drawn for a file that is no record.
+    [[nodiscard]] std::optional<Use> DrawFieldsOf(const editor::gui::Speech& speech, const std::string& path, const std::string& row = {},
+                                                  std::vector<std::string> elsewhere = {});
+    // For a workspace that shows a part of a file in its own way: one step of that file, or an error and nothing is changed.
+    [[nodiscard]] Result<void> Change(const std::string& path, const std::function<Result<void>(Documents& documents)>& change);
+    bool UndoIn(const std::string& path);
+    bool RedoIn(const std::string& path);
+    [[nodiscard]] bool IsEditing(const std::string_view path) const noexcept { return editing_ == path; }
+    void EndEdit();
     // A sound the author asked for: which one of the catalogs, and how loud the game plays it.
     struct Sound final {
         std::string id;
@@ -84,7 +93,10 @@ public:
     [[nodiscard]] bool CanGoOn() const { return Next(kOn).has_value(); }
 
     [[nodiscard]] const Documents& Document() const noexcept { return session_.documents; }
-    void Follow(const Project& again) { session_.documents.Follow(again); }
+    void Follow(const Project& again, const std::span<const std::string> written = {}) {
+        session_.documents.Follow(again, written);
+        isNew_ = true;
+    }
     // The records as they are here, for the fields that name them; good until the next change.
     [[nodiscard]] editor::gui::Referred Referred() const;
     // Where all of it is kept.
@@ -102,9 +114,14 @@ private:
     [[nodiscard]] std::string Do(const Entry& entry, const editor::gui::FieldEdits::Edit& edit);
     // In place of the last change of a chance: one alone pays for it.
     void HavePay(const Entry& entry, const editor::gui::FieldEdits::Edit& edit);
-    // The entry is a copy: a change makes others in its place.
-    void Apply(Entry entry, const editor::gui::FieldEdits& edits);
-    void EndEdit();
+    // Whether there is a page for what a list names.
+    [[nodiscard]] std::function<bool(const std::string& list)> Goes() const;
+    // Why what a field of the entry names is not heard; empty: it is.
+    [[nodiscard]] std::function<std::string(std::string_view member, const Field& field)> NotHeardIn(const Entry& entry) const;
+    // A sound is played; the file to go to is returned, when one was clicked.
+    [[nodiscard]] std::string AskedIn(const Entry& entry, const editor::gui::FieldEdits& edits);
+    // The entry is a copy: a change makes others in its place. place: the page it is changed on; empty: none of these.
+    void Apply(Entry entry, const editor::gui::FieldEdits& edits, std::string place);
     void GiveUpEdit(); // as it was before it
     [[nodiscard]] const RecordKind* IndexOf(std::string_view path) const;
     [[nodiscard]] const Entry* Shown() const { return Document().All().EntryAt(visited_[at_].path); }
@@ -127,6 +144,8 @@ private:
 
 
     void DrawNotice(const editor::gui::Speech& speech);
+    // Why something was not changed or not heard.
+    void DrawRefused(const editor::gui::Speech& speech) const;
     [[nodiscard]] std::optional<Use> DrawRecord(const editor::gui::Speech& speech, const Entry& entry);
     // The one that is clicked.
     [[nodiscard]] std::optional<Use> DrawUses(const editor::gui::Speech& speech, const Entry& entry) const;

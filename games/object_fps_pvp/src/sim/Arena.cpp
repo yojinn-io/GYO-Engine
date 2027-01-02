@@ -23,19 +23,6 @@ float Finite(const Json::Value& value, const std::string_view what) {
     return number;
 }
 
-Math::Vec3 Position(const Json::Value& value) {
-    const auto array = value.AsArray();
-    if (!array || array.value().Size() != 3) throw std::runtime_error("a position is three numbers");
-    float v[3]{};
-    std::size_t i = 0;
-    for (const auto item : array.value()) {
-        v[i] = static_cast<float>(data::Number(item, "a position component"));
-        if (!std::isfinite(v[i])) throw std::runtime_error("a position component is not finite");
-        ++i;
-    }
-    return {v[0], v[1], v[2]};
-}
-
 void ReadLimit(const Json::ObjectView& json, const std::string_view key, std::uint32_t& limit) {
     if (!data::HasMember(json, key)) return;
     limit = data::Unsigned32(data::Member(json, key), "nav." + std::string{key});
@@ -61,22 +48,33 @@ ArenaNav Nav(const Json::Value& value) {
     return nav;
 }
 
-SpawnPoint Spawn(const Json::Value& value, const ArenaContent& arena) {
-    const auto spawn = data::AsObject(value, "a spawn");
-    const SpawnPoint point{Position(data::Member(spawn, "position")), static_cast<float>(data::Number(data::Member(spawn, "yaw"), "yaw"))};
-    if (!std::isfinite(point.yaw)) throw std::runtime_error("a spawn's yaw is not finite");
-    if ((arena.floor && point.position.y < *arena.floor) || !(point.position.y > arena.killHeight) || !SpawnInBounds(arena, point, 0.0F)) {
+void CheckSpawn(const SpawnPoint& spawn, const ArenaContent& arena) {
+    if ((arena.floor && spawn.position.y < *arena.floor) || !(spawn.position.y > arena.killHeight) || !SpawnInBounds(arena, spawn, 0.0F)) {
         throw std::runtime_error("a spawn is below the floor, not above the kill height or outside the arena");
     }
-    return point;
 }
 
 // What the level editor is told of; ParseArena reads the others.
 const data::FieldTable<ArenaContent, data::NoTables>& ArenaTable() {
+    static const auto spawn = data::FieldTable<SpawnPoint, data::NoTables>()
+                                  .Position("position", &SpawnPoint::position, {"位置", "Position"})
+                                  .Help({"足の位置。壁や物に重ならない所に置きます", "Where the feet are, clear of walls and things"})
+                                  .Angle("yaw", &SpawnPoint::yaw, {"向き", "Direction"}, {.initial = 0.0})
+                                  .Help({"出たときに向いている方向", "Which way one looks at first"})
+                                  .Others(&data::AnyOther);
     static const auto table = data::FieldTable<ArenaContent, data::NoTables>()
                                   .Id("id", &ArenaContent::id, {"ID", "Id"}, kMaxContentIdBytes)
+                                  .Number("width", &ArenaContent::width, {"幅（X）", "Width (X)"}, {.range = {.above = 0}, .unit = "m"})
+                                  .Help({"歩ける範囲の、X 方向の広さ。出現位置もこの中に置きます", "How far one can walk along X. Spawn points are inside it too"})
+                                  .Number("depth", &ArenaContent::depth, {"奥行き（Z）", "Depth (Z)"}, {.range = {.above = 0}, .unit = "m"})
+                                  .Help({"歩ける範囲の、Z 方向の広さ。出現位置もこの中に置きます", "How far one can walk along Z. Spawn points are inside it too"})
+                                  .Number("kill_height", &ArenaContent::killHeight, {"落ちると死ぬ高さ", "Height at which one dies"}, {.unit = "m"})
+                                  .Help({"ここまで落ちると倒れます。どの出現位置よりも低くします", "Falling this low kills. It is below every spawn point"})
                                   .Group("ambience", &ArenaContent::ambience, {"環境音", "Ambience"}, data::AmbienceTable())
                                   .Help({"このマップにいる間、ずっと流れます。空なら環境音なし", "Plays all the while on this map. Empty: no ambience"})
+                                  .List("spawns", &ArenaContent::spawns, {"出現位置", "Spawn points"}, data::GroupElement<SpawnPoint>({"出現位置", "Spawn point"}, spawn),
+                                        {.min = kMinimumSpawns, .max = kMaximumSpawns, .refusal = "does not have 2 to 64 places"})
+                                  .Help({"プレイヤーは、このどれかに出ます", "Players appear at one of these"})
                                   .Others(&data::AnyOther);
     return table;
 }
@@ -99,8 +97,6 @@ std::optional<ArenaContent> ParseArena(const std::string_view text, data::Refusa
             if (data::Integer(value, "version") != 5) throw std::runtime_error("unsupported arena version");
         });
         ArenaContent arena = ArenaTable().Read(json, {}, "the arena");
-        read("width", [&](const Json::Value& value) { arena.width = data::Positive(value, "width"); });
-        read("depth", [&](const Json::Value& value) { arena.depth = data::Positive(value, "depth"); });
         read("map", [&](const Json::Value& value) {
             arena.map = data::String(value, "map");
             if (arena.map.empty()) throw std::runtime_error("map is empty");
@@ -112,20 +108,12 @@ std::optional<ArenaContent> ParseArena(const std::string_view text, data::Refusa
         });
         readIfThere("nav", [&](const Json::Value& value) { arena.nav = Nav(value); });
         readIfThere("floor", [&](const Json::Value& value) { arena.floor = Finite(value, "floor"); });
-        read("kill_height", [&](const Json::Value& value) {
-            arena.killHeight = Finite(value, "kill_height");
+        data::RefusingAt("kill_height", [&] {
             if (arena.floor && !(arena.killHeight < *arena.floor)) throw std::runtime_error("the kill height is not below the floor");
         });
-        read("spawns", [&](const Json::Value& value) {
-            const auto spawns = value.AsArray();
-            if (!spawns) throw std::runtime_error("spawns is not an array");
-            for (const auto item : spawns.value()) {
-                data::RefusingAt("spawns[" + std::to_string(arena.spawns.size()) + "]", [&] { arena.spawns.push_back(Spawn(item, arena)); });
-            }
-            if (arena.spawns.size() < kMinimumSpawns || arena.spawns.size() > kMaximumSpawns) {
-                throw std::runtime_error("an arena has 2 to 64 spawns");
-            }
-        });
+        for (std::size_t i = 0; i < arena.spawns.size(); ++i) {
+            data::RefusingAt("spawns[" + std::to_string(i) + "]", [&] { CheckSpawn(arena.spawns[i], arena); });
+        }
         return arena;
     });
 }

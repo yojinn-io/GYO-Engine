@@ -3,6 +3,8 @@
 #include "EditorWindow.hpp"
 
 #include "AssetsExample.hpp"
+#include "GoxExample.hpp"
+#include "NewMapExample.hpp"
 #include "RoutesExample.hpp"
 #include "SoundsExample.hpp"
 
@@ -203,8 +205,10 @@ public:
             const auto ran = product_->RunFrame();
             REQUIRE_MESSAGE(ran.has_value(), (ran ? std::string() : GYO::Engine::Base::Describe(ran.error())));
             REQUIRE(isDrawable);
+            std::this_thread::sleep_for(rest);
         }
     }
+    std::chrono::milliseconds rest{0}; // after each frame: what goes on beside is done by the next one
     // Until what was asked is drawn.
     void Settle() { Frames(5); }
     // The game answers in its own time.
@@ -436,9 +440,9 @@ bool IsTextApart(const ImGuiWindow& part) {
 }
 
 // From the south and above, so that both sides of the wall are seen.
-void LookDown(User& user) {
+void LookDown(User& user, const std::string& map = "town") {
     LastView above;
-    above.map = "town";
+    above.map = map;
     above.eye = {5, 14, -3};
     above.pitch = 1.0;
     user.Map().LookFrom(above);
@@ -4584,15 +4588,18 @@ TEST_CASE("the game's lists and maps that others change are read again, and the 
     CHECK(Says("「rare」が見つかりません")); // checked by what the lists are now
     user.Command(KeyCode::Y);
 
+    // How large the map is the one that is open takes as it is.
+    std::string town = ReadFile(content / "maps/town.json");
+    WriteFile(content / "maps/town.json", town.replace(town.find("\"width\": 16"), 11, "\"width\": 20"));
+    user.Until([&] { return user.Map().Document().Map().width == 20; });
+    CHECK_FALSE(Says("マップを読み直します"));
+    CHECK(user.Map().Document().CanUndo());
     // The map itself: once nothing would be lost.
-    const std::string town = ReadFile(content / "maps/town.json");
-    std::string wider = town;
-    wider.replace(wider.find("\"width\": 16"), 11, "\"width\": 20");
-    WriteFile(content / "maps/town.json", wider);
+    WriteFile(content / "maps/town.json", town.replace(town.find("\"width\""), 0, "\"floor\": 0.5, "));
     user.Until([&] { return Says("保存すると、マップを読み直します"); });
-    CHECK(user.Map().Document().Map().width == 16);
+    CHECK_FALSE(user.Map().Document().Map().floor.has_value());
     user.Command(KeyCode::S);
-    user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().width == 20; });
+    user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().floor == 0.5; });
     user.Settle();
     CHECK_FALSE(Says("マップを読み直します"));
     CHECK(user.Map().Document().Objects().Find(803) == nullptr);
@@ -4741,18 +4748,18 @@ TEST_CASE("a map that cannot be read for now stays open, and is read again once 
     const auto root = MakeTown("window-half");
     const auto content = ContentFolder(root);
     const std::string town = ReadFile(content / "maps/town.json");
-    std::string wider = town;
-    wider.replace(wider.find("\"width\": 16"), 11, "\"width\": 20");
+    std::string higher = town;
+    higher.insert(higher.find("\"width\""), "\"floor\": 0.5, ");
     User user(root, ProjectFolder(root));
     user.Settle();
     const auto stays = [] { return Says("前の内容を表示しています"); };
-    const auto width = [&] { return user.Map().Document().Map().width; };
+    const auto floor = [&] { return user.Map().Document().Map().floor; };
     WriteFile(content / "maps/town.json", town.substr(0, town.size() / 2));
     user.Until(stays);
     user.Settle();
     CHECK(user.Map().Document().Objects().Find(803) != nullptr);
-    WriteFile(content / "maps/town.json", wider);
-    user.Until([&] { return width() == 20; });
+    WriteFile(content / "maps/town.json", higher);
+    user.Until([&] { return floor() == 0.5; });
     user.Settle();
     CHECK_FALSE(stays());
 
@@ -4763,7 +4770,7 @@ TEST_CASE("a map that cannot be read for now stays open, and is read again once 
     user.Until([&] { return Says("外で変更されましたが、読み込めません"); });
     CHECK(user.Map().Document().Objects().Find(803) != nullptr);
     WriteFile(content / kPath, kScene);
-    user.Until([&] { return width() == 16; });
+    user.Until([&] { return !floor(); });
     user.Settle();
     CHECK_FALSE(stays());
 }
@@ -7992,7 +7999,7 @@ void AddMapSettings(const fs::path& root, const std::string& ambience) {
 
 } // namespace
 
-TEST_CASE("beside a map stands what its data says, saved or not, and one goes from there to the field; the rest of its file stays") {
+TEST_CASE("beside a map stands what its data says, saved or not, and is changed there as on its page; the rest of its file stays") {
     const auto root = MakeTownWithAssets("window-map-settings");
     AddMapSettings(root, "");
     {
@@ -8002,10 +8009,6 @@ TEST_CASE("beside a map stands what its data says, saved or not, and one goes fr
         CHECK(Says("いいえ"));
         CHECK(Says("なし"));
         CHECK_FALSE(Says("流す音"));
-        user.Activate({"properties", "###go ambience"});
-        user.Settle();
-        CHECK(user.Window().ShowsData());
-        CHECK(DataOf(user).Place() == "maps/town.json");
         CHECK_FALSE(Says("どこからも使われていません")); // no data says who plays a map
     }
     WriteFile(ContentFolder(root) / "maps/town.json", ReadFile(ContentFolder(root) / "maps/town.json").replace(1, 0, R"("ambience": {"clip": "sample.step", "volume": 1.5}, )"));
@@ -8015,23 +8018,16 @@ TEST_CASE("beside a map stands what its data says, saved or not, and one goes fr
     user.Settle();
     user.Window().Show(app::EditorWindow::Part::Maps);
     user.Settle();
-    CHECK(Says("環境音 流す音"));
+    CHECK(Says("流す音"));
     CHECK(Says("sample.step"));
     CHECK(Says("1.5\xC2\xA0m"));
-    // By the mouse: the button is in the panel.
-    user.MoveOver({"properties", "###go ambience.volume"});
-    user.Click();
-    user.Settle();
-    CHECK(user.Window().ShowsData());
-    CHECK(DataOf(user).Place() == "maps/town.json");
-    user.Enter({"page", "maps/town.json", "ambience", "volume", "##value"}, "2.25");
+    user.Enter({"properties", "maps/town.json", "ambience", "volume", "##value"}, "2.25");
     user.Tap(KeyCode::Enter);
-    user.Window().Show(app::EditorWindow::Part::Maps);
     user.Settle();
     CHECK(Says("2.25\xC2\xA0m"));
     user.Map().Choose({801});
     user.Settle();
-    CHECK_FALSE(Says("環境音 流す音")); // of the thing, not of the map
+    CHECK_FALSE(Says("流す音")); // of the thing, not of the map
 
     user.Window().Show(app::EditorWindow::Part::Data);
     user.Settle();
@@ -8042,6 +8038,743 @@ TEST_CASE("beside a map stands what its data says, saved or not, and one goes fr
     CHECK(saved.find("\"volume\": 2.25") != std::string::npos);
     CHECK(saved.find(R"("nav": {"surfaces": ["a"]})") != std::string::npos);
     CHECK(saved.find(R"({"position": [1, 0, 2.50], "yaw": 0})") != std::string::npos);
+}
+
+namespace {
+
+std::string OpenPopup() {
+    REQUIRE(context->OpenPopupStack.Size == 1);
+    return context->OpenPopupStack[0].Window->Name;
+}
+
+void AskNewMap(User& user, const std::string& id) {
+    user.Activate({"list", "###new_map"});
+    user.Settle();
+    user.Enter({OpenPopup(), "##id"}, id);
+    user.Enter({OpenPopup(), "##name"}, "宿");
+    user.Activate({OpenPopup(), "###now"});
+}
+
+} // namespace
+
+TEST_CASE("a new map opens once it is made, and is worked on as the others; what is not saved elsewhere stays as it was") {
+    const auto root = MakeTownWithData("window-new-map");
+    AddNewMap(root);
+    BuildGame(root);
+    AnswerInn(GivenOf(root), "");
+    const std::string kNailer = "weapons/nailer/weapon.json";
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(context->OpenPopupStack.Size == 0); // nobody asked for one yet
+    user.Window().Show(app::EditorWindow::Part::Data);
+    REQUIRE(DataOf(user).GoTo(kNailer));
+    user.Settle();
+    user.Enter({"page", kNailer, "rules", "magazine", "capacity", "##value"}, "12");
+    user.Tap(KeyCode::Enter);
+    user.Window().Show(app::EditorWindow::Part::Maps);
+    user.Settle();
+
+    AskNewMap(user, "inn");
+    user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().id == "inn"; });
+    user.Settle();
+    CHECK(context->OpenPopupStack.Size == 0);
+    CHECK(Says("マップ「inn」を作りました"));
+    CHECK(DataOf(user).Document().Changed().size() == 1);
+    CHECK(ReadFile(ContentFolder(root) / kNailer).find("\"capacity\": 10") != std::string::npos);
+
+    LookDown(user, "inn");
+    user.MoveOver({"list", "###new chests"});
+    user.Press(MouseButton::Left);
+    user.MoveTo(Math::Vec3{5, 0, 6});
+    user.Release(MouseButton::Left);
+    CHECK(user.Map().Document().Objects().objects.size() == 1);
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    CHECK(ReadFile(ContentFolder(root) / "scenes/inn.json").find("\"chests\"") != std::string::npos);
+    CHECK(ReadFile(ContentFolder(root) / kNailer).find("\"capacity\": 12") != std::string::npos);
+
+    user.Window().Show(app::EditorWindow::Part::Data);
+    REQUIRE(DataOf(user).GoTo("loot/kit.json"));
+    user.Settle();
+    user.Activate({"page", "###remove"});
+    user.Settle();
+    CHECK(Says("使っている所があるので、削除できません"));
+    CHECK(Says("マップ  inn"));
+}
+
+TEST_CASE("no map is made while a list it goes into has changes that are not saved: one is asked to save them first") {
+    const auto root = MakeTownWithData("window-new-map-unsaved");
+    AddNewMap(root);
+    const fs::path file = DescriptionPath(ProjectFolder(root));
+    std::string description = ReadFile(file);
+    for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
+             {R"("trips/trips.json", "member": "trips")", R"("loot/loot.json", "member": "tables")"}, {"trips/{id}.json", "loot/{id}.json"}}) {
+        description.replace(description.find(from), from.size(), to);
+    }
+    WriteFile(file, description);
+    BuildGame(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Window().Show(app::EditorWindow::Part::Data);
+    CopyCrate(user, "barn");
+    user.Window().Show(app::EditorWindow::Part::Maps);
+    user.Settle();
+    AskNewMap(user, "inn");
+    user.Settle();
+    CHECK(Says("先に保存してください"));
+    CHECK(Says("loot/loot.json"));
+    user.Activate({OpenPopup(), "##width", "+"});
+    user.Settle();
+    CHECK(Says("41"));
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "maps/inn.json"));
+}
+
+TEST_CASE("no map is made when the game says no, a list changed meanwhile or another map was opened; why is said where it was asked") {
+    const auto root = MakeTown("window-new-map-not");
+    AddNewMap(root);
+    BuildGame(root);
+    AnswerInn(GivenOf(root), R"({"path": "maps/inn.json", "detail": "too small"})");
+    const fs::path trips = ContentFolder(root) / "trips/trips.json";
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    WriteFile(WaitOf(root), "");
+    AskNewMap(user, "inn");
+    user.MoveTo(0, 0); // beside it: it is no longer looked at when the answer comes
+    user.Click();
+    user.Settle();
+    CHECK(context->OpenPopupStack.Size == 0);
+    fs::remove(WaitOf(root));
+    user.Until([] { return Says("too small"); });
+    AnswerInn(GivenOf(root), "");
+
+    // The game keeps what it is asked before it waits: by then the lists have been read.
+    const auto timesAsked = [&] {
+        std::error_code none;
+        int times = 0;
+        for (const auto& one : fs::directory_iterator(GivenOf(root) / "asked_paths", none)) times += ReadFile(one.path()).find("trips/trips.json") != std::string::npos ? 1 : 0;
+        return times;
+    };
+    const auto meanwhile = [&](const char* const why, const auto& happens) {
+        WriteFile(WaitOf(root), "");
+        const int before = timesAsked();
+        user.Activate({OpenPopup(), "###now"});
+        user.Until([&] { return timesAsked() > before; });
+        happens();
+        user.Settle();
+        fs::remove(WaitOf(root));
+        user.Until([&] { return Says(why); });
+        user.Settle();
+    };
+    meanwhile("確認している間に、ファイルが変更されました", [&] { WriteFile(trips, ReadFile(trips) + "\n"); });
+    meanwhile("確認している間に別のマップを開いた", [&] { user.Window().OpenMap("town"); });
+    CHECK(user.Map().Document().Map().id == "town");
+    CHECK(FilesUnder(Utf8(ContentFolder(root) / "maps-src")).empty());
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "maps/inn.json"));
+
+    user.Activate({OpenPopup(), "###now"}); // with what was typed before
+    user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().id == "inn"; });
+    user.Settle();
+
+    // Nor is one removed so.
+    user.Activate({"list", "###remove_map"});
+    user.Settle();
+    CHECK(Says("マップ「inn」を削除しますか？"));
+    meanwhile("確認している間に、ファイルが変更されました", [&] { WriteFile(trips, ReadFile(trips) + "\n"); });
+    meanwhile("確認している間に別のマップを開いた", [&] { user.Window().OpenMap("town"); });
+    CHECK(fs::exists(ContentFolder(root) / "maps/inn.json"));
+    CHECK(Says("マップ「inn」を削除しますか？")); // whichever is open by now
+    user.Activate({OpenPopup(), "###now"});
+    user.Until([] { return Says("マップ「inn」を削除しました"); });
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "maps/inn.json"));
+    CHECK(user.Map().Document().Map().id == "town");
+}
+
+TEST_CASE("the map that is open is removed with what is not saved; another opens, and the next one of its id is empty") {
+    const auto root = MakeTown("window-remove-map");
+    AddNewMap(root);
+    BuildGame(root);
+    AnswerInn(GivenOf(root), "");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto opens = [&](const std::string& id) {
+        user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().id == id; });
+        user.Settle();
+    };
+    const auto asksToRemoveOneWithAChest = [&] {
+        LookDown(user, "inn");
+        user.MoveOver({"list", "###new chests"});
+        user.Press(MouseButton::Left);
+        user.MoveTo(Math::Vec3{5, 0, 6});
+        user.Release(MouseButton::Left);
+        REQUIRE(user.Map().Document().Objects().objects.size() == 1);
+        user.Activate({"list", "###remove_map"});
+        user.Settle();
+        user.Activate({OpenPopup(), "###now"});
+    };
+    AskNewMap(user, "inn");
+    opens("inn");
+    WriteFile(ContentFolder(root) / "maps/arenas.json", R"({"version": 1, "arenas": ["inn.json", "town.json", "bare.json"]})"); // it is the first
+    user.Until([&] { return user.Window().Game()->maps.front().id == "inn"; });
+    user.Settle();
+    asksToRemoveOneWithAChest();
+    opens("town");
+    CHECK(context->OpenPopupStack.Size == 0);
+    CHECK(Says("マップ「inn」を削除しました"));
+    CHECK_FALSE(Says("マップ「inn」を作りました"));
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "maps/inn.json"));
+    CHECK(ReadFile(ContentFolder(root) / "_editor/removed_maps/inn/_editor/unsaved/scenes/inn.json").find("\"chests\"") != std::string::npos);
+
+    AskNewMap(user, "inn");
+    opens("inn");
+    CHECK(user.Map().Document().Objects().objects.empty());
+    CHECK(context->OpenPopupStack.Size == 0); // no backup to ask about
+    CHECK_FALSE(user.Map().Document().HasLeft());
+
+    // Stopped on the way it stays open; a new one of its id takes its place, and nothing of it.
+    fs::create_directories(ContentFolder(root) / "_editor/removed_maps/inn-2/scenes/inn.json"); // no file can be moved there
+    asksToRemoveOneWithAChest();
+    user.Until([] { return Says("書き込みが途中で止まりました"); });
+    CHECK(user.Map().Document().Objects().objects.size() == 1);
+    user.Tap(KeyCode::Escape);
+    user.Settle();
+    AskNewMap(user, "inn");
+    user.Until([] { return Says("マップ「inn」を作りました"); });
+    opens("inn");
+    CHECK(user.Map().Document().Objects().objects.empty());
+    CHECK_FALSE(user.Map().Document().HasLeft());
+}
+
+namespace {
+
+// tag: how many files were asked for by now.
+void ChooseGox(User& user, const std::uint64_t tag, const fs::path& file, const char* const until) {
+    user.Activate({OpenPopup(), "###file"});
+    user.MoveTo(0, 0); // beside it meanwhile: it opens again with the answer
+    user.Click();
+    user.Settle();
+    CHECK(context->OpenPopupStack.Size == 0);
+    W::FileDialogResult result;
+    result.tag = tag;
+    result.outcome = W::FileDialogOutcome::Chosen;
+    result.path = Utf8(file);
+    user.Window().Answer(result);
+    user.Until([&] { return Says(until); });
+    user.Settle();
+}
+
+} // namespace
+
+TEST_CASE("the ground of a map that was made here is one of Goxel's: a file, its layers and what is to be looked at after it; what is on the map stays") {
+    const auto root = MakeTown("window-terrain");
+    AddNewMap(root);
+    BuildGame(root);
+    AnswerInn(GivenOf(root), "");
+    WriteFile(root / "yard.gox", Gox({{"Ground", {{{0, 0, 0}, {40, 2, 24}}}}, {"Tower", {{{0, 2, 0}, {4, 9, 4}, 0x203040}}, false}}));
+    WriteFile(root / "none.gox", "no file of Goxel's");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(Says("「town」の地形は変えられません"));
+    AskNewMap(user, "inn");
+    user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().id == "inn"; });
+    user.Settle();
+    CHECK_FALSE(Says("の地形は変えられません"));
+    const auto press = [&](const std::string& name) {
+        user.Activate({OpenPopup(), name});
+        user.Settle();
+    };
+
+    // A thing that is not saved: its place is of the ground before.
+    LookDown(user, "inn");
+    user.MoveOver({"list", "###new chests"});
+    user.Press(MouseButton::Left);
+    user.MoveTo(Math::Vec3{5, 0, 6});
+    user.Release(MouseButton::Left);
+    REQUIRE(user.Map().Document().Objects().objects.size() == 1);
+    user.Activate({"list", "###terrain"});
+    user.Settle();
+    press("###now");
+    CHECK(Says("先にファイルを選んでください"));
+    ChooseGox(user, 1, root / "none.gox", "このファイルは読み込めません");
+    ChooseGox(user, 2, root / "yard.gox", "Tower");
+    CHECK(Says("Goxel で非表示"));
+    CHECK(said.find("Goxel で非表示") == said.rfind("Goxel で非表示")); // of the tower alone
+    CHECK(Says("yard.gox"));
+    CHECK_FALSE(Says("地形を Goxel から更新"));
+    press("###now");
+    CHECK(Says("先に保存してください"));
+    user.Tap(KeyCode::Escape);
+    user.Settle();
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+
+    user.Activate({"list", "###terrain"});
+    user.Until([] { return Says("Tower"); }); // it is known from before
+    user.Settle();
+    user.Activate({"layers", "###layer1"});
+    user.Settle();
+    const fs::path map = ContentFolder(root) / "maps/inn.json";
+    const std::string before = ReadFile(map);
+    // The game keeps what it is asked before it waits: by then the files have been read.
+    const auto meanwhile = [&](const char* const why, const auto& happens) {
+        const auto timesAsked = [&] {
+            std::error_code none;
+            int times = 0;
+            for (const auto& one : fs::directory_iterator(GivenOf(root) / "asked_paths", none)) times += ReadFile(one.path()).find("maps/inn.json") != std::string::npos ? 1 : 0;
+            return times;
+        };
+        WriteFile(WaitOf(root), "");
+        const int asked = timesAsked();
+        user.Activate({OpenPopup(), "###now"});
+        user.Until([&] { return timesAsked() > asked; });
+        happens();
+        user.Settle();
+        fs::remove(WaitOf(root));
+        user.Until([&] { return Says(why); });
+        user.Settle();
+        CHECK(ReadFile(map) == before + "\n");
+        CHECK_FALSE(fs::exists(ContentFolder(root) / "maps-src/inn/terrain.gox"));
+    };
+    meanwhile("ファイルが変更されました", [&] { WriteFile(map, before + "\n"); });
+    meanwhile("確認している間に別のマップを開いた", [&] { user.Window().OpenMap("town"); });
+    user.Window().OpenMap("inn");
+    user.Settle();
+    // What was chosen is chosen still, but not of a file that was drawn on since.
+    WriteFile(root / "yard.gox", ReadFile(root / "yard.gox") + std::string(12, '\0'));
+    const auto notChosen = [] {
+        std::size_t count = 0;
+        for (std::size_t at = said.find("[ ]"); at != std::string::npos; at = said.find("[ ]", at + 1)) ++count;
+        return count;
+    };
+    const std::size_t others = notChosen();
+    user.rest = std::chrono::milliseconds(50); // it is refused before a frame has shown that it was asked
+    user.Activate({OpenPopup(), "###now"});
+    user.rest = {};
+    user.Until([&] { return Says("ファイルが変更されています") && notChosen() > others; });
+    user.Settle();
+    user.Activate({"layers", "###layer1"});
+    user.Settle();
+
+    user.Activate({OpenPopup(), "###now"});
+    user.Until([] { return Says("マップ「inn」の地形を読み込みました"); });
+    user.Settle();
+    CHECK(Says("近くの地面へ移しました"));
+    CHECK(user.Map().Document().Map().width == 20.0);
+    CHECK(user.Map().Document().Objects().objects.size() == 1);
+    CHECK_FALSE(user.Map().Document().HasLeft());
+    CHECK(ReadFile(ContentFolder(root) / "maps-src/inn/terrain.voxel_grid.json").find("c_203040") != std::string::npos); // the tower's
+    CHECK(ReadFile(ContentFolder(root) / "maps-src/inn/import.json").find("Tower") != std::string::npos);
+    user.Activate({"list", "###terrain"});
+    user.Settle();
+    CHECK(Says("地形を Goxel から更新"));
+
+    // With another open by then, that one stays.
+    user.Window().OpenMap("town");
+    user.Settle();
+    user.Activate({OpenPopup(), "###now"});
+    user.Until([] { return Says("マップ「inn」の地形を読み込みました"); });
+    user.Settle();
+    CHECK(user.Map().Document().Map().id == "town");
+}
+
+TEST_CASE("what the data says of a map is saved before its ground is another, stays with it, and is changed and saved after it") {
+    const auto root = MakeTownWithAssets("window-terrain-data");
+    AddMapSettings(root, "");
+    AddNewMap(root);
+    std::string description = ReadFile(DescriptionPath(ProjectFolder(root)));
+    WriteFile(DescriptionPath(ProjectFolder(root)), description.insert(description.find(R"("width": "{width}")"), R"("lit": false, )"));
+    BuildGame(root);
+    AnswerInn(GivenOf(root), "");
+    WriteFile(root / "yard.gox", Gox({{"Ground", {{{0, 0, 0}, {40, 2, 24}}}}}));
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    AskNewMap(user, "inn");
+    user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().id == "inn"; });
+    user.Settle();
+    const fs::path map = ContentFolder(root) / "maps/inn.json";
+    const auto turnLight = [&] {
+        user.Window().Show(app::EditorWindow::Part::Data);
+        REQUIRE(DataOf(user).GoTo("maps/inn.json"));
+        user.Settle();
+        user.Activate({"page", "maps/inn.json", "lit", "###value"});
+        user.Settle();
+        user.Window().Show(app::EditorWindow::Part::Maps);
+        user.Settle();
+    };
+    const auto save = [&] {
+        user.Command(KeyCode::S);
+        user.Until([&] { return !user.Window().Saving(); });
+        user.Settle();
+    };
+    turnLight();
+    user.Activate({"list", "###terrain"});
+    user.Settle();
+    ChooseGox(user, 1, root / "yard.gox", "Ground");
+    user.Activate({OpenPopup(), "###now"});
+    user.Settle();
+    CHECK(Says("先に保存してください"));
+    CHECK_FALSE(fs::exists(ContentFolder(root) / "maps-src/inn/terrain.gox"));
+    user.Tap(KeyCode::Escape);
+    user.Settle();
+    save();
+    user.Activate({"list", "###terrain"});
+    user.Until([] { return Says("Ground"); });
+    user.Settle();
+    user.Activate({OpenPopup(), "###now"});
+    user.Until([] { return Says("マップ「inn」の地形を読み込みました"); });
+    user.Settle();
+    CHECK(ReadFile(map).find("\"lit\": true") != std::string::npos);
+    turnLight();
+    save();
+    CHECK(ReadFile(map).find("\"lit\": false") != std::string::npos);
+    CHECK(user.Map().Document().Map().width == 20.0);
+}
+
+namespace {
+
+// What the data has of a map's size and of where players start.
+void AddMapPlaces(const fs::path& root) {
+    std::string description = ReadFile(DescriptionPath(ProjectFolder(root)));
+    const std::string before = R"({"name": "lit", "type": "boolean")";
+    REQUIRE(description.find(before) != std::string::npos);
+    WriteFile(DescriptionPath(ProjectFolder(root)), description.insert(description.find(before), R"(
+        {"name": "width", "type": "number", "label": {"ja": "幅", "en": "Width"}, "unit": "m", "above": 0},
+        {"name": "depth", "type": "number", "label": {"ja": "奥行き", "en": "Depth"}, "unit": "m", "above": 0},
+        {"name": "spawns", "type": "list", "label": {"ja": "出現位置", "en": "Spawn points"}, "min": 2, "max": 64, "of": {"type": "group", "label": {"ja": "出現位置", "en": "Spawn point"}, "fields": [
+            {"name": "position", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+            {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0}]}}, )"));
+}
+
+fs::path MakeTownWithStarts(const std::string& name) {
+    const auto root = MakeTownWithAssets(name);
+    AddMapSettings(root, "");
+    AddMapPlaces(root);
+    WriteFile(ContentFolder(root) / "maps/town.json", R"({"version": 5, "id": "town", "map": "sample.map.town", "scene": "scenes/town.json", "width": 16, "depth": 16,
+  "floor": 0.5, "sky": {"sun": 1.50}, "nav": {"surfaces": ["a"]},
+  "spawns": [{"position": [2, 1, 12.00], "yaw": 0, "by": "hand"}, {"position": [4, 1, 13.50], "yaw": 1.50}]})");
+    return root;
+}
+
+constexpr std::uint64_t kFirstStart = kMaxObjectId + 1;
+
+std::vector<Placement> Starts(User& user) { return user.Map().Document().Map().spawns; }
+
+} // namespace
+
+TEST_CASE("where players start is chosen, dragged, copied and taken out as a thing is, also with things, and each is one step in its order") {
+    const auto root = MakeTownWithStarts("window-starts");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const auto before = Starts(user);
+    const std::string chest = Data(user, 801);
+    const auto drag = [&](const Math::Vec3 from, const Math::Vec3 by) {
+        user.MoveTo(from);
+        user.Press(MouseButton::Left);
+        user.MoveTo(from + by * 0.5F);
+        CHECK(Starts(user) == before);
+        user.MoveTo(from + by);
+        user.Release(MouseButton::Left);
+    };
+    const Math::Vec3 held{2.3F, 2.8F, 12.2F}; // where no arrow of a chest is
+    drag(held, {-1, 0, 1});
+    CHECK(user.Map().Chosen() == Ids{kFirstStart});
+    CHECK(Says("出現位置 1"));
+    CHECK(Starts(user)[0].at == Three{1, 1, 13});
+    CHECK(Starts(user)[1] == before[1]);
+    user.Command(KeyCode::Z);
+    CHECK(Starts(user) == before);
+    CHECK_FALSE(user.Map().CanUndo());
+    CHECK(user.Map().CanRedo());
+    user.Command(KeyCode::Y);
+    CHECK(Starts(user)[0].at == Three{1, 1, 13});
+    user.Command(KeyCode::Z);
+
+    user.Map().Choose({801});
+    user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
+    drag(held, {-1, 0, 1});
+    user.Key(KeyCode::ShiftLeft, ButtonState::Released);
+    REQUIRE(Starts(user).size() == 3);
+    CHECK(Starts(user)[2].at == Three{1, 1, 13});
+    CHECK(user.Map().Chosen() == Ids{kFirstStart + 2});
+    CHECK(Says("出現位置 3\ntown")); // as its title; how many there are is said too
+    user.Tap(KeyCode::Delete);
+    CHECK(Starts(user) == before);
+    CHECK(user.Map().Chosen().empty());
+
+    // With a thing: one step.
+    user.Map().Choose({801, kFirstStart});
+    drag(held, {0, 0, 1});
+    CHECK(Starts(user)[0].at == Three{2, 1, 13});
+    CHECK(PlaceOf(user, 801).at == Three{2, 1, 4});
+    user.Command(KeyCode::Z);
+    CHECK(Starts(user) == before);
+    CHECK(Data(user, 801) == chest);
+    user.Command(KeyCode::Z); // that one was taken out
+    CHECK(Starts(user).size() == 3);
+    user.Command(KeyCode::Y);
+    user.Command(KeyCode::Y);
+    CHECK(Starts(user)[0].at == Three{2, 1, 13});
+    CHECK(PlaceOf(user, 801).at == Three{2, 1, 4});
+    user.Command(KeyCode::Z);
+
+    // All that are chosen.
+    user.Map().Choose({kFirstStart, kFirstStart + 1});
+    drag(held, {0, 0, 1});
+    CHECK(Starts(user)[0].at == Three{2, 1, 13});
+    CHECK(Starts(user)[1].at == Three{4, 1, 14.5});
+    user.Command(KeyCode::Z);
+    user.Map().Choose({kFirstStart, kFirstStart + 1});
+    user.Tap(KeyCode::Delete);
+    CHECK(Starts(user).empty());
+    user.Command(KeyCode::Z);
+    user.MoveOver({"list", "###" + user.Map().Document().KindOfStarts().kind}); // they are listed
+
+    // Into the wall it does not go.
+    user.Map().Choose({804});
+    drag(held, {3.9F, 0, 0});
+    CHECK(Starts(user) == before);
+    CHECK(Says("壁か地面の中には置けません"));
+}
+
+TEST_CASE("a map's size is changed beside it while it stays open: the same as on its page, in the order of the steps, also after a save") {
+    const auto root = MakeTownWithStarts("window-map-size");
+    BuildGame(root);
+    WriteFile(GivenOf(root) / "given_answer.json", R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json", "maps/town.json"], "problems": []})");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto* const open = &user.Map();
+    const std::string chest = Data(user, 801);
+    const auto widest = [] {
+        float x = 0;
+        for (const R::Instance3D& piece : pieces) x = std::max(x, (Math::TransformPoint(piece.world, {0.5F, 0, 0}) - Math::TransformPoint(piece.world, {-0.5F, 0, 0})).x);
+        return x;
+    };
+    CHECK(widest() == doctest::Approx(16));
+    user.Enter({"properties", "maps/town.json", "width", "##value"}, "24");
+    user.Tap(KeyCode::Enter);
+    user.Settle();
+    CHECK(user.Map().Document().Map().width == 24.0);
+    CHECK(widest() == doctest::Approx(24)); // the floor
+    user.Map().Choose({801});
+    user.Settle();
+    user.Enter({"properties", "801", "slots", "##value"}, "9");
+    user.Tap(KeyCode::Enter);
+    user.Window().Show(app::EditorWindow::Part::Data);
+    REQUIRE(DataOf(user).GoTo("maps/town.json"));
+    user.Settle();
+    user.Enter({"page", "maps/town.json", "depth", "##value"}, "20");
+    user.Tap(KeyCode::Enter);
+    user.Window().Show(app::EditorWindow::Part::Maps);
+    user.Settle();
+    CHECK(user.Map().Document().Map().depth == 20.0);
+
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    const std::string saved = ReadFile(ContentFolder(root) / "maps/town.json");
+    CHECK(saved.find("\"width\": 24") != std::string::npos);
+    for (const char* const same : {R"("sky": {"sun": 1.50})", R"("nav": {"surfaces": ["a"]})", R"({"position": [2, 1, 12.00], "yaw": 0, "by": "hand"})"}) CHECK(saved.find(same) != std::string::npos);
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"slots\": 9") != std::string::npos);
+    CHECK(&user.Map() == open);
+
+    user.Command(KeyCode::Z);
+    CHECK(user.Map().Document().Map().depth == 16.0);
+    CHECK(Data(user, 801) != chest);
+    user.Command(KeyCode::Z);
+    CHECK(Data(user, 801) == chest);
+    CHECK(user.Map().Document().Map().width == 24.0);
+    user.Command(KeyCode::Z);
+    CHECK(user.Map().Document().Map().width == 16.0);
+    CHECK_FALSE(user.Map().CanUndo());
+    user.Settle();
+    CHECK(widest() == doctest::Approx(16));
+    CHECK(&user.Map() == open);
+
+    // Given up while it is typed.
+    user.Map().Choose({});
+    user.Settle();
+    user.Enter({"properties", "maps/town.json", "width", "##value"}, "30");
+    user.Tap(KeyCode::Escape);
+    user.Settle();
+    CHECK(user.Map().Document().Map().width == 16.0);
+    CHECK_FALSE(user.Map().CanUndo());
+}
+
+TEST_CASE("a map's file that is changed elsewhere after it was saved here is followed, and where players start can still be taken hold of") {
+    const auto root = MakeTownWithStarts("window-starts-outside");
+    BuildGame(root);
+    WriteFile(GivenOf(root) / "given_answer.json", R"({"schema": "gyo.check_answer", "version": 1, "checked": ["maps/town.json"], "problems": []})");
+    const fs::path file = ContentFolder(root) / "maps/town.json";
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Enter({"properties", "maps/town.json", "depth", "##value"}, "20");
+    user.Tap(KeyCode::Enter);
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    const auto write = [&](const std::string& was, const std::string& now) {
+        std::string text = ReadFile(file);
+        REQUIRE(text.find(was) != std::string::npos);
+        WriteFile(file, text.replace(text.find(was), was.size(), now));
+    };
+    write("\"width\": 16", "\"width\": 24");
+    user.Until([&] { return user.Map().Document().Map().width == 24.0; });
+    CHECK(user.Map().Document().Map().depth == 20.0);
+    write("\"floor\": 0.5", "\"floor\": 0.25");
+    user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().floor == 0.25; });
+    user.Settle();
+    CHECK(user.Map().Document().Starts().size() == 2);
+
+    // Of no list any more, and there still: it stays open, without what its file says.
+    user.Map().Choose({kFirstStart});
+    WriteFile(ContentFolder(root) / "maps/arenas.json", R"({"version": 1, "arenas": ["bare.json"]})");
+    user.Until([&] { return user.Map().Document().Starts().empty(); });
+    CHECK(user.Map().Chosen().empty());
+    CHECK(user.Map().Document().Objects().Find(801) != nullptr);
+}
+
+TEST_CASE("beside a map it is said that a sound of its could not be played, and when none of where players start can be read they are listed") {
+    const auto root = MakeTownWithStarts("window-map-says");
+    const fs::path file = DescriptionPath(ProjectFolder(root));
+    std::string description = ReadFile(file);
+    const std::string clip = R"("label": {"ja": "流す音", "en": "Sound"}, "list": "sounds"})";
+    REQUIRE(description.find(clip) != std::string::npos);
+    WriteFile(file, description.replace(description.find(clip) + clip.size() - 1, 1, R"(, "listen": {"volume": "volume", "group": "group"}},
+                {"name": "group", "type": "choice", "label": {"ja": "組", "en": "Group"}, "choices": [{"value": "effects", "label": {"ja": "効果", "en": "Effects"}}], "initial": "effects"})"));
+    std::string map = ReadFile(ContentFolder(root) / "maps/town.json");
+    map.replace(map.find("1.50}]"), 6, "\"east\"}]").insert(1, R"("ambience": {"clip": "sample.step", "volume": 1, "group": "effects"}, )");
+    WriteFile(ContentFolder(root) / "maps/town.json", map);
+    WriteFile(ContentFolder(root) / "audio/step.wav", "no sound");
+    User user(root, ProjectFolder(root), true);
+    user.Settle();
+    user.Activate({"properties", "maps/town.json", "ambience", "clip", "###field.listen"});
+    user.Settle();
+    CHECK(Says("この音を鳴らせませんでした"));
+    CHECK(user.Map().Document().Starts().empty());
+    CHECK(Says("出現位置"));
+}
+
+TEST_CASE("one save takes a map's file and its things; too few places to start at stay a draft, and where one is wrong is gone to on the map") {
+    const auto root = MakeTownWithStarts("window-starts-save");
+    BuildGame(root);
+    WriteFile(GivenOf(root) / "given_answer.json", R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json", "maps/town.json"], "problems": []})");
+    const fs::path map = ContentFolder(root) / "maps/town.json";
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto save = [&] {
+        user.Command(KeyCode::S);
+        user.Until([&] { return !user.Window().Saving(); });
+        user.Settle();
+    };
+    user.Map().Choose({kFirstStart, 803});
+    user.Settle();
+    user.Tap(KeyCode::Delete);
+    user.Settle();
+    CHECK(Starts(user).size() == 1);
+    const std::string before = ReadFile(map);
+    save();
+    CHECK(ReadFile(map) == before);
+    CHECK(Says("2 個以上にしてください"));
+    user.Command(KeyCode::Z);
+    CHECK(Starts(user).size() == 2);
+    CHECK(user.Map().Document().Objects().Find(803) != nullptr);
+
+    user.Map().Choose({kFirstStart + 1});
+    user.Settle();
+    user.Enter({"properties", "maps/town.jsonspawns[1]", "yaw", "##value"}, "90");
+    user.Tap(KeyCode::Enter);
+    user.Map().Choose({801});
+    user.Settle();
+    user.Enter({"properties", "801", "slots", "##value"}, "9");
+    user.Tap(KeyCode::Enter);
+    save();
+    CHECK(ReadFile(map).find("\"yaw\": 1.5707") != std::string::npos);
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"slots\": 9") != std::string::npos);
+}
+
+TEST_CASE("what is wrong with a place to start at is said, and is gone to on the map and not in the data") {
+    const auto root = MakeTownWithStarts("window-starts-wrong");
+    std::string map = ReadFile(ContentFolder(root) / "maps/town.json");
+    WriteFile(ContentFolder(root) / "maps/town.json", map.replace(map.find("[4, 1, 13.50]"), 13, "[6.5, 1, 13.50]"));
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Until([&] { return !user.Map().Wrong().empty(); });
+    user.Activate({"bar", "###problems"});
+    user.Settle();
+    CHECK(Says("出現位置 2 が壁の中です"));
+    user.Activate({"problems", "###0"});
+    user.Settle();
+    CHECK_FALSE(user.Window().ShowsData());
+    CHECK(user.Map().Chosen() == Ids{kFirstStart + 1});
+}
+
+TEST_CASE("another ground takes the steps of the map's file with it, and what is changed then is saved") {
+    const auto root = MakeTownWithAssets("window-terrain-starts");
+    AddMapSettings(root, "");
+    AddMapPlaces(root);
+    AddNewMap(root);
+    BuildGame(root);
+    AnswerInn(GivenOf(root), "");
+    WriteFile(root / "yard.gox", Gox({{"Ground", {{{0, 0, 0}, {40, 2, 24}}}}}));
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    AskNewMap(user, "inn");
+    user.Until([&] { return user.Window().Map() != nullptr && user.Map().Document().Map().id == "inn"; });
+    user.Settle();
+    const auto turn = [&](const std::string& degrees) {
+        user.Map().Choose({kFirstStart});
+        user.Settle();
+        user.Enter({"properties", "maps/inn.jsonspawns[0]", "yaw", "##value"}, degrees);
+        user.Tap(KeyCode::Enter);
+        user.Command(KeyCode::S);
+        user.Until([&] { return !user.Window().Saving(); });
+        user.Settle();
+    };
+    turn("90");
+    CHECK(user.Map().CanUndo());
+    user.Activate({"list", "###terrain"});
+    user.Settle();
+    ChooseGox(user, 1, root / "yard.gox", "Ground");
+    user.Activate({OpenPopup(), "###now"});
+    user.Until([] { return Says("マップ「inn」の地形を読み込みました"); });
+    user.Settle();
+    const auto after = Starts(user);
+    CHECK_FALSE(user.Map().CanUndo());
+    user.Command(KeyCode::Z);
+    CHECK(Starts(user) == after);
+    turn("45");
+    CHECK_FALSE(Says("外で変"));
+    CHECK(ReadFile(ContentFolder(root) / "maps/inn.json").find("\"yaw\": 0.7853") != std::string::npos);
+}
+
+TEST_CASE("steps of two histories go back in the order they were made in, and what was taken back elsewhere is passed over") {
+    using level::gui::StepOrder;
+    StepOrder order({1, 0}, {1, 0});
+    order.See({2, 0}, {1, 0});
+    order.See({2, 0}, {2, 0});
+    order.See({3, 0}, {3, 0}); // of both at once
+    const auto is = [](const StepOrder::Which which, const bool scene, const bool file) { return which.scene == scene && which.file == file; };
+    CHECK(is(order.ToUndo({3, 0}, {3, 0}), true, true));
+    CHECK(is(order.ToUndo({2, 3}, {2, 3}), false, true));
+    CHECK(is(order.ToRedo({2, 3}, {2, 3}), true, true));
+    CHECK(is(order.ToUndo({2, 3}, {1, 2}), true, false)); // the file's was taken back on its page
+    CHECK(is(order.ToUndo({1, 2}, {1, 2}), true, false)); // from before what is known
+    CHECK(is(order.ToRedo({1, 2}, {1, 2}), true, false));
+    order.See({4, 0}, {1, 2}); // another way from there
+    CHECK(is(order.ToUndo({4, 0}, {1, 2}), true, false));
+    // The scene was read again: its numbers begin anew.
+    order.See({0, 0}, {1, 2});
+    CHECK(is(order.ToUndo({0, 0}, {1, 2}), false, false));
+    order.See({2, 0}, {1, 2});
+    CHECK(is(order.ToUndo({2, 0}, {1, 2}), true, false));
+    StepOrder other;
+    other.See({1, 0}, {1, 0});
+    CHECK((is(other.ToUndo({1, 0}, {1, 0}), true, true) && is(other.ToRedo({1, 0}, {1, 0}), false, false)));
+    other.See({0, 0}, {1, 0});
+    other.See({1, 0}, {1, 0});
+    CHECK(is(other.ToUndo({1, 0}, {1, 0}), true, false));
 }
 
 TEST_CASE("a sound that a map is given and not saved is in use there") {

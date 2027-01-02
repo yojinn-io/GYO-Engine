@@ -27,13 +27,12 @@ bool Shown(const ObjectBox& box, const float cut) {
     return box.center.y - box.half.y <= cut + kOnFloor;
 }
 
-std::vector<std::uint64_t> ThingsAt(const Scene& scene, const Description& description, const Solid& walls,
+std::vector<std::uint64_t> ThingsAt(const std::span<const std::shared_ptr<const SceneObject>> things, const BoxOfThing& boxOf, const Solid& walls,
                                     const Math::Ray& ray, const float cut) {
     const auto wall = walls.SolidAt(ray, cut);
     std::vector<std::pair<float, std::uint64_t>> met;
-    for (const auto& object : scene.objects) {
-        const Kind* kind = description.FindKind(object->Kind());
-        const auto box = kind != nullptr ? BoxOf(*kind, object->Data()) : std::nullopt;
+    for (const auto& object : things) {
+        const auto box = boxOf(*object);
         if (!box || !Shown(*box, cut)) continue;
         const auto t = DistanceTo(*box, ray);
         if (t && *t > 0 && (!wall || *t <= *wall)) met.emplace_back(*t, object->Id());

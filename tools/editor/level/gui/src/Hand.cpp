@@ -35,7 +35,7 @@ bool Hand::Follow(const Level& level, const Math::Ray& ray, const float cut, con
     const auto ground = level.Walls().GroundAt({ray.origin - grip_, ray.direction}, cut);
     if (!ground) return Leave();
     const Thing& first = things_.front();
-    editor::Kind kind = *level.Game().description.FindKind(first.thing->Kind());
+    editor::Kind kind = *level.KindOf(*first.thing);
     // Several stay as they are to each other: a wall turns none of them.
     kind.againstWall &= things_.size() == 1;
     const Placement place = level.Walls().Settle(kind, first.thing->Data(), {ground->x, ground->y, ground->z}, step);
@@ -93,8 +93,8 @@ bool Hand::Fits() const {
 std::vector<Hand::Thing> ThingsOf(const Level& level, const std::vector<std::uint64_t>& ids) {
     std::vector<Hand::Thing> things;
     for (const std::uint64_t id : ids) {
-        const auto object = level.Objects().Find(id);
-        const editor::Kind* const kind = object ? level.Game().description.FindKind(object->Kind()) : nullptr;
+        const auto object = level.Thing(id);
+        const editor::Kind* const kind = object ? level.KindOf(*object) : nullptr;
         const auto place = kind != nullptr ? PlaceOf(*kind, object->Data()) : std::nullopt;
         if (place) things.push_back({object, id, *place});
     }

@@ -52,6 +52,8 @@ public:
     [[nodiscard]] const std::string& Folder() const noexcept { return folder_; }
     // Files of a question to the game.
     [[nodiscard]] std::string WorkFolder() const { return folder_ + "/work"; }
+    // What was taken out of the game goes into folders in this one. Nobody has it to do still.
+    [[nodiscard]] std::string RemovedFolder() const { return inContent_ + "/removed_maps"; }
     // Where the kept version of a content file is.
     [[nodiscard]] std::string PathOf(KeptKind kind, const std::string& contentPath) const;
 
@@ -148,6 +150,10 @@ private:
     std::vector<SaveRequest> requests_;
     Background<SavePlan> planning_;
 };
+
+// The same question, given up after kCheckLimit: for work on a thread of its own that asks more than once, or does more
+// than ask.
+[[nodiscard]] PendingSave::Ask EachInItsTime(PendingSave::Ask ask);
 
 // Where the last step of something open is; the later, the more is to be lost.
 enum class KeptIn : std::uint8_t {

@@ -88,24 +88,26 @@ Result<std::vector<std::string>> IdsOfIndex(Reading& content, const ListSource& 
     return ids;
 }
 
+std::vector<Placement> SpawnsIn(const Json::ObjectView& map) {
+    std::vector<Placement> spawns;
+    const auto list = map.Find(kSpawns);
+    if (!list) return spawns;
+    const auto places = list->AsArray();
+    if (!places) return spawns;
+    for (const Json::Value one : *places) {
+        const auto spawn = one.AsObject();
+        const auto at = spawn ? spawn->Find(kSpawnAt) : std::nullopt;
+        const auto place = at ? detail::ThreeNumbers(*at) : std::nullopt;
+        std::optional<double> yaw;
+        if (!place || !detail::Optional(*spawn, kSpawnYaw, "", yaw)) return {};
+        spawns.push_back({*place, yaw});
+    }
+    return spawns;
+}
+
 Result<MapEntry> ReadMap(Reading& content, const std::string& file) {
     const auto document = ReadObject(content, file);
-    if (!document) return Base::Err(document.error());
-    const Json::ObjectView object = *document->Root().AsObject();
-    auto id = detail::RequireString(object, "id", file);
-    if (!id) return Base::Err(std::move(id).error());
-    auto map = detail::RequireString(object, "map", file);
-    if (!map) return Base::Err(std::move(map).error());
-    std::optional<std::string> scene;
-    if (auto read = detail::Optional(object, "scene", file, scene); !read) return Base::Err(std::move(read).error());
-    if (scene && !Asset::IsRelativeContentPath(*scene)) {
-        return Base::Err(detail::Invalid("not a path under the content root", detail::Join(file, "scene")));
-    }
-    MapEntry entry{std::move(*id), file, std::move(*map), std::move(scene), {}, {}, {}};
-    for (const auto& [key, into] : {std::pair{"floor", &entry.floor}, {"width", &entry.width}, {"depth", &entry.depth}}) {
-        if (auto read = detail::Optional(object, key, file, *into); !read) return Base::Err(std::move(read).error());
-    }
-    return entry;
+    return document ? MapIn(*document->Root().AsObject(), file) : Base::Err(document.error());
 }
 
 // The number at a member, '.' walking into an object.
@@ -195,6 +197,24 @@ Result<Project> ReadProject(const std::string& folder, Reading& reading) {
 }
 
 } // namespace
+
+Result<MapEntry> MapIn(const Json::ObjectView& object, const std::string& file) {
+    auto id = detail::RequireString(object, "id", file);
+    if (!id) return Base::Err(std::move(id).error());
+    auto map = detail::RequireString(object, "map", file);
+    if (!map) return Base::Err(std::move(map).error());
+    std::optional<std::string> scene;
+    if (auto read = detail::Optional(object, "scene", file, scene); !read) return Base::Err(std::move(read).error());
+    if (scene && !Asset::IsRelativeContentPath(*scene)) {
+        return Base::Err(detail::Invalid("not a path under the content root", detail::Join(file, "scene")));
+    }
+    MapEntry entry{std::move(*id), file, std::move(*map), std::move(scene), {}, {}, {}};
+    for (const auto& [key, into] : {std::pair{"floor", &entry.floor}, {"width", &entry.width}, {"depth", &entry.depth}, {"kill_height", &entry.killHeight}}) {
+        if (auto read = detail::Optional(object, key, file, *into); !read) return Base::Err(std::move(read).error());
+    }
+    entry.spawns = SpawnsIn(object);
+    return entry;
+}
 
 std::string Project::PathOf(const std::string& contentPath) const {
     return Asset::JoinContentRoot(content, contentPath);

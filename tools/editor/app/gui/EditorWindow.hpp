@@ -9,6 +9,8 @@
 #include "editor/foundation/Settings.hpp"
 #include "editor/foundation/Watch.hpp"
 #include "editor/level/gui/LevelWindow.hpp"
+#include "editor/level/gui/NewMapPanel.hpp"
+#include "editor/level/gui/TerrainPanel.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Product.hpp"
@@ -17,8 +19,10 @@
 #include "plugins/imgui_tool_window/Dialogs.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -94,7 +98,7 @@ public:
 private:
     // What a dialog was asked for.
     struct Purpose final {
-        enum class Of : std::uint8_t { GameFolder = 1, BuildFolder, Asset } of;
+        enum class Of : std::uint8_t { GameFolder = 1, BuildFolder, Asset, Terrain } of;
         std::optional<assets::gui::AssetsWindow::Wish> wish{}; // the assets'
     };
     struct Refused final {
@@ -121,6 +125,32 @@ private:
         std::optional<Problem> at{};
     };
 
+    // A change of the maps the game has, from when it is asked for until it is written. Dropped when one goes elsewhere:
+    // nothing is written then.
+    enum class Of : std::uint8_t { NewMap = 1, RemoveMap, Terrain };
+    struct Changing final {
+        std::string map;
+        Of of;
+        std::vector<std::string> files; // which are to have no change that is not in the game
+        Background<level::MapPlan> work;
+        std::optional<Result<level::MapPlan>> plan{};
+    };
+
+    using PlanChange = std::function<Result<level::MapPlan>(const PendingSave::Ask& ask)>;
+    // files: those that are to have no change that is not in the game.
+    void Change(const std::string& map, Of of, std::vector<std::string> files, PlanChange plan);
+    void AskNewMap(const level::NewMapRequest& asked);
+    void AskRemoveMap(const std::string& map);
+    void AskTerrain(const level::TerrainRequest& asked);
+    // Where it was asked for.
+    [[nodiscard]] level::gui::ChangePanel& PanelOf(Of of);
+    // The one that is open, or that could not be.
+    [[nodiscard]] bool IsShown(const std::string& map) const;
+    // Whether it was the one that is open. What is open is of files that are not there any more.
+    bool CloseGone(const std::string& map);
+    // Once it is worked out, and nothing is held, typed or saved.
+    void WriteChange(Background<level::MapPlan>::Clock::time_point now);
+
     // What the game said and how a save ended; then what is to be saved and asked now.
     void HearGame(SharedSave::Clock::time_point now);
     void BeginSave(SharedSave::Clock::time_point now);
@@ -134,7 +164,11 @@ private:
     void StartGame();
     void HearPlays(editor::Play::Clock::time_point now);
     // The files whose changes are not in the game.
-    [[nodiscard]] std::string NotInGame() const;
+    [[nodiscard]] std::vector<std::string> NotInGame() const;
+    // The ones of these.
+    [[nodiscard]] std::vector<std::string> NotInGame(std::span<const std::string> files) const;
+    // What is open as it is now: the data that is changed, and the map.
+    [[nodiscard]] std::vector<Candidate> OpenTexts() const;
     // The one open maps and data are of; it may be another than the one that is read by now.
     [[nodiscard]] std::shared_ptr<const Project> GameOfOpen() const;
     [[nodiscard]] Workspace WorkspaceOf(const Project& project) const;
@@ -162,6 +196,7 @@ private:
     void KeepSettings();
     void AskFolder(Frame& frame, Purpose::Of of);
     void AskFile(const gui::Speech& speech, Frame& frame, assets::gui::AssetsWindow::Wish wish);
+    void AskTerrainFile(const gui::Speech& speech, Frame& frame);
 
     // The game's files that others changed are read again.
     void LookOutside(Watch::Clock::time_point now);
@@ -192,6 +227,7 @@ private:
     // The buttons that put the sides away, at the foot of what is between them.
     void DrawSideButtons(const gui::Speech& speech);
     void DrawMaps(const gui::Speech& speech);
+    void DrawMapChanges(const gui::Speech& speech, Frame& frame);
     void DrawNoMap(const gui::Speech& speech) const;
 
     EditorPaths paths_;
@@ -207,6 +243,7 @@ private:
     std::optional<Workspace> workspace_;
     std::optional<Watch> sources_;
     bool rereads_ = false;            // they changed
+    std::vector<std::string> written_; // those among them that a change of the maps wrote
     std::optional<Problem> notReread_; // why they are not read again
     std::optional<std::string> chosenBuild_;
     std::optional<GameBuild> build_; // the one that is asked, as last looked at
@@ -240,6 +277,10 @@ private:
     Problems playProblems_;          // of the last
     std::optional<NotOpened> notOpened_;
     std::optional<Leaving> leaving_;
+    std::optional<Changing> changing_;
+    level::gui::NewMapPanel newMap_;
+    level::gui::RemoveMapPanel removeMap_;
+    level::gui::TerrainPanel terrain_;
     bool showsProblems_ = false;
     bool showsList_ = true;
     bool showsProperties_ = true;

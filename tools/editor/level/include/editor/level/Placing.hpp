@@ -34,6 +34,7 @@ struct ObjectBox final {
 [[nodiscard]] Three AsWritten(Three at);
 [[nodiscard]] Placement AsWritten(Placement place);
 [[nodiscard]] std::string TextOfPlace(const Three& at);
+[[nodiscard]] std::string TextOfAngle(double angle);
 // The nearest whole number of steps; as it is with a step of 0.
 [[nodiscard]] double OnGrid(double value, double step);
 
@@ -46,12 +47,17 @@ struct ObjectBox final {
 // and is. The height of a map shown whole.
 inline constexpr float kNoCut = std::numeric_limits<float>::infinity();
 
+// In metres: what is in another by less only touches it. Not all of that is so for the game.
+inline constexpr float kTouch = 0.002F;
+
 // What a map stops bodies with.
 class Solid final {
 public:
     Solid(std::vector<GYO::Engine::Math::Aabb> boxes, std::optional<float> floor) : boxes_(std::move(boxes)), floor_(floor) {}
 
     [[nodiscard]] const std::vector<GYO::Engine::Math::Aabb>& Boxes() const noexcept { return boxes_; }
+    // The ground everywhere at one height; none where the ground is boxes.
+    [[nodiscard]] const std::optional<float>& Floor() const noexcept { return floor_; }
 
     // Whether the box is free of the walls and the ground. Touching them is.
     [[nodiscard]] bool Fits(const ObjectBox& box) const;

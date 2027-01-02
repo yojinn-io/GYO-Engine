@@ -43,12 +43,6 @@ bool Names(const std::vector<Field>& fields, const std::string& kind) {
     });
 }
 
-// Of the button that was just drawn, which stays in sight; where there is no room it is moved.
-bool BeginPopupUnder(const char* const name) {
-    ImGui::SetNextWindowPos({ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + ImGui::GetStyle().ItemSpacing.y}, ImGuiCond_Appearing);
-    return ImGui::BeginPopup(name);
-}
-
 } // namespace
 
 DataWindow::DataWindow(std::shared_ptr<const Project> project, Workspace workspace)
@@ -213,19 +207,40 @@ void DataWindow::DoneOnPage(const std::string& index, const std::string& path) {
 
 void DataWindow::Undo() {
     EndEdit();
-    const std::string path = UndoneIn();
-    if (path.empty() || !session_.documents.Undo(path)) return;
-    Changed();
+    UndoIn(UndoneIn());
 }
 
 void DataWindow::Redo() {
     EndEdit();
-    const std::string path = RedoneIn();
-    if (path.empty() || !session_.documents.Redo(path)) return;
+    RedoIn(RedoneIn());
+}
+
+bool DataWindow::UndoIn(const std::string& path) {
+    EndEdit();
+    if (!session_.documents.Undo(path)) return false;
     Changed();
+    return true;
+}
+
+bool DataWindow::RedoIn(const std::string& path) {
+    EndEdit();
+    if (!session_.documents.Redo(path)) return false;
+    Changed();
+    return true;
 }
 
 // ---- changing it
+
+Result<void> DataWindow::Change(const std::string& path, const std::function<Result<void>(Documents& documents)>& change) {
+    EndEdit();
+    Documents& documents = session_.documents;
+    if (auto begun = documents.BeginDrag(path); !begun) return begun;
+    auto done = change(documents);
+    if (done) documents.EndDrag();
+    else documents.CancelDrag();
+    Changed();
+    return done;
+}
 
 std::string DataWindow::Do(const std::string_view operation, const Entry& entry, const std::function<void(Json::Writer&)>& arguments) {
     const auto text = GYO::Engine::Shell::ObjectText([&](Json::Writer& writer) {
@@ -300,7 +315,7 @@ void DataWindow::GiveUpEdit() {
     Changed();
 }
 
-void DataWindow::Apply(const Entry entry, const Gui::FieldEdits& edits) {
+void DataWindow::Apply(const Entry entry, const Gui::FieldEdits& edits, std::string place) {
     if (editing_ != entry.path) EndEdit();
     if (edits.isGivenUp) return GiveUpEdit();
     if (edits.made.size() == 1 && edits.made.front().payer) return HavePay(entry, edits.made.front());
@@ -318,7 +333,7 @@ void DataWindow::Apply(const Entry entry, const Gui::FieldEdits& edits) {
             return;
         }
         editing_ = entry.path;
-        editingAt_ = Place();
+        editingAt_ = std::move(place);
     }
     for (const Gui::FieldEdits::Edit& edit : edits.made) {
         std::string why = Do(entry, edit);
@@ -352,6 +367,31 @@ Gui::Referred DataWindow::Referred() const {
                 const Entry* const entry = all.Find(list, value, byFile);
                 return entry != nullptr ? all.TitleOf(*entry) : std::string();
             }};
+}
+
+std::function<bool(const std::string& list)> DataWindow::Goes() const {
+    return [this](const std::string& list) {
+        const RecordKind* const kind = Document().All().Kinds().FindRecord(list);
+        return kind != nullptr && kind->hasPage;
+    };
+}
+
+std::function<std::string(std::string_view member, const Field& field)> DataWindow::NotHeardIn(const Entry& entry) const {
+    return [this, &entry](const std::string_view member, const Field& field) {
+        if (!canListen_) return std::string("data.no_sound_device");
+        return ListenTo(Document().All(), entry, field, member).silent;
+    };
+}
+
+std::string DataWindow::AskedIn(const Entry& entry, const Gui::FieldEdits& edits) {
+    if (edits.listensTo) {
+        const Field& field = *FindField(entry.kind->fields, entry.content->Root(), *edits.listensTo);
+        notHeard_.clear();
+        sound_ = Sound{std::string(*FindValue(entry.content->Root(), *edits.listensTo)->AsString()),
+                       ListenTo(Document().All(), entry, field, *edits.listensTo).gain};
+    }
+    const Entry* const named = edits.goesTo ? Document().All().Find(edits.goesTo->list, edits.goesTo->value, edits.goesTo->byFile) : nullptr;
+    return named != nullptr ? named->path : std::string();
 }
 
 bool DataWindow::Copy(const Entry& entry) {
@@ -469,16 +509,17 @@ std::optional<Use> DataWindow::DrawPage(const Gui::Speech& speech) {
     return std::nullopt;
 }
 
+void DataWindow::DrawRefused(const Gui::Speech& speech) const {
+    for (const auto& [word, why] : {std::pair{"data.not_heard", &notHeard_}, {"data.cannot_change", &notChanged_}}) {
+        if (why->empty()) continue;
+        Gui::ColoredWrapped(color::kError, speech(word));
+        Gui::ColoredWrapped(color::kMuted, *why);
+    }
+}
+
 void DataWindow::DrawNotice(const Gui::Speech& speech) {
     if (!saved_ && notSaved_.empty() && notChanged_.empty() && notHeard_.empty()) return;
-    if (!notHeard_.empty()) {
-        Gui::ColoredWrapped(color::kError, speech("data.not_heard"));
-        Gui::ColoredWrapped(color::kMuted, notHeard_);
-    }
-    if (!notChanged_.empty()) {
-        Gui::ColoredWrapped(color::kError, speech("data.cannot_change"));
-        Gui::ColoredWrapped(color::kMuted, notChanged_);
-    }
+    DrawRefused(speech);
     if (!notSaved_.empty()) {
         Gui::ColoredWrapped(color::kError, speech("save.failed"));
         Gui::ColoredWrapped(color::kMuted, notSaved_);
@@ -517,66 +558,50 @@ std::optional<Use> DataWindow::DrawRecord(const Gui::Speech& speech, const Entry
     const Gui::Referred referred = Referred();
     Gui::ChancesShown chances{.refused = refused_};
     if (chance_ && chance_->path == entry.path && (editing_ == entry.path || Document().StepOf(entry.path) == chance_->step)) chances.last = chance_->change;
-    const auto notHeard = [&](const std::string_view member, const Field& field) {
-        if (!canListen_) return std::string("data.no_sound_device");
-        return ListenTo(Document().All(), entry, field, member).silent;
-    };
-    const auto goes = [&](const std::string& list) {
-        const RecordKind* const kind = Document().All().Kinds().FindRecord(list);
-        return kind != nullptr && kind->hasPage;
-    };
     ImGui::PushID(entry.path.c_str());
     const Gui::FieldEdits edits = Gui::DrawFields(speech, {.fields = entry.kind->fields, .things = {{entry.content->Root(), inFile}}, .problems = own,
                                                            .lists = Document().All().Lists(), .reveal = std::exchange(revealField_, {}), .referred = referred,
-                                                           .id = entry.id, .idField = entry.kind->id, .goes = goes, .notHeard = notHeard, .chances = chances});
+                                                           .id = entry.id, .idField = entry.kind->id, .goes = Goes(), .notHeard = NotHeardIn(entry), .chances = chances});
     ImGui::PopID();
     ImGui::Separator();
     auto use = DrawUses(speech, entry);
-    std::string next;
-    if (edits.goesTo) {
-        const Entry* const named = Document().All().Find(edits.goesTo->list, edits.goesTo->value, edits.goesTo->byFile);
-        if (named != nullptr) next = named->path;
-    }
-    if (edits.listensTo) {
-        const Field& field = *FindField(entry.kind->fields, entry.content->Root(), *edits.listensTo);
-        notHeard_.clear();
-        sound_ = Sound{std::string(*FindValue(entry.content->Root(), *edits.listensTo)->AsString()),
-                       ListenTo(Document().All(), entry, field, *edits.listensTo).gain};
-    }
-    Apply(entry, edits); // it is no more after this
+    const std::string next = AskedIn(entry, edits);
+    Apply(entry, edits, Place()); // it is no more after this
     if (!next.empty()) GoTo(next);
     if (use && GoTo(use->path, use->member)) use.reset();
     return use;
 }
 
-std::optional<Use> DataWindow::DrawFieldsOf(const Gui::Speech& speech, const std::string_view path) const {
+std::optional<Use> DataWindow::DrawFieldsOf(const Gui::Speech& speech, const std::string& path, const std::string& row, std::vector<std::string> elsewhere) {
     const Entry* const entry = Document().All().EntryAt(path);
     if (entry == nullptr || !entry->content) return std::nullopt;
-    std::optional<Use> clicked;
-    const auto draw = [&](const auto& self, const std::vector<Field>& fields, const Json::Value& of, const std::string& name, const std::string& under) -> void {
-        const auto object = of.AsObject();
-        for (const Field& field : fields) {
-            const std::string member = under + field.name;
-            if (member == entry->kind->id) continue;
-            const std::string label = name + speech(field.label);
-            const auto value = object->Find(field.name);
-            if (field.type == FieldType::Group && value && value->AsObject()) {
-                self(self, field.fields, *value, label + " ", member + ".");
-                continue;
-            }
-            const float side = ImGui::GetFrameHeight();
-            const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-            Gui::Colored(color::kMuted, label);
-            ImGui::AlignTextToFramePadding();
-            ImGui::PushTextWrapPos(right - side - ImGui::GetStyle().ItemInnerSpacing.x);
-            ImGui::TextUnformatted(Gui::ValueText(speech, field, value).c_str());
-            ImGui::PopTextWrapPos();
-            ImGui::SameLine(right - side);
-            if (Gui::IconButton("forward", speech("field.go"), "###go " + member)) clicked = Use{.path = entry->path, .object = {}, .member = member};
-        }
-    };
-    draw(draw, entry->kind->fields, entry->content->Root(), "", "");
-    return clicked;
+    const auto at = [&](const Entry& one) { return row.empty() ? std::optional(one.content->Root()) : FindValue(one.content->Root(), row); };
+    const Field* const of = row.empty() ? nullptr : FindField(entry->kind->fields, entry->content->Root(), row);
+    const auto now = at(*entry);
+    if (!now || (!row.empty() && of == nullptr)) return std::nullopt;
+    const Entry* const saved = Document().OnDisk().EntryAt(path);
+    const std::string before = row.empty() ? std::string() : row + ".";
+    Problems own;
+    for (const Problem& problem : problems_) {
+        if (problem.path != path) continue;
+        // With all of the row.
+        if (!row.empty() && problem.member == row) Gui::ColoredWrapped(Gui::ColorOf(problem.severity), problem.Message(speech.words, speech.language));
+        if (!problem.member.starts_with(before)) continue;
+        own.push_back(problem);
+        own.back().member.erase(0, before.size());
+    }
+    if (row.empty()) elsewhere.push_back(entry->kind->id);
+    const Gui::Referred referred = Referred();
+    ImGui::PushID((path + row).c_str());
+    Gui::FieldEdits edits = Gui::DrawFields(speech, {.fields = of != nullptr ? of->fields : entry->kind->fields, .things = {{*now, saved != nullptr && saved->content ? at(*saved) : std::nullopt}},
+                                                     .problems = own, .lists = Document().All().Lists(), .referred = referred, .goes = Goes(), .notHeard = row.empty() ? NotHeardIn(*entry) : nullptr, .elsewhere = std::move(elsewhere)});
+    ImGui::PopID();
+    DrawRefused(speech);
+    auto use = row.empty() ? DrawUses(speech, *entry) : std::nullopt;
+    if (std::string next = AskedIn(*entry, edits); !next.empty()) use = Use{.path = std::move(next), .object = std::nullopt, .member = {}};
+    for (Gui::FieldEdits::Edit& edit : edits.made) edit.member.insert(0, before);
+    Apply(*entry, edits, {}); // it is no more after this
+    return use;
 }
 
 std::optional<Use> DataWindow::DrawUses(const Gui::Speech& speech, const Entry& entry) const {
@@ -609,7 +634,7 @@ bool DataWindow::DrawCopy(const Gui::Speech& speech, const Entry& entry) {
         notCopied_.clear();
         ImGui::OpenPopup("copy");
     }
-    if (!BeginPopupUnder("copy")) return false;
+    if (!Gui::BeginPopupUnder("copy")) return false;
     Gui::Colored(color::kMuted, speech("data.new_id"));
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     const bool entered = ImGui::InputText("##new_id", &newId_, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
@@ -628,7 +653,7 @@ bool DataWindow::DrawRemove(const Gui::Speech& speech, const Entry& entry, std::
         notRemoved_.clear();
         ImGui::OpenPopup("remove");
     }
-    if (!BeginPopupUnder("remove")) return false;
+    if (!Gui::BeginPopupUnder("remove")) return false;
     bool isRemoved = false;
     if (!Document().All().UsesOf(entry).empty()) {
         Gui::Colored(color::kError, speech("data.remove_used"));
@@ -681,7 +706,7 @@ void DataWindow::DrawKind(const Gui::Speech& speech, const RecordKind& kind) {
     const auto asked = table_.Draw(speech, {.kind = kind, .now = Document().All(), .saved = Document().OnDisk(), .problems = problems_,
                                             .stateOf = [&](const std::string& path) { const char* const state = StateOf(path); return state != nullptr ? speech(state) : std::string(); },
                                             .isEdited = !editing_.empty()});
-    for (const auto& [entry, edits] : asked.edits) Apply(entry, edits);
+    for (const auto& [entry, edits] : asked.edits) Apply(entry, edits, Place());
     if (!asked.goesTo.empty()) GoTo(asked.goesTo);
 }
 
