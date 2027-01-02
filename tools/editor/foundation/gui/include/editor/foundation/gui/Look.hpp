@@ -67,6 +67,8 @@ void DrawLeftOut(const Speech& speech, const PendingSave::Outcomes& outcomes);
 [[nodiscard]] std::string Shortened(const std::string& text, float width);
 // A button of that text is next: beside the last item where there is room for all of it, or else below.
 void BesideIfRoom(const std::string& text);
+// A popup of the button that was just drawn, which stays in sight; where there is no room it is moved.
+[[nodiscard]] bool BeginPopupUnder(const char* name);
 // One of several to choose from: the chosen one is in that colour, the others are muted.
 [[nodiscard]] bool ChoiceButton(const std::string& label, bool isChosen, ImU32 color);
 // A line to click whose text goes on below when it is too long, as a path is.

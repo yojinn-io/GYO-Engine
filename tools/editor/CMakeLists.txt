@@ -35,22 +35,33 @@ target_include_directories(gyo_editor_foundation_gui PUBLIC "${CMAKE_CURRENT_SOU
 target_link_libraries(gyo_editor_foundation_gui PUBLIC gyo_editor_foundation GYO::Camera GYO::Math GYO::Transform)
 target_compile_features(gyo_editor_foundation_gui PUBLIC cxx_std_20)
 
+# Registration in the catalogs is AssetBuilder's, the grid and its bake the voxel map editor's: neither may be in this
+# build itself.
+add_subdirectory(../asset_builder/registration asset_builder_registration)
+add_subdirectory(../voxel_map_editor/terrain voxel_map_editor_terrain)
+
 add_library(gyo_editor_level STATIC
     level/src/Level.cpp
     level/src/Links.cpp
+    level/src/MapChange.cpp
+    level/src/MapCommands.cpp
     level/src/MapShape.cpp
+    level/src/NewMap.cpp
     level/src/Operations.cpp
     level/src/Picking.cpp
     level/src/Placing.cpp
     level/src/Routes.cpp
     level/src/Scene.cpp
+    level/src/Spawns.cpp
+    level/src/Terrain.cpp
+    level/src/TerrainImport.cpp
 )
 target_include_directories(gyo_editor_level
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/level/src")
 target_link_libraries(gyo_editor_level
-    PUBLIC gyo_editor_foundation GYO::Json GYO::Math GYO::Shell GYO::VoxelMap
-    PRIVATE GYO::Asset
+    PUBLIC gyo_editor_foundation gyo_asset_builder_registration GYO::Asset GYO::Json GYO::Math GYO::Shell GYO::VoxelMap
+    PRIVATE gyo_voxel_map_terrain
 )
 gyo_embed_text(gyo_editor_level FILE level/words.json NAMESPACE editor::detail
     FUNCTION LevelWordsText HEADER LevelWordsText.hpp)
@@ -61,8 +72,6 @@ add_library(gyo_editor_data STATIC data/src/Batch.cpp data/src/Chances.cpp data/
 target_include_directories(gyo_editor_data
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/data/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/data/src")
-# Registration in the catalogs is AssetBuilder's: it may not be in this build itself.
-add_subdirectory(../asset_builder/registration asset_builder_registration)
 target_link_libraries(gyo_editor_data PUBLIC gyo_editor_foundation gyo_asset_builder_registration GYO::Asset GYO::Json GYO::Shell)
 gyo_embed_text(gyo_editor_data FILE data/words.json NAMESPACE editor::detail
     FUNCTION DataWordsText HEADER DataWordsText.hpp)
@@ -99,12 +108,15 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
         level/gui/src/LevelWindow.cpp
         level/gui/src/Lines.cpp
         level/gui/src/LinkPanels.cpp
+        level/gui/src/MapFile.cpp
         level/gui/src/MapView.cpp
         level/gui/src/Models.cpp
         level/gui/src/Mouse.cpp
+        level/gui/src/NewMapPanel.cpp
         level/gui/src/Picture.cpp
         level/gui/src/Route.cpp
         level/gui/src/RoutePanel.cpp
+        level/gui/src/TerrainPanel.cpp
         level/gui/src/Wires.cpp)
     target_include_directories(gyo_editor_level_gui
         PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/gui/include"
@@ -127,7 +139,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
         PUBLIC gyo_audio_preview gyo_model_viewer_playback gyo_editor_assets gyo_editor_foundation_gui GYO::Audio GYO::Kernel GYO::Orchestration GYO::Render GYO::Transform
         PRIVATE GYO::Camera GYO::Time)
 
-    add_library(gyo_editor_window STATIC app/gui/EditorWindow.cpp)
+    add_library(gyo_editor_window STATIC app/gui/DataMapFile.cpp app/gui/EditorWindow.cpp)
     target_include_directories(gyo_editor_window PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/app/gui")
     target_link_libraries(gyo_editor_window PUBLIC gyo_editor_assets_gui gyo_editor_data_gui gyo_editor_level_gui gyo_audio_preview_port GYO::ImguiToolWindow GYO::Window)
 

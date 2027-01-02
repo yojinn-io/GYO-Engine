@@ -45,7 +45,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `assets` | 選填：有哪幾種原始素材（第 2.4 節）。沒有時，工具不能匯入素材 |
 | `new_map` | 選填：一張新地圖要寫哪些檔（第 2.5 節）。沒有時，工具不能開新地圖 |
 
-`maps` 那個檔有一個陣列 `arenas`，每一筆是一個檔名（相對於 `maps` 所在的資料夾）。那個檔是一張圖，工具讀它的 `id`、`map`（catalog 裡 `voxel_map` 的 id）、`width` 與 `depth`（公尺）、`spawns`（出生點，每一筆有 `position` 與 `yaw`），還有選填的 `scene`（場景檔的 `path`）、`floor`（地面的高度；沒有時，地面是地圖自己的方塊）。這是遊戲本來的內容格式。工具只寫說明檔列出來的成員：地圖是一種資料時（`records` 裡 `files.index` 就是 `maps` 那個檔的那一種，見 [data-contract.zh-Hant.md](data-contract.zh-Hant.md) 第 1 節），作者改得了它的 `fields`；其他成員照原樣留著。沒有那一種時，工具只讀不寫。
+`maps` 那個檔有一個陣列 `arenas`，每一筆是一個檔名（相對於 `maps` 所在的資料夾）。那個檔是一張圖，工具讀它的 `id`、`map`（catalog 裡 `voxel_map` 的 id）、`width` 與 `depth`（公尺）、`spawns`（出生點，每一筆有 `position` 與 `yaw`），還有選填的 `kill_height`（低於它就死）、`scene`（場景檔的 `path`）、`floor`（地面的高度；沒有時，地面是地圖自己的方塊）。這是遊戲本來的內容格式。工具只寫說明檔列出來的成員：地圖是一種資料時（`records` 裡 `files.index` 就是 `maps` 那個檔的那一種，見 [data-contract.zh-Hant.md](data-contract.zh-Hant.md) 第 1 節），作者改得了它的 `fields`；其他成員照原樣留著。沒有那一種時，工具只讀不寫。例外是在這個工具裡開的地圖換地形的時候（第 2.5 節）：工具改寫 `width`、`depth` 與站不住的出生點的 `position`，並拿掉 `nav`，因為它是舊地形算出來的。
 
 ### 2.1 清單
 

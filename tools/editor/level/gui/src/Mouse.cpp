@@ -17,7 +17,7 @@ bool IsIn(const Mouse::Ids& ids, const std::uint64_t id) { return std::ranges::f
 
 // What stands between two corners: those that were, and what is seen with its middle in there.
 Mouse::Ids InFrame(const Level& level, const MapView::Seen& seen, const float cut, const ImVec2 from, const ImVec2 to, Mouse::Ids ids) {
-    for (const auto& object : level.Objects().objects) {
+    for (const auto& object : level.Things()) {
         const auto box = level.BoxOf(*object);
         if (!box || !Shown(*box, cut) || IsIn(ids, object->Id())) continue;
         const auto at = seen.OnScreen(box->center);
@@ -76,7 +76,7 @@ Mouse::Taken Mouse::Take(const Level& level, Ids chosen, const std::optional<Thr
     const auto first = std::ranges::find(things, *under, &Hand::Thing::from);
     if (first == things.end()) return taken;
     std::iter_swap(things.begin(), first);
-    const auto box = level.BoxOf(*level.Objects().Find(*under));
+    const auto box = level.BoxOf(*level.Thing(*under));
     const auto t = box ? DistanceTo(*box, pressed_->ray) : std::nullopt;
     if (!t) return taken;
     const Math::Vec3 grip = Math::PointAt(pressed_->ray, *t) - ToVec3(things.front().was.at);

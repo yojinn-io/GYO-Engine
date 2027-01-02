@@ -233,7 +233,8 @@ endif()
 # #749: at most 123 s; 2027-01-01, by that runner's of #766, what is now 184: is two and the last is three: those five at most 106 s,
 # the last 42 s). One run of that runner can take about 1.5 times another: a range is to stay under
 # 200 s in such a run too, so under 133 s by the estimate. The order is by file and line; look at it before cutting
-# (doctest -ltc -r=xml): a build that names some files by a relative path has another. The last range is the
+# (doctest -ltc -r=xml): a build that names some files by a relative path, as one from a compiler cache may, has
+# another: sort by the whole path then. The last range is the
 # shortest, for the cases to come; cut them again when one entry takes about twice another (doctest --duration=true
 # gives each case's time).
 gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:12" "13:20" "21:38" "39:98" "99:134" "135:183" "184:201" "202:203" "204:220" "221:249"

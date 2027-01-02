@@ -6,10 +6,12 @@
 #include "editor/foundation/Watch.hpp"
 
 #include "engine/asset/Catalog.hpp"
+#include "engine/json/Document.hpp"
 
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 // A game opened by its folder: its description, its maps and the ids its lists have. It is read from the content files
@@ -24,9 +26,22 @@ struct MapEntry final {
     std::optional<double> floor;      // the ground's height; none: the ground is the map's own
     std::optional<double> width;      // along x from 0, in metres
     std::optional<double> depth;      // along z
+    std::vector<Placement> spawns{};  // where players start; none when one of them is not written so, which the game says
+    std::optional<double> killHeight{}; // who is below it is dead
 
     [[nodiscard]] friend bool operator==(const MapEntry&, const MapEntry&) = default;
+    // But for its size, its kill height and where players start, which one that is open takes as they come to be.
+    [[nodiscard]] bool IsSamePlace(const MapEntry& other) const {
+        return std::tie(id, file, map, scene, floor) == std::tie(other.id, other.file, other.map, other.scene, other.floor);
+    }
 };
+
+// The member with the places players start at, and those of each.
+inline constexpr std::string_view kSpawns = "spawns";
+inline constexpr std::string_view kSpawnAt = "position";
+inline constexpr std::string_view kSpawnYaw = "yaw";
+// What an arena's file says. file: its content path.
+[[nodiscard]] Result<MapEntry> MapIn(const GYO::Engine::Json::ObjectView& arena, const std::string& file);
 
 struct PlayerSize final {
     double height = 0;

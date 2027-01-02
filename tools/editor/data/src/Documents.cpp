@@ -51,10 +51,22 @@ Documents Documents::Open(std::shared_ptr<const Project> project, Workspace work
     return opened;
 }
 
-void Documents::Follow(const Project& again) {
+void Documents::Follow(const Project& again, const std::span<const std::string> written) {
+    for (const std::string& path : written) {
+        documents_.erase(path);
+        indexSteps_.erase(path);
+    }
+    // One that is as it was saved has nothing to lose.
+    std::erase_if(documents_, [&](const auto& one) {
+        const auto& [path, document] = one;
+        if (document.kept || IndexOf(path) != nullptr || VersionOf(document.file.Write()) != document.base) return false;
+        const auto there = VersionOfFile(project_->PathOf(path));
+        return there && *there && *there != document.base;
+    });
     Project now = *project_; // its description stays: the documents are of its kinds
     now.catalogs = again.catalogs;
     now.lists = again.lists;
+    now.maps = again.maps;
     project_ = std::make_shared<const Project>(std::move(now));
     ReadDisk();
 }

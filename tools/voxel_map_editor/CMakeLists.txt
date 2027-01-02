@@ -12,7 +12,6 @@ add_library(gyo_voxel_map_editor_core STATIC
     src/BoxImport.cpp
     src/Document.cpp
     src/Editing.cpp
-    src/GoxImport.cpp
     src/NavBake.cpp
     src/NavCells.cpp
     src/NavFiles.cpp

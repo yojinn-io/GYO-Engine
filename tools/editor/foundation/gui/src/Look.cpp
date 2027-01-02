@@ -99,6 +99,11 @@ void Title(const std::string_view text, const float width) {
     ImGui::PopFont();
 }
 
+bool BeginPopupUnder(const char* const name) {
+    ImGui::SetNextWindowPos({ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + ImGui::GetStyle().ItemSpacing.y}, ImGuiCond_Appearing);
+    return ImGui::BeginPopup(name);
+}
+
 bool ChoiceButton(const std::string& label, const bool isChosen, const ImU32 color) {
     ImGui::PushStyleColor(ImGuiCol_Text, isChosen ? color : color::kMuted);
     const bool pressed = ImGui::Button(label.c_str());

@@ -455,3 +455,24 @@ TEST_CASE("a check in the background is answered once, and past its limit no mor
     CHECK((*answer)->Checked("a"));
     CHECK_FALSE(check.Poll(start).has_value());
 }
+
+TEST_CASE("a file that cannot be moved stays where it is, and one that is not there is no other") {
+    const auto root = WorkFolder("move-not");
+    WriteFile(root / "one", "text");
+    WriteFile(root / "folder/in", ""); // where no file can be
+    CHECK_FALSE(MoveReplacing(Utf8(root / "one"), Utf8(root / "folder")).has_value());
+    CHECK(ReadFile(root / "one") == "text");
+    CHECK_FALSE(MoveReplacing(Utf8(root / "none"), Utf8(root / "other")).has_value());
+    CHECK_FALSE(std::filesystem::exists(root / "other"));
+}
+
+TEST_CASE("of where players start all is read or none") {
+    const auto root = MakeProject("spawns-not-read");
+    const auto count = [&](const std::string& second) {
+        WriteFile(ContentFolder(root) / "maps/town.json", R"({"id": "town", "map": "sample.map.town", "spawns": [{"position": [1, 0, 1]}, )" + second + "]}");
+        return Need(OpenProject(ProjectFolder(root))).maps.front().spawns.size();
+    };
+    CHECK(count(R"({"position": [2, 0, 1], "yaw": 1})") == 2);
+    CHECK(count(R"({"position": [2, 0, 1], "yaw": "east"})") == 0);
+    CHECK(count(R"({"position": [2, 0], "yaw": 1})") == 0);
+}

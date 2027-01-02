@@ -65,10 +65,8 @@ inline std::string Chunk(const std::string& name, const std::string& data) {
     return chunk;
 }
 
-// A grey picture of one shade; extra: chunks before its end.
-inline std::string Png(const std::uint32_t width, const std::uint32_t height, const char shade, const std::string& extra = {}) {
-    std::string rows;
-    for (std::uint32_t row = 0; row < height; ++row) rows += '\0' + std::string(width, shade);
+// rows: each its filter, 0, and its pixels; kind: 0 grey, 6 with an alpha. extra: chunks before its end.
+inline std::string PngOf(const std::uint32_t width, const std::uint32_t height, const char kind, const std::string& rows, const std::string& extra = {}) {
     std::uint32_t low = 1;
     std::uint32_t high = 0;
     for (const char one : rows) {
@@ -83,8 +81,15 @@ inline std::string Png(const std::uint32_t width, const std::uint32_t height, co
     std::string header;
     PutBig(header, width);
     PutBig(header, height);
-    header += std::string("\x08\x00\x00\x00\x00", 5);
+    header += '\x08' + std::string(1, kind) + std::string(3, '\0');
     return "\x89PNG\r\n\x1A\n" + Chunk("IHDR", header) + extra + Chunk("IDAT", stream) + Chunk("IEND", {});
+}
+
+// A grey picture of one shade.
+inline std::string Png(const std::uint32_t width, const std::uint32_t height, const char shade, const std::string& extra = {}) {
+    std::string rows;
+    for (std::uint32_t row = 0; row < height; ++row) rows += '\0' + std::string(width, shade);
+    return PngOf(width, height, 0, rows, extra);
 }
 
 // One face in metres, 2 high and 1 wide, whose material has that picture; the picture's path is as seen from the model's folder.

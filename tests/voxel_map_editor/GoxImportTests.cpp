@@ -12,6 +12,7 @@
 #include <cstring>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 // The Goxel import: the format read from its description, the layers that are geometry, the axes, the alpha, the
@@ -256,6 +257,52 @@ TEST_CASE("gox: geometry is the visible layers with their own blocks, minus the 
     CHECK(imported->cells == 3);
 }
 
+TEST_CASE("gox: what a file holds is told without importing it, and the layers chosen by number are the geometry") {
+    GoxFile file;
+    GoxFile::Chunk(file.extraChunks, "PREV", "a picture");
+    GoxFile::Chunk(file.extraChunks, "PREV", "another");
+    file.layers.push_back({"Ground", {{0, 0, 0, kRed}, {1, 0, 0, kRed}, {2, 0, 0, {9, 9, 9, 126}}}});
+    file.layers.push_back({"Ground", {{0, 0, 0, kGreen}, {3, 0, 0, kGreen}, {4, 0, 0, kGreen}}, false});
+    file.layers.push_back({"Clone", {{5, 0, 0, kBlue}}, true, true});
+    file.layers.push_back({"Empty", {}});
+    const auto bytes = file.Bytes();
+    const auto content = ReadGoxContent(AsBytes(bytes));
+    REQUIRE(content);
+    CHECK(content->unread == std::vector<std::string>{"PREV"});
+    REQUIRE(content->layers.size() == 4);
+    const auto& [ground, hidden, clone, empty] = std::tie(content->layers[0], content->layers[1], content->layers[2], content->layers[3]);
+    CHECK((ground.name == "Ground" && ground.isVisible && ground.hasBlocks && ground.voxels == 2));
+    CHECK((hidden.name == "Ground" && !hidden.isVisible && hidden.hasBlocks && hidden.voxels == 3));
+    CHECK((clone.name == "Clone" && !clone.hasBlocks && clone.voxels == 0));
+    CHECK((empty.hasBlocks && empty.voxels == 0));
+
+    using Numbers = std::vector<std::size_t>;
+    GoxImportOptions options;
+    options.excludeLayers = {"*"}; // counts for nothing where the layers are chosen
+    options.layers = Numbers{1};
+    const auto one = Import(file, options);
+    REQUIRE(one);
+    CHECK(one->cells == 3);
+    CHECK(one->layers[0].use == GoxLayerUse::Excluded);
+    CHECK(one->layers[1].use == GoxLayerUse::Geometry);
+    options.layers = Numbers{1, 0}; // in the file's order all the same
+    const auto both = Import(file, options);
+    REQUIRE(both);
+    CHECK(both->cells == 4);
+    CHECK(both->grid.blocks[both->grid.At({0, 0, 0}).block - 1U].name == "c_0ac81e");
+    for (const std::size_t none : {std::size_t{2}, std::size_t{4}}) {
+        options.layers = Numbers{none};
+        CHECK(Contains(Refused(file, options), "a chosen layer"));
+    }
+    options.layers = Numbers{};
+    CHECK(Contains(Refused(file, options), "no geometry layer has a voxel"));
+
+    GoxFile version;
+    version.version = 1;
+    const auto old = version.Bytes();
+    CHECK_FALSE(ReadGoxContent(AsBytes(old)));
+}
+
 TEST_CASE("gox: one block per colour, named by it, a cube unless --block gives it a shape") {
     GoxFile file;
     file.layers.push_back({"geometry", {{0, 0, 0, kRed}, {1, 0, 0, kGreen}, {2, 0, 0, kBlue}}});
@@ -289,6 +336,16 @@ TEST_CASE("gox: more than 256 colours is refused, 256 are a palette") {
     CHECK(full->grid.blocks.size() == 256);
     file.layers[0].voxels.push_back({0, 0, 1, {0, 0, 0, 255}});
     CHECK(Contains(Refused(file), "257 colours"));
+    file.layers.push_back({"notes", {{0, 0, 2, {9, 9, 9, 255}}}, false});
+    const auto bytes = file.Bytes();
+    const auto all = CountGoxColours(AsBytes(bytes), {});
+    REQUIRE(all);
+    CHECK(*all == 257);
+    GoxImportOptions notes;
+    notes.layers = {1};
+    const auto one = CountGoxColours(AsBytes(bytes), notes);
+    REQUIRE(one);
+    CHECK(*one == 1);
 }
 
 TEST_CASE("gox: what is not a .gox of version 2 is refused") {
