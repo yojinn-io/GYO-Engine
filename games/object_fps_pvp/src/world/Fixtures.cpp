@@ -76,7 +76,7 @@ struct FixtureFields final {
 FieldTable<FixtureFields> FixtureTable(const std::array<double, 3> size, const std::array<double, 3> color) {
     return FieldTable<FixtureFields>()
         .Position("at", &FixtureFields::at, {"位置", "Position"})
-        .Angle("yaw", &FixtureFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
+        .Angle("yaw", &FixtureFields::yaw, {"向き", "Direction"}, {.initial = 0.0, .step = kYawStep})
         .Size("size", &FixtureFields::size, {"大きさ", "Size"}, size)
         .Color("color", &FixtureFields::color, {"色", "Color"}, color)
         .Number("reach", &FixtureFields::reach, {"操作できる距離", "Use distance"},
