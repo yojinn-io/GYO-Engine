@@ -7870,6 +7870,7 @@ TEST_CASE("a new map opens once it is made, and is worked on as the others; what
     const std::string kNailer = "weapons/nailer/weapon.json";
     User user(root, ProjectFolder(root));
     user.Settle();
+    CHECK(context->OpenPopupStack.Size == 0); // nobody asked for one yet
     user.Window().Show(app::EditorWindow::Part::Data);
     REQUIRE(DataOf(user).GoTo(kNailer));
     user.Settle();
@@ -7928,6 +7929,9 @@ TEST_CASE("no map is made while a list it goes into has changes that are not sav
     user.Settle();
     CHECK(Says("先に保存してください"));
     CHECK(Says("loot/loot.json"));
+    user.Activate({OpenPopup(), "##width", "+"});
+    user.Settle();
+    CHECK(Says("41"));
     CHECK_FALSE(fs::exists(ContentFolder(root) / "maps/inn.json"));
 }
 
