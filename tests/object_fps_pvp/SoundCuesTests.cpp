@@ -714,7 +714,7 @@ TEST_CASE("PvP player sounds: put away when a change begins with a weapon in han
 TEST_CASE("PvP player sounds: the first observation that holds a weapon is where its change stands, even after ones without") {
     using Ticks = WeaponChangeTicks;
     PlayerSoundWatch watch;
-    // Seen first with nothing in hand (its weapon's picture comes a frame later), then in the middle of a change.
+    // Seen first with nothing in hand then in the middle of a change.
     CHECK(watch.Observe(PlayerSoundState{}).none());
     CHECK_MESSAGE(watch.Observe(Holding(Ticks{100, true, 20})).none(), "[sound-change-first-held]");
     CHECK(Has(watch.Observe(Holding(Ticks{100, false, 130})), SoundCue::WeaponDraw));
