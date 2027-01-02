@@ -121,7 +121,7 @@ const FieldTable<DoorFields>& DoorTable() {
     static const FieldTable<DoorFields> table =
         FieldTable<DoorFields>()
             .Position("hinge", &DoorFields::hinge, {"蝶番の位置", "Hinge position"})
-            .Angle("yaw", &DoorFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
+            .Angle("yaw", &DoorFields::yaw, {"向き", "Direction"}, {.initial = 0.0, .step = kYawStep})
             .Number("width", &DoorFields::width, {"幅", "Width"}, {.range = {.above = 0.0}, .initial = 1.0, .unit = "m"})
             .Number("height", &DoorFields::height, {"高さ", "Height"}, {.range = {.above = 0.0}, .initial = 2.1, .unit = "m"})
             .Number("thickness", &DoorFields::thickness, {"厚さ", "Thickness"}, {.range = {.above = 0.0}, .initial = 0.1, .unit = "m"})
