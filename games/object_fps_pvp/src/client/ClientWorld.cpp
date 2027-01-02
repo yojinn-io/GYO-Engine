@@ -2396,7 +2396,9 @@ WorldSnapshot SnapshotOf(K::World& world) {
         copy(player.body);
         copy(player.combat);
         player.held = HeldViewOf(world, id);
-        // A living player's hand is never on an empty slot for long (world::SwitchWeapons): the weapon is on its way here.
+        // A weapon that leaves the hand (dropped, say) leaves its slot empty until SwitchWeapons takes the fists out, at the
+        // next step: the frames between would show no hand. (Lost datagrams too can take the weapon in hand away before
+        // the one put in its place comes.)
         const PW::ActiveItem* active = world.Get<PW::ActiveItem>(id);
         player.heldComing = !player.held && active != nullptr && active->slot != 0 && player.combat && player.combat->life == sim::LifeState::Alive;
         copy(player.hits);

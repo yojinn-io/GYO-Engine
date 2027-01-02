@@ -60,10 +60,10 @@
     "tree_gib": 16,
     "free_fraction": 0.30,
     "compiler_cache": {
-      "volume": "gyo-ccache",
+      "volume": "gyo-ccache-20g",
       "label": "gyo.ccache",
       "mount": "/ccache",
-      "max_gib": 5,
+      "max_gib": 20,
       "configure": ["-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON"]
     }
   }

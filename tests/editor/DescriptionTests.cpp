@@ -222,6 +222,33 @@ TEST_CASE("a description written wrongly is refused where it is wrong") {
     CHECK_FALSE(quiet.FindKind("doors")->againstWall);
 }
 
+TEST_CASE("a number or an angle can say how far its buttons change it; an angle's step divides a turn") {
+    const auto read = [](const std::string& field) {
+        std::string text = ReadFile(kContract / "description.json");
+        const std::string step = R"("step": 0.2617994, )";
+        const std::string yaw = R"({"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, )" + step + R"("initial": 0})";
+        text.replace(text.find(yaw), yaw.size(), yaw + R"(, {"name": "more", "label": {"ja": "j", "en": "e"}, )" + field + "}");
+        return ParseDescription(text);
+    };
+    const auto stepOf = [&](const std::string& field) {
+        const Description description = Need(read(field));
+        const auto& fields = description.FindKind("doors")->fields;
+        return std::ranges::find(fields, "more", &Field::name)->step;
+    };
+    CHECK(std::ranges::find(Example().FindKind("doors")->fields, "yaw", &Field::name)->step == 0.2617994);
+    CHECK_FALSE(stepOf(R"("type": "angle")").has_value());
+    CHECK(stepOf(R"("type": "angle", "step": 1.5707963)") == 1.5707963);
+    CHECK(stepOf(R"("type": "angle", "step": 0.0087266)") == 0.0087266); // half a degree
+    CHECK(stepOf(R"("type": "angle", "step": 6.2831853)") == 6.2831853); // the whole of it
+    CHECK(stepOf(R"("type": "number", "step": 0.3)") == 0.3);
+    CHECK_FALSE(stepOf(R"("type": "text", "step": "a walk")").has_value()); // no member of a text
+    for (const char* wrong : {R"("type": "number", "step": 0)", R"("type": "number", "step": -1)", R"("type": "number", "step": "far")", R"("type": "angle", "step": 1)", R"("type": "angle", "step": 0.26)",
+                              R"("type": "angle", "step": 20)"}) {
+        CAPTURE(wrong);
+        CHECK_FALSE(read(wrong).has_value());
+    }
+}
+
 TEST_CASE("what a new map is made of reads, or is refused where it is wrong") {
     const std::string good = R"({"files": [{"path": "maps/{id}.json", "register": {"type": "text", "id": "game.arena.{id}"},
         "index": {"file": "maps/arenas.json", "member": "arenas"}, "content": {"id": "{id}", "wide": "{width}"}}],
