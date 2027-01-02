@@ -271,9 +271,9 @@ TEST_CASE("the language, the games opened and where one was looked at are rememb
     LastView drawn = *view;
     drawn.terrains = {{"inn", "/made/宿.gox"}, {"town", "/made/town.gox"}};
     REQUIRE(WriteLastView(workspace, drawn).has_value());
-    const auto read = ReadLastView(workspace);
-    REQUIRE(read.has_value());
-    CHECK(read->terrains == drawn.terrains);
+    const auto redrawn = ReadLastView(workspace);
+    REQUIRE(redrawn.has_value());
+    CHECK(redrawn->terrains == drawn.terrains);
     REQUIRE(WriteLastView(workspace, {"town", {1e300, 0, 0}, 7, 9, {}}).has_value());
     const auto wild = ReadLastView(workspace);
     REQUIRE(wild.has_value());
