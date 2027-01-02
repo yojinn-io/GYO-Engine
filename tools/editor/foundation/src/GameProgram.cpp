@@ -188,6 +188,11 @@ Result<GameBuild> ReadBuild(const std::string& buildDirectory, const std::string
             build.programs.emplace(program.key, std::move(*at));
         }
     }
+    if (const auto pack = root->Find("private_assets")) {
+        const auto folder = pack->AsString();
+        if (!folder || folder->empty()) return Base::Err(detail::Invalid("private_assets is not a path", path));
+        build.privateAssets.emplace(*folder);
+    }
     if (root->Find("command")) {
         const auto command = detail::RequireArray(*root, "command", path);
         if (!command) return Base::Err(command.error());
@@ -255,6 +260,10 @@ std::string WriteCheckRequest(const CheckRequest& request) {
         writer.EndObject();
     }
     writer.EndArray();
+    if (request.privateAssets) {
+        writer.Key("private_assets");
+        writer.String(*request.privateAssets);
+    }
     writer.EndObject();
     // Paths come from the OS layer and from parsed JSON: UTF-8 both.
     const auto finished = writer.Finish();
@@ -289,7 +298,7 @@ Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content
     const std::string files = workFolder + "/" + UniqueName() + "-";
     const std::string question = files + "check.json";
     const std::string answer = files + "answer.json";
-    CheckRequest request{content, {}};
+    CheckRequest request{content, {}, build.privateAssets};
     std::vector<std::string> made{question, answer};
     for (const Candidate& candidate : candidates) {
         made.push_back(files + "candidate-" + std::to_string(request.replace.size()) + ".json");

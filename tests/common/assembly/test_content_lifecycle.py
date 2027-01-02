@@ -114,6 +114,8 @@ class ContentLifecycleTests(unittest.TestCase):
                 self.run_command("cmake", "-S", self.source, "-B", binary, "-G", "Ninja", f"-DGYO_PRIVATE_ASSETS={pack}", f"-DOUTPUT={output}")
                 self.run_command("cmake", "--build", binary)
                 self.assertTrue((output / "sample/bin/assets/sample/walk.fbx").is_file())
+                bake = json.loads((binary / "content/sample/bake.json").read_text(encoding="utf-8"))
+                self.assertEqual(Path(bake["private_assets"]), pack / "sample")
                 self.assertFalse((output / "other/bin/assets/other/walk.fbx").exists())
                 self.prepare_clips(pack / "other")
                 self.run_command("cmake", "--build", binary)
@@ -135,6 +137,9 @@ class ContentLifecycleTests(unittest.TestCase):
         self.run_command("cmake", "--install", self.binary, "--component", "sample", "--prefix", self.installed)
         carried = deployed(self.output / "sample")
         self.assertEqual(set(carried), {*public, "walk.fbx", "private_assets.json"})
+        # Who reads the sources, not this output, is told where they are.
+        bake = json.loads((self.binary / "content/sample/bake.json").read_text(encoding="utf-8"))
+        self.assertEqual(Path(bake["private_assets"]), clips)
         self.assertEqual(deployed(self.preview), public)
         self.assertEqual(deployed(self.installed), public)
         # A build without them, of the same sources and with an output of its own: neither takes the other's files.
@@ -142,6 +147,7 @@ class ContentLifecycleTests(unittest.TestCase):
         self.run_command("cmake", "-S", self.source, "-B", plain, "-G", "Ninja", f"-DOUTPUT={self.root / 'plain-products'}")
         self.run_command("cmake", "--build", plain)
         self.assertEqual(deployed(self.root / "plain-products/sample"), public)
+        self.assertNotIn("private_assets", json.loads((plain / "content/sample/bake.json").read_text(encoding="utf-8")))
         self.assertEqual(deployed(self.output / "sample"), carried)
         (clips / "walk.fbx").unlink()
         self.run_command("cmake", "--build", self.binary, success=False)

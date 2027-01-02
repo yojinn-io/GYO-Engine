@@ -25,6 +25,8 @@ struct CheckRequest final {
         friend bool operator==(const Replaced&, const Replaced&) = default;
     };
     std::vector<Replaced> replace;
+    // The content root of the private animations; nullopt: the build that asks has none.
+    std::optional<std::string> privateAssets{};
 };
 
 // nullopt with error: not this format or version, a member missing or of another type, a path that is not under the

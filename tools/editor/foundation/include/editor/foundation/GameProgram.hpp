@@ -23,6 +23,8 @@ struct GameBuild final {
     std::map<std::string, std::string, std::less<>> programs;
     // Brings the content the game reads up to date with the project's; empty: there is nothing to run.
     std::vector<std::string> command{};
+    // The content root of the private animations it carries; nullopt: it has none.
+    std::optional<std::string> privateAssets{};
 
     // The one that answers the editor; none when the build has none.
     [[nodiscard]] std::optional<std::string> Inspect() const;
@@ -54,6 +56,7 @@ struct CheckRequest final {
     };
     std::string content;
     std::vector<Replacement> replace;
+    std::optional<std::string> privateAssets{}; // of the build that is asked
 };
 
 struct CheckAnswer final {

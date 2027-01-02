@@ -334,7 +334,7 @@ TEST_CASE("world: check: the shipped files are right, the merchants, the quests 
     const Checked content;
     Paths all;
     std::vector<PW::ReplacedFile> given;
-    for (const char* kind : {"maps", "weapons", "effects", "items", "loot", "merchants", "quests", "brains", "spawns", "expeditions", "audio", "controls"}) {
+    for (const char* kind : {"maps", "weapons", "effects", "items", "loot", "merchants", "quests", "brains", "spawns", "monster_models", "expeditions", "audio", "controls"}) {
         for (const auto& file : std::filesystem::recursive_directory_iterator(content.folder.root / kind)) {
             const std::string name = file.path().filename().string();
             if (name != "weapon.json" && name != "item.json" && name != "merchant.json" && name != "quest.json" && file.path().parent_path().filename() != kind) continue;
@@ -1339,12 +1339,16 @@ TEST_CASE("world: check: the contract's requests are read as it says, and an ans
         CHECK_MESSAGE(reads == one.Find("reads")->AsBool().value(), "[pvp-check-request] " << file << ": " << error);
         ++tried;
     }
-    CHECK(tried >= 3);
+    CHECK(tried >= 5);
     std::string error;
     const auto request = PW::ParseCheckRequest(ContentFolder::ReadText(contract / "check_request.json"), error);
     REQUIRE(request.has_value());
     CHECK(request->content == "/repo/assets/object_fps_pvp");
     CHECK(request->replace == std::vector<PW::CheckRequest::Replaced>{{"scenes/kiriyu_extraction_250m.json", "/work/candidate.json"}});
+    CHECK_FALSE(request->privateAssets.has_value());
+    const auto withPack = PW::ParseCheckRequest(ContentFolder::ReadText(contract / "check_request_private.json"), error);
+    REQUIRE(withPack.has_value());
+    CHECK_MESSAGE(withPack->privateAssets == "/repo/assets/private/object_fps_pvp", "[pvp-check-request]");
 
     // The example's members and values: what the editor reads.
     const auto same = [&](const PW::ContentRead& read, const std::string& file) {

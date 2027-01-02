@@ -1,4 +1,5 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/character/MonsterModel.hpp"
 #include "object_fps_pvp/world/Bindings.hpp"
 #include "object_fps_pvp/world/BodyHistory.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
@@ -26,6 +27,7 @@
 #include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WalkableGround.hpp"
 #include "object_fps_pvp/world/ContentRead.hpp"
+#include "character/Records.hpp"
 #include "sim/Records.hpp"
 #include "world/ContentReading.hpp"
 #include "world/ContentText.hpp"
@@ -78,7 +80,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -86,6 +90,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace object_fps_pvp::world {
@@ -2700,20 +2705,84 @@ bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameCon
     return true;
 }
 
+// monster_models/monster_models.json and the files it lists. nullopt: one of them does not read. None is read to its end
+// yet: what they name is, with the characters (of a private one without its clips, as far as MonsterModels says).
+std::optional<std::vector<character::MonsterModelFile>> ReadMonsterModels(ContentReading& reading) {
+    const auto list = [](const std::string_view text, std::string& error) {
+        data::Refusal refusal;
+        // None is a game whose monsters are all blocks.
+        auto files = data::ReadOrRefuse(refusal, [&] {
+            return data::ParseFileList(text, "monster_models", "monster model", "a monster model file", data::EmptyList::Taken);
+        });
+        error = std::move(refusal.detail);
+        return files;
+    };
+    const auto files = reading.List(character::MonsterModelList(), list);
+    if (!files || reading.Wrong()) return std::nullopt;
+    std::vector<character::MonsterModelFile> models;
+    for (const ContentReading::File& file : *files) {
+        data::Refusal refusal;
+        auto model = character::ParseMonsterModel(*file.text, refusal);
+        if (!model) {
+            reading.Refuse(file.path, std::move(refusal));
+            return std::nullopt;
+        }
+        model->path = file.path;
+        models.push_back(std::move(*model));
+    }
+    return models;
+}
+
+// The content is read to say what is wrong in it (CheckGameContent), not to be played.
+struct CheckOptions final {
+    std::optional<std::string> privateRoot{};
+};
+
+// That the clips of the private models were not read. trouble: why, when it was said where they are.
+void WarnOfNoClips(ContentReading& reading, const std::vector<character::MonsterModelFile>& models, const std::optional<std::string>& trouble) {
+    const data::Words none{"アニメーションは検査していません。このビルドには非公開のアニメーションがありません",
+                           "Its animations were not checked: this build has no private animations"};
+    const data::Words unread{"アニメーションは検査していません。非公開のアニメーションのフォルダーが読めません",
+                             "Its animations were not checked: the folder of the private animations cannot be read"};
+    for (const character::MonsterModelFile& model : models) {
+        if (!model.isPrivate.value_or(false)) continue;
+        SceneProblem what{.member = "private",
+                          .message = trouble ? unread : none,
+                          .detail = "the clips of '" + model.id + "' were not read: " + trouble.value_or("the check was not told where the private ones are")};
+        std::string said = reading.Root() + "/" + model.path + ": " + what.detail;
+        reading.Result().warnings.push_back({.path = model.path, .what = std::move(what), .error = std::move(said)});
+    }
+}
+
 // The characters, and what the arenas and the weapons owe them. False: the reading stopped.
-bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& list, GameContent& content, sim::LineTexts& lines) {
+bool ReadCharacters(ContentReading& reading, const std::optional<CheckOptions>& check, const std::vector<std::string>& list, GameContent& content, sim::LineTexts& lines) {
     const std::string& root = reading.Root();
     data::FileRefusal refusal;
     if (!character::ReadPrivateAssets(root, content.privateAssets, refusal)) {
         reading.Refuse(refusal.path, std::move(refusal.what));
         return reading.Stop();
     }
-    auto characters = character::LoadCharacters(root, content.weapons, refusal);
+    const std::optional<std::vector<character::MonsterModelFile>> models = ReadMonsterModels(reading);
+    if (!models) return reading.Stop();
+    using Models = character::MonsterModels;
+    Models monsters{*models};
+    // A pack that is gone is no fault of the content's: said, and held against no file, as nothing in the editor mends it.
+    std::optional<std::string> trouble;
+    if (content.privateAssets) {
+        monsters.privates = Models::Whole{};
+    } else if (check) {
+        if (check->privateRoot) trouble = character::PackTrouble(*check->privateRoot);
+        if (check->privateRoot && !trouble) monsters.privates = Models::Whole{check->privateRoot};
+        else monsters.privates = Models::WithoutClips{};
+    }
+    auto characters = character::LoadCharacters(root, content.weapons, monsters, refusal);
     if (!characters) {
         reading.Refuse(refusal.path, std::move(refusal.what));
         return reading.Stop();
     }
     content.characters = std::move(*characters);
+    for (const character::MonsterModelFile& model : *models) reading.Read(model.path);
+    if (std::holds_alternative<Models::WithoutClips>(monsters.privates)) WarnOfNoClips(reading, *models, trouble);
     for (const character::CharacterDefinition& kind : content.characters.kinds) {
         if (auto wrong = character::AddLines(lines, kind)) {
             reading.Refuse("characters/" + kind.name + "/character.json", std::move(*wrong));
@@ -2798,14 +2867,14 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
     }
 }
 
-// Everything a World is made with. withClientContent: the merchants and the quests too, which the Client alone reads.
+// Everything a World is made with; when it is checked, the merchants and the quests too, which the Client alone reads.
 // False: the reading stopped.
-bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<std::string>& list, std::vector<std::string>& expeditionPaths,
+bool ReadAll(ContentReading& reading, const std::optional<CheckOptions>& check, std::vector<std::string>& list, std::vector<std::string>& expeditionPaths,
              GameContent& content) {
     // The arenas first: they name the scenes. The weapons before the characters: each weapon's third_person names an
     // equipment of the players' profile.
     sim::LineTexts lines;
-    if (!ReadArenas(reading, list, content) || !ReadWeapons(reading, content) || !ReadCharacters(reading, list, content, lines) ||
+    if (!ReadArenas(reading, list, content) || !ReadWeapons(reading, content) || !ReadCharacters(reading, check, list, content, lines) ||
         !ReadEffects(reading, content.effects, lines) || !FindAttackEffects(reading, content) ||
         !ReadItems(reading, content.characters.Player(), content, lines)) {
         return false;
@@ -2814,7 +2883,7 @@ bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<
     const ItemTables items{content.weapons, content.items};
     LootTablesRead loot = ReadLootTables(reading, items);
     content.loot = std::move(loot.tables);
-    if (withClientContent) {
+    if (check) {
         (void)ReadMerchants(reading, items, lines);
         (void)ReadQuests(reading, items, lines);
     }
@@ -2832,13 +2901,13 @@ bool ReadAll(ContentReading& reading, const bool withClientContent, std::vector<
     return true;
 }
 
-ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const bool withClientContent) {
+ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& kinds, const std::optional<CheckOptions>& check) {
     GameContent content;
     content.kinds = kinds;
     std::vector<std::string> list;
     std::vector<std::string> expeditionPaths;
-    (void)ReadAll(reading, withClientContent, list, expeditionPaths, content);
-    if (withClientContent) ReadClientSettings(reading);
+    (void)ReadAll(reading, check, list, expeditionPaths, content);
+    if (check) ReadClientSettings(reading);
     std::optional<std::set<std::string>> scenes;
     if (!list.empty() && content.arenas.size() == list.size()) {
         scenes.emplace();
@@ -2849,7 +2918,7 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
     reading.Finish(scenes);
     ContentRead read = std::move(reading.Result());
     if (read.problems.empty()) {
-        read.warnings = ExpeditionWarnings(reading.Root(), expeditionPaths, content);
+        std::ranges::move(ExpeditionWarnings(reading.Root(), expeditionPaths, content), std::back_inserter(read.warnings));
         read.content = std::move(content);
     }
     return read;
@@ -2857,19 +2926,20 @@ ContentRead ReadContent(ContentReading&& reading, const std::vector<SceneKind>& 
 
 } // namespace
 
-ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced) {
-    ContentRead read = ReadContent(ContentReading(root, replaced), kinds, true);
+ContentRead CheckGameContent(const std::string& root, const std::vector<SceneKind>& kinds, const std::vector<ReplacedFile>& replaced,
+                             const std::optional<std::string>& privateRoot) {
+    ContentRead read = ReadContent(ContentReading(root, replaced), kinds, CheckOptions{privateRoot});
     if (read.content) {
         ContentReading reading(root, replaced);
-        for (ContentProblem& nav : NavWarnings(reading, *read.content)) read.warnings.push_back(std::move(nav));
-        for (ContentProblem& route : RouteWarnings(ContentReading(root, replaced), *read.content)) read.warnings.push_back(std::move(route));
+        std::ranges::move(NavWarnings(reading, *read.content), std::back_inserter(read.warnings));
+        std::ranges::move(RouteWarnings(ContentReading(root, replaced), *read.content), std::back_inserter(read.warnings));
     }
     return read;
 }
 
 std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error, const std::vector<SceneKind>& kinds) {
     error.clear();
-    ContentRead read = ReadContent(ContentReading(root), kinds, false);
+    ContentRead read = ReadContent(ContentReading(root), kinds, std::nullopt);
     if (!read.problems.empty()) error = read.problems.front().error;
     return std::move(read.content);
 }

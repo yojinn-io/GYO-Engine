@@ -142,6 +142,8 @@ cmake --build --preset private
 - Every entry is a `model` with `"meshes": false` and `"textures": false`. No id or path may be one of the game's.
 - Tests and packages never have them: the configuration stops when they are asked for together, `cmake --install` leaves
   them out of a build that has them, and a package with `private_assets.json` is refused.
+- The editor checks what you save with the build it uses. Its menu says whether that build has them; without them it warns
+  that the animations of a model that plays them were not checked.
 - `private_assets.json`, written beside the game's `content.json` only then, has a code that tells one set from another.
 
 ## Go services

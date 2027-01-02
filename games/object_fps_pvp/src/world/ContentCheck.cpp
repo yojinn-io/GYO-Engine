@@ -79,6 +79,7 @@ std::optional<CheckRequest> ParseCheckRequest(const std::string_view text, std::
             }
             request.replace.push_back({.path = std::move(path), .file = FileName(one, "file")});
         }
+        if (data::HasMember(json, "private_assets")) request.privateAssets = FileName(json, "private_assets");
         return request;
     } catch (const std::runtime_error& failure) {
         error = failure.what();

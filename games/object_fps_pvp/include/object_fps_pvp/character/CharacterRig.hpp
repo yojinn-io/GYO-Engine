@@ -14,6 +14,7 @@
 // the model library samples, retargets and makes the model-space matrices. What a player does, in the profile's words,
 // is the game's (sim/PlayerAnimation.hpp: ProfileValuesOf).
 
+#include "object_fps_pvp/character/BodyModel.hpp"
 #include "object_fps_pvp/character/CharacterDefinition.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
@@ -25,12 +26,9 @@
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/math/linear/Vec3.hpp"
-#include "engine/model/ModelData.hpp"
-#include "engine/model/Retarget.hpp"
 
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -43,7 +41,6 @@ namespace object_fps_pvp::character {
 
 namespace Animation = GYO::Engine::Animation;
 namespace AnimationModel = GYO::Engine::AnimationModel;
-namespace Model = GYO::Engine::Model;
 
 // One placed hit shape in world space: a capsule from a to b (a ball has a == b), or a box with its middle at a (== b).
 struct HitShape final {
@@ -79,12 +76,8 @@ struct ProfileSlots final {
     Animation::VariantId shotClip{};
 };
 
-struct CharacterRig final {
-    // The body model and its catalog id (a Client draws the store's copy of the same file: its node order is this one).
-    std::shared_ptr<const Model::ModelData> body;
-    std::string bodyAssetId;
-    // Every clip the character's set and the profile play, each retargeted once (one per library clip).
-    std::vector<Model::AnimationClip> clips;
+// Its clips: every one the character's set and the profile play.
+struct CharacterRig final : BodyModel {
     // The animation profile (character.json's animation_profile_asset_id) with each weapon's own rules, bound to the
     // body, to clips and to the masks (character.json's bone_masks_asset_id), and where the game's values go in it.
     Animation::CompiledProfile profile;
@@ -110,46 +103,6 @@ struct CharacterRig final {
 // variant the game does not give or leaving out one it gives.
 [[nodiscard]] std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const CharacterDefinition& kind, std::string_view characterText,
                                                            const std::vector<sim::WeaponDefinition>& weapons, data::FileRefusal& refusal);
-
-// Every node's model-space matrix in the pose the file gives the model.
-[[nodiscard]] std::vector<Math::Matrix4> RestNodes(const Model::ModelData& model);
-
-// Every vertex of each mesh of the model in that pose, where render draws it (model.zh-Hant.md 2.1).
-[[nodiscard]] std::vector<std::vector<Math::Vec3>> RestPositions(const Model::ModelData& model);
-
-// The models of the content's catalog (asset_catalog.json under root) as a character's are read: without their pictures.
-class CatalogModels final {
-public:
-    struct Entry final {
-        std::string path;
-        bool meshes = true;
-    };
-
-    // Throws std::runtime_error: the catalog does not read.
-    explicit CatalogModels(std::string root);
-    // Where an asset is, from root; nullptr: the catalog has none of this id.
-    [[nodiscard]] const std::string* PathOf(const std::string& id) const;
-    // Throws std::runtime_error: there is none, it does not read, or the game does not take it (ScaleRefusal).
-    [[nodiscard]] Model::ModelData Read(const std::string& id) const;
-
-private:
-    std::string root_;
-    std::map<std::string, Entry> entries_;
-};
-
-// Why the game does not take a model: a node of it is scaled, or a clip scales one. nullopt: every scale is 1. A model is as
-// large in the game as it is made; a scaled node would carry its scale to what hangs from it.
-[[nodiscard]] std::optional<std::string> ScaleRefusal(const Model::ModelData& model);
-
-struct LibraryBinding final {
-    std::vector<Model::JointBinding> bindings;
-    Model::RetargetSettings settings;
-};
-// An animation library bound to a body, node by node of one name. Nodes that are no bones are bound too: a clip may move
-// what a hand holds; they may also stay still (every one that is no bone of a skin, nor between two). The clips'
-// translations are multiplied by how much larger the body is than the library's skeleton: 1 when both have the same rest
-// pose. nullopt with error: two nodes of one name, a bone the library does not move, how much larger not to be told.
-[[nodiscard]] std::optional<LibraryBinding> BindLibrary(const Model::ModelData& library, const Model::ModelData& body, std::string& error);
 
 // What posing a body takes besides the body's fades, sized for the character once (MakeBodyPoser) and reused: posing
 // then allocates nothing but the model-space matrices the first time.
@@ -191,9 +144,6 @@ void PoseBody(const CharacterRig& rig, BodyPoser& poser, std::vector<Math::Matri
 // The body in model space at the end of its death: dead since 0, moved past the end of its longest clip (the death
 // clip's clock clamps: its last pose, whatever its length), from the profile's rules with fresh fades.
 [[nodiscard]] std::vector<Math::Matrix4> FinalDeathPose(const CharacterRig& rig);
-
-// Every node's model-space matrix of a local pose.
-void ModelSpace(const CharacterRig& rig, const std::vector<Model::LocalTransform>& local, std::vector<Math::Matrix4>& out);
 
 // The model's placement in the world for a player standing at feet and looking at yaw.
 [[nodiscard]] Math::Matrix4 BodyToWorld(const Math::Vec3& feet, float yaw);

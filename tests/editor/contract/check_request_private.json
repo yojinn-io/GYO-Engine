@@ -1,0 +1,7 @@
+{
+  "schema": "gyo.check_request",
+  "version": 1,
+  "content": "/repo/assets/object_fps_pvp",
+  "replace": [{"path": "scenes/kiriyu_extraction_250m.json", "file": "/work/candidate.json"}],
+  "private_assets": "/repo/assets/private/object_fps_pvp"
+}
