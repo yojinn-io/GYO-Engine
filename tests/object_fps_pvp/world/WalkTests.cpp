@@ -436,7 +436,10 @@ namespace {
 constexpr float kQuarter = 0.25F;
 // What a prop's stairs may be off by, and the next height of the maps' blocks over a quarter.
 constexpr float kOffQuarter = 0.255F, kNextHeight = 0.28125F;
-std::shared_ptr<const PW::GameContent> SteppingPlayers(const float height = 0.26F) {
+constexpr float kStepHeight = 0.26F;
+// A foot that comes down stands as soon as it is within twice the rest of what it lands on.
+constexpr float kHighestLanding = 2.1F * kRest;
+std::shared_ptr<const PW::GameContent> SteppingPlayers(const float height = kStepHeight) {
     auto content = std::make_shared<PW::GameContent>(*Walkers());
     PlayerKindOf(*content).movementAbility->stepHeight = height;
     return content;
@@ -500,9 +503,9 @@ TEST_CASE("world: walk: the players walk up a quarter of a metre, standing, crou
             match.Run(1);
             match.Steer(players.back(), Steering(way.yaw, 1.0F, way.right, false));
             match.Run(28);
-            // A foot that comes down stands as soon as it is within twice the rest of what it lands on.
-            const float landed = match.Body(players.back()).feet.y;
-            CHECK_MESSAGE((match.Body(players.back()).grounded == 1 && landed > 0.5F && landed < 0.5F + 2.1F * kRest), "[ps-step-jump] " << landed);
+            const PW::PlayerBody& landed = match.Body(players.back());
+            CHECK_MESSAGE(landed.grounded == 1, "[ps-step-jump] it stands");
+            CHECK_MESSAGE((landed.feet.y > 0.5F && landed.feet.y < 0.5F + kHighestLanding), "[ps-step-jump] " << landed.feet.y);
         }
     }
 }
@@ -577,7 +580,10 @@ TEST_CASE("world: walk: the shipped players walk up a quarter of a metre, and no
     }
     match.Run(40);
     for (std::size_t lane = 0; lane < heights.size(); ++lane) {
-        CHECK_MESSAGE((match.Body(players[lane]).feet.z > kEdge) == (heights[lane] < kNextHeight), "[ps-shipped] " << heights[lane]);
+        const Math::Vec3& feet = match.Body(players[lane]).feet;
+        const bool climbs = heights[lane] < kNextHeight;
+        CHECK_MESSAGE((feet.z > kEdge) == climbs, "[ps-shipped] " << heights[lane] << ": z " << feet.z);
+        CHECK_MESSAGE((feet.y > heights[lane]) == climbs, "[ps-shipped] " << heights[lane] << ": y " << feet.y);
     }
 }
 
@@ -715,6 +721,26 @@ TEST_CASE("world: walk: a body that lands in the step it goes through a doorway 
         CHECK_MESSAGE((falls.match.Body(falls.id).grounded == 1 && falls.match.Body(falls.id).feet.y == 0.0F), "[mm-door-lands] and goes on standing");
     }
     CHECK_MESSAGE(landed >= 2, "the premise: some of them land in that step: " << landed);
+}
+
+TEST_CASE("world: walk: a player that landed in a portal's room walks out of it onto the arena's floor without a fall") {
+    FallsOut falls;
+    float highest = 0.0F;
+    for (int i = 0; i < 40; ++i) {
+        falls.Fall(0.1F + 0.004F * static_cast<float>(i), 0.0F, 1.0F, 0.0F);
+        falls.match.Run(40);
+        REQUIRE_MESSAGE(falls.match.Body(falls.id).grounded == 1, "the premise: it has landed");
+        highest = std::max(highest, falls.match.Body(falls.id).feet.y);
+        falls.match.Steer(falls.id, PW::PlayerInput{.forward = 1.0F, .present = 1});
+        int off = 0;
+        for (int step = 0; step < 48; ++step) {
+            falls.match.Run(1);
+            off += falls.match.Body(falls.id).grounded == 0 ? 1 : 0;
+        }
+        REQUIRE_MESSAGE(falls.match.Body(falls.id).crossings == 1, "the premise: it went through");
+        CHECK_MESSAGE(off == 0, "[ps-step-door] off the ground for " << off << " steps");
+    }
+    CHECK_MESSAGE(highest > 1.5F * kRest, "the premise: some of them stand higher than a walk leaves them: " << highest);
 }
 
 TEST_CASE("world: walk: a landing that hurts takes as much in the step a body goes through a doorway as anywhere") {
