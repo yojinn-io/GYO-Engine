@@ -870,10 +870,10 @@ K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> u
         if (owner.userId != user->userId) return;
         there = true;
         *last = body;
-        const float eye = sim::EyeHeight(PW::KindOf(*rules, kind).bodySize, body.crouched != 0);
+        const Math::Vec3 eye = PW::EyeOf(PW::KindOf(*rules, kind).bodySize, body);
         cameras.ForEach([&](K::EntityId, K::Mut<T::Transform> camera) {
             T::Transform t = camera.Read();
-            t.translation = body.feet + Math::Vec3{0.0F, eye, 0.0F};
+            t.translation = eye;
             t.rotation = look(body, hud->sample.shakePitchRadians, hud->sample.shakeRollRadians);
             camera.Get() = t;
         });
@@ -1318,15 +1318,15 @@ K::SystemResult ShowHitMarker(K::Res<PW::LocalUser> user, K::Res<WT::ActiveTime>
 // The own player as last seen (OwnEar).
 struct LastBody final {
     std::optional<PW::PlayerBody> body;
-    float eye = 0.0F;
+    Math::Vec3 eye{};
 };
 K::SystemResult FollowOwnEar(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls, K::Res<PW::GameRules> rules,
                              K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>> players, K::Local<LastBody> last,
                              K::ResMut<OwnEar> ear) {
     players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::CharacterKindId& kind, const PW::PlayerBody& body) {
-        if (owner.userId == user->userId) *last = LastBody{body, sim::EyeHeight(PW::KindOf(*rules, kind).bodySize, body.crouched != 0)};
+        if (owner.userId == user->userId) *last = LastBody{body, PW::EyeOf(PW::KindOf(*rules, kind).bodySize, body)};
     });
-    if (last->body) ear.Get() = OwnEar{last->body->feet + Math::Vec3{0.0F, last->eye, 0.0F}, PW::FacingOf(*last->body, controls->controls.Yaw())};
+    if (last->body) ear.Get() = OwnEar{last->eye, PW::FacingOf(*last->body, controls->controls.Yaw())};
     return {};
 }
 
@@ -1403,7 +1403,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     // cue: a SoundCue, or one of the settings' that is none (a monster's).
     const auto heardGains = [&](const auto& cue, const Math::Vec3 source) -> std::optional<present::StereoGains> {
         if (own.body == nullptr) return std::nullopt;
-        const Math::Vec3 ear = own.body->feet + Math::Vec3{0.0F, sim::EyeHeight(*own.size, own.body->crouched != 0), 0.0F};
+        const Math::Vec3 ear = PW::EyeOf(*own.size, *own.body);
         const bool occluded = Occluded(occluders->View(), ear, source);
         return present::HeardGains(cue, ear, PW::FacingOf(*own.body, controls->controls.Yaw()), source, occluded, settings);
     };
