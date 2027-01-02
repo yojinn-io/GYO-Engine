@@ -503,6 +503,7 @@ Engine 機制
 | 本機檢查的 Linux 段：分支重整過歷史時，容器 volume 裡的舊紀錄接不上，抓取就停（`build/ci/local/local_check.py` 第 510 行附近的 fetch 要能覆寫自己 volume 裡的參照） | 素材 PR 6 的檢查，2027-01-02 | 和下一個改本機檢查的規則類 PR 一起（排隊降級、只跑 Mac 段） |
 | `card-flow.zh-Hant.md` 第 2 節〈合併與分支〉加一個子項（規則類；做法與文字使用者 01-02 19:29 已選定，合併還要他說「合併」）：「**`git push`、`git pull` 單獨下一個指令**：同一個指令裡不接別的事（查 CI、改 PR 說明、grep），也不接管線；分支名直接寫出來，不用 `$(…)` 產生。禁止 force push 與 rebase 的權限規則會比對後面整段文字，`cut -f1`、`grep -r`、`tail -n +2` 都會被當成強推或 rebase（2026-12-17～2027-01-02 查到 4 次，全是誤擋）。已經被擋下的，照第 7 節先停下回報，不自己拆開重送。」 | 風紀委員 2027-01-02，`v8-arch-gyo2-placed-sound-push-and-deny-rules` | 下一個改 card-flow 的規則類 PR；開好後把 PR 號碼給風紀委員核對條文；合併前給使用者看全文、等他說「合併」 |
 | 編輯器視窗測試 `gyo_editor_window_tests` 是一整支、接近時限：2027-01-02 master 上 Windows 110.8 秒、Linux 88.6 秒，Mac 忙時 128 秒；時限 120。先由 #816 放寬到 240，根本做法是像遊戲的測試那樣分段 | #766 的 Mac 檢查；L1 run 53273051514 | 和「測試分段清單不寫死號碼」同一批做 |
+| `tests/object_fps_pvp/client/ClientTests.cpp` 拆成幾個檔：GCC `-O2` 編這一個檔要約 7.7 GiB、8 分鐘以上，5 GiB 的突變容器靠交換空間才編得過；改到共用標頭的每一條突變都要重編它一次 | 2027-01-02 22:2x 主會話看 `gyo-mut-monster-stack-seed`（head `751470058`，記憶體 5 GiB 滿、交換 2.7 GiB、`oom_kill` 0） | 額度重置後，和測試分段清單那一列一起做；在那之前突變容器的編譯變慢先看這個檔 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
