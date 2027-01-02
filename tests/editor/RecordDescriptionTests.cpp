@@ -526,6 +526,11 @@ TEST_CASE("records: the rows of a list that are one of several have names of the
     const auto as = [&](const std::string& written, const std::size_t to) { return AsCase(row, Need(Json::Parse(written)).Root(), row.cases[to], {}, {}); };
     CHECK(as(R"({"id": "slam", "round": 2, "high": 7})", 1) == R"({"id":"slam","high":7,"straight":1.5})");
     CHECK(as(R"({"id": "slam", "round": 2})", 1) == R"({"id":"slam","straight":1.5,"high":1.5})");
+    // Of another type there, what was written is not one of its own.
+    const std::string asks = R"({"name": "high", "type": "boolean", "label": {"ja": "a", "en": "a"}, "initial": true})";
+    const Description other = Written(offers, Instead(made, number("straight") + "," + number("high"), number("straight") + "," + asks));
+    const Field& mixed = FieldAt(other.FindRecord("merchants")->fields, "offers").fields.front();
+    CHECK(AsCase(mixed, Need(Json::Parse(R"({"id": "slam", "round": 2, "high": 7})")).Root(), mixed.cases[1], {}, {}) == R"({"id":"slam","straight":1.5,"high":true})");
 
     // By what one case alone has, no two are told apart.
     const std::string text = ReadFile(kData / "description.json");

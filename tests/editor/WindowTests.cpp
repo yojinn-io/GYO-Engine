@@ -6343,6 +6343,7 @@ TEST_CASE("the rows of what has some are put away and brought back, and change n
     const std::string before = on.Text();
     const Widget first{"offers", "0", "###field.fold"};
     REQUIRE(Says("ネイラー一式"));
+    CHECK(Says("品物 2")); // which place of the list a row is, from 1
     on.Press(first);
     CHECK_FALSE(Says("ネイラー一式"));
     CHECK(Says("nailer_kit")); // which one it is
@@ -6350,6 +6351,7 @@ TEST_CASE("the rows of what has some are put away and brought back, and change n
     on.Press({"offers", "###field.fold"});
     CHECK_FALSE(Says("バックパック"));
     CHECK(Says("nailer_kit, pack"));
+    CHECK_FALSE(Says(", nailer_kit"));
     on.Press({"offers", "###field.fold"});
     CHECK_FALSE(Says("ネイラー一式")); // each is as it was left
     CHECK(on.Text() == before);

@@ -1078,6 +1078,14 @@ TEST_CASE("world: description: each value of the files says what it does, and a 
         const std::string where = isNamed ? at + "." + Text(field, "name") : at + "[]";
         if (isNamed && type != "id") CHECK_MESSAGE(field.Find("help"), "[pvp-description-help] " << where);
         if (type == "number") CHECK_MESSAGE((field.Find("unit") && !Text(field, "unit").empty()), "[pvp-description-unit] " << where);
+        // What an author is given to begin with is no mistake of theirs.
+        if (type == "number" || type == "integer" || type == "angle") {
+            if (const auto initial = Bound(field, "initial")) {
+                CHECK_MESSAGE((*initial >= Bound(field, "min").value_or(*initial) && *initial <= Bound(field, "max").value_or(*initial) &&
+                               *initial > Bound(field, "above").value_or(*initial - 1.0)),
+                              "[pvp-description-initial] " << where << ": " << *initial);
+            }
+        }
         ++values;
         if (field.Find("fields")) {
             for (const Json::ObjectView& inner : Fields(field)) each(inner, where);

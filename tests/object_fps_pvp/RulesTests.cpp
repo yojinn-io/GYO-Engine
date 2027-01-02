@@ -344,6 +344,7 @@ TEST_CASE("PvP body: what a character file says of its body and what it refuses"
     bad({{"radius", "0.7"}}, "a body is shorter than its two caps");                                          // the crouched body is shorter than its two caps
     CHECK_MESSAGE(!ParseBodySize(R"("body": 1.8)", error).has_value(), "[pvp-body-refused] not an object");
     CHECK(ParseBodySize(body({{"crouch_height", "0.5"}, {"crouch_eye_height", "0.3"}}), error).has_value());  // exactly its caps
+    CHECK(ParseBodySize(body({{"eye_height", "1.8"}}), error).has_value());                                   // exactly its top
     // The crouched walk's eye: from the crouched one to the standing one, over the crouched body's top or not.
     for (const auto& [text, height] : {std::pair{"1.0", 1.0F}, std::pair{"1.25", 1.25F}, std::pair{"1.6", 1.6F}}) {
         const auto walks = ParseBodySize(body({{"crouch_walk_eye_height", text}}), error);
