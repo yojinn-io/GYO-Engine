@@ -73,6 +73,35 @@ std::string Short(const double number) {
 
 double ScaleOf(const Field& field) { return field.type == FieldType::Angle ? 180 / std::numbers::pi : 1; }
 
+// Whether its steps lead round: past the last is the first again.
+bool GoesRound(const Field& field) { return field.type == FieldType::Angle && field.step && !field.min && !field.max && !field.above; }
+
+// An angle as it is read. One that goes round is said from 0 to 360, however its file writes it.
+std::string Degrees(const Field& field, const double number) {
+    const std::string text = Digits(number * ScaleOf(field), kDegrees);
+    if (!GoesRound(field)) return text;
+    const double rest = std::fmod(std::strtod(text.c_str(), nullptr), 360);
+    const std::string round = Digits(rest < 0 ? rest + 360 : rest + 0.0, kDegrees);
+    return round == "360" ? "0" : round;
+}
+
+// The multiple of the field's step that is next to the number, upwards or downwards.
+double Stepped(const Field& field, const double number, const bool isUp) {
+    // As near as seven digits write one, it is that multiple.
+    constexpr double kNear = 1e-4;
+    // An angle's as it divides a turn, not as it is written.
+    const double perTurn = field.type == FieldType::Angle ? std::round(2 * std::numbers::pi / *field.step) : 0;
+    const double step = perTurn > 0 ? 2 * std::numbers::pi / perTurn : *field.step;
+    const double at = number / step;
+    double to = isUp ? std::floor(at + kNear) + 1 : std::ceil(at - kNear) - 1;
+    // Written from half a turn back to half a turn on, as an angle that is typed mostly is; half a turn is one number.
+    if (GoesRound(field)) {
+        to = std::remainder(to, perTurn);
+        if (2 * to == -perTurn) to = -to;
+    }
+    return to * step + 0.0;
+}
+
 // Of a chance, without its sign: to a tenth of a hundredth, and one near 0 or 100 to two digits more than that is away.
 std::string Percent(const double chance) {
     const double away = std::min(chance, 1 - chance) * 100;
@@ -442,6 +471,8 @@ private:
         const bool isSound = names && shown_.notHeard && field.listen;
         const float each = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
         const float wide = each * static_cast<float>(buttons.size() + (goes || isSound ? 1 : 0));
+        // A step's buttons stay where they are when the one that takes them back comes: the next click is where the last was.
+        const float kept = field.step ? std::max(wide, each * (head.canGo || head.isRow ? 2.0F : 1.0F)) : wide;
         if (isOpen ? shown_.reveal == path : IsWithin(shown_.reveal, path)) ImGui::SetScrollHereY();
         const auto drawButtons = [&] {
             float at = right - wide + ImGui::GetStyle().ItemInnerSpacing.x;
@@ -466,7 +497,7 @@ private:
         };
         const auto toValue = [&] {
             ToValue(valuesAt_);
-            ImGui::SetNextItemWidth(right - ImGui::GetCursorPosX() - wide);
+            ImGui::SetNextItemWidth(right - ImGui::GetCursorPosX() - kept);
         };
         const auto sayProblems = [&] {
             for (std::size_t i = 0; i < isSaid_.size(); ++i) {
@@ -1147,6 +1178,38 @@ private:
         return shown / scale;
     }
 
+    // A number between two buttons, each to the next step while it is held. Where several differ they go on from the first
+    // of them: what is given is every one's, as it is of any field.
+    void Steps(const Field& field, const double number, const std::string& path) {
+        const float side = ImGui::GetFrameHeight();
+        const float wide = std::max(ImGui::CalcItemWidth(), 2 * side);
+        const auto button = [&](const char* id, const bool isUp) {
+            // As it is written, which is what a bound is of. What is past a bound can still come back.
+            const std::string text = NumberText(field, Stepped(field, number, isUp));
+            const double to = std::strtod(text.c_str(), nullptr);
+            const bool isPast = isUp ? field.max && to > *field.max : (field.min && to < *field.min) || (field.above && to <= *field.above);
+            ImGui::BeginDisabled(isPast);
+            // Held it goes on, also where a message that comes moves it from under the mouse.
+            const bool isPressed = ImGui::ButtonEx(id, {side, 0}, ImGuiButtonFlags_PressedOnClick);
+            const bool isHeld = ImGui::IsItemActive() && !ImGui::IsItemActivated() && ImGui::IsMouseClicked(ImGuiMouseButton_Left, true);
+            Followed();
+            ImGui::EndDisabled();
+            if ((isPressed || isHeld) && !isPast) Change(path, text);
+        };
+        const bool isAngle = field.type == FieldType::Angle;
+        const std::string unit = isAngle ? "°" : field.unit.empty() ? "" : kKeptTogether + field.unit;
+        const std::string text = mixed_ ? several_ : (isAngle ? Degrees(field, number) : Digits(number)) + unit;
+        button("<###less", false);
+        ImGui::SameLine(0, 0);
+        const ImVec2 low = ImGui::GetCursorScreenPos();
+        const ImVec2 high{low.x + wide - 2 * side, low.y + side};
+        ImGui::Dummy({high.x - low.x, side});
+        ImGui::RenderFrame(low, high, ImGui::GetColorU32(ImGuiCol_FrameBg), true, 0);
+        ImGui::RenderTextClipped(low, high, text.c_str(), nullptr, nullptr, {0.5F, 0.5F});
+        ImGui::SameLine(0, 0);
+        button(">###more", true);
+    }
+
     void Three_(const Field& field, const Json::Value& value, const std::vector<Cell>& cells, const std::string& path) {
         const bool isPlace = field.type == FieldType::Position;
         const std::array<double, 3> three = *detail::ThreeNumbers(value);
@@ -1218,6 +1281,7 @@ private:
         switch (field.type) {
         case FieldType::Number:
         case FieldType::Angle: {
+            if (field.step) return Steps(field, *value.AsDouble(), path);
             const bool isAngle = field.type == FieldType::Angle;
             const char* digits = isAngle ? kDegrees : kNumber;
             const auto to = Number("##value", *value.AsDouble(), field, digits, mixed_ ? several_ : Format({}, digits, isAngle ? "°" : field.unit),
@@ -1343,7 +1407,7 @@ std::string ValueText(const Speech& speech, const Field& field, const std::optio
         const auto choice = std::ranges::find(field.choices, *text, &Choice::value);
         return choice != field.choices.end() ? speech(choice->label) : std::string(*text);
     }
-    if (const auto number = value->AsDouble(); number && field.type == FieldType::Angle) return Digits(*number * ScaleOf(field), kDegrees) + "°";
+    if (const auto number = value->AsDouble(); number && field.type == FieldType::Angle) return Degrees(field, *number) + "°";
     return detail::TextOf(*value) + (field.unit.empty() ? "" : kKeptTogether + field.unit);
 }
 
