@@ -58,7 +58,7 @@ struct CheckRequest final {
 
 struct CheckAnswer final {
     // The replaced paths the game really read.
-    std::vector<std::string> checked;
+    std::vector<std::string> checked{};
     Problems problems;
     // Not read to its end, because another file is wrong; a scene one by one, by its objects.
     struct Unread final {

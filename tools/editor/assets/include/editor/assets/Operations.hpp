@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/assets/Assets.hpp"
+#include "editor/foundation/Saving.hpp"
 
 #include "engine/shell/OperationTable.hpp"
 
@@ -37,6 +38,8 @@ inline constexpr std::string_view kBase = "base";
 
 struct Session final {
     Assets assets;
+    // The game, before a model is exchanged.
+    PendingSave::Ask ask;
     // What the last call found wrong, also of a file it brought in.
     Problems problems{};
 };

@@ -179,4 +179,11 @@ std::optional<std::string> AssetName(const std::string_view written) {
     return name;
 }
 
+std::optional<std::string> SetName(const std::string_view written) {
+    auto name = AssetName(written);
+    if (!name) return std::nullopt;
+    std::ranges::replace_if(*name, [](const char one) { return one == '-' || one == '.'; }, '_');
+    return LowerCase(*name);
+}
+
 } // namespace editor::assets

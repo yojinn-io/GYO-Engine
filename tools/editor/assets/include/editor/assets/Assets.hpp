@@ -9,6 +9,7 @@
 
 #include "engine/asset/Catalog.hpp"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -40,7 +41,14 @@ struct Use final {
 struct Incoming final {
     std::string id;
     std::string path; // where it goes
-    Checked checked;  // with what is wrong with its place
+    Checked checked;  // with what is wrong with its place, and a model's with what is wrong with its pictures
+    std::string source{}; // the file it is from
+    std::string owner{};  // the set it goes into
+    // Of a model: every picture it is seen with.
+    std::vector<Incoming> pictures{};
+    // Of a picture: there is another of its name, which stays unless goesIn. One that is there already does not go in.
+    bool isOther = false;
+    bool goesIn = true;
 };
 
 // What is written, one after the other: wherever it stops, the game finds every file a catalog has. No text: the file goes.
@@ -69,24 +77,34 @@ public:
     // The others with the same content, as a picture in two sets.
     [[nodiscard]] Result<std::vector<Asset>> SameAs(const Asset& asset) const;
 
-    // What is wrong with what is there: a file that is gone, one that is not registered.
+    // The models that are seen with the picture at a content path.
+    [[nodiscard]] std::vector<Asset> ModelsWith(std::string_view picture) const;
+
+    // Where the one that is there was brought in from on this computer; none: it is not known, or not there any more.
+    [[nodiscard]] std::optional<std::string> SourceOf(std::string_view id) const;
+
+    // What is wrong with what is there: a file that is gone, also a model's picture, one that is not registered.
     [[nodiscard]] Problems Check() const;
     // What is wrong with what sounds at the clips, with the candidates in their files' places.
     [[nodiscard]] Problems CheckSoundings(const std::vector<Candidate>& candidates) const;
     // Everything about each file of the content; not of one that the content in the folder base has as it is.
     [[nodiscard]] Problems CheckAll(const std::string& base) const;
 
-    // name: instead of the file's. An error is one of reading; what is wrong with the file is in the answer.
+    // name: instead of the file's; of a kind whose assets are in sets, the set's. An error is one of reading; what is wrong
+    // with the file is in the answer.
     [[nodiscard]] Result<Incoming> LookAt(std::string_view kind, const std::string& file, std::optional<std::string> name = {}) const;
+    // Of a model also what it would no longer do that it does now.
     [[nodiscard]] Result<Incoming> LookAt(const Asset& instead, const std::string& file) const;
 
     // CannotPlace for one with an error, for two that go to one place, and for a credit that does not say enough.
     [[nodiscard]] Result<void> Import(std::string_view kind, std::vector<Incoming> incoming, const Credit& credit);
-    // also: others that SameAs has, which are to stay the same. No credit: who made it stays as it is.
-    [[nodiscard]] Result<void> Replace(const Asset& asset, const Incoming& incoming, const std::vector<Asset>& also = {}, const std::optional<Credit>& credit = {});
+    // also: others that SameAs has, which are to stay the same; none of a model. No credit: who made it stays as it is. The
+    // pictures a model is not seen with any more go, when nothing else has them.
+    [[nodiscard]] Result<void> Replace(const Asset& asset, const Incoming& incoming, const std::vector<Asset>& also = {}, const std::optional<Credit>& credit = {},
+                                       std::span<const Candidate> open = {});
     // A copy to a file outside of the game's folders. isOver: in place of one that is there.
     [[nodiscard]] Result<void> Export(const Asset& asset, const std::string& file, bool isOver = false) const;
-    // Of a kind that takes new ones, and nothing uses it.
+    // Of a kind that takes new ones, and nothing uses it. A model's pictures go with it, as with Replace.
     [[nodiscard]] Result<void> Remove(const Asset& asset, std::span<const Candidate> open = {});
 
     [[nodiscard]] bool CanUndo() const noexcept { return done_ > 0; }
@@ -120,6 +138,16 @@ private:
     [[nodiscard]] Result<void> ReadAgain();
     [[nodiscard]] Result<std::optional<std::string>> FileAt(const std::string& path) const { return ReadTextIfPresent(project_->PathOf(path), kMostSourceBytes); }
     [[nodiscard]] Problems PlaceProblems(const Incoming& incoming) const;
+    [[nodiscard]] Result<Incoming> LookAtModel(const AssetKind& kind, Incoming at, bool isNew) const;
+    [[nodiscard]] Incoming LookAtPicture(const AssetKind& kind, const Incoming& model, const NamedPicture& picture, bool isNew) const;
+    [[nodiscard]] Problems MovesProblems(const Asset& model, std::string_view after) const;
+    // The content paths of the pictures a model has; none: it cannot be read.
+    [[nodiscard]] const std::optional<std::vector<std::string>>& PicturesOf(const Asset& model) const;
+    // To step: the asset goes, and what its registration says with it.
+    [[nodiscard]] Result<void> TakeOut(const std::string& id, Step& step) const;
+    // As well: those pictures of the model that only it has, but the ones that stay.
+    [[nodiscard]] Result<void> TakeOutPictures(const Asset& model, const std::vector<Incoming>& staying, Step& step, std::span<const Candidate> open) const;
+    void Remember(const Incoming& incoming);
     [[nodiscard]] Result<void> Do(Step step, std::span<const Candidate> open);
     [[nodiscard]] Result<void> Write(const Step& step, bool back, std::span<const Candidate> open);
 
@@ -130,7 +158,13 @@ private:
     std::vector<Asset> all_;
     std::vector<Step> steps_;
     std::size_t done_ = 0; // of steps_; the rest can be done again
-    mutable ClipLengths lengths_; // only remembers what is read
+    std::map<std::string, std::string, std::less<>> sources_; // by id
+    mutable ClipLengths lengths_; // only remembers what is read, as
+    mutable Remembered<std::vector<std::string>> pictures_;
 };
+
+// What the game would find wrong with the candidate in its file's place and does not find now; also when it could not come
+// to it for another file that is wrong. An error: it gave no answer. It waits.
+[[nodiscard]] Result<Problems> NewlyWrong(const PendingSave::Ask& ask, const Candidate& candidate);
 
 } // namespace editor::assets

@@ -256,6 +256,20 @@ struct AssetSounds final {
     std::string soundsMember;
 };
 
+// What a game asks of a model of a kind.
+struct ModelRules final {
+    struct Node final {
+        std::string name;
+        LocalText without; // what comes of it when there is none
+    };
+
+    bool isUnscaled = false; // every node is as large as it is made
+    bool hasBones = false;
+    bool hasFront = false; // it faces somewhere
+    std::optional<double> ground; // its lowest point is this near to 0; none: it can be anywhere
+    std::vector<Node> nodes; // it should have
+};
+
 struct AssetKind final {
     std::string name;
     LocalText label;
@@ -266,6 +280,7 @@ struct AssetKind final {
     bool canAdd = true;
     bool isPrivate = false; // its files are kept out of the public repository
     std::optional<AssetPlace> pictures;
+    ModelRules rules; // of a Model
     std::vector<std::string> moves; // Clips: the kinds they are played on, all at once
     std::optional<AssetMarkers> markers;
     std::optional<AssetSounds> sounds;

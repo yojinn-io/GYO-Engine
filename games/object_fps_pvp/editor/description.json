@@ -807,7 +807,11 @@
         "path": "characters/player/models/{file}",
         "id": "object_fps_pvp.model.character.{name}",
         "new": false,
-        "pictures": {"path": "characters/player/textures/{file}", "id": "object_fps_pvp.texture.player.{name}"}
+        "pictures": {"path": "characters/player/textures/{file}", "id": "object_fps_pvp.texture.player.{name}"},
+        "unscaled": true,
+        "bones": true,
+        "ground_metres": 0.001,
+        "nodes": [{"name": "weapon_r", "without": {"ja": "「weapon_r」がありません。ほかの人の手に武器が出なくなります", "en": "There is no \"weapon_r\": others are seen without their weapon"}}]
       },
       {
         "name": "arms_model",
@@ -816,7 +820,9 @@
         "path": "characters/player/arms/models/{file}",
         "id": "object_fps_pvp.model.player.{name}",
         "new": false,
-        "pictures": {"path": "characters/player/arms/textures/{file}", "id": "object_fps_pvp.texture.player.arms.{name}"}
+        "pictures": {"path": "characters/player/arms/textures/{file}", "id": "object_fps_pvp.texture.player.arms.{name}"},
+        "unscaled": true,
+        "bones": true
       },
       {
         "name": "viewmodel",
@@ -826,7 +832,8 @@
         "path": "weapons/{owner}/viewmodel/models/{file}",
         "id": "object_fps_pvp.model.{owner}",
         "new": false,
-        "pictures": {"path": "weapons/{owner}/viewmodel/textures/{file}", "id": "object_fps_pvp.texture.{owner}.{name}"}
+        "pictures": {"path": "weapons/{owner}/viewmodel/textures/{file}", "id": "object_fps_pvp.texture.{owner}.{name}"},
+        "unscaled": true
       },
       {
         "name": "world_weapon",
@@ -836,7 +843,22 @@
         "path": "weapons/{owner}/world/models/{file}",
         "id": "object_fps_pvp.model.weapon.{owner}.world",
         "new": false,
-        "pictures": {"path": "weapons/{owner}/world/textures/{file}", "id": "object_fps_pvp.texture.weapon.{owner}.world.{name}"}
+        "pictures": {"path": "weapons/{owner}/world/textures/{file}", "id": "object_fps_pvp.texture.weapon.{owner}.world.{name}"},
+        "unscaled": true,
+        "nodes": [{"name": "grip", "without": {"ja": "「grip」がありません。モデルの原点を手で持つことになります", "en": "There is no \"grip\": it is held at its origin"}}]
+      },
+      {
+        "name": "monster_model",
+        "label": {"ja": "モンスターのモデル", "en": "Monster model"},
+        "holds": "model",
+        "owner": {"ja": "まとまりの名前", "en": "Set name"},
+        "path": "characters/{owner}/models/{file}",
+        "id": "object_fps_pvp.model.monster.{owner}",
+        "pictures": {"path": "characters/{owner}/textures/{file}", "id": "object_fps_pvp.texture.monster.{owner}.{name}"},
+        "unscaled": true,
+        "bones": true,
+        "front": true,
+        "ground_metres": 0.001
       },
       {
         "name": "body_clip",
@@ -896,7 +918,9 @@
         "holds": "model",
         "path": "props/models/{file}",
         "id": "object_fps_pvp.model.prop.{name}",
-        "pictures": {"path": "props/textures/{file}", "id": "object_fps_pvp.texture.prop.{name}"}
+        "pictures": {"path": "props/textures/{file}", "id": "object_fps_pvp.texture.prop.{name}"},
+        "unscaled": true,
+        "front": true
       }
     ]
   },

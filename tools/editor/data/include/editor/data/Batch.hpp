@@ -49,6 +49,7 @@ struct HeldPart final {
     HeldFor reason = HeldFor::Itself;
 };
 
+[[nodiscard]] bool IsRegistered(const GYO::Engine::Asset::Content& catalogs, const std::string& path);
 // Every file the records are made of that no catalog has: the game's build would leave it out.
 [[nodiscard]] Problems Unregistered(const Records& all, const GYO::Engine::Asset::Content& catalogs);
 

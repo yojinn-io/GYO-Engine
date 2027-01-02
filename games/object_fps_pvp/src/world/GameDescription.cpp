@@ -379,6 +379,26 @@ void WriteAsset(Json::Writer& writer, const AssetKind& kind) {
         WritePlace(writer, *kind.pictures);
         writer.EndObject();
     }
+    if (kind.rules) {
+        WriteTrue(writer, "unscaled", kind.rules->unscaled);
+        WriteTrue(writer, "bones", kind.rules->bones);
+        WriteTrue(writer, "front", kind.rules->front);
+        if (kind.rules->groundMetres) {
+            writer.Key("ground_metres");
+            writer.Double(*kind.rules->groundMetres);
+        }
+        if (!kind.rules->nodes.empty()) {
+            writer.Key("nodes");
+            writer.BeginArray();
+            for (const ModelRules::Node& node : kind.rules->nodes) {
+                writer.BeginObject();
+                WriteText(writer, "name", node.name);
+                WriteWords(writer, "without", node.without);
+                writer.EndObject();
+            }
+            writer.EndArray();
+        }
+    }
     if (!kind.moves.empty()) WriteNames(writer, "moves", kind.moves);
     if (kind.markers) {
         writer.Key("markers");

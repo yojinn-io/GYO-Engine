@@ -90,27 +90,25 @@ Result<std::shared_ptr<const Model::ModelData>> ReadClips(const std::string_view
     return std::make_shared<const Model::ModelData>(std::move(*loaded));
 }
 
-const std::optional<ClipLengths::Lengths>& ClipLengths::Of(const std::string& file) {
+std::optional<FileStamp> StampOf(const std::string& file) {
     const auto status = GYO::Engine::OS::Files::Stat(file);
-    Known now;
-    if (status) {
-        now.size = status->sizeBytes;
-        now.modified = status->modifiedSinceUnixEpoch;
-    }
-    const auto known = known_.find(file);
-    if (status && known != known_.end() && known->second.size == now.size && known->second.modified == now.modified) return known->second.lengths;
-    const auto bytes = ReadTextIfPresent(file, Model::FbxLoader::kDefaultMaxBytes);
-    const auto clips = bytes && *bytes ? std::optional(ReadClips(**bytes)) : std::nullopt;
-    if (clips && *clips) {
-        now.lengths.emplace();
-        for (const auto& clip : (**clips)->clips) now.lengths->emplace(clip.name, clip.duration); // the first of a name, as FindClip
-    }
-    return known_.insert_or_assign(file, std::move(now)).first->second.lengths;
+    return status ? std::optional(FileStamp{status->sizeBytes, status->modifiedSinceUnixEpoch}) : std::nullopt;
+}
+
+const std::optional<ClipLengths::Lengths>& ClipLengths::Of(const std::string& file) {
+    return known_.Of(file, [&]() -> std::optional<Lengths> {
+        const auto bytes = ReadTextIfPresent(file, Model::FbxLoader::kDefaultMaxBytes);
+        const auto clips = bytes && *bytes ? std::optional(ReadClips(**bytes)) : std::nullopt;
+        if (!clips || !*clips) return std::nullopt;
+        Lengths lengths;
+        for (const auto& clip : (**clips)->clips) lengths.emplace(clip.name, clip.duration); // the first of a name, as FindClip
+        return lengths;
+    });
 }
 
 std::optional<Model::AnimationClip> ClipOn(const Model::ModelData& source, const Model::AnimationClip& clip, const Model::ModelData& target,
                                           const bool isTogether) {
-    const auto bound = Model::BindByName(source.nodes, target.nodes);
+    const auto bound = isTogether ? Model::BindClip(source.nodes, target) : Model::BindByName(source.nodes, target.nodes);
     if (!bound) return std::nullopt;
     // As the game has it: every joint is to be moved. Another part may hang on one that is, as those of a gun do.
     const auto isMoved = [&](const std::uint32_t node) { return std::ranges::find(bound->unmatchedTarget, node) == bound->unmatchedTarget.end(); };

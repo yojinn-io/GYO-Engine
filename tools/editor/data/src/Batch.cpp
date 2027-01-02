@@ -84,13 +84,13 @@ std::vector<const RecordKind*> ReferencedFirst(const std::vector<RecordKind>& ki
     return ordered;
 }
 
+} // namespace
+
 bool IsRegistered(const Asset::Content& catalogs, const std::string& path) {
     return std::ranges::any_of(catalogs.catalogs, [&](const Asset::Catalog& catalog) {
         return std::ranges::find(catalog.assets, path, &Asset::CatalogEntry::path) != catalog.assets.end();
     });
 }
-
-} // namespace
 
 Problems Unregistered(const Records& all, const Asset::Content& catalogs) {
     Problems problems;

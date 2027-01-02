@@ -428,9 +428,10 @@ void EditorWindow::AskFolder(Frame& frame, const Purpose::Of of) {
 }
 
 void EditorWindow::AskFile(const gui::Speech& speech, Frame& frame, assets::gui::AssetsWindow::Wish wish) {
+    using To = assets::gui::AssetsWindow::Wish::To;
     W::ShowFileDialog request;
-    request.kind = wish.to == assets::gui::AssetsWindow::Wish::To::Export ? W::FileDialogKind::SaveFile : W::FileDialogKind::OpenFile;
-    request.filters = {{speech("asset.files", {{"extension", wish.extension}}), {wish.extension}}};
+    request.kind = wish.to == To::Export ? W::FileDialogKind::SaveFile : wish.to == To::ImportFolder ? W::FileDialogKind::OpenFolder : W::FileDialogKind::OpenFile;
+    if (wish.to != To::ImportFolder) request.filters = {{speech("asset.files", {{"extension", wish.extension}}), {wish.extension}}};
     request.defaultLocation = wish.name;
     dialogError_.reset();
     frame.dialogs.Send(dialogs_.Ask(frame.tags, {Purpose::Of::Asset, std::move(wish)}, std::move(request)));

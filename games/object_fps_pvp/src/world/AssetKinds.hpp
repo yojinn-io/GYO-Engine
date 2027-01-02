@@ -27,6 +27,20 @@ struct AssetEvent final {
     std::string at{}; // of one that is of no clip: the row of the clip set it is shown with
 };
 
+// What a model of a kind has to be (the game refuses it otherwise), and what it should have.
+struct ModelRules final {
+    struct Node final {
+        std::string name;
+        data::Words without;
+    };
+
+    bool unscaled = true;
+    bool bones = false;
+    bool front = false; // it faces +Z
+    std::optional<double> groundMetres{}; // how near to 0 its lowest point is
+    std::vector<Node> nodes{};
+};
+
 // Those that name an asset a check reads, in the order they are read.
 enum class CheckedWith : std::uint8_t { Characters, Scenes };
 
@@ -57,6 +71,7 @@ struct AssetKind final {
     // What LoadGameContent reads it with, and so a check; nullopt: nothing there does. The editor is not told.
     std::optional<CheckedWith> checkedWith{};
     std::optional<AssetPlace> pictures{};
+    std::optional<ModelRules> rules{};
     // The kinds its clips are played on, all at once.
     std::vector<std::string> moves{};
     std::optional<Markers> markers{};

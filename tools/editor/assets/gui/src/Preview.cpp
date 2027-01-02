@@ -35,10 +35,13 @@ constexpr float kLineWide = 0.01F;
 constexpr float kNearest = 0.3F;   // metres from the middle of a model
 constexpr float kFarthest = 60;
 constexpr float kSquare = 16;      // of the ground behind a picture
+constexpr float kArrow = 0.5F;     // metres, before the front of a model
+constexpr float kArrowWide = 0.06F;
 constexpr float kMostWave = 240;   // how high a sound is drawn
 constexpr R::Color8 kPlayerColor{70, 105, 165, 255};
 constexpr R::Color8 kHeadColor{225, 185, 155, 255};
 constexpr R::Color8 kLineColor{255, 255, 255, 255};
+constexpr R::Color8 kFrontColor{225, 120, 40, 255};
 constexpr R::Color8 kMeasureColor{40, 52, 66, 255};
 
 Standing Block(const Math::Vec3 center, const Math::Vec3 size, const R::Color8 rgba) {
@@ -62,6 +65,9 @@ Math::Vec3 MiddleOf(const Math::Aabb& box) { return (box.minimum + box.maximum) 
 Math::Vec3 BesideOf(const Math::Aabb& box, const PlayerSize& player) {
     return {box.maximum.x + 0.4F + static_cast<float>(player.radius), 0, 0};
 }
+
+// Of the arrow that is before the front.
+Math::Vec3 TipOf(const Math::Aabb& box) { return {(box.minimum.x + box.maximum.x) / 2, kLineWide, box.maximum.z + 0.2F + kArrow}; }
 
 // None for one behind the eye.
 std::optional<ImVec2> PixelOf(const Gui::CameraPicture::Eye& eye, const ImVec2 corner, const float scale, const Math::Vec3 point) {
@@ -141,6 +147,17 @@ std::vector<Standing> Preview::OnStage() const {
             all.push_back(Block({0, 0, at}, {2 * kLines, kLineWide, kLineWide}, kLineColor));
         }
     }
+    if (Now().hasFront) {
+        // On the ground, to +Z.
+        const Math::Vec3 tip = TipOf(box);
+        all.push_back(Block(tip - Math::Vec3{0, 0, kArrow / 2}, {kArrowWide, kLineWide, kArrow}, kFrontColor));
+        for (const float side : {-1.0F, 1.0F}) {
+            constexpr float kHalf = kArrow / 5;
+            Standing barb = Block(tip + Math::Vec3{side, 0, -1} * (kHalf * std::numbers::sqrt2_v<float> / 2), {kArrowWide, kLineWide, 2 * kHalf}, kFrontColor);
+            barb.at.rotation = Math::MakeQuaternionFromAxisAngle({0, 1, 0}, -side * std::numbers::pi_v<float> / 4);
+            all.push_back(std::move(barb));
+        }
+    }
     if (compares_ || !Now().model) return all;
     if (HasPlayer()) {
         const auto height = static_cast<float>(player_->height);
@@ -187,6 +204,7 @@ void Preview::Draw(const Gui::Speech& speech, Tools& tools, const ImVec2 space) 
             box.minimum.y = std::min(box.minimum.y, 0.0F);
             box.maximum.y = std::max(box.maximum.y, static_cast<float>(player_->height));
         }
+        if (Now().hasFront) box.maximum.z = TipOf(box).z;
         eye_ = {};
         // From the front, a little to the side and from above.
         Gui::Turn(eye_, std::numbers::pi_v<float> - 0.4F, 0.15F);
@@ -314,6 +332,7 @@ void Preview::DrawMeasures(const Gui::Speech& speech, const Side& side, const Gu
     };
     const Math::Aabb& box = side.bounds;
     plate({box.minimum.x - 0.15F, (box.minimum.y + box.maximum.y) / 2, 0}, Gui::Metres(box.maximum.y - box.minimum.y), color::kLabel);
+    if (side.subject.hasFront) plate(TipOf(box), speech("asset.front"), color::kOrange);
     if (!showsPlayer_ || !player_) return;
     const Math::Vec3 foot = BesideOf(box, *player_);
     plate({foot.x, static_cast<float>(player_->height) + 0.05F, 0}, speech("asset.player_is", {{"height", Gui::Metres(player_->height)}}), color::kLabel);
