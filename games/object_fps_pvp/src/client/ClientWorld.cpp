@@ -856,10 +856,10 @@ K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> u
         if (owner.userId != user->userId) return;
         there = true;
         *last = body;
-        const float eye = sim::EyeHeight(PW::KindOf(*rules, kind).bodySize, body.crouched != 0);
+        const Math::Vec3 eye = PW::EyeOf(PW::KindOf(*rules, kind).bodySize, body);
         cameras.ForEach([&](K::EntityId, K::Mut<T::Transform> camera) {
             T::Transform t = camera.Read();
-            t.translation = body.feet + Math::Vec3{0.0F, eye, 0.0F};
+            t.translation = eye;
             t.rotation = look(body, hud->sample.shakePitchRadians, hud->sample.shakeRollRadians);
             camera.Get() = t;
         });
@@ -1360,7 +1360,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     // cue: a SoundCue, or one of the settings' that is none (a monster's).
     const auto heardGains = [&](const auto& cue, const Math::Vec3 source) -> std::optional<present::StereoGains> {
         if (own.body == nullptr) return std::nullopt;
-        const Math::Vec3 ear = own.body->feet + Math::Vec3{0.0F, sim::EyeHeight(*own.size, own.body->crouched != 0), 0.0F};
+        const Math::Vec3 ear = PW::EyeOf(*own.size, *own.body);
         const bool occluded = Occluded(occluders->View(), ear, source);
         return present::HeardGains(cue, ear, PW::FacingOf(*own.body, controls->controls.Yaw()), source, occluded, settings);
     };

@@ -60,7 +60,7 @@ const FieldTable<PortalShell>& ShellTable() {
     static const FieldTable<PortalShell> table =
         FieldTable<PortalShell>()
             .Position("at", &PortalShell::at, {"入口の位置", "Doorway"})
-            .Angle("yaw", &PortalShell::yaw, {"向き", "Direction"}, {.initial = 0.0})
+            .Angle("yaw", &PortalShell::yaw, {"向き", "Direction"}, {.initial = 0.0, .step = kYawStep})
             .Size("size", &PortalShell::size, {"外側の大きさ", "Outside size"}, {1.6, 2.7, 1.6})
             .Raw("opening", &PortalShell::opening, {"入口の幅と高さ", "Opening"}, &ReadOpening, std::array<double, 2>{0.9, 2.1})
             .Color("color", &PortalShell::color, {"色", "Color"}, {0.16, 0.27, 0.45})
@@ -73,7 +73,7 @@ const FieldTable<PortalRoom>& RoomTable() {
     static const FieldTable<PortalRoom> table =
         FieldTable<PortalRoom>()
             .Position("at", &PortalRoom::at, {"入口の位置", "Doorway"})
-            .Angle("yaw", &PortalRoom::yaw, {"向き", "Direction"}, {.initial = 0.0})
+            .Angle("yaw", &PortalRoom::yaw, {"向き", "Direction"}, {.initial = 0.0, .step = kYawStep})
             .Size("size", &PortalRoom::size, {"内側の大きさ", "Inside size"}, {16.0, 6.0, 16.0})
             .Color("floor_color", &PortalRoom::floorColor, {"床の色", "Floor color"}, {0.32, 0.34, 0.38})
             .Color("wall_color", &PortalRoom::wallColor, {"壁の色", "Wall color"}, {0.55, 0.6, 0.66})

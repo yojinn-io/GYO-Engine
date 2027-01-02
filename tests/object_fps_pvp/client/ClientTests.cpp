@@ -58,6 +58,7 @@
 #include "object_fps_pvp/world/PortalScene.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 #include "object_fps_pvp/world/UseItems.hpp"
 
@@ -21329,6 +21330,36 @@ TEST_CASE("client: time up: a single player sees the sky's end for its seconds, 
     REQUIRE(setup->Screen().round.has_value());
     CHECK_MESSAGE(setup->Screen().round->cause == PW::RoundCause::TimeUp, "[pvp-time-up-over]");
     CHECK_MESSAGE(SaveAt(path).record == (PC::PlayerRecord{2, 4}), "[pvp-time-up-saved] once");
+}
+
+// The shots go from there too (world::EyeOf); MonsterMindTests.cpp has them.
+TEST_CASE("client: the camera is at the own player's eye in every frame as it crouches, walks crouched and stops") {
+    Setup setup(4);
+    setup.Loaded();
+    setup.Frames(60);
+    const K::EntityId own = PlayerOf(setup.Client(), 1);
+    REQUIRE(own != 0);
+    const auto& size = ShippedContent()->characters.Player().bodySize;
+    REQUIRE(size.crouchWalkEyeHeight > size.crouchEyeHeight);
+    float highest = 0.0F;
+    const auto follow = [&](const int frames) {
+        for (int i = 0; i < frames; ++i) {
+            setup.Frame();
+            const PW::PlayerBody& body = *setup.Client().Get<PW::PlayerBody>(own);
+            const float eye = setup.Client().Get<T::Transform>(WorldCamera(setup.Client()))->translation.y;
+            CHECK_MESSAGE(eye == PW::EyeOf(size, body).y, "[pvp-crouch-eye-camera] frame " << i << ": " << eye);
+            if (body.crouched != 0) highest = std::max(highest, eye - body.feet.y);
+        }
+    };
+    setup.Next().keys.push_back(Key(I::KeyCode::ControlLeft));
+    follow(4 * 16);
+    REQUIRE_MESSAGE(highest == doctest::Approx(size.crouchEyeHeight), "the premise: crouched, and still");
+    setup.Next().keys.push_back(Key(I::KeyCode::W));
+    follow(4 * 40);
+    CHECK_MESSAGE(highest == doctest::Approx(size.crouchWalkEyeHeight), "[pvp-crouch-eye-camera] " << highest);
+    setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+    follow(4 * 40);
+    CHECK_MESSAGE(setup.Client().Get<PW::PlayerBody>(own)->walking == 0.0F, "[pvp-crouch-eye-camera] down again");
 }
 
 TEST_CASE("client: time up: the sky's end shakes the camera alone: what the player sends looks where it did, and then the camera stands") {

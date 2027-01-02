@@ -4,7 +4,7 @@
 
 | 資料夾 | 放什麼 | 現在有 |
 |---|---|---|
-| [design/](design/README.zh-Hant.md) | 設計稿：遊戲要做成什麼樣子 | 總設計、選單、HUD、商人、任務、怪物、Boss 的房間 |
+| [design/](design/README.zh-Hant.md) | 設計稿：遊戲要做成什麼樣子 | 總設計、選單、HUD、商人、任務、怪物、Boss 的房間、地圖的方塊 |
 | [spec/](spec/) | 規格：遊戲與服務該怎麼運作 | [後端服務](spec/services.zh-Hant.md)、[遊戲流程](../../games/object_fps_pvp/docs/game-flow.zh-Hant.md)（還沒搬進來） |
 | [protocol/](protocol/) | 協議：兩個程式之間傳什麼、用什麼形式 | [Gateway 與進場憑證](protocol/gateway.zh-Hant.md) |
 | `conventions/` | 規範：東西要照什麼標準做 | [素材標準](assets.zh-Hant.md)（還沒搬進來） |
