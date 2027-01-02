@@ -145,7 +145,7 @@ struct AmbienceHere final {
     bool isAgain = false;
     bool isThere = false;
     // The areas' sounds and the map's own, kept as long as the map: going in or out is heard at once.
-    std::vector<A::Handle<AU::Clip>> kept;
+    std::vector<A::Handle<AU::Clip>> kept{};
 
     void Go() {
         ambience->ComeTo(map, place, fadeSeconds, isAgain, TM::MonotonicClock::now());
