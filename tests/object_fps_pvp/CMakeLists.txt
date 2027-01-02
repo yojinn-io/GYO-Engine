@@ -228,14 +228,15 @@ if(MSVC)
 else()
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-# Twenty-three ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
+# Twenty-four ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
 # ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
 # machine and the time each earlier range took on that runner (615 cases, 2026-12-30, by the times of a Linux host and
 # that runner's of #720: at most 115 s, the last 80 s; the eight of a monster in its area are cut out on their own since,
 # 201:214 with the two of its voice, not timed there yet; the three of the lag compensation are in 1:18, one of an item
-# request in 397:402; what was 467: is two since the ambience's cases, 92 and 86 s by the estimate, 2027-01-01). One run
+# request in 397:402; what was 467: is two since the ambience's cases, 92 and 86 s by the estimate, 2027-01-01, and the
+# first of these two again, as 474:515 took 224 s there: about 115 and 125 s, 2027-01-02). One run
 # of that runner can take about 1.5 times another: a range is to stay under 200 s in such a run too, so under 133 s by
 # the estimate. The order is by file and line; look at it before cutting (doctest -ltc -r=xml): a build that names some
 # files by a relative path has another. The last range is the shorter of its two, for the cases to come; cut them again
@@ -243,7 +244,7 @@ endif()
 # --duration=true gives each case's time).
 gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:18" "19:21" "22:80" "81:108" "109:172" "173:200" "201:214" "215:245" "246:279"
     "280:289" "290:296" "297:321" "322:341" "342:369" "370:382" "383:396" "397:402" "403:408"
-    "409:424" "425:449" "450:473" "474:515" "516:")
+    "409:424" "425:449" "450:473" "474:504" "505:516" "517:")
 
 # The Client program: the window and the GPU device open, the content loads, 30 frames are drawn and shown, and it
 # closes its window and exits with 0 -- the lobby (main), and the Client with --connect (no Match: it shows that it
