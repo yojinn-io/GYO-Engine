@@ -157,7 +157,7 @@ const FieldTable<PointFields>& PointTable() {
     static const FieldTable<PointFields> table =
         FieldTable<PointFields>()
             .Position("at", &PointFields::at, {"位置", "Position"})
-            .Angle("yaw", &PointFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
+            .Angle("yaw", &PointFields::yaw, {"向き", "Direction"}, {.initial = 0.0, .step = kYawStep})
             .Group("content", &PointFields::content, {"中身", "Contents"}, ContentTable())
             .Group("respawn", &PointFields::respawn, {"再出現", "Respawn"}, RespawnTable());
     return table;
