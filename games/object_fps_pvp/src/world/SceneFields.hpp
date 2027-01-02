@@ -21,6 +21,9 @@ using data::FieldRefused;
 template <typename Fields>
 using FieldTable = data::FieldTable<Fields, SceneTables>;
 
+// How far the editor's buttons turn a thing: fifteen degrees, as its ring does.
+inline constexpr double kYawStep = 0.2617994;
+
 // A kind's reader (SceneReader) by its table: make has the fields read, and makes of them what the scene has of the
 // object. nullopt with problem: the first thing wrong.
 template <typename Fields, typename Make>

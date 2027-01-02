@@ -261,7 +261,7 @@ void OnlyWith(FieldTable<PointFields>& table, const std::size_t behaviour) {
 FieldTable<PointFields> MakePointTable() {
     FieldTable<PointFields> table;
     table.Position("at", &PointFields::at, {"位置", "Position"})
-        .Angle("yaw", &PointFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
+        .Angle("yaw", &PointFields::yaw, {"向き", "Direction"}, {.initial = 0.0, .step = kYawStep})
         .Reference("spawn", &PointFields::spawn, {"モンスターの種類", "Monster"}, MonsterSpawnList(), &ReadSpawn);
     for (std::size_t i = 0; i < sim::kBehaviours.size(); ++i) {
         const sim::Behaviour& one = sim::kBehaviours[i];
