@@ -4,6 +4,7 @@
 // its shot clips.
 #include <doctest/doctest.h>
 
+#include "PoseCases.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
@@ -229,19 +230,23 @@ TEST_CASE("world: the hold in hand poses the upper body; the lowered pose and a 
     // The head of the guard and of the pistol aim: more than 1 cm apart (the hold is used).
     INFO("head apart " << Math::Length(own.shapes[0].a - nailer.shapes[0].a));
     CHECK_MESSAGE(Math::Length(own.shapes[0].a - nailer.shapes[0].a) > 0.01F, "[tp-compose-set] the set in hand poses the head");
-    // Lowered all the way: each upper node is the lowered pose's first frame plus the idle's motion (none at 0 s); the
-    // lower body as when not lowered.
+    // Lowered all the way: each upper node is the lowered pose's first frame plus the idle's motion (none at 0 s), the
+    // first of them, which hangs on the legs' hips, facing in the body as it does there; the lower body as when not lowered.
     const Pose down = Compose(rig, Lowered(Holding(1), 1.0));
     std::vector<Model::LocalTransform> first(rig.body->nodes.size());
     const auto loweredRule = Anim::FindRule(rig.profile, "lowered.default");
     REQUIRE(loweredRule.has_value());
     const Model::AnimationClip& loweredClip = rig.clips[rig.binding.clips[rig.profile.rules[*loweredRule].source.clips.front()]];
     Model::SampleClip(rig.body->nodes, loweredClip, 0.0F, Model::Wrap::Clamp, first);
+    const std::vector<Math::Quaternion> facing = TurnsInBody(rig.body->nodes, down.local), firstFacing = TurnsInBody(rig.body->nodes, first);
     for (std::size_t i = 0; i < down.local.size(); ++i) {
         CAPTURE(i);
+        const std::uint32_t parent = rig.body->nodes[i].parent;
+        const bool begins = parent != Model::kNoParent && UpperWeight(rig, i) != UpperWeight(rig, parent);
         if (UpperWeight(rig, i) != 0.0F) {
             CHECK_MESSAGE(Math::Length(down.local[i].translation - first[i].translation) < 1e-5F, "[tp-compose-lowered] the lowered pose");
-            CHECK_MESSAGE(std::abs(Math::Dot(down.local[i].rotation, first[i].rotation)) > 1.0F - 1e-5F, "[tp-compose-lowered] the lowered pose");
+            const float same = begins ? Math::Dot(facing[i], firstFacing[i]) : Math::Dot(down.local[i].rotation, first[i].rotation);
+            CHECK_MESSAGE(std::abs(same) > 1.0F - 1e-5F, "[tp-compose-lowered] the lowered pose");
         } else {
             CHECK_MESSAGE(SameTransform(down.local[i], nailer.local[i]), "[tp-compose-lowered-legs] the legs do not lower");
         }

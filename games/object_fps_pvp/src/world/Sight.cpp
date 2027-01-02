@@ -15,9 +15,12 @@ namespace P = GYO::Engine::Physics3d;
 float FacingOf(const PlayerBody& body, const float inputYaw) { return Math::WrapRadians(inputYaw + body.viewBasis); }
 float InputYawOf(const PlayerBody& body) { return Math::WrapRadians(body.yaw - body.viewBasis); }
 
+Math::Vec3 EyeOf(const sim::BodySize& size, const PlayerBody& body) {
+    return body.feet + Math::Vec3{0.0F, sim::EyeHeight(size, body.crouched != 0, body.walking), 0.0F};
+}
+
 Math::Ray ViewRay(const sim::BodySize& size, const PlayerBody& body) {
-    const float eye = sim::EyeHeight(size, body.crouched != 0);
-    return Math::Ray{body.feet + Math::Vec3{0.0F, eye, 0.0F}, sim::ViewDirection(body.yaw, body.pitch)};
+    return Math::Ray{EyeOf(size, body), sim::ViewDirection(body.yaw, body.pitch)};
 }
 
 std::optional<float> FloorAlong(const GameRules& rules, const Math::Ray& ray) {

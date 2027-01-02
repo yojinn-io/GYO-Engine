@@ -39,14 +39,13 @@ struct MovementField final {
     std::optional<int> most{};
 };
 
-// Every value of the ability, written once: the reader takes these members and the character digest these values. The
-// players' character has no step height: how a step feels with the view and the prediction on it is not tried.
+// Every value of the ability, written once: the reader takes these members and the character digest these values.
 inline constexpr auto kMovementFields = std::to_array<MovementField>({
     {"movement_speed", &MovementAbility::movementSpeed, MemberUse::Required, MemberUse::Required},
     {"crouch_speed_scale", &MovementAbility::crouchSpeedScale, MemberUse::Optional, MemberUse::Optional, 1},
     {"jump_speed", &MovementAbility::jumpSpeed, MemberUse::Optional, MemberUse::Optional},
     {"sprint_speed_scale", &MovementAbility::sprintSpeedScale, MemberUse::Optional, MemberUse::Optional, 3},
-    {"step_height", &MovementAbility::stepHeight, MemberUse::Refused, MemberUse::Optional},
+    {"step_height", &MovementAbility::stepHeight, MemberUse::Optional, MemberUse::Optional},
     {"turn_degrees_per_second", &MovementAbility::turnDegreesPerSecond, MemberUse::Refused, MemberUse::Required},
 });
 

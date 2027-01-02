@@ -130,7 +130,7 @@ const FieldTable<TargetFields>& TargetTable() {
     static const FieldTable<TargetFields> table =
         FieldTable<TargetFields>()
             .Position("at", &TargetFields::at, {"位置", "Position"})
-            .Angle("yaw", &TargetFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
+            .Angle("yaw", &TargetFields::yaw, {"向き", "Direction"}, {.initial = 0.0, .step = kYawStep})
             .Size("size", &TargetFields::size, {"大きさ", "Size"}, {0.6, 1.8, 0.3})
             .Integer("health", &TargetFields::health, {"体力", "Health"}, 150, {.min = 1.0, .max = kMaxTargetHealthPoints},
                      "is not 1 to " + std::to_string(kMaxTargetHealthPoints) + " points")
