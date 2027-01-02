@@ -445,8 +445,8 @@
     "net 13"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (!rolling->Alive(it->first) || (direct.notBefore",
-   "replace": "            if (true || (direct.notBefore",
+   "find": "        if (!rolling.Alive(it->first) || (direct.notBefore",
+   "replace": "        if (true || (direct.notBefore",
    "target": "gyo_net_tests",
    "cases": "k3:*",
    "expect": "K3:\\ a\\ replicated\\ component\\ that\\ does\\ not\\ roll\\ back\\ is\\ written\\ directly"
@@ -532,8 +532,8 @@
     "net 13 (B1 of PR-2's review)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (direct.whole) {",
-   "replace": "            if (direct.whole && false) {",
+   "find": "        if (direct.whole) {",
+   "replace": "        if (direct.whole && false) {",
    "target": "gyo_net_tests",
    "cases": "k3:*",
    "expect": "B1:\\ a\\ component\\ that\\ does\\ not\\ roll\\ back\\ taken\\ off\\ while\\ hidden\\ is\\ taken\\ off\\ the\\ entity\\ of\\ before"
@@ -545,8 +545,8 @@
     "net 13 (S1 b of PR-2's review)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (!rolling->Alive(it->first) || (direct.notBefore != 0 && (!decided || *decided < direct.notBefore))) {",
-   "replace": "            if (!rolling->Alive(it->first) || (direct.notBefore != 0 && !decided)) {",
+   "find": "        if (!rolling.Alive(it->first) || (direct.notBefore != 0 && !decidedSince(direct.notBefore))) {",
+   "replace": "        if (!rolling.Alive(it->first) || (direct.notBefore != 0 && !state.inboxConfirmed)) {",
    "target": "gyo_net_tests",
    "cases": "k3:*",
    "expect": "S1\\ b\\ later\\ frame\\:"
@@ -1504,6 +1504,20 @@
    "target": "gyo_net_tests",
    "cases": "replication: G4*",
    "expect": "wg\\-g4\\-resumed"
+  },
+  {
+   "id": "nt-k3-waiting-only-in-rollback",
+   "what": "The waiting values are written only inside a rollback: a confirmed point that needs none leaves them waiting. Only it catches the System's place in the decide stage",
+   "guards": [
+    "net 13",
+    "net-whole-spawn-declaration 6.2"
+   ],
+   "file": "engine/modules/net/src/NetModule.cpp",
+   "find": "            write.mounts.push_back(",
+   "replace": "            write.mounts.front() = (",
+   "target": "gyo_net_tests",
+   "cases": "relationship: K3\\, what waits for a confirmed point*",
+   "expect": "\\[nt\\-k3\\-whole\\-no\\-rollback\\]"
   }
  ]
 }
