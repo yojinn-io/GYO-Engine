@@ -25,7 +25,7 @@ const FieldTable<SoundFields>& SoundTable() {
     static const FieldTable<SoundFields> table =
         FieldTable<SoundFields>()
             .Position("at", &SoundFields::at, {"位置", "Position"})
-            .Angle("yaw", &SoundFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
+            .Angle("yaw", &SoundFields::yaw, {"向き", "Direction"}, {.initial = 0.0, .step = kYawStep})
             .Help({"音には影響しません。どの向きにも同じように聞こえます", "Of no effect: it is heard alike all around"})
             .Part(&SoundFields::played,
                   data::AmbienceTable<SceneTables>(
