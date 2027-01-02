@@ -5,6 +5,7 @@
 
 #include "object_fps_pvp/data/Words.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,6 +26,9 @@ struct AssetEvent final {
     bool once = false;
     std::string at{}; // of one that is of no clip: the row of the clip set it is shown with
 };
+
+// Those that name an asset a check reads, in the order they are read.
+enum class CheckedWith : std::uint8_t { Characters, Scenes };
 
 struct AssetKind final {
     // Where the clips' moments are, and which there are.
@@ -50,6 +54,8 @@ struct AssetKind final {
     std::optional<data::Words> owner{};
     AssetPlace place;
     bool canAdd = true;
+    // What LoadGameContent reads it with, and so a check; nullopt: nothing there does. The editor is not told.
+    std::optional<CheckedWith> checkedWith{};
     std::optional<AssetPlace> pictures{};
     // The kinds its clips are played on, all at once.
     std::vector<std::string> moves{};
@@ -65,5 +71,7 @@ inline constexpr std::string_view kPropModel = "prop";
 [[nodiscard]] bool IsOfKind(std::string_view kind, std::string_view id, std::string_view path);
 // A file that is written as one of a kind is, or one of those that go with it.
 [[nodiscard]] bool IsAssetFile(std::string_view path);
+// What a check reads it with where something uses it (AssetKind::checkedWith).
+[[nodiscard]] std::optional<CheckedWith> CheckedWithOf(std::string_view path);
 
 } // namespace object_fps_pvp::world

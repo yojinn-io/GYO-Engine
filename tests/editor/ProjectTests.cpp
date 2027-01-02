@@ -310,6 +310,9 @@ TEST_CASE("the game is asked in the contract's words, and its answer read") {
     };
     CHECK(asked("check-several", {{"loot/a.json", "1"}, {"loot/loot.json", "2"}}) == "loot/a.json\nloot/loot.json\n12");
     CHECK(asked("check-none", {}).empty());
+    // A model's bytes are no text: none of them is taken for an end or a line.
+    const std::string bytes("Kaydara\0\x1a\r\n\xff\xfe", 13);
+    CHECK_MESSAGE(asked("check-bytes", {{"models/a.fbx", bytes}}) == "models/a.fbx\n" + bytes, "[as-replace-bytes]");
 
     // The contract's example of a question, to the byte.
     CHECK(WriteCheckRequest({kContent, {{kCandidate.path, "/work/candidate.json"}}}) == ReadFile(kContract / "check_request.json"));

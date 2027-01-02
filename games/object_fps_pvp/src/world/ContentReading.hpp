@@ -14,6 +14,7 @@
 #include "object_fps_pvp/world/Merchants.hpp"
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
 #include "object_fps_pvp/world/Quests.hpp"
+#include "world/AssetKinds.hpp"
 
 #include "engine/io/fs/NativeFileSystem.hpp"
 
@@ -39,7 +40,7 @@ public:
     };
     using ParseList = std::optional<std::vector<std::string>> (*)(std::string_view text, std::string& error);
 
-    explicit ContentReading(std::string root, std::span<const ReplacedFile> replaced = {}) : root_(std::move(root)), replaced_(replaced) {}
+    explicit ContentReading(std::string root, std::span<const ReplacedFile> replaced = {}) : root_(std::move(root)), replaced_(replaced), given_(replaced) {}
 
     [[nodiscard]] const std::string& Root() const noexcept { return root_; }
     [[nodiscard]] ContentRead& Result() noexcept { return read_; }
@@ -50,6 +51,14 @@ public:
 
     // The file was read to its end.
     void Read(const std::string& path);
+    // The replaced files, for a reader that finds its own (character::LoadCharacters, PropModelsUnder).
+    [[nodiscard]] data::GivenFiles& Given() noexcept { return given_; }
+    // Those it took since the last call were read to their end, but for the refused: they wait for by, the file that names
+    // them, where the refusal is said.
+    void ReadGiven(const std::string& by = {});
+    // No other will be read with these. unsure: one of them that is wrong before all it names was read ("": none); what
+    // nothing was found to name waits for it.
+    void EndGiven(CheckedWith with, std::string unsure = {});
     // The file is wrong, or was not read to its end because of another. A file has one problem: the first.
     void Refuse(const std::string& path, data::Refusal refusal);
     [[nodiscard]] bool Wrong() const noexcept { return !read_.problems.empty(); }
@@ -63,8 +72,15 @@ public:
     void Finish(const std::optional<std::set<std::string>>& scenes);
 
 private:
+    // The type of each path in the catalog; none when it does not read.
+    [[nodiscard]] std::map<std::string, std::string> Registered();
+
     std::string root_;
     std::span<const ReplacedFile> replaced_;
+    data::GivenFiles given_;
+    std::set<std::string> accounted_;
+    // With what is unsure of each.
+    std::map<CheckedWith, std::string> ended_;
     GYO::Engine::IO::FS::NativeFileSystem files_;
     ContentRead read_;
     // By the index: what it lists; nullopt: it does not read.

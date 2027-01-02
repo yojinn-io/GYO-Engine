@@ -335,13 +335,17 @@ void HashClip(K::Hasher& h, const Model::AnimationClip& clip) {
     }
 }
 
+void HashBody(K::Hasher& h, const character::BodyModel& model) {
+    HashValue(h, model.bodyAssetId);
+    HashValue(h, static_cast<std::uint64_t>(model.body->nodes.size()));
+    for (const Model::Node& node : model.body->nodes) HashNode(h, node);
+    HashValue(h, static_cast<std::uint64_t>(model.clips.size()));
+    for (const Model::AnimationClip& clip : model.clips) HashClip(h, clip);
+}
+
 // The model of a kind and what animates it.
 void HashRig(K::Hasher& h, const character::CharacterRig& rig) {
-    HashValue(h, rig.bodyAssetId);
-    HashValue(h, static_cast<std::uint64_t>(rig.body->nodes.size()));
-    for (const Model::Node& node : rig.body->nodes) HashNode(h, node);
-    HashValue(h, static_cast<std::uint64_t>(rig.clips.size()));
-    for (const Model::AnimationClip& clip : rig.clips) HashClip(h, clip);
+    HashBody(h, rig);
     // What picks the clips and how they go onto the body: the compiled profile (the weapons' rules joined), each of its
     // clips' index in the pool and each of its masks' weights per node, and the equipment's and the weapon's values by what
     // a player holds.
@@ -351,6 +355,30 @@ void HashRig(K::Hasher& h, const character::CharacterRig& rig) {
     HashValue(h, rig.slots.equipment.values);
     HashValue(h, rig.slots.weapon.values);
     HashValue(h, rig.rules);
+}
+
+// A monster on its model: all its pose and what is struck are made of. What was worked out from the clips (its stride, what
+// is around it) is not: the same content may give another last bit of it on another machine, and only a Match uses it.
+void HashMonster(K::Hasher& h, const character::MonsterRig& rig) {
+    const character::MonsterModel& model = *rig.model;
+    HashBody(h, model);
+    HashValue(h, model.fadeSeconds);
+    HashValue(h, model.stand);
+    for (const std::optional<std::uint32_t>& move : {model.walk, model.hurt, model.fall}) {
+        HashValue(h, static_cast<std::uint8_t>(move.has_value()));
+        HashValue(h, move.value_or(0));
+    }
+    HashValue(h, model.feet);
+    // Its attacks in the kind's order, for that is how one is told of.
+    HashValue(h, static_cast<std::uint64_t>(rig.attacks.size()));
+    for (const std::optional<std::size_t>& attack : rig.attacks) {
+        HashValue(h, static_cast<std::uint8_t>(attack.has_value()));
+        if (!attack) continue;
+        HashValue(h, model.attacks[*attack].clip);
+        HashValue(h, static_cast<std::uint8_t>(model.attacks[*attack].strike.has_value()));
+        HashValue(h, model.attacks[*attack].strike.value_or(0.0F));
+    }
+    HashValue(h, rig.shapes);
 }
 
 // One kind: what the play reads of it. Its blocks' colors (as a door's), its names and where its health shows are the
@@ -379,13 +407,15 @@ void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
     HashValue(h, static_cast<std::uint64_t>(kind.labelShape ? *kind.labelShape + 1 : 0));
     HashValue(h, static_cast<std::uint8_t>(kind.rig != nullptr));
     if (kind.rig) HashRig(h, *kind.rig);
+    HashValue(h, static_cast<std::uint8_t>(kind.monster != nullptr));
+    if (kind.monster) HashMonster(h, *kind.monster);
 }
 
 } // namespace
 
 std::uint64_t CharacterDigest(const character::CharacterTable& characters) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.characters/9"));
+    HashValue(h, std::string("gyo.object_fps_pvp.characters/10"));
     HashValue(h, characters.player);
     HashValue(h, static_cast<std::uint64_t>(characters.kinds.size()));
     for (const character::CharacterDefinition& kind : characters.kinds) HashKind(h, kind);

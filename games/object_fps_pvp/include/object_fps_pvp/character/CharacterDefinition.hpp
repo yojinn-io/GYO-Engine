@@ -4,6 +4,8 @@
 // and hitbox.json, and the table of them (characters/characters.json). What every kind has is here, with no model needed;
 // the model and its animation are the rig's (character/CharacterRig.hpp), which a kind may go without.
 
+#include "object_fps_pvp/character/MonsterModelFile.hpp"
+#include "object_fps_pvp/data/GivenFiles.hpp"
 #include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/sim/BodyParts.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
@@ -22,6 +24,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -31,6 +34,7 @@ namespace object_fps_pvp::character {
 namespace Math = GYO::Engine::Math;
 
 struct CharacterRig;
+struct MonsterRig;
 
 // A hit shape of a kind of character (hitbox.json): the part it is of, and where it hangs. radius and half are in world
 // units.
@@ -70,17 +74,20 @@ struct UprightCapsule final {
 // A kind's hit shapes as hitbox.json gives them.
 struct HitShapes final {
     std::vector<HitShapeDefinition> shapes;
+    // For its model (model_shapes; nullopt: not written). Balls and capsules.
+    std::optional<std::vector<HitShapeDefinition>> modelShapes;
     // The shape the name over the head hangs from (nullopt: a kind without a name).
     std::optional<std::size_t> label;
 };
 
-// Reads a hitbox.json (version 3) for a kind of these parts: { shapes: [...], label_part? }. A shape: { part, kind } and
+// Reads a hitbox.json (version 4) for a kind of these parts: { shapes: [...], model_shapes?: [...], label_part? }, the second
+// list what a monster is struck on when it has its model, the first when it is blocks. A shape: { part, kind } and
 // for a "sphere" { offset, radius, bone? }, for a "capsule" { from, to, offset?, offset_to?, radius } on bones (an offset
 // in its bone's space; left out: at the bone) or { offset, offset_to, radius } on the entity, for a "box" { offset, half }
 // on the entity. label_part: the part whose first shape the name hangs from. node: the node of a bone's name (nullopt:
 // none of that name, as every name for a kind without a skeleton).
-// nullopt with error: another version; a member missing or unknown; a part not in parts, or a part no shape is of (a
-// shot could never strike it); a bone node does not find; a radius or a half extent not positive.
+// nullopt with error: another version; a member missing or unknown; a part not in parts, or a part no shape of a list is of
+// (a shot could never strike it); a bone node does not find; a radius or a half extent not positive; a box in model_shapes.
 [[nodiscard]] std::optional<HitShapes> ParseHitShapes(std::string_view text, const sim::BodyParts& parts,
                                                       const std::function<std::optional<std::uint32_t>(std::string_view)>& node,
                                                       std::string& error);
@@ -135,8 +142,12 @@ struct CharacterDefinition final {
     std::optional<UprightCapsule> enclosing;
     // The hit shape the name over its head hangs from (HitShapes::label).
     std::optional<std::size_t> labelShape;
-    // Its model and what animates it (nullptr: a kind without a model, whose shapes all hang on the entity).
+    // The players' kind: its model and what animates it (nullptr: a monster's, whose hitShapes all hang on the entity).
     std::shared_ptr<const CharacterRig> rig;
+    // A monster's: the model its file names (character.json's model; nullopt: none), and the kind on it. nullptr: it is drawn
+    // and struck as blocks, for its file names none or its clips are private and this build has none of those.
+    std::optional<std::string> model;
+    std::shared_ptr<const MonsterRig> monster;
 };
 
 // The lines its file says, to those of the content. What is wrong: one has another text already.
@@ -149,7 +160,7 @@ struct CharacterDefinition final {
 // (monster-body declaration 4.4).
 inline constexpr double kLeastRemainsSeconds = 0.5;
 
-// Reads a character.json (version 19) but for its model and its sounds (present::ParseMonsterCues'): all of a
+// Reads a character.json (version 21) but for its model and its sounds (present::ParseMonsterCues'): all of a
 // CharacterDefinition save its name, its hit shapes and its rig. player: whether it is the kind the players play. nullopt with refusal: another version; the body, the movement
 // (absent: it does not move), the attacks (absent: it has none) or the health not read (sim::ParseBodySize,
 // ParseMovementAbility, ParseAttacks, ParseHealth), nor its moods (sim::ParseMoods); some of the members of a model (model_asset_id,
@@ -159,7 +170,8 @@ inline constexpr double kLeastRemainsSeconds = 0.5;
 // sim::kMaxNumberedSlots, or of a kind with equipment slots (which are its corpse's); a corpse_name that is no line and
 // text (as an item's name), or none for a kind whose corpse has slots; a solid_part of a kind that moves or has a model,
 // that is none of its parts, or that an attack moves; a health_bar of the players' kind, or neither overhead nor screen;
-// a name that is no line and text, or none for a kind whose health shows on the screen; sounds of the players' kind.
+// a name that is no line and text, or none for a kind whose health shows on the screen; sounds of the players' kind; a
+// model of the players' kind, or with a solid_part or an attack that moves or exposes a part (a pose moves the parts).
 [[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, data::Refusal& refusal);
 // ... with error: the refusal's detail.
 [[nodiscard]] std::optional<CharacterDefinition> ParseCharacter(std::string_view text, bool player, std::string& error);
@@ -176,14 +188,21 @@ struct CharacterTable final {
     [[nodiscard]] const CharacterDefinition& Player() const { return Of(player); }
 };
 
+// The models a monster's file may name, read (ParseMonsterModel), and whether this build has the private animations.
+struct MonsterModels final {
+    std::span<const MonsterModelFile> files{};
+    bool withPrivate = false;
+};
 // Reads every kind of the list under root (the game's asset directory), with how a kind with a model holds each of the
-// weapons (LoadCharacterRig). nullopt with refusal, of the list, a weapon or a kind's folder: a character.json
+// weapons (LoadCharacterRig), and every model of monsters, whether or not one has it (LoadMonsterModel). nullopt with refusal, of a model (two of one id, or an attack that no kind with it has, when any has it), of the list, a weapon or a kind's folder: a character.json
 // (ParseCharacter), a rig or a hitbox.json not read, a kind without a model with a shape that is not a box (only boxes are
 // drawn), or a solid_part that is not one shape.
+// given: read in place of the models and of what the catalog names with them (ModelFiles).
 [[nodiscard]] std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
-                                                           data::FileRefusal& refusal);
+                                                           const MonsterModels& models, data::FileRefusal& refusal,
+                                                           data::GivenFiles* given = nullptr);
 // ... with error: the refusal's path under root, and its detail.
 [[nodiscard]] std::optional<CharacterTable> LoadCharacters(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
-                                                           std::string& error);
+                                                           std::string& error, const MonsterModels& models = {});
 
 } // namespace object_fps_pvp::character
