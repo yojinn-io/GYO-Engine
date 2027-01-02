@@ -215,7 +215,7 @@ struct ClientPlacedSounds final {
     PlacedSounds* sounds = nullptr;
     const Ambience* ambience = nullptr;  // there with sounds: what a cutscene makes of the volume is of both
     PlacedSounds::Settings settings;
-    std::vector<Placed> placed;
+    std::vector<Placed> placed{};
 };
 
 // The controls' state of the Frame World: client/ControlsState.hpp.
