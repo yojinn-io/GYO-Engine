@@ -8065,6 +8065,7 @@ TEST_CASE("a new map opens once it is made, and is worked on as the others; what
     const std::string kNailer = "weapons/nailer/weapon.json";
     User user(root, ProjectFolder(root));
     user.Settle();
+    CHECK(context->OpenPopupStack.Size == 0); // nobody asked for one yet
     user.Window().Show(app::EditorWindow::Part::Data);
     REQUIRE(DataOf(user).GoTo(kNailer));
     user.Settle();
@@ -8123,6 +8124,9 @@ TEST_CASE("no map is made while a list it goes into has changes that are not sav
     user.Settle();
     CHECK(Says("先に保存してください"));
     CHECK(Says("loot/loot.json"));
+    user.Activate({OpenPopup(), "##width", "+"});
+    user.Settle();
+    CHECK(Says("41"));
     CHECK_FALSE(fs::exists(ContentFolder(root) / "maps/inn.json"));
 }
 
@@ -8246,6 +8250,10 @@ namespace {
 // tag: how many files were asked for by now.
 void ChooseGox(User& user, const std::uint64_t tag, const fs::path& file, const char* const until) {
     user.Activate({OpenPopup(), "###file"});
+    user.MoveTo(0, 0); // beside it meanwhile: it opens again with the answer
+    user.Click();
+    user.Settle();
+    CHECK(context->OpenPopupStack.Size == 0);
     W::FileDialogResult result;
     result.tag = tag;
     result.outcome = W::FileDialogOutcome::Chosen;
@@ -8490,6 +8498,7 @@ TEST_CASE("where players start is chosen, dragged, copied and taken out as a thi
     REQUIRE(Starts(user).size() == 3);
     CHECK(Starts(user)[2].at == Three{1, 1, 13});
     CHECK(user.Map().Chosen() == Ids{kFirstStart + 2});
+    CHECK(Says("出現位置 3\ntown")); // as its title; how many there are is said too
     user.Tap(KeyCode::Delete);
     CHECK(Starts(user) == before);
     CHECK(user.Map().Chosen().empty());
@@ -8760,6 +8769,12 @@ TEST_CASE("steps of two histories go back in the order they were made in, and wh
     CHECK(is(order.ToUndo({0, 0}, {1, 2}), false, false));
     order.See({2, 0}, {1, 2});
     CHECK(is(order.ToUndo({2, 0}, {1, 2}), true, false));
+    StepOrder other;
+    other.See({1, 0}, {1, 0});
+    CHECK((is(other.ToUndo({1, 0}, {1, 0}), true, true) && is(other.ToRedo({1, 0}, {1, 0}), false, false)));
+    other.See({0, 0}, {1, 0});
+    other.See({1, 0}, {1, 0});
+    CHECK(is(other.ToUndo({1, 0}, {1, 0}), true, false));
 }
 
 TEST_CASE("a sound that a map is given and not saved is in use there") {

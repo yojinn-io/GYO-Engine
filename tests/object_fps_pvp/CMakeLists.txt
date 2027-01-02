@@ -239,7 +239,7 @@ endif()
 # gives each case's time).
 gyo_object_fps_pvp_parts(client gyo_object_fps_pvp_client_tests "1:12" "13:20" "21:38" "39:98" "99:134" "135:183" "184:201" "202:203" "204:220" "221:249"
     "250:280" "281:290" "291:298" "299:321" "322:339" "340:357" "358:378" "379:395" "396:401"
-    "402:403" "404:410" "411:427" "428:456" "457:475" "476:506" "507:524" "525:533" "534:")
+    "402:403" "404:410" "411:427" "428:457" "458:476" "477:507" "508:525" "526:535" "536:")
 
 # The Client program: the window and the GPU device open, the content loads, 30 frames are drawn and shown, and it
 # closes its window and exits with 0 -- the lobby (main), and the Client with --connect (no Match: it shows that it

@@ -993,7 +993,7 @@ TEST_CASE("where one starts is put elsewhere with the rest of its row as it was,
     const auto root = MakeTown("start-size");
     Session session = Open(root);
     MapEntry map = session.level.Map();
-    map.spawns = {{{2, 0, 12}, 0.0}};
+    map.spawns = {{{2, 0, 12}, 0.0}, {{4, 0, 12}, 0.0}};
     session.level.UseMap(std::move(map), true);
     Project taller = session.level.Game();
     taller.player = PlayerSize{.height = 3, .radius = 0.5};
@@ -1001,10 +1001,12 @@ TEST_CASE("where one starts is put elsewhere with the rest of its row as it was,
     const auto box = session.level.BoxOf(*session.level.Starts().front());
     REQUIRE(box.has_value());
     CHECK(box->half.y == doctest::Approx(1.5));
+    CHECK(box->center.y == doctest::Approx(1.5)); // from its feet
 
     const std::uint64_t start = session.level.Starts().front()->Id();
     CHECK(session.level.Thing(start) == session.level.Starts().front());
-    CHECK(session.level.Thing(start + 1) == nullptr);
+    CHECK(session.level.Thing(start + 2) == nullptr);
+    CHECK(Need(session.level.CopiesOf(std::array{start, start + 1})).back()->Id() == start + 3);
     REQUIRE(session.level.Thing(801) != nullptr);
     CHECK(session.level.Thing(801) == session.level.Objects().Find(801));
 }
