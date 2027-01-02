@@ -32,10 +32,17 @@ Base::Err<ImportFailure> Fail(const FbxLoaderCode code, const char* message, std
 
 std::string Text(const ufbx_string value) { return {value.data, value.length}; }
 
-// The file name of a texture, or of a video (a texture's bytes).
+// The file name of a texture, or of a video (a texture's bytes). An exporter
+// writes it with the separator of its own platform; here it is '/'.
 template <class File>
 std::string PathOf(const File& file) {
-    return Text(file.relative_filename.length > 0 ? file.relative_filename : file.filename);
+    std::string path = Text(file.relative_filename.length > 0 ? file.relative_filename : file.filename);
+    std::ranges::replace(path, '\\', '/');
+    return path;
+}
+
+const ufbx_material_map& BaseColorOf(const ufbx_material& material) {
+    return material.fbx.diffuse_color.has_value ? material.fbx.diffuse_color : material.pbr.base_color;
 }
 
 std::string Describe(const ufbx_error& error) {
@@ -140,7 +147,7 @@ private:
             // may leave them empty, and then ufbx's PBR base colour and factor,
             // defined for every shading model, stand in.
             const bool builtin = source->fbx.diffuse_color.has_value;
-            const ufbx_material_map& color = builtin ? source->fbx.diffuse_color : source->pbr.base_color;
+            const ufbx_material_map& color = BaseColorOf(*source);
             if (color.has_value) {
                 // ufbx resolves the colour but leaves the factor apart; it
                 // scales RGB, alpha stays straight.
@@ -397,7 +404,8 @@ Base::Result<FbxFacts, ImportFailure> ReadFacts(const std::span<const std::byte>
         std::vector<FbxPicture>& pictures = facts.pictures.emplace_back();
         for (const ufbx_material_texture& slot : material->textures) {
             // One made of layers is every picture it is made of.
-            for (const ufbx_texture* texture : slot.texture->file_textures) pictures.push_back({Text(slot.material_prop), AnyPathOf(*texture)});
+            const bool isBase = slot.texture == BaseColorOf(*material).texture;
+            for (const ufbx_texture* texture : slot.texture->file_textures) pictures.push_back({Text(slot.material_prop), AnyPathOf(*texture), isBase});
         }
     }
     for (const ufbx_video* video : scene.videos) {

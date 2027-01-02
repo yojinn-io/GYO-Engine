@@ -19,9 +19,11 @@ namespace GYO::Engine::Model {
 struct FbxPicture final {
     // As the file calls it ("DiffuseColor", "NormalMap").
     std::string property;
-    // The file name, as the file writes it: the relative one, or the absolute
-    // one when there is no other.
+    // The file name as Material::baseColorTexture has it; the absolute one when
+    // there is no relative one.
     std::string path;
+    // It is what Material::baseColor is painted with.
+    bool isBaseColor = false;
 };
 
 struct FbxFacts final {

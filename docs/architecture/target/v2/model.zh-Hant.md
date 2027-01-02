@@ -38,7 +38,7 @@ GYO::Base、GYO::Math ◄── GYO::Model ──► GYO::Asset（loader 介面�
 | 型別 | 內容 |
 |---|---|
 | `Node` | `name`、`parent`（**在它之前的節點**，或 `kNoParent`）、`rest`（`LocalTransform`：檔案裡沒有動畫時的姿勢）。骨架就是節點表本身：片段與蒙皮都用節點的索引 |
-| `Material` | `name`、`baseColor`（linear RGB＋straight alpha，沒有就白）、`baseColorTexture`（檔裡寫的貼圖檔名，沒有就空）。只是資料：不開檔、不解碼 |
+| `Material` | `name`、`baseColor`（linear RGB＋straight alpha，沒有就白）、`baseColorTexture`（檔裡寫的貼圖檔名，`\` 換成 `/`，沒有就空）。只是資料：不開檔、不解碼 |
 | `Mesh` | 一個材質的三角形表：`node`、`material`（或 `kNoMaterial`）、`positions`、`normals`、`uvs`（空或每頂點一個；(0, 0) 是貼圖左上角，和 image IM-2 一致）、`tangents`（空或每頂點一個：xyz 是 u 增加的方向、單位長，w 是 ±1，`w × cross(normal, tangent)` 指向 v 減少的方向＝貼圖的上方、法線圖的綠色；照 Bevy 的 `ATTRIBUTE_TANGENT`，`bevy_mesh/src/mesh.rs:402`；`GenerateTangents` 以 MikkTSpace 產生，同一個頂點的角拿到不同 tangent 時拆開頂點）、`indices`（每三角形三個）、`skin`（`ModelData::skins` 的索引或 `kNoSkin`）；有 skin 時每頂點 4 個 `vertexJoints`（`uint16`，指 skin 的 `joints`）與 `vertexWeights`（由大到小，和為 1 或全為 0），照 Bevy 的 `Uint16x4`／`Float32x4` 屬性（`bevy_mesh/src/mesh.rs:416-424`） |
 | `Skin` | 一副 skin 共用的部分：`joints`（節點索引）、`inverseBindMatrices`（每 joint 一個：bind 時網格空間→joint 空間）。放在 `ModelData::skins`，網格以索引指它；同一個 FBX 網格的各材質分區共用一份，render 每副 skin 算一次 joint palette。照 Bevy：skin 是共用的 `GltfSkin`（`bevy_gltf/src/assets.rs:236-247`），每個 primitive 的 `SkinnedMesh` 指同一份 inverse bindposes（`bevy_mesh/src/skinning.rs:16-19,34`） |
 | `AnimationClip` | `name`、`duration`（秒）、`nodeCount`（為哪個大小的節點表做的）、`tracks`（每節點至多一條） |
@@ -119,7 +119,7 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
 
 `ReadFbxFacts(bytes)` 給要把外面的檔收進來的人：loader 丟掉、但是收檔時要看的事。錯誤碼和 loader 的規則 1、2 相同。
 
-- `pictures`：每個材質（順序和 `ModelData::materials` 相同）的每一張圖：哪個屬性、檔裡寫的路徑（相對的；沒有就用絕對的。不改 `\`）。FBX 7 以前的檔把圖掛在網格上，這裡列不出來。疊成一張的，每一張都列。
+- `pictures`：每個材質（順序和 `ModelData::materials` 相同）的每一張圖：哪個屬性、檔裡寫的路徑（相對的，寫法和 `baseColorTexture` 相同；沒有就用絕對的）。FBX 7 以前的檔把圖掛在網格上，這裡列不出來。疊成一張的，每一張都列。
 - `embedded`：位元組放在檔裡的圖，不論有沒有材質用到。
 - `isAnimated`：檔裡有 key。不屬於任何片段的也算，這種在 `ModelData` 裡看不出來。
 
@@ -157,6 +157,7 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
 ### 4.4 Retarget：`BindByName`、`Retarget`
 
 - `BindByName(source, target)`：名字（位元組）相同的節點綁在一起，回 `bindings`（source 的順序）與兩邊沒對上的節點。同一個名字在一邊出現兩次、而另一邊有這個名字，是 `AmbiguousName`。它只是做 binding 的一種方法：要拿掉的節點（例：網格節點、`Mannequin` 這種不是骨頭的節點）由呼叫者從 `bindings` 刪掉再交給 `Retarget`。
+- `BindClip(source, model)`：片段的值不經 `Retarget`、直接抄到模型上時用（手臂和武器共用一份動作）。`BindByName` 之外再要求：模型的每個 joint 都綁到（`UnboundJoint`），綁到的節點在兩邊的父也是同一個（`OtherParent`），因為值是相對於父的。detail 只放節點名。
 - `Retarget(source, target, clip, bindings, settings, sourceReference, targetReference)`：搬的是每個節點**相對參考姿勢的動作**，不是絕對值，所以兩邊的參考姿勢可以方向、比例不同；source 的 key 等於 source 的參考姿勢時，結果就是 target 的參考姿勢。參考姿勢用哪個（T-pose、bind pose、某個片段的第 0 幀）是作者的選擇（§1-1）：兩個 span 給每個節點一個 `LocalTransform`，空的就是節點的 `rest`（loader 給的 `rest` 是 FBX 檔裡節點的靜態值 `local_transform`，不一定是 bind pose，`ufbx.h:897-901,958-959`）。照 Jolt：`SkeletonMapper::Initialize` 由呼叫者給兩邊的 neutral pose（`SkeletonMapper.h:77-81`）。下式的 rest 指參考姿勢，S、T 是兩邊父節點在模型空間的參考旋轉（根節點為單位）：
 
   ```text

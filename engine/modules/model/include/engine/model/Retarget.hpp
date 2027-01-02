@@ -29,6 +29,10 @@ enum class RetargetCode : std::uint8_t {
     // single rotation and scale; or a bound source node's own reference scale
     // has a component of 0.
     BadRestScale = 4,
+    // BindClip: a bound node hangs from another node than its source does.
+    OtherParent = 5,
+    // BindClip: no source node has the name of a joint of the model's.
+    UnboundJoint = 6,
 };
 
 [[nodiscard]] constexpr const char* ToString(const RetargetCode code) noexcept {
@@ -37,6 +41,8 @@ enum class RetargetCode : std::uint8_t {
     case RetargetCode::BadTranslationScale: return "BadTranslationScale";
     case RetargetCode::BadBinding: return "BadBinding";
     case RetargetCode::BadRestScale: return "BadRestScale";
+    case RetargetCode::OtherParent: return "OtherParent";
+    case RetargetCode::UnboundJoint: return "UnboundJoint";
     }
     return "Unknown";
 }
@@ -64,6 +70,13 @@ struct NameBinding final {
 // lists against what it expects.
 [[nodiscard]] Base::Result<NameBinding, RetargetFailure> BindByName(std::span<const Node> source,
                                                                     std::span<const Node> target);
+
+// BindByName for a clip whose values are copied to the model as they are, with no
+// Retarget between: every joint of the model's skins is bound, and a bound node
+// hangs from the same node on both sides, for a value is relative to that one.
+// The detail of OtherParent and UnboundJoint is the model's node's name alone.
+[[nodiscard]] Base::Result<NameBinding, RetargetFailure> BindClip(std::span<const Node> source,
+                                                                  const ModelData& target);
 
 struct RetargetSettings final {
     // Multiplies the motion of translations (their difference from the rest

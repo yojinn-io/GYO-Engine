@@ -68,7 +68,8 @@ struct Material final {
     // Linear RGB with straight alpha; white when the file gives none.
     std::array<float, 4> baseColor{1.0F, 1.0F, 1.0F, 1.0F};
     // The base colour texture's file name as written in the file (relative
-    // when the file has a relative one); empty when there is none.
+    // when the file has a relative one), with '/' where the file has '\'; empty
+    // when there is none.
     std::string baseColorTexture;
     // The image the loader declared for that file name, by path relative to
     // the model's file: its id once the store maps the path to a catalog

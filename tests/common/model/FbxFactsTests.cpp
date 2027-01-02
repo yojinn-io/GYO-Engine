@@ -140,15 +140,15 @@ TEST_CASE("ReadFbxFacts gives every picture of each material, those the loader l
     REQUIRE(facts->pictures.size() == 2);
     CHECK_MESSAGE(facts->pictures[0].empty(), "[mf-facts-order] in the order of the materials");
     std::vector<std::string> painted;
-    for (const Model::FbxPicture& one : facts->pictures[1]) painted.push_back(one.property + " " + one.path);
-    // The file's own writing of a path; its FileName where it gives no relative one.
-    CHECK_MESSAGE((Sorted(painted) == std::vector<std::string>{"DiffuseColor textures\\color.png", "NormalMap bumps.jpg"}), "[mf-facts-pictures]");
+    for (const Model::FbxPicture& one : facts->pictures[1]) painted.push_back(one.property + " " + one.path + (one.isBaseColor ? " base" : ""));
+    // The separator is '/', whatever the file has; its FileName where it gives no relative one.
+    CHECK_MESSAGE((Sorted(painted) == std::vector<std::string>{"DiffuseColor textures/color.png base", "NormalMap bumps.jpg"}), "[mf-facts-pictures]");
 }
 
 TEST_CASE("ReadFbxFacts names the pictures whose bytes are in the file") {
     const auto with = Read(Written(kContent, kKeys));
     REQUIRE(with.has_value());
-    CHECK_MESSAGE((Sorted(with->embedded) == std::vector<std::string>{"loose.png", "textures\\color.png"}), "[mf-facts-embedded] of no material too");
+    CHECK_MESSAGE((Sorted(with->embedded) == std::vector<std::string>{"loose.png", "textures/color.png"}), "[mf-facts-embedded] of no material too");
     const auto without = Read(Written("", kKeys));
     REQUIRE(without.has_value());
     CHECK_MESSAGE(without->embedded.empty(), "[mf-facts-embedded] a file that only names them");

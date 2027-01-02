@@ -107,6 +107,32 @@ Base::Result<NameBinding, RetargetFailure> BindByName(const std::span<const Node
     return result;
 }
 
+Base::Result<NameBinding, RetargetFailure> BindClip(const std::span<const Node> source, const ModelData& target) {
+    auto bound = BindByName(source, target.nodes);
+    if (!bound) return bound;
+    constexpr std::uint32_t kUnbound = std::numeric_limits<std::uint32_t>::max();
+    std::vector<std::uint32_t> sourceOf(target.nodes.size(), kUnbound);
+    for (const JointBinding& binding : bound->bindings) sourceOf[binding.target] = binding.source;
+    for (const JointBinding& binding : bound->bindings) {
+        const std::uint32_t parent = target.nodes[binding.target].parent;
+        const std::uint32_t sourceParent = source[binding.source].parent;
+        const bool isSame = parent == kNoParent ? sourceParent == kNoParent
+                                                : sourceOf[parent] != kUnbound && sourceOf[parent] == sourceParent;
+        if (!isSame) {
+            return Fail(RetargetCode::OtherParent, "a bound node hangs from the same node on both sides",
+                        target.nodes[binding.target].name);
+        }
+    }
+    for (const Skin& skin : target.skins) {
+        for (const std::uint32_t joint : skin.joints) {
+            if (sourceOf[joint] == kUnbound) {
+                return Fail(RetargetCode::UnboundJoint, "every joint of the model is bound", target.nodes[joint].name);
+            }
+        }
+    }
+    return bound;
+}
+
 Base::Result<AnimationClip, RetargetFailure> Retarget(const std::span<const Node> source,
                                                       const std::span<const Node> target, const AnimationClip& clip,
                                                       const std::span<const JointBinding> bindings,

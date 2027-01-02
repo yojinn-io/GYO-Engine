@@ -3536,33 +3536,13 @@ std::optional<std::vector<GYO::Engine::Model::JointBinding>> BindViewmodelNodes(
                                                                                const GYO::Engine::Model::ModelData& target,
                                                                                std::string& error) {
     namespace M = GYO::Engine::Model;
-    auto bound = M::BindByName(source, target.nodes);
-    if (!bound) {
-        error = Base::Describe(bound.error());
-        return std::nullopt;
-    }
-    // The source node of each target node.
-    constexpr std::uint32_t kUnbound = std::numeric_limits<std::uint32_t>::max();
-    std::vector<std::uint32_t> sourceOf(target.nodes.size(), kUnbound);
-    for (const M::JointBinding& b : bound->bindings) sourceOf[b.target] = b.source;
-    for (const M::JointBinding& b : bound->bindings) {
-        const std::uint32_t parent = target.nodes[b.target].parent;
-        const bool same = parent == M::kNoParent ? source[b.source].parent == M::kNoParent
-                                                 : sourceOf[parent] != kUnbound && sourceOf[parent] == source[b.source].parent;
-        if (!same) {
-            error = "node '" + target.nodes[b.target].name + "' is under another parent than in the clip's nodes";
-            return std::nullopt;
-        }
-    }
-    for (const M::Skin& skin : target.skins) {
-        for (const std::uint32_t joint : skin.joints) {
-            if (sourceOf[joint] == kUnbound) {
-                error = "the clip's nodes have no '" + target.nodes[joint].name + "', a joint of the model's skin";
-                return std::nullopt;
-            }
-        }
-    }
-    return std::move(bound->bindings);
+    auto bound = M::BindClip(source, target);
+    if (bound) return std::move(bound->bindings);
+    const M::RetargetFailure& failure = bound.error();
+    if (failure.code == M::RetargetCode::OtherParent) error = "node '" + failure.detail + "' is under another parent than in the clip's nodes";
+    else if (failure.code == M::RetargetCode::UnboundJoint) error = "the clip's nodes have no '" + failure.detail + "', a joint of the model's skin";
+    else error = Base::Describe(failure);
+    return std::nullopt;
 }
 
 void PoseViewmodelModel(const GYO::Engine::Model::ModelData& model, const std::span<const GYO::Engine::Model::JointBinding> bindings,
