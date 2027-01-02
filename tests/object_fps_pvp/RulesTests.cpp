@@ -249,7 +249,7 @@ TEST_CASE("PvP movement ability: anyone may have a step height; a turn is anothe
         CHECK_MESSAGE(error == "turn_degrees_per_second of the players' character", "[mm-movement-players] " << error);
     }
     const auto player = read(R"(, "step_height": 0.25)", true);
-    REQUIRE_MESSAGE(player.has_value(), error);
+    REQUIRE_MESSAGE(player.has_value(), "[mm-movement-players] " << error);
     CHECK_MESSAGE(player->stepHeight == 0.25F, "[mm-movement-players]");
     CHECK_FALSE_MESSAGE(read(R"(, "step_height": 0)", true).has_value(), "[mm-movement-players] no step is not said");
     MovementRules world;
