@@ -13,7 +13,9 @@ void HashValue(GYO::Kernel::Hasher& h, const MovementRules& v) {
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const MovementAbility& v) {
-    for (const MovementField& field : kMovementFields) HashValue(h, v.*field.value);
+    // Named here one by one: a member more does not compile until it is in the digest too.
+    const auto& [movementSpeed, crouchSpeedScale, jumpSpeed, sprintSpeedScale, stepHeight, turnDegreesPerSecond] = v;
+    for (const float value : {movementSpeed, crouchSpeedScale, jumpSpeed, sprintSpeedScale, stepHeight, turnDegreesPerSecond}) HashValue(h, value);
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const FallDamage& v) {

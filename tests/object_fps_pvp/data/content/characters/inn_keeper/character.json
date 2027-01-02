@@ -1,0 +1,45 @@
+{
+  "version": 20,
+  "id": "inn_keeper",
+  "hitbox": "inn_keeper/hitbox.json",
+  "body": {"height": 6.0, "radius": 1.5, "eye_height": 4.5},
+  "attacks": [
+    { "name": "slam_left", "aim": "target", "damage": 30, "reach_metres": 14.0, "radius_metres": 2.0, "height_metres": 2.0,
+      "windup_seconds": 1.4, "recovery_seconds": 3.8, "cooldown_seconds": 10.4,
+      "moves": [ { "part": "left", "landing": 1, "offset": [0, 1.0, 0], "above_metres": 3.5, "drop_seconds": 0.2, "return_seconds": 0.8 } ],
+      "exposes": { "part": "core", "seconds": 2.5 },
+      "begins": { "clip": "object_fps_pvp.audio.weapon_draw", "volume": 1.6, "maximum_distance": 45.0, "group": "effects" },
+      "strikes": { "clip": "object_fps_pvp.audio.door_close", "volume": 2.4, "maximum_distance": 60.0, "group": "effects" } },
+    { "name": "slam_right", "aim": "target", "damage": 30, "reach_metres": 14.0, "radius_metres": 2.0, "height_metres": 2.0,
+      "windup_seconds": 1.4, "recovery_seconds": 3.8, "cooldown_seconds": 10.4,
+      "moves": [ { "part": "right", "landing": 1, "offset": [0, 1.0, 0], "above_metres": 3.5, "drop_seconds": 0.2, "return_seconds": 0.8 } ],
+      "exposes": { "part": "core", "seconds": 2.5 },
+      "begins": { "clip": "object_fps_pvp.audio.weapon_draw", "volume": 1.6, "maximum_distance": 45.0, "group": "effects" },
+      "strikes": { "clip": "object_fps_pvp.audio.door_close", "volume": 2.4, "maximum_distance": 60.0, "group": "effects" } },
+    { "name": "sweep", "aim": "target", "damage": 30, "reach_metres": 8.5, "width_metres": 5.0, "height_metres": 2.0,
+      "windup_seconds": 1.8, "recovery_seconds": 3.8, "cooldown_seconds": 15.9,
+      "moves": [
+        { "part": "left", "landing": 1, "offset": [-1.3, 1.0, -1.5], "above_metres": 0, "drop_seconds": 0.1, "return_seconds": 0.8 },
+        { "part": "right", "landing": 1, "offset": [1.3, 1.0, -1.5], "above_metres": 0, "drop_seconds": 0.1, "return_seconds": 0.8 }
+      ],
+      "exposes": { "part": "core", "seconds": 2.5 },
+      "begins": { "clip": "object_fps_pvp.audio.weapon_holster", "volume": 2.0, "maximum_distance": 45.0, "group": "effects" },
+      "strikes": { "clip": "object_fps_pvp.audio.door_close", "volume": 2.8, "maximum_distance": 60.0, "group": "effects" } }
+  ],
+  "health": {
+    "maximum_hp": 2000,
+    "parts": [
+      { "name": "body", "permille": 250, "color": [0.30, 0.22, 0.18] },
+      { "name": "left", "permille": 500, "color": [0.42, 0.30, 0.22] },
+      { "name": "right", "permille": 500, "color": [0.42, 0.30, 0.22] },
+      { "name": "core", "permille": 2000, "critical": true, "color": [1.0, 0.55, 0.10] }
+    ]
+  },
+  "remains_seconds": 6,
+  "solid_part": "body",
+  "health_bar": "screen",
+  "name": { "line": "character.inn_keeper.name", "text": "帳場の大男" },
+  "sounds": {
+    "falls": { "clip": "object_fps_pvp.audio.player_death", "volume": 1.6, "maximum_distance": 60.0, "group": "effects" }
+  }
+}

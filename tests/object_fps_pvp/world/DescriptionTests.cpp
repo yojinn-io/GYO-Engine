@@ -832,10 +832,10 @@ TEST_CASE("world: description: where it says the content, the maps and the playe
     CHECK(arenas->size() == ShippedContent()->arenas.size());
 
     // The character the game plays, which the content names.
-    const auto& played = ShippedContent()->characters.Player();
+    const auto& played = ContentAsShipped()->characters.Player();
     const Json::ObjectView player = Object(The(root, "player"));
     const std::string file = Text(player, "file");
-    CHECK_MESSAGE(file == "characters/" + played.name + "/character.json", "[pvp-description-content] the player's file is " << file);
+    CHECK_MESSAGE(file == "characters/" + played.file, "[pvp-description-content] the player's file is " << file);
     const auto character = Json::Parse(ContentFolder::ReadText(content / file));
     REQUIRE(character.has_value());
     const auto size = [&](const std::string& way) {

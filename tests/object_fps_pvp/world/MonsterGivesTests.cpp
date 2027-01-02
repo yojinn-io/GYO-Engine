@@ -27,12 +27,12 @@ std::string Arc(const std::string& name, const std::string& damage, const std::s
     return R"({"name": ")" + name + R"(", "damage": )" + damage + R"(, "reach_metres": 1, "arc_degrees": 360, )" + kTimes + more + "}";
 }
 const std::string kBites = R"(, "gives": [{"effect": "bleeding"}, {"effect": "lame", "seconds": 1.5}])";
-const std::string kPound = R"({"name": "pound", "damage": 10, "shape": "circle", "radius_metres": 1, "height_metres": 2, "reach_metres": 6, )" + kTimes +
+const std::string kPound = R"({"name": "pound", "damage": 10, "radius_metres": 1, "height_metres": 2, "reach_metres": 6, )" + kTimes +
                            R"(, "gives": [{"effect": "lame"}]})";
 // more: other members of its file.
 std::string KindText(const std::string& attacks, const std::string& more = "") {
     return CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "attacks": [)" + attacks +
-           R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]})" + more + "}";
+           R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000, "color": [1, 1, 1]}]}, "remains_seconds": 0.5)" + more + "}";
 }
 const std::string kHits = HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
 
@@ -53,7 +53,7 @@ void WriteKinds(const ContentFolder& folder, const std::string& biteGives = kBit
     folder.Kind("pounder", KindText(kPound), kHits);
     folder.Kind("statue", KindText(Arc("grip", "10", kBites), R"(, "solid_part": "body")"), kHits);
     folder.Kind("toucher", KindText(Arc("touch", "0", kBites)), kHits);
-    folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "biter", "pounder", "statue", "toucher"]})");
+    folder.Characters({"player", "biter", "pounder", "statue", "toucher"});
 }
 
 const PW::GameContent& Givers() {

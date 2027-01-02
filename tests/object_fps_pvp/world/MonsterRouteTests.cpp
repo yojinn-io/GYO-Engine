@@ -35,7 +35,7 @@ namespace Nav = GYO::Engine::Navigation;
 // ---- On the shipped training arena: its block stands from (9, 9) to (11, 11), 2 m high.
 
 struct ShippedMatch : MonsterMatch {
-    explicit ShippedMatch(const Math::Vec3& from) : MonsterMatch(ContentAsShipped(), 0, 0, from) {}
+    explicit ShippedMatch(const Math::Vec3& from) : MonsterMatch(ContentWithBrain(), 0, 0, from) {}
     const Math::Vec3& Feet(const K::EntityId monster) { return World().Get<PW::MonsterBody>(monster)->feet; }
     void Put(const Math::Vec3& feet) { World().GetMut<PW::PlayerBody>(shooter)->feet = feet; }
     void Tell(const K::EntityId monster, const Math::Vec3& place) {
@@ -713,7 +713,7 @@ TEST_CASE("world: ways: the same inputs give the same steps") {
 }
 
 TEST_CASE("world: ways: two Clients see it go round the door where the Match has it, and have no way of their own") {
-    const auto content = ContentAsShipped();
+    const auto content = ContentWithBrain();
     Session session(2, 4, 0, content, {}, 60, std::nullopt, content, Survival());
     session.Frames(90);
     K::World& match = session.Match();

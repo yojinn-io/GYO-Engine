@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "player": "player",
-  "characters": ["player", "hooded_spirit", "inn_keeper"]
+  "characters": ["player/character.json", "hooded_spirit/character.json", "inn_keeper/character.json"]
 }

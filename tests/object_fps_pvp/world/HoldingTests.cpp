@@ -112,7 +112,7 @@ struct CharacterFolder {
             std::filesystem::create_directories((root / file).parent_path());
             std::filesystem::copy_file(shipped / file, root / file);
         }
-        std::ofstream(root / "characters/characters.json", std::ios::binary) << R"({"version": 1, "player": "player", "characters": ["player"]})";
+        std::ofstream(root / "characters/characters.json", std::ios::binary) << R"({"version": 2, "player": "player", "characters": ["player/character.json"]})";
     }
     // A file of the folder replaced by another.
     void Put(const std::string& path, const std::filesystem::path& from) const {

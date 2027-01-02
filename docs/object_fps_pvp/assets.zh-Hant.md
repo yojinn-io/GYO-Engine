@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2027-01-02（第 3.2 節：玩家也能寫 `step_height`，出貨值 0.26：`v8-product-pvp-player-step-quarter`）；2027-01-01（`character.json` version 19，第 3.6 節加丟出去的招式 `bolt`：`v8-product-pvp-monster-bolt`）；2027-01-01（第 3.10 節加 `turned_away_seconds`：認出你之後，轉開身體也還看得到你幾秒：`v8-product-pvp-monster-keeps-noticed`）；2027-01-01（第 3.9 節：浮靈沒有腳步聲；第 3.11 節加浮靈跟丟以後怎麼走：`v8-product-pvp-monster-melee-brains`）；2027-01-01（第 3.6 節加 `facing_degrees`，加兩個大腦 `leaper`、`crusher`：`v8-product-pvp-monster-melee-brains`）；2027-01-01（大腦 version 5，第 3.11 節加「在附近挑地方」`places`、`next` 與條件 `target_beyond`：`v8-product-pvp-monster-melee-brains`）；2027-01-01（第 2、3 節加環境音 `ambience`：`v8-product-pvp-bgm`）；2026-12-31（第 2 節的規則樹 `rules/player_actions_none.json` 換成 `player_actions_safehouse.json`：`v8-product-pvp-save-safehouse-taken`）；2026-12-31（第 2 節加 `maps-src/` 與 `_editor/`：`v8-arch-gyo2-tools-handoff`）；2026-12-31（`character.json` version 18 不再有 `animation_binding`、`hitbox.json` version 3 骨頭上的位置是公尺：`v8-arch-gyo2-asset-real-size`）；2026-12-31（大腦 version 4，加第 3.11 節怪物巡邏與可以關掉的行為：`v8-product-pvp-monster-patrol`）；2026-12-31（大腦 version 3，加第 3.10 節怪物怎麼察覺：`v8-product-pvp-monster-notice`）；2026-12-31（`character.json` version 17、大腦 version 2，加第 3.9 節怪物的樣子 `moods` 與牠的聲音：`v8-product-pvp-monster-voice`）；2026-12-30（`character.json` version 16、`ui/block_bodies.json` version 2，加 `inn_keeper` 與第 3.8 節：`v8-product-pvp-boss-inn`）；2026-12-30（`character.json` version 15，第 3.6 節加招式給的效果 `gives`：`v8-product-pvp-effects-monster`）；2026-12-30（`character.json` version 14，第 3.7 節加屍體的名字 `corpse_name`：`v8-product-pvp-monster-loot`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2 節的規則樹加 `rules/lag_compensation_rules.json`：`v8-product-pvp-lag-compensation`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2027-01-02（`character.json` version 20，加第 3.12 節：`v8-arch-gyo2-tools-data-characters`）；2027-01-02（第 3.2 節：玩家也能寫 `step_height`，出貨值 0.26：`v8-product-pvp-player-step-quarter`）；2027-01-01（`character.json` version 19，第 3.6 節加丟出去的招式 `bolt`：`v8-product-pvp-monster-bolt`）；2027-01-01（第 3.10 節加 `turned_away_seconds`：認出你之後，轉開身體也還看得到你幾秒：`v8-product-pvp-monster-keeps-noticed`）；2027-01-01（第 3.9 節：浮靈沒有腳步聲；第 3.11 節加浮靈跟丟以後怎麼走：`v8-product-pvp-monster-melee-brains`）；2027-01-01（第 3.6 節加 `facing_degrees`，加兩個大腦 `leaper`、`crusher`：`v8-product-pvp-monster-melee-brains`）；2027-01-01（大腦 version 5，第 3.11 節加「在附近挑地方」`places`、`next` 與條件 `target_beyond`：`v8-product-pvp-monster-melee-brains`）；2027-01-01（第 2、3 節加環境音 `ambience`：`v8-product-pvp-bgm`）；2026-12-31（第 2 節的規則樹 `rules/player_actions_none.json` 換成 `player_actions_safehouse.json`：`v8-product-pvp-save-safehouse-taken`）；2026-12-31（第 2 節加 `maps-src/` 與 `_editor/`：`v8-arch-gyo2-tools-handoff`）；2026-12-31（`character.json` version 18 不再有 `animation_binding`、`hitbox.json` version 3 骨頭上的位置是公尺：`v8-arch-gyo2-asset-real-size`）；2026-12-31（大腦 version 4，加第 3.11 節怪物巡邏與可以關掉的行為：`v8-product-pvp-monster-patrol`）；2026-12-31（大腦 version 3，加第 3.10 節怪物怎麼察覺：`v8-product-pvp-monster-notice`）；2026-12-31（`character.json` version 17、大腦 version 2，加第 3.9 節怪物的樣子 `moods` 與牠的聲音：`v8-product-pvp-monster-voice`）；2026-12-30（`character.json` version 16、`ui/block_bodies.json` version 2，加 `inn_keeper` 與第 3.8 節：`v8-product-pvp-boss-inn`）；2026-12-30（`character.json` version 15，第 3.6 節加招式給的效果 `gives`：`v8-product-pvp-effects-monster`）；2026-12-30（`character.json` version 14，第 3.7 節加屍體的名字 `corpse_name`：`v8-product-pvp-monster-loot`）；2026-12-30（`character.json` version 13；第 3.6 節加有落點的招式、會動的部位、露出的部位：`v8-product-pvp-boss-attacks`）；2026-12-29（第 2 節的規則樹加 `rules/lag_compensation_rules.json`：`v8-product-pvp-lag-compensation`）；2026-12-29（第 2、3 節的生成表 version 3、`character.json` version 12，加第 3.7 節的掉落：`v8-product-pvp-monster-loot`）；2026-12-29（第 2 節的 `character.json` version 11、`hooded_spirit`、`spawns/`；加第 3.6 節的招式：`v8-product-pvp-monster-brain`）；2026-12-29（第 2 節的規則樹加 `rules/death_safehouse.json`、`rules/record_none.json`：`v8-product-pvp-stage-result-rules`）；2026-12-28（第 2、3 節加效果表 `effects/`：`v8-product-pvp-effects`）；2026-12-28（第 2、3 節加 `brains/`，`weapon.json` version 3、生成表 version 2：`v8-product-pvp-monster-brain`）；2026-12-28（第 2 節的規則樹加 `rules/player_actions_none.json`：`v8-product-pvp-stage-item-rules`）；2026-12-22（第 2 節的規則樹加 `rules/death_raid.json`、`rules/time_limit_raid.json`：`v8-product-pvp-extraction-loop`）；2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -24,7 +24,7 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json（version 19：身體、移動能力、預設武器 default_weapon、裝備欄、health；3.2、3.3 節）、
+│   ├── player/                             character.json（version 20，3.12 節：代號 id、身體、移動能力、預設武器 default_weapon、裝備欄、health；3.2、3.3 節）、
 │   │                                       presentation.json（version 3：步態的兩支片段等）、hitbox.json（version 3）、
 │   │                                       animation_profile.json、bone_masks.json（第三人稱的動畫，3.5 節）
 │   │   ├── models/                         Player_V20.fbx
@@ -34,7 +34,7 @@ assets/object_fps_pvp/
 │   │       ├── models/                     完整骨架＋手臂網格，無片段
 │   │       ├── animations/                 空手的片段（有才建，第 3.1 節第 5 條）
 │   │       └── textures/
-│   ├── hooded_spirit/                      沒有模型的角色（方塊）：character.json（顏色 blocks、死後留多久 remains_seconds、走路 movement、招式 attacks〔3.6 節〕、樣子 moods 與聲音 sounds〔3.8、3.9 節〕，不寫模型與動畫）、hitbox.json（只有盒子）
+│   ├── hooded_spirit/                      沒有模型的角色（方塊）：character.json（每個部位的顏色 color、死後留多久 remains_seconds、走路 movement、招式 attacks〔3.6 節〕、樣子 moods 與聲音〔3.8、3.9 節〕，不寫模型與動畫）、hitbox.json（只有盒子）
 │   ├── inn_keeper/                         同上，不會走：有落點的招式、會動與會露出的部位（3.6 節）、擋路的部位與畫面上方的血條（3.8 節）
 │   └── hairstyles/<name>/                  配件
 ├── weapons/
@@ -243,52 +243,54 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 ### 3.6 角色自己的招式（`character.json` 的 `attacks`）
 
-怪物用身體打人的招式，一個一筆；大腦（`brains/<name>.json`）用 `name` 指它：`{"action": "attack", "attack": "slam"}` 是出這一招，`{"is": "attack_ready", "attack": "slam"}` 是問這一招現在能不能開始：冷卻好了，而且找得到要對準的人。不寫就沒有招式；玩家的檔案不能寫（玩家用手上的武器）。
+怪物用身體打人的招式，一個一筆。打哪裡有四種，寫哪一個就是哪一種，只能寫一個：`arc_degrees` 是正前方的扇形、`radius_metres` 是落點周圍的圓、`width_metres` 是從腳下往落點的長條、`flies` 是丟一顆球出去。
+
+大腦（`brains/<name>.json`）用 `name` 指它：`{"action": "attack", "attack": "slam"}` 是出這一招，`{"is": "attack_ready", "attack": "slam"}` 是問這一招現在能不能開始：冷卻好了，而且找得到要對準的人。不寫就沒有招式；玩家的檔案不能寫（玩家用手上的武器）。
 
 | 值 | 意思 | `hooded_spirit` 的 `slam` |
 |---|---|---|
 | `damage` | 傷害，還要乘被打的人那個部位的倍率 | 25 |
-| `shape` | 打哪裡：`arc`（正前方，不寫就是它）、`circle`（落點周圍的圓）、`box`（從腳下往落點的長條）、`bolt`（丟一顆球出去） | 不寫 |
-| `reach_metres` | 打得到多遠：兩個身體表面之間的水平距離（`circle`、`box`、`bolt` 見下面） | 1.0 |
-| `arc_degrees` | 只有 `arc`：正前方多寬（整個角度，最多 360） | 60 |
-| `windup_seconds` | 開始後多久才打出去。這段時間身體變色（`ui/block_bodies.json` 的 `windup`），站著、方向不變，玩家可以躲開（`bolt` 會轉身，見下面） | 0.8 |
+| `reach_metres` | 打得到多遠：兩個身體表面之間的水平距離（圓、長條與丟球見下面） | 1.0 |
+| `arc_degrees` | 只有扇形：正前方多寬（整個角度，最多 360） | 60 |
+| `windup_seconds` | 開始後多久才打出去。這段時間身體變色（`ui/block_bodies.json` 的 `windup`），站著、方向不變，玩家可以躲開（丟球會轉身，見下面） | 0.8 |
 | `recovery_seconds` | 打完之後還要站多久 | 0.6 |
 | `cooldown_seconds` | 從開始算起，多久之後才能再出這一招 | 2.0 |
 
-`circle`、`box` 打的是**落點**：招式開始時選好、之後不變的位置，在預告時走開就不會被打到。被打到的條件是腳的中心在範圍裡、高度有重疊、中間沒有牆。
+圓與長條打的是**落點**：招式開始時選好、之後不變的位置，在預告時走開就不會被打到。被打到的條件是腳的中心在範圍裡、高度有重疊、中間沒有牆。
 
 | 值 | 意思 | 不寫 |
 |---|---|---|
-| `radius_metres` | `circle` 的半徑 | 必填 |
-| `width_metres` | `box` 的寬。長度是怪物的身體半徑＋`reach_metres` | 必填 |
-| `height_metres` | 往上多高算打到：`circle` 從落點、`box` 從怪物的腳算起 | 必填 |
+| `radius_metres` | 圓的半徑 | 必填 |
+| `width_metres` | 長條的寬。長度是怪物的身體半徑＋`reach_metres` | 必填 |
+| `height_metres` | 往上多高算打到：圓從落點、長條從怪物的腳算起 | 必填 |
 | `reach_metres` | 對準得到多遠：從怪物的身體表面到對方腳的中心 | 必填 |
-| `facing_degrees` | 出招前要先轉到面向對方：以牠面向的方向為中心，對方要在總共這麼多度裡。大於 0、不超過 360。`arc` 不能寫，它看的是 `arc_degrees`。轉身由大腦做：招式開不了的時候，狀態裡要有 `face_target` 接著 | 哪一邊都打 |
+| `facing_degrees` | 出招前要先轉到面向對方：以牠面向的方向為中心，對方要在總共這麼多度裡。大於 0、不超過 360。扇形不能寫，它看的是 `arc_degrees`。轉身由大腦做：招式開不了的時候，狀態裡要有 `face_target` 接著 | 哪一邊都打 |
 | `aim` | 對準誰：`target`（現在的目標）、`turns`（看得到的人輪流） | `target` |
 | `landings` | 最多幾個落點，1～4，一個人一個；大於 1 時 `aim` 要是 `turns`。人不夠時落點變少 | 1 |
 | `moves` | 哪些部位飛到落點，一個部位一項：`part`（部位的名字）、`landing`（第幾個落點，從 1 起）、`offset`（打擊時部位的中心離落點多遠，`z` 是「從腳到落點」的方向）、`above_metres`（預告時停在多高的上方）、`drop_seconds`（預告的最後多久砸下）、`return_seconds`（收招的最後多久回原位） | 部位不動 |
 
-`bolt` 不是用身體打，是丟一顆球：打出去的那一刻球離手，之後自己直直地飛，碰到牆、地面、傳送門或玩家就停；別的怪物擋不住它，會直接穿過去。打不傷玩家的地圖裡，球照樣停在玩家身上，只是不扣體力、不給效果。牠丟出去以後死了，球照樣飛；離手之前（或那一刻）死了，球就不會出來。
+寫了 `flies` 的招式不是用身體打，是丟一顆球：打出去的那一刻球離手，之後自己直直地飛，碰到牆、地面、傳送門或玩家就停；別的怪物擋不住它，會直接穿過去。打不傷玩家的地圖裡，球照樣停在玩家身上，只是不扣體力、不給效果。牠丟出去以後死了，球照樣飛；離手之前（或那一刻）死了，球就不會出來。
 
 | 值 | 意思 | 不寫 |
 |---|---|---|
 | `reach_metres` | 多近才丟：兩個身體表面之間的水平距離。還要看得到對方；不必先面向他，也不看高度。這不是球飛多遠 | 必填 |
 | `lock_seconds` | 離手前多久定下方向，之後不再改。定下之前牠跟著對方轉，定下之後面向球要去的地方，對方在這段時間改變走法就躲得掉。大於 0、比 `windup_seconds` 短 | 必填 |
 | `lead` | 照對方當時的走法，往前算多少：0 是丟向他現在的位置，1 是丟向他照這樣走、球到的時候會在的地方。0～1。跳起來的上下不算 | 必填 |
+| `flies` | 球怎麼飛，是下面四個。寫了它就是丟球 | 必填 |
 | `flies` 的 `metres` | 球最多飛多遠 | 必填 |
 | `flies` 的 `metres_per_second` | 球每秒飛多遠 | 必填 |
 | `flies` 的 `radius_metres` | 球的半徑 | 必填 |
 | `flies` 的 `from_height_metres` | 球從牠的腳往上多高的地方出去 | 必填 |
 
-`flies` 的四個都要大於 0。例：`"shape": "bolt", "reach_metres": 7, "lock_seconds": 0.3, "lead": 1, "flies": { "metres": 12, "metres_per_second": 10, "radius_metres": 0.2, "from_height_metres": 1.15 }`。身體被矮牆擋住、只看得到頭時，球往頭丟，蹲下就躲得掉。`bolt` 不能寫 `arc_degrees`、`circle` 與 `box` 的那些欄位，也不能寫 `exposes`；別種 `shape` 不能寫 `lock_seconds`、`lead`、`flies`。球現在還看不到、也沒有聲音（下一步才做），所以出貨的角色都還沒有用它。格式的細節在[這一批的宣告](../architecture/target/v2/pvp-monster-bolt-declaration.zh-Hant.md)第 4 節。
+`flies` 的四個都要大於 0。例：`"reach_metres": 7, "lock_seconds": 0.3, "lead": 1, "flies": { "metres": 12, "metres_per_second": 10, "radius_metres": 0.2, "from_height_metres": 1.15 }`。身體被矮牆擋住、只看得到頭時，球往頭丟，蹲下就躲得掉。丟球不能寫 `arc_degrees`、圓與長條的那些欄位，也不能寫 `exposes`；別種不能寫 `lock_seconds`、`lead`、`flies`。球現在還看不到、也沒有聲音（下一步才做），所以出貨的角色都還沒有用它。格式的細節在[這一批的宣告](../architecture/target/v2/pvp-monster-bolt-declaration.zh-Hant.md)第 4 節。
 
-`bolt` 以外的三種 `shape` 都能寫 `exposes`：`{"part": "core", "seconds": 0.5}`，從打擊那一刻起，這個部位打得到這麼久（不能比 `recovery_seconds` 長）。被任何一招這樣寫到的部位，其他時間都是蓋住的，子彈會打到它後面的東西。
+丟球以外的三種都能寫 `exposes`：`{"part": "core", "seconds": 0.5}`，從打擊那一刻起，這個部位打得到這麼久（不能比 `recovery_seconds` 長）。被任何一招這樣寫到的部位，其他時間都是蓋住的，子彈會打到它後面的東西。
 
-四種 `shape` 都能寫 `gives`：打中時給的效果，和物品的 `gives` 寫法相同，例 `[{ "effect": "bleeding", "seconds": 30 }]`。`effect` 是 `effects/effects.json` 裡一種效果的 `id`；`seconds` 大於 0、最多一天，不寫就是治好才停；至少一個，同一種不能兩次。先扣體力，還活著才給；打不傷玩家的地圖不給。`damage` 是 0 的招式也給。細節在[這一批的宣告](../architecture/target/v2/pvp-effects-monster-declaration.zh-Hant.md)第 2、4 節。
+四種都能寫 `gives`：打中時給的效果，和物品的 `gives` 寫法相同，例 `[{ "effect": "bleeding", "seconds": 30 }]`。`effect` 是 `effects/effects.json` 裡一種效果的 `id`；`seconds` 大於 0、最多一天，不寫就是治好才停；至少一個，同一種不能兩次。先扣體力，還活著才給；打不傷玩家的地圖不給。`damage` 是 0 的招式也給。細節在[這一批的宣告](../architecture/target/v2/pvp-effects-monster-declaration.zh-Hant.md)第 2、4 節。
 
 出貨的例子是 `inn_keeper`；出貨的角色都還沒有用到 `gives`。範圍會畫在地上，從招式開始長到打擊的那一刻填滿（第 3.8 節）。格式的細節在 [Boss 的宣告](../architecture/target/v2/pvp-boss-declaration.zh-Hant.md)第 4 節。
 
-`ui/block_bodies.json` 的 `windup`：`color` 是預告的顏色，`share` 是往那個顏色靠多少（0 是不變，1 是整個變成那個顏色）；整段不寫就看不到預告。它只用在沒有落點的招式（`arc`）；有落點的看地上的範圍。格式的細節在 [怪物大腦的宣告](../architecture/target/v2/pvp-monster-brain-declaration.zh-Hant.md)第 4.2 節。
+`ui/block_bodies.json` 的 `windup`：`color` 是預告的顏色，`share` 是往那個顏色靠多少（0 是不變，1 是整個變成那個顏色）；整段不寫就看不到預告。它只用在沒有落點的招式（扇形）；有落點的看地上的範圍。格式的細節在 [怪物大腦的宣告](../architecture/target/v2/pvp-monster-brain-declaration.zh-Hant.md)第 4.2 節。
 
 ### 3.7 怪物死後掉什麼（生成表的 `loot`、`character.json` 的 `corpse_slots` 與 `corpse_name`）
 
@@ -315,14 +317,16 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 | `solid_part` | 哪個部位擋路：玩家走不進去。子彈、怪物的視線與招式不受影響。角色不能有 `movement` 或模型，這個部位在 `hitbox.json` 要剛好一個盒子，而且不能寫在任何一招的 `moves` 裡 | 玩家可以穿過去 |
 | `health_bar` | `overhead`：血條在頭上，打過牠才出現；`screen`：在畫面上方，同一個區域（[scene 格式](../../games/object_fps_pvp/docs/scene-format.zh-Hant.md)第 6.4 節）裡的人都看得到 | `overhead` |
 | `name` | 畫面上方血條的名字。寫法和 `corpse_name` 相同。例：`{ "line": "character.inn_keeper.name", "text": "帳場の大男" }` | `health_bar` 是 `screen` 時必填；`overhead` 不顯示名字，可以不寫 |
-| `sounds` | 牠的聲音：`falls` 是倒下；`attacks.<招式名>` 下的 `begins` 是招式開始、`strikes` 是打擊、`covers` 是露出的部位蓋回去。每一個都是一筆 cue，寫法和 `audio/sfx.json` 的相同（`clip`、`volume`、可省的 `maximum_distance`、`group`；音量組用那個檔的）。只有 Client 讀；牠沒有的招式、不露出部位的招式寫了 `covers`，都拒絕 | 哪一個不寫，就沒有那個聲音 |
+| `sounds` | 不屬於哪一招、哪一種樣子的聲音：`falls` 是倒下、`footsteps` 是腳步（第 3.9 節）。每一個都是一筆 cue，寫法和 `audio/sfx.json` 的相同（`clip`、`volume`、可省的 `maximum_distance`、`group`；音量組用那個檔的）。只有 Client 播 | 哪一個不寫，就沒有那個聲音 |
+
+招式的聲音寫在那一招裡（第 3.6 節的一筆），也是 cue：`begins` 是招式開始、`strikes` 是打擊、`covers` 是露出的部位蓋回去（沒有寫 `exposes` 的招式不能寫）。
 
 其他在畫面資料裡。整段不寫都讀得進去，那一樣就不畫，Client 啟動時記一筆 warning：
 
 | 檔案 | 值 | 意思 |
 |---|---|---|
 | `ui/block_bodies.json` | `covered.shade` | 蓋住的部位（第 3.6 節的 `exposes`）的顏色乘多少：越小越暗 |
-| `ui/block_bodies.json` | `marks.whole`、`marks.filling` | 地上的範圍：整塊的顏色，和從中心（`box` 從怪物腳下）長出來的那塊。各有 `color` 與 `opacity`（0～1） |
+| `ui/block_bodies.json` | `marks.whole`、`marks.filling` | 地上的範圍：整塊的顏色，和從中心（`width_metres` 的長條從怪物腳下）長出來的那塊。各有 `color` 與 `opacity`（0～1） |
 | `ui/block_bodies.json` | `marks.lift_metres` | 範圍畫在離地多高的地方 |
 | `ui/pvp_hud.json` | `monster_rows` | 畫面上方血條的位置、大小、最多幾條 |
 
@@ -331,14 +335,13 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 大腦的每個狀態可以寫 `"mood": "<名字>"`，說牠現在是哪一種樣子（不寫就用外層狀態的）。角色檔的 `moods` 列出這種角色有哪幾種；大腦寫了角色沒有的名字，讀生成表時就失敗。玩家的檔案不能寫。
 
 ```json
-"moods": ["calm", "wary", "hunt", "search"],
+"moods": [
+  { "name": "calm" },
+  { "name": "hunt",
+    "enter": { "clip": "object_fps_pvp.audio.monster_scream", "volume": 2.0, "maximum_distance": 45.0, "group": "effects", "quiet_seconds": 10 },
+    "again": { "clip": "object_fps_pvp.audio.monster_pant", "volume": 1.2, "maximum_distance": 22.0, "group": "effects", "seconds": 0.7, "to_seconds": 0.9 } }
+],
 "sounds": {
-  "moods": {
-    "hunt": {
-      "enter": { "clip": "object_fps_pvp.audio.monster_scream", "volume": 2.0, "maximum_distance": 45.0, "group": "effects", "quiet_seconds": 10 },
-      "again": { "clip": "object_fps_pvp.audio.monster_pant", "volume": 1.2, "maximum_distance": 22.0, "group": "effects", "seconds": 0.7, "to_seconds": 0.9 }
-    }
-  },
   "footsteps": { "clip": "object_fps_pvp.audio.monster_step", "volume": 1.0, "maximum_distance": 18.0, "group": "effects", "stride_metres": 1.1 }
 }
 ```
@@ -347,12 +350,12 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 | 值 | 意思 | 不寫 |
 |---|---|---|
-| `moods.<名字>.enter` | 變成這種樣子時一次；剛出現時的那一種不播 | 沒有 |
+| 樣子的 `enter` | 變成這種樣子時一次；剛出現時的那一種不播 | 沒有 |
 | `enter` 的 `quiet_seconds` | 上次播過之後幾秒內不再播 | 每次都播 |
-| `moods.<名字>.again` | 在這種樣子裡，每隔 `seconds` 到 `to_seconds` 秒一次，第一次在變成它之後過一個間隔 | 沒有；`to_seconds` 不寫就是固定隔 `seconds` 秒 |
-| `footsteps` 與它的 `stride_metres` | 走路的聲音，走幾公尺一步。一次移動超過 `audio/sfx.json` 的 `footsteps.teleport_distance` 不算走路；那一段沒寫，怪物也沒有腳步聲 | 沒有。`hooded_spirit` 是飄的，所以沒寫 |
+| 樣子的 `again` | 在這種樣子裡，每隔 `seconds` 到 `to_seconds` 秒一次，第一次在變成它之後過一個間隔 | 沒有；`to_seconds` 不寫就是固定隔 `seconds` 秒 |
+| `sounds.footsteps` 與它的 `stride_metres` | 走路的聲音，走幾公尺一步。一次移動超過 `audio/sfx.json` 的 `footsteps.teleport_distance` 不算走路；那一段沒寫，怪物也沒有腳步聲 | 沒有。`hooded_spirit` 是飄的，所以沒寫 |
 
-- `moods` 的名字與順序要兩端相同（Match 只送第幾個），聲音可以不同。`sounds.moods` 寫了 `moods` 沒有的名字，拒絕。
+- `moods` 的名字與順序要兩端相同（Match 只送第幾個），聲音可以不同。
 - 現在的六個 `audio/monster_*.wav` 是暫用的，由 `games/object_fps_pvp/sounds-src/placeholder_monster_sounds.py` 產生；換成正式的聲音時直接蓋掉檔案。
 
 ### 3.10 怪物怎麼察覺（`brains/<name>.json` 的 `sight`）
@@ -399,7 +402,7 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 | 動作 `go` 的 `speed_scale`（可省，不寫是 1） | 走多快，乘角色的 `movement_speed`。乘出來低於每秒約 0.2 公尺時，正常走也會被當成卡住 |
 | 動作 `glance`：`{ "action": "glance", "degrees": [-70, 70, 180], "hold_seconds": 0.6 }` | 從開始時面向的方向算，依序轉到每個角度，各停 `hold_seconds` 秒。取代 `look_around` |
 
-- `stalker` 的 `walk_off` 最短的秒數（`seconds`）要比 `calm` 的呼吸間隔（`sounds.moods.calm.again.to_seconds`）長，躲著的人才聽得出牠走了；有測試守。
+- `stalker` 的 `walk_off` 最短的秒數（`seconds`）要比 `calm` 的呼吸間隔（`moods` 裡 `calm` 的 `again.to_seconds`）長，躲著的人才聽得出牠走了；有測試守。
 
 ### 3.11 怪物巡邏、可以關掉的行為，與在附近挑地方（`brains/<name>.json` version 5）
 
@@ -465,6 +468,29 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 - 挑地方的 `rest` 和走過去的 `go` 要放在同一個上一層狀態裡（例如同一個 `steps`）。不然一離開那一層，挑好的就作廢，到了 `go` 會再站著挑一次。
 - 路上中心變了（又聽到、又被打），先走完這一段，下一次挑才用新的中心。
 - 連續 8 次挑不到，下一處就是牠站的地方，等於原地再看一次。
+
+### 3.12 角色檔的整體（`character.json` version 20）
+
+`characters/characters.json` 依序列出每個角色的檔案（相對 `characters/`），`player` 寫玩家用的角色的代號：
+
+```json
+{ "version": 2, "player": "player", "characters": ["player/character.json", "hooded_spirit/character.json"] }
+```
+
+順序要兩端相同：傳輸上只送第幾個。每個角色檔都有的值：
+
+| 值 | 意思 |
+|---|---|
+| `id` | 代號，只收 `a`–`z`、`0`–`9`、`_`，不能和別的角色相同。生成表、記錄都用它指這個角色；資料夾叫什麼不影響 |
+| `hitbox` | 命中範圍的檔案（相對 `characters/`），例：`"hooded_spirit/hitbox.json"` |
+| `body` | 身體：`height`、`radius`、`eye_height`，會蹲的再寫 `crouch_height`、`crouch_eye_height`（公尺） |
+| `health` | `maximum_hp` 與部位 `parts`：`name`、`permille`（受到幾成傷害，1000 是照原樣）、選填的 `rank`、`critical`、`maximum_hp`、`lethal`、`blocks` |
+
+模型的三個值（`model_asset_id`、`animation_profile_asset_id`、`bone_masks_asset_id`）全寫或全不寫。不寫的角色用 `hitbox.json` 的盒子畫，每個部位要寫 `color`（紅、綠、藍，各 0～1）；有模型的不能寫 `color`。玩家以外的角色必填 `remains_seconds`（死後留幾秒，至少 0.5）。
+
+值、範圍與預設在 `games/object_fps_pvp/src/sim/` 的表裡：整個檔是 `CharacterFile.cpp`，招式是 `AttackFields.cpp`，聲音是 `CueFields.cpp`；遊戲與檢查讀同一張。玩家與怪物各自必須寫、不能寫的，在 `src/character/CharacterDefinition.cpp`；version 19 的檔案讀不進去。
+
+`characters.json` 從 version 1（寫資料夾的名字）改成 2。`character.json` 從 version 19 改成 20 時搬的地方：`blocks` 的顏色到每個部位的 `color`；`sounds.attacks.<招式>` 到那一招；`sounds.moods.<名字>` 到那一種樣子；招式不再寫 `shape`；多了 `id` 與 `hitbox`。
 
 ## 4. 命名
 

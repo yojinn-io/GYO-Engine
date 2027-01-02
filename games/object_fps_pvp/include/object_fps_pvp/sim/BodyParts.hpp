@@ -53,16 +53,4 @@ struct BodyParts final {
     friend bool operator==(const BodyParts&, const BodyParts&) = default;
 };
 
-// A character's health as its file says it: its most HP and its parts.
-struct CharacterHealth final {
-    CharacterStats stats;
-    BodyParts parts;
-};
-
-// Reads the "health" of a character file: { maximum_hp, parts: [{ name, permille, rank?, blocks?, critical?, maximum_hp?,
-// lethal? }] }. nullopt with error: a member missing or unknown; maximum_hp not a whole number of milli-points from 1 to
-// 2^32 - 1; not 1 to 255 parts; a name not of 1 to 32 bytes, or two parts of one name; a permille or rank not a whole
-// number from 0 to 2^32 - 1; lethal without a maximum_hp of its own.
-[[nodiscard]] std::optional<CharacterHealth> ParseHealth(std::string_view characterText, std::string& error);
-
 } // namespace object_fps_pvp::sim

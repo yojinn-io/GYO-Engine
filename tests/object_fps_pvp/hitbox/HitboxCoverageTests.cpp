@@ -149,7 +149,8 @@ TEST_CASE("world: the hitbox coverage of a known surface and known shapes is the
 }
 
 TEST_CASE("world: the players' hit shapes stay inside the model and cover it, in every stance (pvp-hitbox-fit)") {
-    const C::CharacterDefinition& kind = ShippedContent()->characters.Player();
+    // As shipped: whoever makes the player taller has the shapes to make taller too.
+    const C::CharacterDefinition& kind = ContentAsShipped()->characters.Player();
     const C::CharacterRig& rig = *kind.rig;
     for (const RegionRoot& root : kRegionRoots) REQUIRE_MESSAGE(rig.body->FindNode(root.node).has_value(), "the body has no node " << root.node);
     const std::vector<std::size_t> regions = RegionsOfNodes(*rig.body, kRegionRoots, kTorso);

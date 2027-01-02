@@ -4,6 +4,9 @@
 // direction, the shot's tie rules and the spawn choice.
 #include <doctest/doctest.h>
 
+#include "world/CharacterFileSupport.hpp"
+
+#include "object_fps_pvp/character/CharacterDefinition.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
@@ -39,6 +42,16 @@ ArenaContent Arena() {
 namespace {
 // The players' jump as shipped.
 constexpr MovementAbility kShippedJump{.jumpSpeed = 4.64758F};
+
+// How a character moves, and its body, whose file has the member given ("" : the members of CharacterWith alone).
+std::optional<MovementAbility> ParseMovementAbility(const std::string& member, const bool player, std::string& error) {
+    const auto kind = object_fps_pvp::character::ParseCharacter(object_fps_pvp::test::CharacterWith(member, player), player, error);
+    return kind ? kind->movementAbility : std::nullopt;
+}
+std::optional<BodySize> ParseBodySize(const std::string& member, std::string& error) {
+    const auto kind = object_fps_pvp::character::ParseCharacter(object_fps_pvp::test::CharacterWith(member), false, error);
+    return kind ? std::optional(kind->bodySize) : std::nullopt;
+}
 } // namespace
 
 TEST_CASE("PvP movement rules: a jump peaks at the character's jump under the world's gravity whatever the step") {
@@ -178,7 +191,7 @@ TEST_CASE("PvP movement rules: what a movement rules file says and what it refus
 }
 
 TEST_CASE("PvP movement ability: what a character's movement says and what it refuses") {
-    const auto character = [](const std::string& movement) { return R"({"version": 4, "movement": )" + movement + "}"; };
+    const auto character = [](const std::string& movement) { return R"("movement": )" + movement; };
     std::string error;
     // What it leaves out it cannot do. (A character without a movement does not move: whoever reads the file asks first.)
     const auto walks = ParseMovementAbility(character(R"({"mode": "walk", "movement_speed": 2})"), true, error);
@@ -189,14 +202,15 @@ TEST_CASE("PvP movement ability: what a character's movement says and what it re
     CHECK_MESSAGE(walks->sprintSpeedScale == 1.0F, "[mm-movement-absent] the sprint is the walk: " << walks->sprintSpeedScale);
     CHECK_MESSAGE(walks->stepHeight == 0.0F, "[mm-movement-absent] no step: " << walks->stepHeight);
     for (const auto& [text, why] : std::vector<std::pair<std::string, std::string>>{
-             {R"({"version": 4})", "missing member movement"},
-             {character("{}"), "missing member mode"},
-             {character(R"({"mode": "fly"})"), "movement has no mode 'fly'"},
-             {character(R"({"mode": "walk"})"), "missing member movement_speed"}}) {
+             {character("{}"), "missing member mode in movement"},
+             {character(R"({"mode": "fly"})"), "movement.mode is not 'walk'"},
+             {character(R"({"mode": "walk"})"), "missing member movement_speed in movement"}}) {
         CAPTURE(text);
         CHECK_FALSE_MESSAGE(ParseMovementAbility(text, true, error).has_value(), "[mb-movement-mode] " << text);
         CHECK_MESSAGE(error == why, "[mb-movement-mode] " << error);
     }
+    CHECK_FALSE_MESSAGE(object_fps_pvp::character::ParseCharacter(object_fps_pvp::test::CharacterWithout("movement", true), true, error).has_value(), "[mb-movement-mode] none");
+    CHECK_MESSAGE(error == "missing member movement", "[mb-movement-mode] " << error);
     const auto walk = [&](const std::string& members) { return character(R"({"mode": "walk", )" + members + "}"); };
     const auto named = ParseMovementAbility(
         walk(R"("movement_speed": 5, "crouch_speed_scale": 0.25, "jump_speed": 6, "sprint_speed_scale": 1.5)"), true, error);
@@ -220,9 +234,9 @@ TEST_CASE("PvP movement ability: what a character's movement says and what it re
     CHECK_FALSE_MESSAGE(ParseMovementAbility(character("[]"), true, error).has_value(), "[pvp-movement-ability-read] not an object");
     // The scales: crouching in (0, 1], sprinting in (0, 3].
     CHECK(refused(R"("movement_speed": 3, "crouch_speed_scale": 1.5)"));
-    CHECK(error == "crouch_speed_scale is above 1");
+    CHECK(error == "movement.crouch_speed_scale is not above 0 and at most 1");
     CHECK(refused(R"("movement_speed": 3, "sprint_speed_scale": 3.5)"));
-    CHECK_MESSAGE(error == "sprint_speed_scale is above 3", "[pvp-movement-ability-sprint-range] " << error);
+    CHECK_MESSAGE(error == "movement.sprint_speed_scale is not above 0 and at most 3", "[pvp-movement-ability-sprint-range] " << error);
     CHECK_FALSE(refused(R"("movement_speed": 3, "crouch_speed_scale": 1, "sprint_speed_scale": 3)"));
     // A member it does not know: the world's gravity, the old jump height.
     for (const char* member : {"gravity", "jump_height", "hold_jump"}) {
@@ -235,18 +249,20 @@ TEST_CASE("PvP movement ability: what a character's movement says and what it re
 TEST_CASE("PvP movement ability: anyone may have a step height; a turn is another character's, not the players'") {
     std::string error;
     const auto read = [&](const std::string& members, const bool player) {
-        return ParseMovementAbility(R"({"movement": {"mode": "walk", "movement_speed": 2.5)" + members + "}}", player, error);
+        return ParseMovementAbility(R"("movement": {"mode": "walk", "movement_speed": 2.5)" + members + "}", player, error);
     };
     const auto monster = read(R"(, "step_height": 0.5, "turn_degrees_per_second": 240)", false);
     REQUIRE_MESSAGE(monster.has_value(), error);
     CHECK_MESSAGE(monster->stepHeight == 0.5F, "[mm-movement-step]");
     CHECK_MESSAGE(monster->turnDegreesPerSecond == 240.0F, "[mm-movement-turn]");
     CHECK_FALSE_MESSAGE(read("", false).has_value(), "[mm-movement-turn] it must say how fast it turns");
-    CHECK_MESSAGE(error == "missing member turn_degrees_per_second", "[mm-movement-turn] " << error);
+    CHECK_MESSAGE(error == "missing member turn_degrees_per_second in movement", "[mm-movement-turn] " << error);
     CHECK_MESSAGE(read(R"(, "turn_degrees_per_second": 240)", false).has_value(), "[mm-movement-step] it need not step: " << error);
     for (const std::string value : {"1", "0"}) {
         CHECK_FALSE_MESSAGE(read(", \"turn_degrees_per_second\": " + value, true).has_value(), "[mm-movement-players] " << value);
-        CHECK_MESSAGE(error == "turn_degrees_per_second of the players' character", "[mm-movement-players] " << error);
+        // (A 0 no character may have is told as that.)
+        const std::string why = value == "0" ? " is not a finite positive number" : " of the players' character";
+        CHECK_MESSAGE(error == "movement.turn_degrees_per_second" + why, "[mm-movement-players] " << error);
     }
     const auto player = read(R"(, "step_height": 0.25)", true);
     REQUIRE_MESSAGE(player.has_value(), "[mm-movement-players] " << error);
@@ -279,7 +295,7 @@ TEST_CASE("PvP damage rules: what a damage rules file says and what it refuses")
 TEST_CASE("PvP body: what a character file says of its body and what it refuses") {
     std::string error;
     const auto named = ParseBodySize(
-        R"({"body": {"height": 2, "radius": 0.3, "eye_height": 1.8, "crouch_height": 1.4, "crouch_eye_height": 1.2}})", error);
+        R"("body": {"height": 2, "radius": 0.3, "eye_height": 1.8, "crouch_height": 1.4, "crouch_eye_height": 1.2})", error);
     REQUIRE_MESSAGE(named.has_value(), error);
     CHECK(named->height == 2.0F);
     CHECK(named->radius == 0.3F);
@@ -287,7 +303,7 @@ TEST_CASE("PvP body: what a character file says of its body and what it refuses"
     CHECK(named->crouchHeight == 1.4F);
     CHECK(named->crouchEyeHeight == 1.2F);
     // One that does not crouch: as tall crouched.
-    const auto upright = ParseBodySize(R"({"body": {"height": 0.8, "radius": 0.4, "eye_height": 0.6}})", error);
+    const auto upright = ParseBodySize(R"("body": {"height": 0.8, "radius": 0.4, "eye_height": 0.6})", error);
     REQUIRE_MESSAGE(upright.has_value(), error);
     CHECK_MESSAGE(upright->crouchHeight == 0.8F, "[mb-body-upright]");
     CHECK_MESSAGE(upright->crouchEyeHeight == 0.6F, "[mb-body-upright]");
@@ -300,7 +316,7 @@ TEST_CASE("PvP body: what a character file says of its body and what it refuses"
         for (const auto& [name, value] : members) {
             if (!value.empty()) text += (text.empty() ? "\"" : ", \"") + name + "\": " + value;
         }
-        return R"({"body": {)" + text + "}}";
+        return R"("body": {)" + text + "}";
     };
     REQUIRE(ParseBodySize(body({}), error).has_value());
     const auto bad = [&](const Members& own, const std::string& why) {
@@ -310,7 +326,7 @@ TEST_CASE("PvP body: what a character file says of its body and what it refuses"
     };
     // Nothing of it has a value of its own when the file does not write it.
     for (const std::string member : {"height", "radius", "eye_height", "crouch_height", "crouch_eye_height"}) bad({{member, ""}}, "missing member " + member);
-    CHECK_MESSAGE(!ParseBodySize(R"({"version": 2})", error).has_value(), "[pvp-body-refused] no body");
+    CHECK_FALSE_MESSAGE(object_fps_pvp::character::ParseCharacter(object_fps_pvp::test::CharacterWithout("body"), false, error).has_value(), "[pvp-body-refused] no body");
     CHECK(error == "missing member body");
     bad({{"crouch_hieght", "1.2"}}, "body takes no 'crouch_hieght'");
     bad({{"height", "0"}}, "height");
@@ -320,7 +336,7 @@ TEST_CASE("PvP body: what a character file says of its body and what it refuses"
     bad({{"crouch_height", "1.8"}}, "the crouched body is not shorter");
     bad({{"crouch_height", "0.4"}, {"crouch_eye_height", "0.3"}}, "a body is shorter than its two caps");
     bad({{"radius", "0.7"}}, "a body is shorter than its two caps");                                          // the crouched body is shorter than its two caps
-    CHECK_MESSAGE(!ParseBodySize(R"({"body": 1.8})", error).has_value(), "[pvp-body-refused] not an object");
+    CHECK_MESSAGE(!ParseBodySize(R"("body": 1.8)", error).has_value(), "[pvp-body-refused] not an object");
     CHECK(ParseBodySize(body({{"crouch_height", "0.5"}, {"crouch_eye_height", "0.3"}}), error).has_value());  // exactly its caps
 }
 

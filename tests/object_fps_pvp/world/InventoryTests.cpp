@@ -196,19 +196,21 @@ TEST_CASE("world: the shipped content: the weapons and items as their files say,
     }
     // No item gives the character's default weapon; an empty hand fires it.
     CHECK_MESSAGE(content.weapons.at(content.defaultWeapon).path == content.characters.Player().defaultWeapon, "[pvp-shipped-default-weapon] resolved to the table's index");
-    CHECK_MESSAGE(content.characters.Player().stats == sim::CharacterStats{100'000}, "[pvp-shipped-health]");
+    // (Its health and its parts are its author's to change: they are read off the tests' own file.)
+    const sim::BodyParts& parts = ShippedContent()->characters.Player().parts;
+    CHECK_MESSAGE(ShippedContent()->characters.Player().stats == sim::CharacterStats{100'000}, "[pvp-shipped-health]");
     // The numbers are exchanged and recorded: the body 1, the head 2, the leg 3, the arm 4. None has HP of its own.
-    const auto number = [&](const std::string_view name) { return static_cast<int>(content.characters.Player().parts.Named(name)); };
+    const auto number = [&](const std::string_view name) { return static_cast<int>(parts.Named(name)); };
     CHECK_MESSAGE(number("body") == 1, "[lt-part-number]");
     CHECK_MESSAGE(number("head") == 2, "[lt-part-number]");
     CHECK_MESSAGE(number("leg") == 3, "[lt-part-number]");
     CHECK_MESSAGE(number("arm") == 4, "[lt-part-number]");
-    CHECK_MESSAGE(content.characters.Player().parts.Find(sim::HitPart{2}) == &content.characters.Player().parts.list[1], "[lt-part-number]");
-    CHECK_MESSAGE(content.characters.Player().parts.Find(sim::HitPart::None) == nullptr, "[lt-part-number] no part");
-    CHECK_MESSAGE(content.characters.Player().parts == (sim::BodyParts{{{.name = "body", .permille = 1000, .rank = 2},
-                                                               {.name = "head", .permille = 2000, .rank = 3, .critical = true},
-                                                               {.name = "leg", .permille = 750, .rank = 1},
-                                                               {.name = "arm", .permille = 1000, .rank = 1}}}),
+    CHECK_MESSAGE(parts.Find(sim::HitPart{2}) == &parts.list[1], "[lt-part-number]");
+    CHECK_MESSAGE(parts.Find(sim::HitPart::None) == nullptr, "[lt-part-number] no part");
+    CHECK_MESSAGE(parts == (sim::BodyParts{{{.name = "body", .permille = 1000, .rank = 2},
+                                            {.name = "head", .permille = 2000, .rank = 3, .critical = true},
+                                            {.name = "leg", .permille = 750, .rank = 1},
+                                            {.name = "arm", .permille = 1000, .rank = 1}}}),
                   "[pvp-shipped-health]");
     const std::vector<sim::EquipmentSlot> slots = {{"primary", "weapon", true}, {"secondary", "weapon", true}, {"pocket_1", "pocket"},
                                                    {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"},
@@ -390,18 +392,18 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
         {health("100"), "missing member equipment_slots"},
         {kShippedSlots + ", " + health("0"), "health.maximum_hp is not a whole number of milli-points from 1"},
         {kShippedSlots + ", " + health("0.0005"), "health.maximum_hp is not a whole number of milli-points from 1"},
-        {kShippedSlots + ", " + health("100", "-1"), "health.parts.head.permille is not a whole number from 0"},
+        {kShippedSlots + ", " + health("100", "-1"), "health.parts[1].permille is not a whole number from 0"},
         {part("body", ""), "missing member permille"},
         {kShippedSlots + R"(, "health": {"maximum_hp": 100})", "missing member parts"},
         // A file of the version before: a member it does not know is named, no default taken for it.
         {kShippedSlots + R"(, "health": {"maximum_hp": 100, "part_permille": {"head": 2000, "body": 1000, "leg": 750}})", "health takes no 'part_permille'"},
         {kShippedSlots + R"(, "health": {"maximum_hp": 100, "parts": []})", "health.parts does not have 1 to 255 parts"},
-        {part("", R"(, "permille": 1000)"), "health.parts: a name is not of 1 to 32 bytes"},
-        {part(std::string(33, 'n'), R"(, "permille": 1000)"), "health.parts: a name is not of 1 to 32 bytes"},
-        {part("body", R"(, "permille": 1000}, {"name": "body", "permille": 1)"), "health.parts has two parts 'body'"},
-        {part("body", R"(, "permille": 1000, "rank": -1)"), "health.parts.body.rank is not a whole number from 0"},
-        {part("body", R"(, "permille": 1000, "maximum_hp": 0)"), "health.parts.body.maximum_hp is not a whole number of milli-points from 1"},
-        {part("body", R"(, "permille": 1000, "lethal": true)"), "health.parts.body is lethal without a maximum_hp of its own"},
+        {part("", R"(, "permille": 1000)"), "health.parts[0].name is 1 to 32 bytes"},
+        {part(std::string(33, 'n'), R"(, "permille": 1000)"), "health.parts[0].name is 1 to 32 bytes"},
+        {part("body", R"(, "permille": 1000}, {"name": "body", "permille": 1)"), "health.parts: two are named 'body'"},
+        {part("body", R"(, "permille": 1000, "rank": -1)"), "health.parts[0].rank is not a whole number from 0"},
+        {part("body", R"(, "permille": 1000, "maximum_hp": 0)"), "health.parts[0].maximum_hp is not a whole number of milli-points from 1"},
+        {part("body", R"(, "permille": 1000, "lethal": true)"), "health.parts[0]: lethal without a maximum_hp of its own"},
         {part("body", R"(, "permille": 1000, "armour": 1)"), "takes no 'armour'"},
         // The hit shapes name a part the list lacks.
         {part("body", R"(, "permille": 1000}, {"name": "head", "permille": 2000)"), "hitbox.json: the character has no part 'arm'"},
