@@ -664,7 +664,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
              for (std::size_t at = 0; (at = text.find(place, at)) != std::string::npos;) text.replace(at, place.size(), "[0.5, 2.0, 0.5]");
              if (text.front() == '{') text.insert(1, R"("map": "a", )");
              return PS::ParseArena(text, error).has_value();
-         }, "a spawn is below the floor, not above the kill height or outside the arena"}},
+         }, {"a spawn is below the floor, not above the kill height or outside the arena"}}},
         {"weapons", {3, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
         // Two of what a use does, so that either may be left out: one that does nothing is refused (InventoryRulesTests),
         // as is an effect given twice.
