@@ -24,6 +24,7 @@
 #include "client/MerchantVisit.hpp"
 #include "client/ModelDraw.hpp"
 #include "client/MonsterMarks.hpp"
+#include "client/MonsterModelView.hpp"
 #include "client/MonsterSounds.hpp"
 #include "client/MonsterView.hpp"
 #include "client/Overlay.hpp"
@@ -73,6 +74,7 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "engine/model/FbxLoader.hpp"
 #include "engine/model/Animation.hpp"
+#include "data/AnimEvents.hpp"
 #include "data/JsonFields.hpp"
 #include "sim/RoleClipsJson.hpp"
 #include "engine/json/Document.hpp"
@@ -498,7 +500,7 @@ void Stroke(std::vector<R::Vertex2D>& vertices, std::vector<std::uint32_t>& indi
 // model's pictures come with it: the textures its materials name (FbxLoader's references by path) are its
 // dependencies.
 K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules,
-                              K::ResMut<ClientAssets> assets) {
+                              K::ResMut<ClientAssets> assets, K::ResMut<MonsterModels> monsterModels) {
     if (assets.Read().requested) return {};
     ClientAssets& a = assets.Get();
     a.requested = true;
@@ -512,6 +514,7 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
                       rig->bodyAssetId + " has no node '" + std::string(sim::kWeaponNode) + "': no weapon is drawn in another player's hand");
         }
     }
+    monsterModels->handles = RequestMonsterModels(rules->characters, *requests);
     for (const ViewmodelDefinition& viewmodel : screen->presentation->viewmodels) {
         a.heldWeapons.push_back(viewmodel.held && rig && rig->weaponNode ? requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.held->model))
                                                                : A::Handle<GYO::Engine::Model::ModelData>{});
@@ -1562,8 +1565,7 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
 // ShowOverheads: what the crosshair rests on this frame (client::AimedAt: the walls, the scene's boxes and the drawn
 // bodies, the nearest). Resting on a thing with a label holds its name; anything else lets the name linger and fade.
 K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> occluders, K::Res<ClientCharacters> characters,
-                         K::Res<PW::GameRules> rules, K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>, K::Read<PW::MonsterHealth>> monsters,
-                         K::Res<RemoteView> remote, K::Res<ClientView> sim,
+                         LivingMonsters monsters,
                          K::Query<K::Read<C::ComputedCamera>> cameras, K::Query<K::Read<T::GlobalTransform>> views,
                          K::Query<K::Read<Overhead>> labels, K::ResMut<AimedName> aimed) {
     const C::ComputedCamera* world = cameras.Get<C::ComputedCamera>(kCamera);
@@ -1571,14 +1573,8 @@ K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> oc
     if (world == nullptr || view == nullptr) return {};
     const std::optional<Math::Ray> ray = CrosshairRay(*world, *view);
     if (!ray) return {};
-    // A living monster's too; a shot passes a dead one (JudgeShots), as it does a dead player.
     std::vector<AimShape> bodies = characters->shapes;
-    monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kind, const PW::MonsterBody& body, const PW::MonsterHealth& health) {
-        if (!health.Alive()) return;
-        for (const PW::PlacedPart& part : MonsterPartsNow(PW::KindOf(*rules, kind), body, MomentNow(*remote, *sim, id))) {
-            if (!part.covered) bodies.push_back(AimShape{part.shape, id});
-        }
-    });
+    for (AimShape& shape : monsters.Shapes(&*ray, kFar)) bodies.push_back(std::move(shape));
     const K::EntityId on = AimedAt(*ray, kFar, occluders->View(), bodies);
     const Overhead* label = on != 0 ? labels.Get<Overhead>(on) : nullptr;
     if (label == nullptr || label->label.empty()) return {};
@@ -1794,7 +1790,7 @@ constexpr double kNetworkShare = 0.9;
 constexpr std::uint64_t kWarmFramesAtMost = 120;
 
 // The steps of the loading, in order; each waits for the ones before it.
-K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAssets> cutscenes, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<DrawnFrames> drawn,
+K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<MonsterModels> monsterModels, K::Res<CutsceneAssets> cutscenes, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<DrawnFrames> drawn,
                                K::Res<PW::MapLoad> map, K::Res<ReturnedRound> returned, K::Res<HudDocument> hud, K::Res<ClientSky> sky, K::Res<SceneLight> light, K::Res<PropsToShow> props,
                                K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots, K::ResMut<GameReadiness> readiness) {
     if (readiness.Read().ready) return {};
@@ -1811,6 +1807,7 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
         };
         const ClientAssets& a = *assets;
         add(a.body);
+        for (const auto& [kind, model] : monsterModels->handles) add(model);
         for (const auto& held : a.heldWeapons) add(held);
         for (const auto& models : a.viewmodels) {
             for (const auto& model : models) add(model);
@@ -1939,17 +1936,20 @@ std::string_view LoadingCanvas(const DeparturePhase& departure) { return departu
 
 // Main/PostUpdate, after this frame's cameras: the developer console's outlines (OutlinesOf) as strokes on the HUD's
 // layer; nothing while none is asked for. And whether there is anything to outline, for the console to say.
-K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<DeveloperRights> rights, K::Res<ClientCharacters> characters,
+K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<DeveloperRights> rights, K::Res<ClientCharacters> characters, LivingMonsters monsters,
                              K::Res<ShownInteractables> interactables, K::Res<FocusCard> card, K::Query<K::Read<PW::TargetShape>> targets, K::Query<K::Read<C::CameraView>> views,
                              K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<CheckTargets> there) {
     constexpr float kThickness = 2.25F;
     auto shape = shapes.GetMut<R::Shape2d>(kOutlines);
     if (!shape) return {};
     std::vector<OccluderBox> boxes;
+    std::vector<AimShape> bodies;
     CheckTargets found;
     if (ShowsCheck(*settings, *rights, &ClientSettings::showHitShapes)) {
         targets.ForEach([&](const K::EntityId id, const PW::TargetShape& target) { boxes.push_back(BoxOf(id, target)); });
-        found.hitShapes = !boxes.empty() || !characters->shapes.empty();
+        bodies = characters->shapes;
+        for (AimShape& living : monsters.Shapes()) bodies.push_back(std::move(living));
+        found.hitShapes = !boxes.empty() || !bodies.empty();
     }
     std::span<const InteractableSnapshot> usable;
     if (ShowsCheck(*settings, *rights, &ClientSettings::showInteractables) && interactables->things) {
@@ -1957,7 +1957,7 @@ K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<DeveloperRi
         found.interactables = !usable.empty();
     }
     there.Get() = found;
-    const std::vector<Outline> outlines = OutlinesOf(*settings, *rights, characters->shapes, boxes, usable, card->target);
+    const std::vector<Outline> outlines = OutlinesOf(*settings, *rights, bodies, boxes, usable, card->target);
     const C::CameraView* world = views.Get<C::CameraView>(kCamera);
     const C::CameraView* flat = views.Get<C::CameraView>(kHudCamera);
     R::Shape2d drawn;
@@ -3243,8 +3243,6 @@ private:
     std::map<std::string, std::shared_ptr<const GYO::Engine::Model::ModelData>> models_;
 };
 
-// The gyo.anim_events version read: the events of each clip of a clip file.
-constexpr std::int64_t kAnimEventsVersion = 2;
 // The viewmodel.animset.json version read: the clips by event, each row optional, a clip or several; each event's
 // playing time optional.
 constexpr std::int64_t kAnimSetVersion = 2;
@@ -3301,26 +3299,13 @@ Math::Matrix4 FromGripNode(const GYO::Engine::Model::ModelData& weapon, const st
 // Each clip's sounds: those of its events that have one.
 void PutSounds(ViewmodelDefinition& viewmodel, const std::string& eventsId, const std::string& eventsText,
                const std::map<std::string, std::optional<present::EventSound>, std::less<>>& sounds) {
-    const auto document = data::ParseDocument(eventsText);
-    const auto root = data::AsObject(document.Root(), eventsId);
-    if (data::Integer(data::Member(root, "version"), "version") != kAnimEventsVersion) throw std::runtime_error(eventsId + ": unsupported version");
-    const auto ofClips = data::Member(root, "clips").AsArray();
-    if (!ofClips) throw std::runtime_error(eventsId + ": clips is not an array");
-    for (const auto item : *ofClips) {
-        const auto entry = data::AsObject(item, "a clip's events");
-        const std::string asset = data::String(data::Member(entry, "model_asset_id"), "model_asset_id");
-        const std::string name = data::String(data::Member(entry, "clip"), "clip");
-        const auto events = data::Member(entry, "events").AsArray();
-        if (!events) throw std::runtime_error(eventsId + ": the events of " + name + " are not an array");
-        for (const auto value : *events) {
-            const auto event = data::AsObject(value, "an event");
-            const std::string called = data::String(data::Member(event, "event"), "event");
-            const auto seconds = static_cast<float>(data::Number(data::Member(event, "seconds"), "seconds"));
-            const auto sound = sounds.find(called);
+    for (const data::ClipEvents& of : data::ParseAnimEvents(eventsText, eventsId)) {
+        for (const data::ClipEvents::Event& event : of.events) {
+            const auto sound = sounds.find(event.event);
             if (sound == sounds.end()) continue;
             for (auto& [row, clips] : viewmodel.clips) {
                 for (ViewmodelClip& clip : clips) {
-                    if (clip.asset == asset && clip.source->clips[clip.clip].name == name) clip.sounds.push_back({seconds, *sound->second});
+                    if (clip.asset == of.model && clip.source->clips[clip.clip].name == of.clip) clip.sounds.push_back({event.seconds, *sound->second});
                 }
             }
         }

@@ -51,10 +51,13 @@ namespace WT = GYO::Engine::WorldTime;
 
 void HashValue(K::Hasher& h, const MonsterBody& v) {
     for (const float value : {v.feet.x, v.feet.y, v.feet.z, v.yaw}) HashValue(h, value);
+    HashValue(h, v.gait.round);
+    HashValue(h, v.gait.walking);
 }
 
 void HashValue(K::Hasher& h, const MonsterHealth& v) {
     HashValue(h, v.hp);
+    HashValue(h, v.hurtTick);
     HashValue(h, v.deathTick);
     HashValue(h, v.killer);
 }
@@ -86,17 +89,23 @@ N::Codec<MonsterBody> MonsterBodyCodec() {
                 w.Value(v.feet.y);
                 w.Value(v.feet.z);
                 w.Value(v.yaw);
+                w.Value(v.gait.round);
+                w.Value(v.gait.walking);
             },
-            [](N::NetReader& r, MonsterBody& v) { return r.Value(v.feet.x) && r.Value(v.feet.y) && r.Value(v.feet.z) && r.Value(v.yaw); }, 1};
+            [](N::NetReader& r, MonsterBody& v) {
+                return r.Value(v.feet.x) && r.Value(v.feet.y) && r.Value(v.feet.z) && r.Value(v.yaw) && r.Value(v.gait.round) && r.Value(v.gait.walking);
+            },
+            2};
 }
 
 N::Codec<MonsterHealth> MonsterHealthCodec() {
     return {[](N::NetWriter& w, const MonsterHealth& v) {
                 w.Value(v.hp);
+                w.Value(v.hurtTick);
                 w.Value(v.deathTick);
                 w.Value(v.killer);
             },
-            [](N::NetReader& r, MonsterHealth& v) { return r.Value(v.hp) && r.Value(v.deathTick) && r.Value(v.killer); }, 1};
+            [](N::NetReader& r, MonsterHealth& v) { return r.Value(v.hp) && r.Value(v.hurtTick) && r.Value(v.deathTick) && r.Value(v.killer); }, 2};
 }
 
 // The one way a monster is gone. (Its death is JudgeShots': the step its HP is.)

@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <tuple>
-#include <vector>
 
 namespace object_fps_pvp::world {
 
@@ -38,17 +37,14 @@ std::optional<BodyHit> StrikeBody(const std::span<const character::HitShape> sha
     return body;
 }
 
-std::optional<BodyHit> StrikeStanding(const character::CharacterDefinition& kind, const Math::Vec3& feet, const float yaw,
-                                      const ActMoment& moment, const Math::Ray& ray, const float range, const std::optional<float> wall) {
-    if (const std::optional<character::UprightCapsule>& around = kind.enclosing; around && !PartsAway(kind, moment)) {
-        const P::Capsule capsule{feet + Math::Vec3{0.0F, around->bottom, 0.0F}, feet + Math::Vec3{0.0F, around->top, 0.0F}, around->radius};
-        if (!P::CastRay(P::Shape{capsule}, P::Pose{}, ray, range)) return std::nullopt;
-    }
-    std::vector<character::HitShape> shapes;
-    for (const PlacedPart& part : PlaceParts(kind, feet, yaw, moment)) {
-        if (!part.covered) shapes.push_back(part.shape);
-    }
-    return StrikeBody(shapes, kind.parts, ray, range, wall);
+std::optional<float> MetFrom(const character::CharacterDefinition& kind, const SeenMonster& seen, const Math::Ray& ray, const float range) {
+    // (No attack of a kind with a model moves a part: character::ParseCharacter.)
+    const std::optional<character::UprightCapsule> around = kind.monster ? std::optional(kind.monster->enclosing) : kind.enclosing;
+    if (!around || PartsAway(kind, seen.now)) return 0.0F;
+    const Math::Vec3& feet = seen.body.feet;
+    const P::Capsule capsule{feet + Math::Vec3{0.0F, around->bottom, 0.0F}, feet + Math::Vec3{0.0F, around->top, 0.0F}, around->radius};
+    const auto met = P::CastRay(P::Shape{capsule}, P::Pose{}, ray, range);
+    return met ? std::optional(met->t) : std::nullopt;
 }
 
 } // namespace object_fps_pvp::world

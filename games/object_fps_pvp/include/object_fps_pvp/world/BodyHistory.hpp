@@ -6,6 +6,8 @@
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/MonsterStrike.hpp"
+#include "object_fps_pvp/world/Monsters.hpp"
 
 #include "engine/net/Replication.hpp"
 
@@ -26,12 +28,16 @@ struct BodySample final {
     std::uint32_t crossings = 0;
     Math::Vec3 feet{};
     float yaw = 0.0F;
-    // Its hit shapes as the step's pose placed them. Empty for a monster: its feet and yaw place them.
+    // A player's hit shapes as the step's pose placed them. Empty for a monster: it is posed only when a shot comes near it, by
+    // what it was (SeenMonster).
     std::vector<character::HitShape> shapes{};
+    MonsterGait gait{};
+    MonsterAct act{};
+    std::uint64_t hurtTick = 0;
 };
 
 // The body between a and b, fraction of the way: every place and turn between the two, as the Client draws a body
-// between two states. b of another life or beyond a portal: a as it is, as the Client draws it. a and b are of one
+// between two states; what a monster does, as a has it. b of another life or beyond a portal: a as it is, as the Client draws it. a and b are of one
 // character.
 [[nodiscard]] BodySample BlendBodies(const BodySample& a, const BodySample& b, float fraction);
 
