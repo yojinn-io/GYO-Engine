@@ -47,6 +47,8 @@ constexpr float kLeanNormalY = 0.1F;
 
 P::MoveAndSlideConfig MoveConfig() { return P::MoveAndSlideConfig{}; }
 float SkinWidth() { return MoveConfig().depenetration.skinWidth; }
+// How far from the foot what it leans on may be: the skin it is held off at, and as much again for the push off an edge.
+float LeanReach() { return 2.0F * SkinWidth(); }
 
 Queried<bool> StandsOnGround(const Walls& walls, const sim::ArenaContent& arena, const Math::Vec3& feet, const WalkShape& shape) {
     if (arena.floor && feet.y <= *arena.floor + kGroundProbe) return true;
@@ -93,7 +95,7 @@ Queried<bool> LeansOnStep(const Walls& walls, const sim::ArenaContent& arena, co
     if (!*floor) return false;
     const float highest = HighestStep(**floor, stepHeight);
     bool leans = false;
-    auto visited = P::ForEachContact(walls, ShapeOf(shape), PoseAt(feet, shape), 2.0F * SkinWidth(), P::AcceptAll{},
+    auto visited = P::ForEachContact(walls, ShapeOf(shape), PoseAt(feet, shape), LeanReach(), P::AcceptAll{},
                                      [&](K::EntityId, std::uint32_t, const P::Contact& contact) {
                                          leans = contact.normal2.y > kLeanNormalY && contact.point2.y <= highest;
                                          return !leans;
@@ -155,7 +157,8 @@ Queried<std::optional<Math::Vec3>> StepUp(const Walls& walls, const WalkGround& 
 
 } // namespace
 
-float StandingGap() { return SkinWidth() + kGroundProbe; }
+// (A body with a step height leans on the flat of a floor too: a fall may end as soon as it is that near.)
+float StandingGap() { return std::max(SkinWidth() + kGroundProbe, LeanReach()); }
 
 Queried<float> WalkBody(const Walls& walls, const WalkGround& on, const WalkShape& shape, Walker& walker, const Walk& walk,
                         const double seconds) {
