@@ -489,7 +489,7 @@
       "against_wall": false,
       "fields": [
         {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
-        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "help": {"ja": "音には影響しません。どの向きにも同じように聞こえます", "en": "Of no effect: it is heard alike all around"}, "initial": 0.0},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "help": {"ja": "音には影響しません。どの向きにも同じように聞こえます", "en": "Of no effect: it is heard alike all around"}, "step": 0.2617994, "initial": 0.0},
         {"name": "clip", "type": "reference", "label": {"ja": "流す音", "en": "Sound"}, "help": {"ja": "「素材」の環境音から選びます。終わりと始まりがつながる、モノラルの音にしてください。ステレオだと、横に立ったとき片側の音が聞こえません", "en": "Picked from the ambience in Assets. Its end should run into its start. Use mono: beside a stereo one, one of its sides is not heard"}, "list": "ambience"},
         {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "ここで流すときだけの大きさ。1＝元の音。「効果音と環境音」の全体の音量も掛かります", "en": "Only when played here. 1 = as recorded. The overall volume of the ambience applies too"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0},
         {"name": "near", "type": "number", "label": {"ja": "元の大きさで聞こえる距離", "en": "Full volume within"}, "help": {"ja": "これより近づいても、もう大きくなりません", "en": "Any nearer, it is no louder"}, "unit": "m", "min": 0.0, "initial": 2.0},
