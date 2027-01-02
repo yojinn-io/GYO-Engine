@@ -133,7 +133,7 @@ else()
 endif()
 # In six entries, cut as the Client's below: of three, the first took over its 300 s on a slow run of the Windows runner
 # (#784, 2027-01-01). By the cases' time on a macOS machine and the time each of the three took on that runner, each is
-# 101 to 112 s there (864 cases), so under 170 s in such a run. Six since the monsters on models (946 cases, 2027-01-02): by
+# 101 to 112 s there (864 cases), so under 170 s in such a run. Six since the monsters on models (953 cases, 2027-01-02): by
 # the cases' time on a macOS machine, four entries at once, each is 70 to 125 s; not timed on that runner yet. Each starts
 # with a file's first case, but the second: world/ContentCheckTests.cpp alone is a third of the whole. A case marked skip
 # is not counted by --first and --last.
