@@ -29,8 +29,8 @@ namespace sim = object_fps_pvp::sim;
 
 constexpr std::uint32_t kSlots = 5;
 const std::string kBeast = CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
-    "health": {"maximum_hp": 25, "parts": [{"name": "body", "permille": 1000}]},
-    "remains_seconds": 0.5, "corpse_slots": 5, "corpse_name": {"line": "character.beast.corpse_name", "text": "獣の死体"}, "blocks": {"body": [0.2, 0.2, 0.3]}})";
+    "health": {"maximum_hp": 25, "parts": [{"name": "body", "permille": 1000, "color": [0.2, 0.2, 0.3]}]},
+    "remains_seconds": 0.5, "corpse_slots": 5, "corpse_name": {"line": "character.beast.corpse_name", "text": "獣の死体"}})";
 const std::string kBeastHits = HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.5, 0.75, 0.5]}]})";
 // Always nails, a pack and a gun with 7 rounds, in this order.
 const std::string kKnown = R"({"version": 1, "id": "known", "pools": [
@@ -47,7 +47,7 @@ const PW::GameContent& Beasts() {
     static const PW::GameContent content = [] {
         const ContentFolder folder;
         folder.Kind("beast", kBeast, kBeastHits);
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "beast"]})");
+        folder.Characters({"player", "beast"});
         for (const auto& [name, text] : {std::pair{"known", kKnown}, std::pair{"varied", kVaried}, std::pair{"bare", kBare}}) {
             folder.Write(std::string("loot/") + name + ".json", text);
         }
@@ -626,7 +626,8 @@ TEST_CASE("world: monster loot: the shipped training ground's monster is killed,
         const K::EntityId corpse = match.Fell();
         match.Run(2);
         CHECK_MESSAGE(In(world, corpse) == Rolled(world, table, KeyOf(world, 701, 0)), "[ml-shipped] its table's");
-        CHECK_MESSAGE(PW::SlotsOf(*world.Resource<PW::GameRules>(), *world.Get<PW::Container>(corpse)).size() == 6U, "[ml-shipped] its slots");
+        CHECK_MESSAGE(PW::SlotsOf(*world.Resource<PW::GameRules>(), *world.Get<PW::Container>(corpse)).size() == content->characters.kinds.at(spawn->character).corpseSlots,
+                      "[ml-shipped] its slots");
         const K::EntityId player = match.Carrying({}, stood + Math::Vec3{std::sin(yaw), 0.0F, std::cos(yaw)});
         match.Run(2);
         match.SearchWhole(player, corpse);

@@ -1,4 +1,4 @@
-# The tests' own weapons, items, loot tables, expeditions, sounds, controls, monsters and props
+# The tests' own characters, weapons, items, loot tables, expeditions, sounds, controls, monsters and props
 
 The game's World and Client tests play the shipped content (`assets/object_fps_pvp`) with these files in place of the
 shipped ones of the same names (`tests/object_fps_pvp/CMakeLists.txt` lays it out in the build directory). The tests count
@@ -8,6 +8,8 @@ The lists (`weapons.json`, `items.json`, `loot.json`) and the scenes stay the sh
 more rounds in a gun, or more in a stack, than the weapon or the item here takes does not read in the tests, though it does
 in the game: raise `capacity` (`weapons/*/weapon.json`) or `stack` (`items/*/item.json`) here, and the numbers of the tests
 that count on it.
+
+A character's file of a new version is written here too: it is refused otherwise, as the shipped one is.
 
 `expeditions/` is whole, its list (`expeditions.json`) too: which ones ship, which comes first, their legs and where they end
 are their authors' to change, and many tests go from the safehouse to the extraction map and back. A shipped expedition that

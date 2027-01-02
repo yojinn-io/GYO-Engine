@@ -85,6 +85,8 @@
     {"word": "field.take_out", "ja": "クリア", "en": "Clear"},
     {"word": "field.add", "ja": "＋ {name}を追加", "en": "＋ Add: {name}"},
     {"word": "field.remove", "ja": "この行を取り除く", "en": "Remove this one"},
+    {"word": "field.fold", "ja": "たたむ", "en": "Collapse"},
+    {"word": "field.unfold", "ja": "ひらく", "en": "Expand"},
     {"word": "field.go", "ja": "開く", "en": "Open"},
     {"word": "field.listen", "ja": "聞く", "en": "Listen"},
     {"word": "field.fill", "ja": "設定する", "en": "Set"},

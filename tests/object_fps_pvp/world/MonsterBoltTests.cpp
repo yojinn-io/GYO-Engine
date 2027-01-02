@@ -32,7 +32,7 @@ constexpr std::uint32_t kDamage = 10'000;
 
 std::string Bolt(const std::string& name, const std::string& lead, const std::string& speed, const std::string& radius,
                  const std::string& metres = "12") {
-    return R"({"name": ")" + name + R"(", "shape": "bolt", "damage": 10, "gives": [{"effect": "bleeding"}], "reach_metres": 7, "lock_seconds": 0.3, "lead": )" + lead +
+    return R"({"name": ")" + name + R"(", "damage": 10, "gives": [{"effect": "bleeding"}], "reach_metres": 7, "lock_seconds": 0.3, "lead": )" + lead +
            R"(, "flies": {"metres": )" + metres + R"(, "metres_per_second": )" + speed + R"(, "radius_metres": )" + radius +
            R"(, "from_height_metres": 1.15}, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2.5})";
 }
@@ -50,10 +50,10 @@ const PW::GameContent& Throwers() {
                 "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 240}, "attacks": [
                 {"name": "jab", "damage": 1, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 1, "recovery_seconds": 1, "cooldown_seconds": 2}, )" +
                                        Bolt("hex", "1", "10", "0.2") + ", " + Bolt("slack", "0.1", "10", "0.2") + ", " + Bolt("dart", "1", "40", "0.05") + ", " + Bolt("short", "1", "10", "0.2", "10") +
-                                       R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]}})",
+                                       R"(], "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000, "color": [1, 1, 1]}]}, "remains_seconds": 0.5})",
                         HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})");
         }
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "twin", "thrower"]})");
+        folder.Characters({"player", "twin", "thrower"});
         for (const std::string attack : {"hex", "slack", "dart"}) {
             folder.Write("brains/" + attack + ".json", R"({"version": 5, "id": ")" + attack + R"(", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 12}]},
                 "hearing": 0, "states": [{"name": "guard", "choices": [{"name": "throw", "score": 1, "when": [{"is": "attack_ready", "attack": ")" + attack +

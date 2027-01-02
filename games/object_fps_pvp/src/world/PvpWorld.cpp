@@ -39,6 +39,7 @@
 
 #include "object_fps_pvp/match/AdmissionToken.hpp"
 #include "object_fps_pvp/data/Utf8.hpp"
+#include "object_fps_pvp/sim/CharacterList.hpp"
 #include "object_fps_pvp/sim/PlanarMovement.hpp"
 #include "object_fps_pvp/sim/ViewLimits.hpp"
 
@@ -2542,7 +2543,7 @@ bool FindAttackEffects(ContentReading& reading, GameContent& content) {
     for (character::CharacterDefinition& kind : content.characters.kinds) {
         for (std::size_t index = 0; index < kind.attacks.size(); ++index) {
             if (auto wrong = FindGiven(content.effects, kind.attacks[index].gives, "attacks[" + std::to_string(index) + "].gives")) {
-                reading.Refuse("characters/" + kind.name + "/character.json", std::move(*wrong));
+                reading.Refuse("characters/" + kind.file, std::move(*wrong));
                 return reading.Stop();
             }
         }
@@ -2717,13 +2718,21 @@ bool ReadArenas(ContentReading& reading, std::vector<std::string>& list, GameCon
 
 // The characters, and what the arenas and the weapons owe them. False: the reading stopped.
 bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& list, GameContent& content, sim::LineTexts& lines) {
+    const auto parse = [](const std::string_view text, std::string& error) -> std::optional<std::vector<std::string>> {
+        auto characters = sim::ParseCharacterList(text, error);
+        if (!characters) return std::nullopt;
+        return std::move(characters->files);
+    };
+    const auto files = reading.List(sim::CharacterFiles(), parse);
+    if (reading.Wrong()) return reading.Stop();
     const std::string& root = reading.Root();
     data::FileRefusal refusal;
     if (!character::ReadPrivateAssets(root, content.privateAssets, refusal)) {
         reading.Refuse(refusal.path, std::move(refusal.what));
         return reading.Stop();
     }
-    auto characters = character::LoadCharacters(root, content.weapons, refusal);
+    auto characters = character::LoadCharacters(
+        root, content.weapons, [&reading](const std::string& path, std::string& why) { return reading.Text(path, why); }, refusal);
     if (!characters) {
         reading.Refuse(refusal.path, std::move(refusal.what));
         return reading.Stop();
@@ -2731,7 +2740,7 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
     content.characters = std::move(*characters);
     for (const character::CharacterDefinition& kind : content.characters.kinds) {
         if (auto wrong = character::AddLines(lines, kind)) {
-            reading.Refuse("characters/" + kind.name + "/character.json", std::move(*wrong));
+            reading.Refuse("characters/" + kind.file, std::move(*wrong));
             return reading.Stop();
         }
     }
@@ -2754,12 +2763,19 @@ bool ReadCharacters(ContentReading& reading, const std::vector<std::string>& lis
         if (character.defaultWeapon.empty()) continue;
         const auto fallback = std::find_if(content.weapons.begin(), content.weapons.end(),
                                            [&](const sim::WeaponDefinition& weapon) { return weapon.path == character.defaultWeapon; });
-        const std::string named = root + "/characters/" + character.name + "/character.json: its default_weapon '" + character.defaultWeapon + "'";
-        if (fallback == content.weapons.end()) return reading.Stop(named + " is not in weapons/weapons.json");
-        if (fallback->rules.magazine) return reading.Stop(named + " has a magazine");
+        const auto refuse = [&](const std::string& why, data::Words words) {
+            reading.Refuse("characters/" + character.file, {.member = "default_weapon", .message = std::move(words),
+                                                            .detail = "its default_weapon '" + character.defaultWeapon + "' " + why});
+            return reading.Stop();
+        };
+        if (fallback == content.weapons.end()) return refuse("is not in weapons/weapons.json", {"武器の一覧にありません", "Not in the list of weapons"});
+        if (fallback->rules.magazine) {
+            return refuse("has a magazine", {"弾を込める武器は使えません", "A weapon with a magazine cannot be this"});
+        }
         if (kind == content.characters.player) content.defaultWeapon = static_cast<std::uint32_t>(fallback - content.weapons.begin());
     }
     content.characterDigest = CharacterDigest(content.characters);
+    for (const ContentReading::File& file : *files) reading.Read(file.path);
     return true;
 }
 

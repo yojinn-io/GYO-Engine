@@ -498,14 +498,25 @@ std::optional<std::string> AsCase(const Field& oneOf, const Json::Value& object,
     const auto document = Json::Parse(*start); // to fill, there is always one
     const Json::ObjectView own = *document->Root().AsObject();
     if (!own.Find(to.by)) return std::nullopt;
-    std::string text = object.AsObject() ? detail::TextOf(object) : "{}";
+    const auto had = object.AsObject();
+    std::string text = had ? detail::TextOf(object) : "{}";
+    // What the other case has too is not begun again.
+    const auto stays = [&](const Field& field) {
+        const auto same = std::ranges::find(to.fields, field.name, &Field::name);
+        return same != to.fields.end() && same->type == field.type && had && had->Find(field.name);
+    };
     const auto change = [&](const std::string_view member, const std::optional<std::string>& value) {
         if (auto with = detail::WithMember(text, member, value)) text = std::move(*with);
     };
     for (const Case& any : oneOf.cases) {
-        for (const Field& field : any.fields) change(field.name, std::nullopt);
+        for (const Field& field : any.fields) {
+            if (!stays(field)) change(field.name, std::nullopt);
+        }
     }
-    for (const Json::Member& member : own) change(member.key, detail::TextOf(member.value));
+    const auto now = Json::Parse(text);
+    for (const Json::Member& member : own) {
+        if (!now->Root().AsObject()->Find(member.key)) change(member.key, detail::TextOf(member.value));
+    }
     return text;
 }
 

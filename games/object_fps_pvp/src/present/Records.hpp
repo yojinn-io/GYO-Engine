@@ -13,7 +13,5 @@ namespace object_fps_pvp::present {
 // The member of the sounds' file that has how loud each group is, by the group's name: what a field that says how a sound
 // is played (FieldNote::Listen) is read with.
 inline constexpr const char* kSoundGroupsField = "groups";
-// The sounds a field names one of: those that are heard once, not the ambience or the music.
-[[nodiscard]] inline data::ContentList SoundList() { return {"sounds", {"音", "Sounds"}, data::CatalogAssets{"sound", {"sound"}}}; }
 
 } // namespace object_fps_pvp::present

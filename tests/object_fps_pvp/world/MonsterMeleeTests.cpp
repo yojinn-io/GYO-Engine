@@ -42,18 +42,18 @@ constexpr float kPlayerWalks = 4.5F;
 
 // body, movement and attacks: what differs between the two.
 std::string KindText(const std::string& own, const std::string& moods) {
-    return CharacterHead() + own + R"(, "health": {"maximum_hp": 1000, "parts": [{"name": "body", "permille": 1000}]},
-        "remains_seconds": 5, "blocks": {"body": [1, 1, 1]}, "moods": [)" + moods + "]}";
+    return CharacterHead() + own + R"(, "health": {"maximum_hp": 1000, "parts": [{"name": "body", "permille": 1000, "color": [1, 1, 1]}]},
+        "remains_seconds": 5, "moods": [)" + moods + "]}";
 }
 const std::string kLeaper = KindText(R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
     "movement": {"mode": "walk", "movement_speed": 3.0, "step_height": 0.5, "turn_degrees_per_second": 240},
     "attacks": [{"name": "swipe", "damage": 15, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.5, "cooldown_seconds": 2}])",
-                                     R"("calm", "wary", "search", "hunt", "sniff")");
+                                     R"({"name": "calm"}, {"name": "wary"}, {"name": "search"}, {"name": "hunt"}, {"name": "sniff"})");
 const std::string kCrusher = KindText(R"("body": {"height": 3.5, "radius": 1.0, "eye_height": 3.3},
     "movement": {"mode": "walk", "movement_speed": 2.2, "step_height": 0.5, "turn_degrees_per_second": 90},
-    "attacks": [{"name": "punch", "damage": 40, "shape": "box", "reach_metres": 1.2, "width_metres": 1.4, "height_metres": 4, "facing_degrees": 60,
+    "attacks": [{"name": "punch", "damage": 40, "reach_metres": 1.2, "width_metres": 1.4, "height_metres": 4, "facing_degrees": 60,
                  "windup_seconds": 1.2, "recovery_seconds": 1, "cooldown_seconds": 4}])",
-                                      R"("calm", "wary", "search", "hunt", "creak")");
+                                      R"({"name": "calm"}, {"name": "wary"}, {"name": "search"}, {"name": "hunt"}, {"name": "creak"})");
 
 // The monster point of either arena that a test here has bring out its own.
 constexpr std::uint32_t kPoint = 701;
@@ -65,7 +65,7 @@ const PW::GameContent& Melee() {
         const std::string hits = HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
         folder.Kind("leaper", kLeaper, hits);
         folder.Kind("crusher", kCrusher, hits);
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "leaper", "crusher"]})");
+        folder.Characters({"player", "leaper", "crusher"});
         folder.Write("brains/puppet.json", kPuppetBrain);
         folder.Write("brains/brains.json", R"({"version": 1, "brains": ["leaper.json", "crusher.json", "puppet.json"]})");
         for (const auto& [id, character, brain] : std::vector<std::tuple<std::string, std::string, std::string>>{

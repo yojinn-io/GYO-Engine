@@ -39,9 +39,8 @@ struct SpawnFields final {
     std::optional<LootFields> loot{};
 };
 
-std::uint8_t ReadCharacter(const data::Json::Value& value, const std::string& at, const SpawnFileTables& tables) {
+std::uint8_t ReadCharacter(const std::string& name, const std::string& at, const SpawnFileTables& tables) {
     const std::vector<character::CharacterDefinition>& kinds = tables.characters.kinds;
-    const std::string name = data::String(value, at);
     const std::string called = at + " '" + name + "'";
     const auto kind = std::ranges::find(kinds, name, &character::CharacterDefinition::name);
     if (kind == kinds.end()) throw std::runtime_error(called + " is not in characters/characters.json");
@@ -81,9 +80,8 @@ const Table<SpawnFields>& FileFields() {
         return Table<SpawnFields>()
             .Version(3)
             .Id("id", &SpawnFields::id, {"ID", "Id"}, sim::kMaxContentIdBytes)
-            .Raw("character", &SpawnFields::character, {"キャラクター", "Character"}, &ReadCharacter)
-            .Help({"まだここでは変えられません。同じキャラクターのモンスターからコピーしてください",
-                   "Not changed here yet: copy a monster of the character you want"})
+            .Reference("character", &SpawnFields::character, {"キャラクター", "Character"}, sim::CharacterFiles(), &ReadCharacter)
+            .Help({"プレイヤーのキャラクターと、モデルのあるキャラクターは使えません", "Not the players' character, nor one with a model"})
             .Reference("brain", &SpawnFields::brain, {"行動", "Behaviour"}, sim::BrainFiles(), &ReadBrain)
             .Help({"未入力なら、立っているだけで何もしません", "If empty, it stands there and does nothing"})
             .Group("loot", &SpawnFields::loot, {"落とす物", "Leaves"}, loot)

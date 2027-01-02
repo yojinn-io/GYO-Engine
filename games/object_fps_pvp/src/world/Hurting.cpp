@@ -46,7 +46,7 @@ void TakeAttack(Harm& harm, const GameRules& rules, Struck& players, const K::En
                 const std::uint64_t now, const std::uint64_t stepNanos) {
     constexpr sim::HitPart kFirstPart{1};
     const std::optional<sim::BodyPart> part = FinalBodyPart(ViewOf(rules, harm.weapons.items), player, *players.Get<CharacterKindId>(player), kFirstPart);
-    GYO_ASSERT(part && "a kind has a part, one at least (sim::ParseHealth)");
+    GYO_ASSERT(part && "a kind has a part, one at least (character::ParseCharacter)");
     TakeHit(harm, rules, {player, players.GetMut<PlayerCombat>(player), players.GetMut<HitLog>(player)}, Hit{now, striker, kFirstPart}, *part,
             sim::AttackDamage(attack, *part), stepNanos);
     auto effects = players.GetMut<BodyEffects>(player);

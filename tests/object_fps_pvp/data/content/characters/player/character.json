@@ -1,0 +1,33 @@
+{
+  "version": 21,
+  "id": "player",
+  "hitbox": "player/hitbox.json",
+  "model_asset_id": "object_fps_pvp.model.character.player_v20",
+  "animation_profile_asset_id": "object_fps_pvp.player.animation_profile",
+  "bone_masks_asset_id": "object_fps_pvp.player.bone_masks",
+  "body": {"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0, "crouch_walk_eye_height": 1.05},
+  "movement": {"mode": "walk", "movement_speed": 4.5, "crouch_speed_scale": 0.42, "jump_speed": 4.64758, "sprint_speed_scale": 1, "step_height": 0.26},
+  "default_weapon": "fists/weapon.json",
+  "corpse_name": { "line": "character.player.corpse_name", "text": "死体" },
+  "equipment_slots": [
+    { "name": "primary",   "kind": "weapon",   "wield": true },
+    { "name": "secondary", "kind": "weapon",   "wield": true },
+    { "name": "pocket_1",  "kind": "pocket" },
+    { "name": "pocket_2",  "kind": "pocket" },
+    { "name": "pocket_3",  "kind": "pocket" },
+    { "name": "pocket_4",  "kind": "pocket" },
+    { "name": "backpack",  "kind": "backpack", "wear": true },
+    { "name": "pocket_5",  "kind": "pocket" },
+    { "name": "pocket_6",  "kind": "pocket" },
+    { "name": "quick",     "kind": "quick" }
+  ],
+  "health": {
+    "maximum_hp": 100,
+    "parts": [
+      { "name": "body", "permille": 1000, "rank": 2 },
+      { "name": "head", "permille": 2000, "rank": 3, "critical": true },
+      { "name": "leg",  "permille": 750,  "rank": 1 },
+      { "name": "arm",  "permille": 1000, "rank": 1 }
+    ]
+  }
+}

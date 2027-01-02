@@ -27,18 +27,22 @@ namespace sim = object_fps_pvp::sim;
 constexpr float kHalfTurn = std::numbers::pi_v<float>;
 
 // A cube: a body, a weak core on its back (the strong colour), and a shell on its front that takes most of a shot away.
-const std::string kCubeHealth = R"({"health": {"maximum_hp": 200, "parts": [
+const std::string kCubeHealth = R"("health": {"maximum_hp": 200, "parts": [
     {"name": "body", "permille": 1000},
     {"name": "core", "permille": 3000, "critical": true},
-    {"name": "shell", "permille": 200}]}})";
+    {"name": "shell", "permille": 200}]})";
 const std::string kCubeShapes = HitboxHead() + R"("shapes": [
     {"part": "body", "kind": "box", "offset": [0, 0.6, 0], "half": [0.4, 0.6, 0.4]},
     {"part": "core", "kind": "sphere", "offset": [0, 0.9, -0.45], "radius": 0.2},
     {"part": "shell", "kind": "box", "offset": [0, 0.6, 0.5], "half": [0.5, 0.6, 0.05]}]})";
 
-// A kind without a skeleton, from its two files' texts.
+// What a character's file says of its health (its member "health").
+std::optional<C::CharacterDefinition> WithHealth(const std::string& health, std::string& error) {
+    return C::ParseCharacter(object_fps_pvp::test::CharacterWith(health), false, error);
+}
+// A kind without a skeleton, from the health of the one file and the text of the other.
 struct Kind {
-    sim::CharacterHealth health;
+    C::CharacterDefinition health;
     C::HitShapes hits;
 };
 std::optional<std::uint32_t> NoBones(std::string_view) { return std::nullopt; }
@@ -49,7 +53,7 @@ std::optional<std::uint32_t> TwoBones(const std::string_view name) {
 }
 Kind KindFrom(const std::string& health, const std::string& shapes) {
     std::string error;
-    const auto read = sim::ParseHealth(health, error);
+    const auto read = WithHealth(health, error);
     REQUIRE_MESSAGE(read.has_value(), error);
     auto hits = C::ParseHitShapes(shapes, read->parts, NoBones, error);
     REQUIRE_MESSAGE(hits.has_value(), error);
@@ -96,7 +100,7 @@ TEST_CASE("world: hits: a kind without a skeleton is struck by its own shapes: t
     CHECK(parts.Find(parts.Named("core"))->critical);
     CHECK_FALSE(parts.Find(parts.Named("shell"))->critical);
     // A capsule on the entity: across, at its height.
-    const Kind log = KindFrom(R"({"health": {"maximum_hp": 1, "parts": [{"name": "log", "permille": 1}]}})",
+    const Kind log = KindFrom(R"("health": {"maximum_hp": 1, "parts": [{"name": "log", "permille": 1}]})",
                               HitboxHead() + R"("label_part": "log", "shapes": [{"part": "log", "kind": "capsule", "offset": [-1, 0.5, 0], "offset_to": [1, 0.5, 0], "radius": 0.1}]})");
     CHECK(log.hits.label == std::optional<std::size_t>{0});
     CHECK_MESSAGE(Struck(log, Toward({0.9F, 0.5F, 5}, {0.9F, 0.5F, 0})) == "log", "[lt-entity-capsule]");
@@ -136,7 +140,7 @@ TEST_CASE("world: hits: a part that does not block lets the part behind it count
 
 TEST_CASE("world: hits: of two shapes met at one distance the higher rank counts, equal ranks the one written first") {
     const auto two = [](const std::string& first, const std::string& second) {
-        return KindFrom(R"({"health": {"maximum_hp": 1, "parts": [{"name": "a", "permille": 1, "rank": )" + first + R"(}, {"name": "b", "permille": 1, "rank": )" + second + "}]}}",
+        return KindFrom(R"("health": {"maximum_hp": 1, "parts": [{"name": "a", "permille": 1, "rank": )" + first + R"(}, {"name": "b", "permille": 1, "rank": )" + second + "}]}",
                         HitboxHead() + R"("shapes": [{"part": "a", "kind": "box", "offset": [0, 0.5, 0], "half": [0.5, 0.5, 0.5]},
                                                      {"part": "b", "kind": "box", "offset": [0, 0.5, 0], "half": [0.5, 0.5, 0.5]}]})");
     };
@@ -152,7 +156,7 @@ TEST_CASE("world: hits: of two shapes met at one distance the higher rank counts
 
 TEST_CASE("world: hits: what a hitbox.json is refused for") {
     std::string error;
-    const auto health = sim::ParseHealth(kCubeHealth, error);
+    const auto health = WithHealth(kCubeHealth, error);
     REQUIRE(health.has_value());
     const auto refused = [&](const std::string& text, const std::string& named) {
         CAPTURE(text);
@@ -191,7 +195,7 @@ TEST_CASE("world: hits: what a hitbox.json is refused for") {
 
 TEST_CASE("world: hits: a capsule on bones has each end at its bone, or beside it in that bone's space (pvp-hitbox-fit)") {
     std::string error;
-    const auto health = sim::ParseHealth(R"({"health": {"maximum_hp": 1, "parts": [{"name": "body", "permille": 1000}]}})", error);
+    const auto health = WithHealth(R"("health": {"maximum_hp": 1, "parts": [{"name": "body", "permille": 1000}]})", error);
     REQUIRE_MESSAGE(health.has_value(), error);
     const auto read = [&](const std::string& ends) {
         const auto hits = C::ParseHitShapes(HitboxHead() + R"("shapes": [{"part": "body", "kind": "capsule", )" + ends + R"(, "radius": 0.1}]})", health->parts,
@@ -214,7 +218,7 @@ TEST_CASE("world: hits: a capsule on bones has each end at its bone, or beside i
 TEST_CASE("world: a part says its name and its share; the rest has a default, and each number goes to its limit") {
     const auto read = [](const std::string& parts) {
         std::string error;
-        const auto health = sim::ParseHealth(R"({"health": {"maximum_hp": 1, "parts": [)" + parts + "]}}", error);
+        const auto health = WithHealth(R"("health": {"maximum_hp": 1, "parts": [)" + parts + "]}", error);
         REQUIRE_MESSAGE(health.has_value(), "[lt-part-limits] " << error);
         return health->parts;
     };

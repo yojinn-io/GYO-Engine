@@ -17,17 +17,18 @@
 #include <algorithm>
 #include <filesystem>
 #include <string>
+#include <tuple>
 
 using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
 
 // The tests' own data must not fall behind in silence: a file the game no longer reads, or one no list names any more (its
 // shipped file renamed or gone), stops here.
-TEST_CASE("world: content: each weapon, item, loot table, monster and expedition of the tests' own is read, and is the one the tests play") {
+TEST_CASE("world: content: each character, weapon, item, loot table, monster and expedition of the tests' own is read, and is the one the tests play") {
     const std::filesystem::path own = std::filesystem::path(PVP_TEST_DATA_DIR) / "content";
     const PW::GameContent& content = *ShippedContent();
     std::string error;
-    std::size_t weapons = 0, items = 0, tables = 0, spawns = 0, characters = 0, trips = 0, settings = 0;
+    std::size_t characters = 0, weapons = 0, items = 0, tables = 0, spawns = 0, trips = 0, settings = 0;
     const auto itemFiles = sim::ParseItemList(ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "items" / "items.json"), error);
     REQUIRE_MESSAGE(itemFiles.has_value(), error);
     const std::string lootList = ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "loot" / "loot.json");
@@ -41,7 +42,19 @@ TEST_CASE("world: content: each weapon, item, loot table, monster and expedition
         const std::string path = file.path().lexically_relative(own).generic_string();
         CAPTURE(path);
         const std::string text = ContentFolder::ReadText(file.path());
-        if (path.starts_with("weapons/")) {
+        if (path.starts_with("characters/")) {
+            const auto played = std::ranges::find(content.characters.kinds, path.substr(std::string("characters/").size()), &object_fps_pvp::character::CharacterDefinition::file);
+            REQUIRE_MESSAGE(played != content.characters.kinds.end(), "[pvp-own-content-played] characters.json does not list it");
+            const auto kind = object_fps_pvp::character::ParseCharacter(text, played - content.characters.kinds.begin() == content.characters.player, error);
+            REQUIRE_MESSAGE(kind.has_value(), "[pvp-own-content-read] " << error);
+            // All its file says but the colors, which are no rule's.
+            const auto said = [](const auto& one) {
+                return std::tie(one.name, one.bodySize, one.movementAbility, one.stats, one.parts, one.equipmentSlots, one.attacks, one.moods, one.defaultWeapon,
+                                one.remainsSeconds, one.solidPart, one.healthBar, one.shownName, one.corpseSlots, one.corpseName);
+            };
+            CHECK_MESSAGE(said(*played) == said(*kind), "[pvp-own-content-played]");
+            ++characters;
+        } else if (path.starts_with("weapons/")) {
             auto weapon = sim::ParseWeapon(text, error);
             REQUIRE_MESSAGE(weapon.has_value(), "[pvp-own-content-read] " << error);
             weapon->path = path.substr(std::string("weapons/").size());
@@ -66,16 +79,6 @@ TEST_CASE("world: content: each weapon, item, loot table, monster and expedition
             REQUIRE_MESSAGE(played != content.monsterSpawns.end(), "[pvp-own-content-played] no monster has its file's name");
             CHECK_MESSAGE(*played == *spawn, "[pvp-own-content-played]");
             ++spawns;
-        } else if (path.starts_with("characters/")) {
-            REQUIRE_MESSAGE(file.path().filename() == "character.json", "[pvp-own-content-played] a file of no kind the tests have");
-            const auto kind = object_fps_pvp::character::ParseCharacter(text, false, error);
-            REQUIRE_MESSAGE(kind.has_value(), "[pvp-own-content-read] " << error);
-            const std::string name = file.path().parent_path().filename().string();
-            const auto played = std::ranges::find(content.characters.kinds, name, &object_fps_pvp::character::CharacterDefinition::name);
-            REQUIRE_MESSAGE(played != content.characters.kinds.end(), "[pvp-own-content-played] characters.json does not list it");
-            CHECK_MESSAGE((played->stats == kind->stats && played->parts == kind->parts), "[pvp-own-content-played] its health and parts");
-            CHECK_MESSAGE(played->attacks == kind->attacks, "[pvp-own-content-played] its attacks");
-            ++characters;
         } else if (path.starts_with("expeditions/")) {
             if (path == "expeditions/expeditions.json") continue;
             const auto read = PW::ParseExpedition(text, error);
@@ -111,9 +114,9 @@ TEST_CASE("world: content: each weapon, item, loot table, monster and expedition
             ++tables;
         }
     }
-    CHECK_MESSAGE((weapons > 0 && items > 0 && tables > 0 && spawns > 0 && characters > 0 && trips > 0 && settings == 2),
-                  "[pvp-own-content-played] " << weapons << " weapons, " << items << " items, " << tables << " tables, " << spawns << " monsters, " << characters
-                                              << " characters, " << trips << " expeditions, " << settings << " settings");
+    CHECK_MESSAGE((characters > 0 && weapons > 0 && items > 0 && tables > 0 && spawns > 0 && trips > 0 && settings == 2),
+                  "[pvp-own-content-played] " << characters << " characters, " << weapons << " weapons, " << items << " items, " << tables << " tables, " << spawns
+                                              << " monsters, " << trips << " expeditions, " << settings << " settings");
 }
 
 TEST_CASE("world: the character digest follows the body model's id, the body, the movement, the skeleton, the clips, the profile, the masks, the animation rules and the hit shapes") {
@@ -417,13 +420,13 @@ TEST_CASE("world: the character's body is read from its file and leaves the mode
     folder.Character("17", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 17 loaded");
     CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
-    // Version 18 had no bolt among the forms of an attack: not read as version 19.
-    folder.Character("18", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
-    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 18 loaded");
-    CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
     // Version 19 had no crouch_walk_eye_height: not read as version 20.
     folder.Character("19", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 19 loaded");
+    CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
+    // Version 20 had its parts' colors in blocks and no id: not read as version 21.
+    folder.Character("20", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 20 loaded");
     CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
 }
 

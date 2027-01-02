@@ -5,6 +5,7 @@
 #include "data/FieldTable.hpp"
 #include "data/JsonFields.hpp"
 #include "present/Records.hpp"
+#include "sim/Records.hpp"
 
 #include <array>
 #include <optional>
@@ -87,7 +88,7 @@ Table<ShotFields> ShotTable(const bool isFromAPlace) {
 Table<ClipFields> ClipTable(const bool isFromAPlace) {
     Table<ClipFields> table;
     table
-        .Reference("clip", &ClipFields::clip, {"音のファイル", "Sound"}, SoundList(),
+        .Reference("clip", &ClipFields::clip, {"音のファイル", "Sound"}, sim::SoundList(),
                    [](std::string id, const std::string& at, const NoTables&) {
                        if (id.empty()) throw std::runtime_error(at + " is empty");
                        return id;

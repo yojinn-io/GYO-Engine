@@ -32,8 +32,8 @@ std::string KindText(const std::string& speed) {
     return CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1},
         "movement": {"mode": "walk", "movement_speed": )" + speed + R"(, "step_height": 0.5, "turn_degrees_per_second": 240},
         "attacks": [{"name": "slam", "damage": 25, "reach_metres": 1, "arc_degrees": 60, "windup_seconds": 0.8, "recovery_seconds": 0.6, "cooldown_seconds": 2}],
-        "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 0.5, "blocks": {"body": [1, 1, 1]},
-        "moods": ["calm", "wary", "search", "hunt"]})";
+        "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000, "color": [1, 1, 1]}]}, "remains_seconds": 0.5,
+        "moods": [{"name": "calm"}, {"name": "wary"}, {"name": "search"}, {"name": "hunt"}]})";
 }
 
 // Stands where it was put. It says by its state what it perceived: struck comes before startled.
@@ -62,7 +62,7 @@ const PW::GameContent& Minds() {
         const ContentFolder folder;
         folder.Kind("walker", KindText("2.5"), kHits);
         folder.Kind("slow", KindText("1"), kHits);
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "walker", "slow"]})");
+        folder.Characters({"player", "walker", "slow"});
         folder.Write("brains/watch.json", WatchText("watch", "0.1", "1"));
         folder.Write("brains/dull.json", WatchText("dull", "0.1", "0.5"));
         folder.Write("brains/late.json", WatchText("late", "1", "1"));
@@ -378,7 +378,7 @@ TEST_CASE("world: minds: a brain that names a mood its character has not is refu
         const ContentFolder folder;
         folder.BareArena();
         folder.Kind("walker", KindText("2.5"), kHits);
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "walker"]})");
+        folder.Characters({"player", "walker"});
         folder.Write("brains/stalker.json", R"({"version": 5, "id": "still", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 1, "states": [
             {"name": "calm", "mood": "calm", "do": {"action": "stand"}, "to": [{"state": "up", "when": [{"is": "heard"}]}]},
             {"name": "up", "mood": ")" + mood + R"(", "do": {"action": "stand"}}]})");

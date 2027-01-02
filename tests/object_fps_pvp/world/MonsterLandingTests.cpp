@@ -34,16 +34,16 @@ namespace C = object_fps_pvp::character;
 constexpr double kWindup = 1.0, kDrop = 0.25, kRecovery = 1.0, kReturn = 0.5, kOpen = 0.5;
 constexpr std::uint32_t kDamage = 10'000;
 std::string Pound(const std::string& name, const std::string& landings, const std::string& aim = "turns") {
-    return R"({"name": ")" + name + R"(", "damage": 10, "shape": "circle", "radius_metres": 1, "height_metres": 2, "reach_metres": 6, "aim": ")" + aim + R"(", "landings": )" +
+    return R"({"name": ")" + name + R"(", "damage": 10, "radius_metres": 1, "height_metres": 2, "reach_metres": 6, "aim": ")" + aim + R"(", "landings": )" +
            landings + R"(, "windup_seconds": 1, "recovery_seconds": 1, "cooldown_seconds": 2.5, "exposes": {"part": "eye", "seconds": 0.5}, "moves": [
             {"part": "left", "landing": 1, "offset": [0, 1, 0.5], "above_metres": 3, "drop_seconds": 0.25, "return_seconds": 0.5})" +
            (landings == "2" ? R"(, {"part": "right", "landing": 2, "offset": [0, 1, 0], "above_metres": 3, "drop_seconds": 0.25, "return_seconds": 0.5})" : "") + "]}";
 }
 std::string PounderText(const std::string& attack) {
     return CharacterHead() + R"("body": {"height": 3, "radius": 1, "eye_height": 2}, "attacks": [)" + attack +
-           R"(], "health": {"maximum_hp": 1000, "parts": [{"name": "trunk", "permille": 250}, {"name": "left", "permille": 500},
-            {"name": "right", "permille": 500}, {"name": "eye", "permille": 2000, "critical": true}]},
-        "remains_seconds": 3, "blocks": {"trunk": [1, 1, 1], "left": [1, 1, 1], "right": [1, 1, 1], "eye": [1, 0, 0]}})";
+           R"(], "health": {"maximum_hp": 1000, "parts": [{"name": "trunk", "permille": 250, "color": [1, 1, 1]}, {"name": "left", "permille": 500, "color": [1, 1, 1]},
+            {"name": "right", "permille": 500, "color": [1, 1, 1]}, {"name": "eye", "permille": 2000, "critical": true, "color": [1, 0, 0]}]},
+        "remains_seconds": 3})";
 }
 const std::string kPounderHits = HitboxHead() + R"("shapes": [
     {"part": "trunk", "kind": "box", "offset": [0, 1.5, 0], "half": [1, 1.5, 1]}, {"part": "left", "kind": "box", "offset": [1.5, 1, 0], "half": [0.3, 0.3, 0.3]},
@@ -52,13 +52,13 @@ const std::string kPounderHits = HitboxHead() + R"("shapes": [
 // Another one altogether: it walks, lunges along a lane at whom it is after, and lashes round it, which bares its tail.
 const std::string kCrawler = CharacterHead() + R"("body": {"height": 1, "radius": 0.5, "eye_height": 0.8},
     "movement": {"mode": "walk", "movement_speed": 2.5, "step_height": 0.5, "turn_degrees_per_second": 360}, "attacks": [
-        {"name": "lunge", "damage": 20, "shape": "box", "width_metres": 1, "height_metres": 1.5, "reach_metres": 4,
+        {"name": "lunge", "damage": 20, "width_metres": 1, "height_metres": 1.5, "reach_metres": 4,
          "windup_seconds": 0.5, "recovery_seconds": 0.5, "cooldown_seconds": 30,
          "moves": [{"part": "tail", "landing": 1, "offset": [0, 0.5, -2], "above_metres": 0, "drop_seconds": 0.25, "return_seconds": 0.25}]},
         {"name": "lash", "damage": 5, "reach_metres": 1, "arc_degrees": 360, "windup_seconds": 0.25, "recovery_seconds": 1, "cooldown_seconds": 1.5,
          "exposes": {"part": "tail", "seconds": 1}}],
-    "health": {"maximum_hp": 30, "parts": [{"name": "shell", "permille": 100}, {"name": "tail", "permille": 1000}]},
-    "remains_seconds": 1, "blocks": {"shell": [1, 1, 1], "tail": [1, 1, 1]}})";
+    "health": {"maximum_hp": 30, "parts": [{"name": "shell", "permille": 100, "color": [1, 1, 1]}, {"name": "tail", "permille": 1000, "color": [1, 1, 1]}]},
+    "remains_seconds": 1})";
 const std::string kCrawlerHits = HitboxHead() + R"("shapes": [{"part": "shell", "kind": "box", "offset": [0, 0.5, 0], "half": [0.5, 0.5, 0.5]},
     {"part": "tail", "kind": "box", "offset": [0, 1.2, 0], "half": [0.2, 0.2, 0.2]}]})";
 const std::string kCrawl = R"({"version": 5, "id": "crawler", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 360, "from_metres": 0, "to_metres": 12}]}, "hearing": 0, "states": [
@@ -75,7 +75,7 @@ std::string Dealer(const std::string& id, const std::string& attack, const bool 
                  : R"({"name": "deal", "do": {"action": "attack", "attack": ")" + attack + R"("}}]})");
 }
 // A lane as wide as a body, at whom it sees by turns.
-const std::string kSweep = R"({"name": "sweep", "damage": 10, "shape": "box", "width_metres": 2, "height_metres": 2, "reach_metres": 5, "aim": "turns",
+const std::string kSweep = R"({"name": "sweep", "damage": 10, "width_metres": 2, "height_metres": 2, "reach_metres": 5, "aim": "turns",
     "windup_seconds": 1, "recovery_seconds": 1, "cooldown_seconds": 2.5})";
 // Before it alone, though it sees all round.
 const std::string kSlap = R"({"name": "slap", "damage": 10, "reach_metres": 3, "arc_degrees": 60, "windup_seconds": 1, "recovery_seconds": 1,
@@ -90,7 +90,7 @@ const PW::GameContent& Kinds() {
         folder.Kind("marker", PounderText(Pound("mark", "1", "target")), kPounderHits);
         folder.Kind("slapper", PounderText(kSlap), kPounderHits);
         folder.Kind("crawler", kCrawler, kCrawlerHits);
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "pounder", "tapper", "sweeper", "marker", "slapper", "crawler"]})");
+        folder.Characters({"player", "pounder", "tapper", "sweeper", "marker", "slapper", "crawler"});
         folder.Write("brains/pounder.json", Dealer("pounder", "pound"));
         folder.Write("brains/tapper.json", Dealer("tapper", "tap"));
         folder.Write("brains/eager.json", Dealer("eager", "tap", false));

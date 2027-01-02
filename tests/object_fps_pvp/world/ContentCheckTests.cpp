@@ -334,10 +334,11 @@ TEST_CASE("world: check: the shipped files are right, the merchants, the quests 
     const Checked content;
     Paths all;
     std::vector<PW::ReplacedFile> given;
-    for (const char* kind : {"maps", "weapons", "effects", "items", "loot", "merchants", "quests", "brains", "spawns", "expeditions", "audio", "controls"}) {
+    for (const char* kind : {"maps", "weapons", "characters", "effects", "items", "loot", "merchants", "quests", "brains", "spawns", "expeditions", "audio", "controls"}) {
         for (const auto& file : std::filesystem::recursive_directory_iterator(content.folder.root / kind)) {
             const std::string name = file.path().filename().string();
-            if (name != "weapon.json" && name != "item.json" && name != "merchant.json" && name != "quest.json" && file.path().parent_path().filename() != kind) continue;
+            const bool isCharacter = name == "character.json" && std::string_view(kind) == "characters"; // a weapon's model has one too
+            if (!isCharacter && name != "weapon.json" && name != "item.json" && name != "merchant.json" && name != "quest.json" && file.path().parent_path().filename() != kind) continue;
             if (file.path().extension() != ".json") continue;
             all.push_back(std::filesystem::relative(file.path(), content.folder.root).generic_string());
             given.push_back({all.back(), ContentFolder::ReadText(file.path())});
@@ -704,15 +705,15 @@ TEST_CASE("world: check: a monster's spawn whose loot table is wrong waits for i
 TEST_CASE("world: check: a monster's spawn that is wrong says in words what to change, at its field; one that is new is read") {
     const Checked content;
     const auto kind = [](const std::string& more) {
-        return CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]},
-            "remains_seconds": 1, "blocks": {"body": [1, 1, 1]})" + more + "}";
+        return CharacterHead() + R"("body": {"height": 1.5, "radius": 0.5, "eye_height": 1.1}, "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000, "color": [1, 1, 1]}]},
+            "remains_seconds": 1)" + more + "}";
     };
     const std::string hits = HitboxHead() + R"("shapes": [{"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]}]})";
     // One that stands and has no slots, and one that walks, hits nobody and has a slot fewer than gun_kit gives.
     content.folder.Kind("post", kind(""), hits);
     content.folder.Kind("walker", kind(R"(, "movement": {"mode": "walk", "movement_speed": 2, "step_height": 0.5, "turn_degrees_per_second": 240}, "corpse_slots": 1,
         "corpse_name": {"line": "character.walker.corpse_name", "text": "walker"})"), hits);
-    content.folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "post", "walker"]})");
+    content.folder.Characters({"player", "post", "walker"});
     const auto brain = [](const std::string& id, const std::string& action, const std::string& more = "") {
         return R"({"version": 5, "id": ")" + id + R"(", "think_seconds": 0.1, "sight": {"zones": [{"degrees": 120, "from_metres": 0, "to_metres": 8}]}, "hearing": 0, "states": [{"name": "only", "do": )" + action + more + "}]}";
     };
@@ -773,9 +774,136 @@ TEST_CASE("world: check: a monster's spawn that is wrong says in words what to c
     std::filesystem::copy(content.folder.root / "characters/player", content.folder.root / "characters/double", std::filesystem::copy_options::recursive);
     std::string twin = content.With("characters/player/character.json", R"("movement": {)", R"("movement": {"turn_degrees_per_second": 240, )").text;
     twin.insert(twin.find('{') + 1, R"("remains_seconds": 1, )");
+    const std::string id = R"("id": "player")";
+    twin.replace(twin.find(id), id.size(), R"("id": "double")");
     content.folder.Write("characters/double/character.json", twin);
-    content.folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "post", "walker", "double"]})");
+    content.folder.Characters({"player", "post", "walker", "double"});
     says(fresh("double", ""), "character", "モデル");
+}
+
+TEST_CASE("world: check: a character not saved yet is read, and one that is wrong says in words what to change, at its field") {
+    const Checked content;
+    const std::string body = R"("body": {"height": 1.5, "radius": 0.4, "eye_height": 1.1})";
+    const std::string stays = R"("remains_seconds": 1)";
+    const auto parts = [](const std::string& more = "", const std::string& name = "body") {
+        return R"("health": {"maximum_hp": 100, "parts": [{"name": ")" + name + R"(", "permille": 1000, "color": [1, 1, 1]})" + more + "]}";
+    };
+    const std::string hand = R"(, {"name": "hand", "permille": 1000, "color": [1, 1, 1]})";
+    const std::string box = R"({"part": "body", "kind": "box", "offset": [0, 0.75, 0], "half": [0.4, 0.75, 0.4]})";
+    const auto hits = [](const std::string& shapes) { return HitboxHead() + R"("shapes": [)" + shapes + "]}"; };
+    const auto its = [&](const std::string& id, const std::string& hitbox, const std::string& members) {
+        return PW::ReplacedFile{"characters/" + id + "/character.json",
+                                CharacterHead() + R"("id": ")" + id + R"(", "hitbox": ")" + hitbox + R"(", )" + members + "}"};
+    };
+    content.folder.Write("characters/one.json", hits(box));
+    content.folder.Write("characters/two.json", hits(box + ", " + box));
+    content.folder.Write("characters/ball.json", hits(R"({"part": "body", "kind": "sphere", "offset": [0, 0.75, 0], "radius": 0.4})"));
+    content.folder.Write("characters/hand.json", hits(box + R"(, {"part": "hand", "kind": "box", "offset": [1, 0.75, 0], "half": [0.1, 0.1, 0.1]})"));
+    content.folder.Characters({"player"});
+    content.folder.Write("spawns/old.json", R"({"version": 3, "id": "old", "character": "guard"})");
+    content.folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["old.json"]})");
+    // Neither its file nor its name on the list is on the disk; a spawn there names it already.
+    const PW::ReplacedFile list{"characters/characters.json",
+                                R"({"version": 2, "player": "player", "characters": ["player/character.json", "guard/character.json"]})"};
+    const PW::ReplacedFile good = its("guard", "one.json", body + ", " + parts() + ", " + stays);
+    const PW::ContentRead right = content.Read({list, good});
+    Same(Problems(right), {}, "a new character");
+    Same(right.checked, {list.path, good.path}, "a new character and its list");
+    REQUIRE((right.content.has_value() && right.content->characters.kinds.size() == 2U));
+    CHECK_MESSAGE(right.content->characters.kinds[1].name == "guard", "[pvp-check-data] a new character is what its file says");
+    const PW::ReplacedFile other = its("nobody", "one.json", body + ", " + parts() + ", " + stays);
+    Same(content.Read({list, good, other}).unlisted, {other.path}, "one that its list does not name");
+    const PW::ContentRead missing = content.Read({list});
+    Same(Problems(missing), {list.path + " characters[1]"}, "one whose file is not there");
+
+    // member: where; words: something of what is said to who makes it.
+    const auto says = [&](const PW::ReplacedFile& file, const std::string& member, const std::string& words) {
+        CAPTURE(file.text);
+        const PW::ReplacedFile item = content.With("items/nail_ammo/item.json", "{", "{");
+        const PW::ContentRead read = content.Read({list, file, item});
+        Same(Problems(read), {file.path + " " + member}, "one that is wrong");
+        Same(Unread(read), {item.path + " < " + file.path}, "what waits for it");
+        REQUIRE((!read.problems.empty() && read.problems[0].what.message.has_value()));
+        const object_fps_pvp::data::Words& said = *read.problems[0].what.message;
+        CHECK_MESSAGE((said.ja.find(words) != std::string::npos && !said.en.empty()), "[pvp-check-data] " << member << ": " << said.ja);
+    };
+    const auto guard = [&](const std::string& members, const std::string& hitbox = "one.json") { return its("guard", hitbox, members); };
+    const std::string whole = parts() + ", " + stays;
+    const auto with = [&](const std::string& more, const std::string& hitbox = "one.json") { return guard(body + ", " + whole + ", " + more, hitbox); };
+
+    says({good.path, CharacterHead() + R"("id": "player", "hitbox": "one.json", )" + body + ", " + whole + "}"}, "id", "同じID");
+    says(guard(R"("body": {"height": 1.5, "radius": 0.4, "eye_height": 1.6}, )" + whole), "body.eye_height", "目が体より上");
+    says(guard(R"("body": {"height": 1.5, "radius": 0.4, "eye_height": 1.1, "crouch_height": 1.5, "crouch_eye_height": 1}, )" + whole), "body.crouch_height", "身長より低く");
+    says(guard(R"("body": {"height": 1.5, "radius": 0.4, "eye_height": 1.1, "crouch_height": 1.2, "crouch_eye_height": 1, "crouch_walk_eye_height": 1.2}, )" + whole), "body.crouch_walk_eye_height", "立っているときの目の高さまで");
+    says(guard(R"("body": {"height": 1.5, "radius": 0.8, "eye_height": 1.1}, )" + whole), "body.radius", "2 倍");
+    // What a monster needs, and what goes with something else of it.
+    says(guard(body + ", " + parts()), "remains_seconds", "モンスターには必要");
+    says(with(R"("movement": {"mode": "walk", "movement_speed": 2})"), "movement.turn_degrees_per_second", "動くモンスターには必要");
+    says(with(R"("health_bar": "screen")"), "name", "画面の上に出す");
+    says(with(R"("corpse_slots": 1)"), "corpse_name", "死体を調べられる");
+    says(with(R"("corpse_slots": 1, "equipment_slots": [{"name": "bag", "kind": "pocket"}])"), "corpse_slots", "身につける枠");
+    says(with(R"("model_asset_id": "m")"), "animation_profile_asset_id", "全部書くか");
+    says(guard(body + R"(, "health": {"maximum_hp": 100, "parts": [{"name": "body", "permille": 1000}]}, )" + stays), "health.parts[0].color", "色が必要");
+    says(with(R"("name": {"line": "item.nail_ammo.name", "text": "guard"}, "corpse_name": {"line": "item.nail_ammo.name", "text": "body"})"), "corpse_name.line", "別の文");
+    says(with(R"("default_weapon": "none/weapon.json")"), "default_weapon", "武器の一覧");
+    says(with(R"("default_weapon": "patchwood_ak/weapon.json")"), "default_weapon", "弾を込める");
+    // Its parts and its hit shapes, which are not changed here yet.
+    says(guard(body + ", " + parts("", "trunk") + ", " + stays), "health.parts[0].name", "当たり判定の変更も必要"); // another name
+    says(guard(body + ", " + whole, "hand.json"), "health.parts", "当たり判定の変更も必要");                              // one taken out
+    says(guard(body + ", " + parts(hand) + ", " + stays), "health.parts[1].name", "当たり判定の変更も必要");
+    says(guard(body + ", " + whole, "ball.json"), "health.parts[0].name", "箱だけ");
+    // One the editor copied from one with a model has its own file alone.
+    std::string twin = content.With("characters/player/character.json", R"("movement": {)", R"("movement": {"turn_degrees_per_second": 240, )").text;
+    twin.insert(twin.find('{') + 1, R"("remains_seconds": 1, )");
+    const std::string id = R"("id": "player")";
+    twin.replace(twin.find(id), id.size(), R"("id": "guard")");
+    says({good.path, twin}, "model_asset_id", "一緒に使うファイル");
+    // The model's files name its parts too: of a part with another name it is the part that is told.
+    const std::string head = R"("name": "head")";
+    REQUIRE(twin.find(head) != std::string::npos);
+    twin.replace(twin.find(head), head.size(), R"("name": "skull")");
+    const PW::ContentRead renamedPart = content.Read({list, {good.path, twin}});
+    REQUIRE(renamedPart.problems.size() == 1U);
+    const auto& played = ShippedContent()->characters.Player().parts.list;
+    const auto renamedAt = std::ranges::find(played, "head", &object_fps_pvp::sim::BodyPart::name) - played.begin();
+    CHECK_MESSAGE(renamedPart.problems[0].what.member == "health.parts[" + std::to_string(renamedAt) + "].name",
+                  "[pvp-check-data] " << renamedPart.problems[0].what.member);
+    CHECK(renamedPart.problems[0].path == good.path);
+    // The part that stands in the way.
+    says(with(R"("solid_part": "body", "movement": {"mode": "walk", "movement_speed": 2, "turn_degrees_per_second": 240})"), "solid_part", "移動する");
+    says(with(R"("solid_part": "head")"), "solid_part", "この名前の部位");
+    says(with(R"("solid_part": "body")", "two.json"), "solid_part", "一つだけ");
+    // Its attacks.
+    const auto attack = [&](const std::string& more, const std::string& also = "") {
+        return guard(body + ", " + parts(hand) + ", " + stays + also + R"(, "attacks": [{"name": "slam", "damage": 10, "reach_metres": 3, "windup_seconds": 1, "recovery_seconds": 1, "cooldown_seconds": 3, )" +
+                         more + "}]", "hand.json");
+    };
+    const auto move = [](const std::string& part, const std::string& drop, const std::string& back) {
+        return R"("radius_metres": 1, "height_metres": 2, "moves": [{"part": ")" + part + R"(", "landing": 1, "offset": [0, 0, 0], "above_metres": 1, "drop_seconds": )" + drop +
+               R"(, "return_seconds": )" + back + "}]";
+    };
+    const std::string at = "attacks[0]";
+    REQUIRE(Problems(content.Read({list, attack(move("hand", "0.2", "0.3"))})).empty());
+    says(attack(move("foot", "0.2", "0.3")), at + ".moves[0].part", "この名前の部位");
+    says(attack(move("hand", "1.5", "0.3")), at + ".moves[0].drop_seconds", "予備動作より長く");
+    says(attack(move("hand", "0.2", "1.5")), at + ".moves[0].return_seconds", "硬直より長く");
+    says(attack(move("body", "0.2", "0.3"), R"(, "solid_part": "body")"), "solid_part", "「slam」で動く");
+    says(attack(R"("radius_metres": 1, "height_metres": 2, "landings": 2)"), at + ".landings", "見える相手を順番に");
+    says(attack(R"("arc_degrees": 90, "exposes": {"part": "foot", "seconds": 0.5})"), at + ".exposes.part", "この名前の部位");
+    says(attack(R"("arc_degrees": 90, "exposes": {"part": "hand", "seconds": 1.5})"), at + ".exposes", "硬直より長く");
+    says(attack(R"("arc_degrees": 90, "gives": [{"effect": "none"}])"), at + ".gives[0].effect", "効果の一覧");
+
+    // The players' own.
+    std::filesystem::create_directories(content.folder.root / "characters/guard");
+    content.folder.Write(good.path, good.text);
+    const std::string player = "characters/player/character.json";
+    says(content.With(player, R"("movement": {)", R"("movement": {"turn_degrees_per_second": 240, )"), "movement.turn_degrees_per_second", "プレイヤー");
+    says(content.With(player, R"("id": "player")", R"("id": "player", "remains_seconds": 1)"), "remains_seconds", "プレイヤー");
+    says(content.With(player, R"("permille")", R"("color": [1, 1, 1], "permille")"), "health.parts[0].color", "モデルのある");
+    const PW::ReplacedFile renamed{list.path, R"({"version": 2, "player": "hero", "characters": ["player/character.json", "guard/character.json"]})"};
+    const PW::ContentRead nobody = content.Read({renamed, good});
+    Same(Problems(nobody), {list.path + " player"}, "no character of the id the players play");
+    CHECK_MESSAGE(nobody.problems.at(0).what.message.has_value(), "[pvp-check-data] words for the players' character");
 }
 
 TEST_CASE("world: check: a weapon or an item that is wrong stops the reading: one problem, and every other file given waits for it") {
@@ -830,7 +958,7 @@ TEST_CASE("world: check: a weapon or an item that is wrong stops the reading: on
         content.folder.Write(path, before);
     };
     place("characters/characters.json", "characters/characters.json");
-    place("characters/player/character.json", "characters/player");
+    place("characters/player/character.json", "characters/player/character.json");
     place("maps/arenas.json", "maps/arenas.json");
 
     // The maps say which scenes there are, and a map does not read.

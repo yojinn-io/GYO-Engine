@@ -6343,6 +6343,124 @@ TEST_CASE("a row that is in another's place is not brought back to what that one
     CHECK(on.Text() == before);
 }
 
+TEST_CASE("the rows of what has some are put away and brought back, and change nothing; what is wrong in them is not put away") {
+    const auto root = MakeTownWithData("window-record-fold");
+    BuildGameWithData(root, "[]");
+    OnRecord on(root, "merchants/smith/merchant.json");
+    const std::string before = on.Text();
+    const Widget first{"offers", "0", "###field.fold"};
+    REQUIRE(Says("ネイラー一式"));
+    CHECK(Says("品物 2")); // which place of the list a row is, from 1
+    on.Press(first);
+    CHECK_FALSE(Says("ネイラー一式"));
+    CHECK(Says("nailer_kit")); // which one it is
+    CHECK(Says("バックパック")); // the next one's rows stay
+    on.Press({"offers", "###field.fold"});
+    CHECK_FALSE(Says("バックパック"));
+    CHECK(Says("nailer_kit, pack"));
+    CHECK_FALSE(Says(", nailer_kit"));
+    on.Press({"offers", "###field.fold"});
+    CHECK_FALSE(Says("ネイラー一式")); // each is as it was left
+    CHECK(on.Text() == before);
+    CHECK_FALSE(DataOf(on.user).CanUndo());
+    on.Press({"offers", "0", "###field.remove"});
+    CHECK(Says("バックパック")); // the one that is first now is as it was, too
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    CHECK_FALSE(Says("ネイラー一式"));
+    CHECK(on.Text() == before);
+    // Another that is given its name, as on the way to a longer one, is not put away with it.
+    on.user.Enter(on.At({"offers", "1", "id", "##value"}), "nailer_kit");
+    on.user.Settle();
+    REQUIRE(on.Text() != before);
+    CHECK(Says("バックパック"));
+    CHECK_FALSE(Says("ネイラー一式")); // nor is that one brought back
+    on.user.Tap(KeyCode::Enter);
+    on.Press({"offers", "1", "id", "###field.back"});
+    CHECK_FALSE(Says("ネイラー一式"));
+    CHECK(Says("バックパック"));
+    // Nor one that is given the name of one that was put away and is gone.
+    on.Press({"offers", "0", "###field.remove"});
+    on.user.Enter(on.At({"offers", "0", "id", "##value"}), "nailer_kit");
+    on.user.Settle();
+    REQUIRE(on.Holds(R"("id":"nailer_kit")"));
+    CHECK(Says("バックパック"));
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(Says("バックパック"));
+    on.Press({"offers", "###field.back"});
+    REQUIRE(on.Text() == before);
+
+    // A number, where there is no name.
+    on.Go("weapons/nailer/weapon.json");
+    on.Press({"rules", "###field.fold"});
+    CHECK_FALSE(Says("次に撃てるまで"));
+    CHECK(Says("16.125, 0.25\xC2\xA0s"));
+
+    // It opens for what is wrong in it, and stays open until that is mended.
+    on.Go("merchants/smith/merchant.json");
+    BuildGameWithData(root, R"([{"path": "merchants/smith/merchant.json", "member": "offers[0].name", "detail": "d", "message": {"ja": "この名前は使えません", "en": "no"}}])");
+    on.user.Until([&] { return DataOf(on.user).Wrong().size() == 1; });
+    on.user.Settle();
+    CHECK(Says("ネイラー一式"));
+    on.Press(first);
+    CHECK(Says("ネイラー一式"));
+    on.Press({"offers", "1", "###field.fold"});
+    CHECK_FALSE(Says("バックパック"));
+}
+
+TEST_CASE("while a name is typed, what is put away stays so and what is not stays shown; four of a list are all said, of five that there are more") {
+    const auto root = MakeTownWithData("window-record-fold-typing");
+    BuildGameWithData(root, "[]");
+    OnRecord on(root, "merchants/smith/merchant.json");
+    on.Press({"offers", "1", "###field.fold"});
+    REQUIRE((Says("ネイラー一式") && !Says("バックパック")));
+    on.user.Enter(on.At({"offers", "0", "id", "##value"}), "another");
+    on.user.Settle();
+    REQUIRE(on.Holds(R"("id":"another")"));
+    CHECK((Says("ネイラー一式") && !Says("バックパック")));
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK((Says("ネイラー一式") && !Says("バックパック")));
+
+    on.Press({"offers", "###field.add"});
+    for (const bool isMore : {false, true}) {
+        CAPTURE(isMore);
+        on.Press({"offers", "###field.add"});
+        on.Press({"offers", "###field.fold"});
+        REQUIRE(Says("another, pack, "));
+        const std::string_view line = SaidFrom("another, pack, ", "\n");
+        CHECK((line.find("\xE2\x80\xA6") != std::string_view::npos) == isMore);
+        on.Press({"offers", "###field.fold"});
+    }
+}
+
+TEST_CASE("rows of one case are told apart by their names: each goes back to what it was itself") {
+    const auto root = MakeTownWithData("window-record-named-cases");
+    const std::string offer = R"("of": {"type": "group", "label": {"ja": "品物", "en": "Offer"}, "fields": [)";
+    const fs::path described = DescriptionPath(ProjectFolder(root));
+    std::string description = ReadFile(described);
+    const std::size_t at = description.find(offer);
+    REQUIRE(at != std::string::npos);
+    description.replace(at, offer.size(), R"("of": {"type": "one_of", "label": {"ja": "品物", "en": "Offer"}, "cases": [
+        {"by": "price", "label": {"ja": "売る", "en": "Sold"}, "fields": [{"name": "price", "type": "integer", "label": {"ja": "値段", "en": "Price"}, "initial": 1}]},
+        {"by": "gift", "label": {"ja": "贈る", "en": "Given"}, "fields": [{"name": "gift", "type": "integer", "label": {"ja": "数", "en": "Count"}, "initial": 1}]}], "fields": [)");
+    WriteFile(described, description);
+    const fs::path smith = ContentFolder(root) / "merchants/smith/merchant.json";
+    std::string merchant = ReadFile(smith);
+    for (std::size_t place = 0; (place = merchant.find("{\"id\": ", place)) != std::string::npos; place += 2) merchant.insert(place + 1, "\"price\": 7, ");
+    WriteFile(smith, merchant);
+    OnRecord on(root, "merchants/smith/merchant.json");
+    const std::string before = on.Text();
+    on.Press({"offers", "0", "###field.fold"}); // the mouse reaches the second one's
+    on.user.Enter(on.At({"offers", "1", "price", "##value"}), "9");
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    REQUIRE(on.Text() != before);
+    on.Press({"offers", "1", "price", "###field.back"});
+    CHECK(on.Text() == before);
+}
+
 TEST_CASE("the second of two records of one id is changed itself, and not the first") {
     const auto root = MakeTownWithData("window-record-twice");
     const auto loot = ContentFolder(root) / "loot";

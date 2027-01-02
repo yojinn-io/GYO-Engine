@@ -34,15 +34,14 @@ namespace C = object_fps_pvp::character;
 namespace sim = object_fps_pvp::sim;
 
 constexpr float kHalfTrunk = 0.75F;
-const std::string kTap = R"({"name": "tap", "damage": 10, "shape": "circle", "radius_metres": 1, "height_metres": 2, "reach_metres": 6,
+const std::string kTap = R"({"name": "tap", "damage": 10, "radius_metres": 1, "height_metres": 2, "reach_metres": 6,
     "windup_seconds": 0.5, "recovery_seconds": 0.5, "cooldown_seconds": 1.5,
     "moves": [{"part": "arm", "landing": 1, "offset": [0, 1, 0], "above_metres": 1, "drop_seconds": 0.25, "return_seconds": 0.25}]})";
 // A trunk that is as wide as it is deep, and an arm. more: other members of its file.
 std::string TrunkText(const std::string& more) {
     return CharacterHead() + R"("body": {"height": 3, "radius": 0.75, "eye_height": 2}, "attacks": [)" + kTap + R"(], "health": {"maximum_hp": 1000,
-        "parts": [{"name": "trunk", "permille": 1000}, {"name": "arm", "permille": 500}]}, "remains_seconds": 2, "corpse_slots": 4,
-        "corpse_name": {"line": "character.trunk.corpse_name", "text": "幹の残骸"},
-        "blocks": {"trunk": [1, 1, 1], "arm": [1, 1, 1]})" + more + "}";
+        "parts": [{"name": "trunk", "permille": 1000, "color": [1, 1, 1]}, {"name": "arm", "permille": 500, "color": [1, 1, 1]}]}, "remains_seconds": 2, "corpse_slots": 4,
+        "corpse_name": {"line": "character.trunk.corpse_name", "text": "幹の残骸"})" + more + "}";
 }
 const std::string kTrunkHits = HitboxHead() + R"("shapes": [{"part": "trunk", "kind": "box", "offset": [0, 1.5, 0], "half": [0.75, 1.5, 0.75]},
     {"part": "arm", "kind": "box", "offset": [1.2, 1.5, 0], "half": [0.2, 0.2, 0.2]}]})";
@@ -65,7 +64,7 @@ const PW::GameContent& Kinds() {
         folder.Kind("solid", TrunkText(kSolid), kTrunkHits);
         folder.Kind("open", TrunkText(""), kTrunkHits);
         folder.Kind("screen", TrunkText(R"(, "health_bar": "screen", "name": {"line": "character.screen.name", "text": "幹"})"), kTrunkHits);
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "solid", "open", "screen"]})");
+        folder.Characters({"player", "solid", "open", "screen"});
         folder.Write("brains/deals.json", kDeals);
         folder.Write("brains/watches.json", kWatches);
         folder.Write("brains/brains.json", R"({"version": 1, "brains": ["deals.json", "watches.json"]})");
@@ -405,7 +404,7 @@ TEST_CASE("world: solid part: a part that cannot stand in the way is refused, an
     const auto refused = [](const std::string& character, const std::string& hits, const std::string& why) {
         const ContentFolder folder;
         folder.Kind("solid", character, hits);
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "solid"]})");
+        folder.Characters({"player", "solid"});
         folder.Write("spawns/solid.json", R"({"version": 3, "id": "solid", "character": "solid"})");
         folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["solid.json"]})");
         folder.BareArena();
@@ -416,7 +415,7 @@ TEST_CASE("world: solid part: a part that cannot stand in the way is refused, an
     refused(TrunkText(R"(, "solid_part": "trunk", "movement": {"mode": "walk", "movement_speed": 2, "turn_degrees_per_second": 90})"), kTrunkHits, "with movement");
     refused(TrunkText(R"(, "solid_part": "arm")"), kTrunkHits, "is moved by the attack 'tap'");
     refused(TrunkText(R"(, "solid_part": "tail")"), kTrunkHits, "no part 'tail'");
-    refused(TrunkText(R"(, "health_bar": "beside")"), kTrunkHits, "health_bar 'beside'");
+    refused(TrunkText(R"(, "health_bar": "beside")"), kTrunkHits, "health_bar is not 'overhead' or 'screen'");
     refused(TrunkText(kSolid), HitboxHead() + R"("shapes": [{"part": "trunk", "kind": "box", "offset": [0, 1, 0], "half": [0.75, 1, 0.75]},
         {"part": "trunk", "kind": "box", "offset": [0, 2.5, 0], "half": [0.5, 0.5, 0.5]}, {"part": "arm", "kind": "box", "offset": [1.2, 1.5, 0], "half": [0.2, 0.2, 0.2]}]})",
             "more than one shape");
@@ -425,6 +424,10 @@ TEST_CASE("world: solid part: a part that cannot stand in the way is refused, an
     const std::size_t movement = model.find("\"movement\"");
     REQUIRE(movement != std::string::npos);
     model.replace(movement, model.find('}', movement) + 1 - movement, R"("remains_seconds": 1, "solid_part": "body")");
+    // (Kind writes its names.)
+    const std::size_t names = model.find("\"id\""), hitbox = model.find("\"hitbox\"");
+    REQUIRE((names != std::string::npos && hitbox != std::string::npos));
+    model.erase(names, model.find('\n', hitbox) - names);
     refused(model, kTrunkHits, "with a model");
 
     std::string error;

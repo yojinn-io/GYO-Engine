@@ -448,7 +448,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const Char
         };
         std::string error;
         IO::FS::NativeFileSystem fs;
-        const std::string dir = root + "/characters/" + kind.name + "/";
+        const std::string dir = root + "/" + FolderOf(kind);
         CharacterRig rig;
         const std::map<std::string, CatalogEntry> catalog = ReadCatalog(fs, root);
         // character.json: the body model.

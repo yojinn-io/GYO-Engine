@@ -123,6 +123,9 @@ void Embolden(const std::string& text) {
     ImGui::RenderTextClippedEx(ImGui::GetWindowDrawList(), {low.x + kAside, low.y}, {high.x + kAside, high.y}, text.c_str(), nullptr, nullptr, {0.5F, 0.5F});
 }
 
+// As it is written behind its number.
+std::string Behind(const std::string_view unit) { return unit.empty() ? std::string() : (unit == "°" ? "" : kKeptTogether) + std::string(unit); }
+
 // The number between what is said before and after it, for Dear ImGui's format.
 std::string Format(const std::string_view before, const char* number, const std::string_view after) {
     std::string text;
@@ -131,7 +134,7 @@ std::string Format(const std::string_view before, const char* number, const std:
     };
     if (!before.empty()) add(std::string(before) + kKeptTogether);
     text += number;
-    if (!after.empty()) add((after == "°" ? "" : kKeptTogether) + std::string(after));
+    add(Behind(after));
     return text;
 }
 
@@ -158,12 +161,16 @@ void Unknown(const Speech& speech, const std::string_view name, const std::strin
     ColoredWrapped(color::kMuted, value);
 }
 
+// The sign before what has rows of its own, with the room to its label.
+float FoldWide() { return ImGui::GetFontSize() + ImGui::GetStyle().ItemInnerSpacing.x; }
+
 // How far the labels go that have their value beside them.
 float LabelsTo(const Speech& speech, const std::vector<Field>& fields) {
     float widest = 0;
     for (const Field& field : fields) {
         const bool isBeside = field.type != FieldType::Group && field.type != FieldType::List && field.type != FieldType::Position && field.type != FieldType::Size;
-        if (isBeside) widest = std::max(widest, ImGui::CalcTextSize(speech(field.label).c_str()).x);
+        const float before = field.type == FieldType::OneOf ? FoldWide() : 0;
+        if (isBeside) widest = std::max(widest, before + ImGui::CalcTextSize(speech(field.label).c_str()).x);
         widest = std::max(widest, kGroupIndent + LabelsTo(speech, field.fields));
         for (const Case& one : field.cases) widest = std::max(widest, kGroupIndent + LabelsTo(speech, one.fields));
     }
@@ -219,12 +226,12 @@ const Case* CaseOf(const Field& field, const Value& value) {
     return is;
 }
 
-// Which one each row is: that is said by the case and what that names, by the member no two of them share, or by all of it.
+// Which one each row is: that is said by the member no two of them share, by the case and what that names, or by all of it.
 std::vector<std::string> NamesOf(const Field& list, const Value& value) {
     std::vector<std::string> all;
     for (const Json::Value& row : RowsOf(value)) {
         const Case* const is = CaseOf(list.fields.front(), row);
-        const std::string by = is != nullptr ? is->by : list.unique;
+        const std::string by = is != nullptr && list.unique.empty() ? is->by : list.unique;
         const auto own = row.AsObject() ? row.AsObject()->Find(by) : std::nullopt;
         all.push_back(own ? by + TextOf(own) : TextOf(row));
     }
@@ -452,6 +459,7 @@ private:
         };
         const bool isFixed = path == shown_.idField;
         const float right = RightEnd();
+        const bool isUnfolded = isOpen && Unfolded(path);
         Label(std::ranges::any_of(cells, isChanged) ? color::kInk : color::kMuted, head.label, speech_(field.help));
         std::vector<Button> buttons;
         if (std::ranges::any_of(cells, isChangedHere) && !isFixed) {
@@ -507,6 +515,15 @@ private:
                 isSaid_[i] = true;
             }
         };
+        if (isOpen && !isUnfolded) {
+            toValue();
+            ImGui::PushTextWrapPos(right - wide);
+            Colored(color::kMuted, mixed_ ? several_ : InShort(field, *value));
+            ImGui::PopTextWrapPos();
+            drawButtons();
+            sayProblems();
+            return;
+        }
         if (isOpen) {
             if (isOneOf) {
                 toValue();
@@ -549,6 +566,64 @@ private:
         sayProblems();
     }
 
+    // The sign that puts away the rows of what is at this place, and brings them back; whether they are shown. What is wrong
+    // in one of them, or is looked for, is never put away.
+    bool Unfolded(const std::string& path) {
+        const auto isInside = [&](const std::string& member) { return member != path && IsWithin(member, path); };
+        const bool isNeeded = isInside(shown_.reveal) || std::ranges::any_of(shown_.problems, isInside, &Problem::member);
+        // A name is another with each letter that is typed: until it is written, what it names is as it was at its place.
+        ImGuiStorage& kept = *ImGui::GetStateStorage();
+        const ImGuiID byName = ImHashStr(Named(path).c_str(), 0, folds_);
+        const ImGuiID byPlace = ImHashStr(path.c_str(), 0, foldsDrawn_);
+        bool isFolded = kept.GetBool(ImGui::GetIO().WantTextInput ? byPlace : byName) && !isNeeded;
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        if (ImGui::InvisibleButton("###field.fold", {ImGui::GetFontSize(), ImGui::GetFrameHeight()})) isFolded = !isFolded && !isNeeded;
+        ImGui::SetItemTooltip("%s", speech_(isFolded ? "field.unfold" : "field.fold").c_str());
+        ImGui::RenderArrow(ImGui::GetWindowDrawList(), {at.x, at.y + ImGui::GetStyle().FramePadding.y}, ImGui::IsItemHovered() ? color::kBlue : color::kMuted,
+                           isFolded ? ImGuiDir_Right : ImGuiDir_Down, 0.8F);
+        ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+        for (const ImGuiID key : {byName, byPlace}) kept.SetBool(key, isFolded);
+        return !isFolded;
+    }
+
+    // A place by the names of the rows it is in, where no two have one: it stays when another row goes.
+    [[nodiscard]] std::string Named(const std::string& path) const { return row_.named + path.substr(row_.place.size()); }
+
+    // What is said of a value whose rows are put away: its first name or what it first names, or else its first two numbers;
+    // which case it is; of a list, that of each of the first.
+    [[nodiscard]] std::string InShort(const Field& field, const Json::Value& value) const {
+        constexpr std::size_t kNumbers = 2;
+        constexpr std::size_t kRows = 4;
+        std::string said;
+        const auto say = [&](const std::string& more, const char* const between) { said += (said.empty() || more.empty() ? "" : between) + more; };
+        if (field.type == FieldType::List) {
+            const std::vector<Json::Value> rows = RowsOf(value);
+            for (std::size_t i = 0; i < std::min(rows.size(), kRows); ++i) say(InShort(field.fields.front(), rows[i]), ", ");
+            return rows.size() > kRows ? said + " \xE2\x80\xA6" : said;
+        }
+        const auto object = value.AsObject();
+        if (!object) return value.AsString() ? std::string(*value.AsString()) : detail::TextOf(value);
+        const Case* const is = CaseOf(field, value);
+        std::vector<const Field*> fields = All(field.fields);
+        if (is != nullptr) std::ranges::copy(All(is->fields), std::back_inserter(fields));
+        std::string numbers;
+        std::size_t count = 0;
+        for (const Field* const one : fields) {
+            const auto its = object->Find(one->name);
+            if (!Holds(*one, its)) continue;
+            if (one->type == FieldType::Reference) said = TitleOf(*one, std::string(*its->AsString()));
+            if (one->type == FieldType::Text || one->type == FieldType::Id) said = std::string(*its->AsString());
+            if (one->type == FieldType::Line) said = detail::StringOr(*its->AsObject(), "text");
+            if (!said.empty()) break;
+            const bool isNumber = one->type == FieldType::Number || one->type == FieldType::Integer || one->type == FieldType::Angle;
+            if (!isNumber || count++ >= kNumbers) continue;
+            numbers += (numbers.empty() ? "" : ", ") + Short(*its->AsDouble() * ScaleOf(*one)) + Behind(one->type == FieldType::Angle ? "°" : one->unit);
+        }
+        if (said.empty()) said = numbers;
+        if (is != nullptr) say(speech_(is->label), " \xC2\xB7 ");
+        return said;
+    }
+
     void List(const Field& field, const std::vector<Cell>& cells, const std::string& path) {
         const Field& of = field.fields.front();
         const std::size_t size = RowsOf(cells.front().now).size();
@@ -559,10 +634,16 @@ private:
             const bool isInFile = one.isInFile && IsInPlace(field, one.now, one.saved);
             for (std::size_t i = 0; i < size; ++i) rows[i].push_back({now[i], isInFile ? Value(saved[i]) : std::nullopt, isInFile});
         }
+        const std::vector<std::string> names = field.unique.empty() ? std::vector<std::string>{} : NamesOf(field, cells.front().now);
         for (std::size_t i = 0; i < size; ++i) {
+            const std::string place = detail::JoinPlace(path, i);
+            // While two have one name, neither is known by it.
+            const bool isKnown = !names.empty() && std::ranges::count(names, names[i]) == 1;
+            const RowIn outside = std::exchange(row_, RowIn{place, isKnown ? Named(path) + "[" + names[i] + "]" : Named(place)});
             ImGui::PushID(std::to_string(i).c_str());
-            Row(of, rows[i], detail::JoinPlace(path, i), {.label = speech_(of.label) + " " + std::to_string(i + 1), .isRow = true});
+            Row(of, rows[i], place, {.label = speech_(of.label) + " " + std::to_string(i + 1), .isRow = true});
             ImGui::PopID();
+            row_ = outside;
         }
         const auto start = StartRow(field, cells.front().now, StartOf(of));
         ImGui::BeginDisabled(!start || (field.max && static_cast<double>(size) >= *field.max));
@@ -1394,6 +1475,14 @@ private:
     const std::string several_;
     const float valuesAt_;
     bool mixed_ = false; // the row's, or the number's
+    // The row of a list that is drawn, and its place as Named has it.
+    struct RowIn final {
+        std::string place;
+        std::string named;
+    };
+    RowIn row_{};
+    const ImGuiID folds_ = ImGui::GetID("folds");
+    const ImGuiID foldsDrawn_ = ImGui::GetID("folds drawn");
     std::vector<bool> isSaid_; // each problem
     static inline std::string part_; // typed to find one among many; one is open at a time
 };

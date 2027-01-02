@@ -1,9 +1,5 @@
 #pragma once
 
-#include <optional>
-#include <string>
-#include <string_view>
-
 namespace object_fps_pvp::sim {
 
 // A character's body (its character.json's body): the standing and the crouched
@@ -19,14 +15,6 @@ struct BodySize final {
     float crouchWalkEyeHeight = 1.0F;
     friend bool operator==(const BodySize&, const BodySize&) = default;
 };
-
-// Reads the body of a character file (its "body" member): height, radius and eye_height, and crouch_height with
-// crouch_eye_height for a body that crouches (neither: it stands as tall crouched), whose crouch_walk_eye_height may be left
-// out (it walks with its eye where it is still). nullopt with error when the file does not parse, body or a member of it is
-// missing, a member is not a finite positive number, an eye is above the top of its body, the crouched walk's eye is lower
-// than the crouched one or higher than the standing one, the crouched body is not shorter than the standing one, or a body
-// is shorter than its two caps (2 x radius).
-[[nodiscard]] std::optional<BodySize> ParseBodySize(std::string_view characterText, std::string& error);
 
 [[nodiscard]] constexpr float BodyHeight(const BodySize& body, const bool crouched) noexcept {
     return crouched ? body.crouchHeight : body.height;

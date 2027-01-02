@@ -60,6 +60,7 @@ target_link_libraries(gyo_object_fps_pvp_logic_tests PRIVATE ${object_fps_pvp_lo
 # authors' to change, are the tests' own (data/content).
 target_compile_definitions(gyo_object_fps_pvp_logic_tests PRIVATE
     PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
+    PVP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
     PVP_HIT_FEEDBACK_PATH="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp/ui/hit_feedback.json"
     PVP_SOUND_SETTINGS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/content/audio/sfx.json"
     PVP_CONTROLS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/content/controls/controls.json"
@@ -75,9 +76,9 @@ add_test(NAME object_fps_pvp.logic COMMAND gyo_object_fps_pvp_logic_tests)
 set_tests_properties(object_fps_pvp.logic PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The content the game's World and Client tests play (PVP_CONTENT_ROOT): the shipped content with the files of data/content
-# in place of the shipped ones -- the weapons, the items, the loot tables, the expeditions, the sounds, the controls and
-# the props, whose values are their authors' to change, not a test's to know, and the monster of the shipped scene, without
-# the brain that would hunt every test's player. The lists stay the shipped ones, but for the expeditions': a new weapon or
+# in place of the shipped ones -- the characters, the weapons, the items, the loot tables, the expeditions, the sounds, the
+# controls and the props, whose values are their authors' to change, not a test's to know, and the monster of the shipped
+# scene, without the brain that would hunt every test's player. The lists stay the shipped ones, but for the expeditions': a new weapon or
 # item is there, as shipped, a new expedition is not. What is checked of the shipped data itself reads it where it is
 # (PVP_SHIPPED_ROOT). The list of the files is written to a file of its own: the content is laid out again
 # when one goes, too. The editor's drafts are no content: _editor is left out by the pattern, not from the list after it,
@@ -135,7 +136,7 @@ endif()
 # (#784, 2027-01-01). By the cases' time on a macOS machine and the time each of the three took on that runner, each is
 # 101 to 112 s there (864 cases; 948 now), so under 170 s in such a run. Each starts with a file's first case, but the second:
 # world/ContentCheckTests.cpp alone is a third of the whole. A case marked skip is not counted by --first and --last.
-gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:62" "63:172" "173:424" "425:558" "559:")
+gyo_object_fps_pvp_parts(world gyo_object_fps_pvp_world_tests "1:62" "63:173" "174:426" "427:560" "561:")
 
 # The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
 gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)

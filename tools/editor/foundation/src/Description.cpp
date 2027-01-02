@@ -976,7 +976,8 @@ private:
             if (one.type == FieldType::Raw || (named != nullptr && named->type == FieldType::Raw)) into->clear();
         }
         if (!field.unique.empty()) {
-            const Field* by = one.type == FieldType::Group ? FindIn(one.fields, field.unique) : nullptr;
+            const bool isObject = one.type == FieldType::Group || one.type == FieldType::OneOf; // of the latter, what every case has
+            const Field* by = isObject ? FindIn(one.fields, field.unique) : nullptr;
             if (by == nullptr || (by->type != FieldType::Id && by->type != FieldType::Text) || !IsAlways(*by)) {
                 return Base::Err(Invalid("not a text or an id every one has", Join(where, "unique")));
             }
