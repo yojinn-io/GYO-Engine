@@ -1008,7 +1008,7 @@ struct ContentFolder {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
         std::filesystem::create_directories(root / "maps");
         std::filesystem::create_directories(root / "expeditions");
-        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "effects", "loot", "merchants", "quests", "brains", "spawns"}) {
+        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "effects", "loot", "merchants", "quests", "brains", "spawns", "monster_models"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
         // The check of the content reads these two of what the Client plays.

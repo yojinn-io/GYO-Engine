@@ -73,6 +73,7 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "engine/model/FbxLoader.hpp"
 #include "engine/model/Animation.hpp"
+#include "data/AnimEvents.hpp"
 #include "data/JsonFields.hpp"
 #include "sim/RoleClipsJson.hpp"
 #include "engine/json/Document.hpp"
@@ -3243,8 +3244,6 @@ private:
     std::map<std::string, std::shared_ptr<const GYO::Engine::Model::ModelData>> models_;
 };
 
-// The gyo.anim_events version read: the events of each clip of a clip file.
-constexpr std::int64_t kAnimEventsVersion = 2;
 // The viewmodel.animset.json version read: the clips by event, each row optional, a clip or several; each event's
 // playing time optional.
 constexpr std::int64_t kAnimSetVersion = 2;
@@ -3301,26 +3300,13 @@ Math::Matrix4 FromGripNode(const GYO::Engine::Model::ModelData& weapon, const st
 // Each clip's sounds: those of its events that have one.
 void PutSounds(ViewmodelDefinition& viewmodel, const std::string& eventsId, const std::string& eventsText,
                const std::map<std::string, std::optional<present::EventSound>, std::less<>>& sounds) {
-    const auto document = data::ParseDocument(eventsText);
-    const auto root = data::AsObject(document.Root(), eventsId);
-    if (data::Integer(data::Member(root, "version"), "version") != kAnimEventsVersion) throw std::runtime_error(eventsId + ": unsupported version");
-    const auto ofClips = data::Member(root, "clips").AsArray();
-    if (!ofClips) throw std::runtime_error(eventsId + ": clips is not an array");
-    for (const auto item : *ofClips) {
-        const auto entry = data::AsObject(item, "a clip's events");
-        const std::string asset = data::String(data::Member(entry, "model_asset_id"), "model_asset_id");
-        const std::string name = data::String(data::Member(entry, "clip"), "clip");
-        const auto events = data::Member(entry, "events").AsArray();
-        if (!events) throw std::runtime_error(eventsId + ": the events of " + name + " are not an array");
-        for (const auto value : *events) {
-            const auto event = data::AsObject(value, "an event");
-            const std::string called = data::String(data::Member(event, "event"), "event");
-            const auto seconds = static_cast<float>(data::Number(data::Member(event, "seconds"), "seconds"));
-            const auto sound = sounds.find(called);
+    for (const data::ClipEvents& of : data::ParseAnimEvents(eventsText, eventsId)) {
+        for (const data::ClipEvents::Event& event : of.events) {
+            const auto sound = sounds.find(event.event);
             if (sound == sounds.end()) continue;
             for (auto& [row, clips] : viewmodel.clips) {
                 for (ViewmodelClip& clip : clips) {
-                    if (clip.asset == asset && clip.source->clips[clip.clip].name == name) clip.sounds.push_back({seconds, *sound->second});
+                    if (clip.asset == of.model && clip.source->clips[clip.clip].name == of.clip) clip.sounds.push_back({event.seconds, *sound->second});
                 }
             }
         }

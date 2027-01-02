@@ -611,9 +611,9 @@ Match 的新 System `GazeMonsters`，排在 `WalkMonsters` 之後，每一步算
 - K2 玩家：`AnimationBaselineTests` 不改、照過。
 - K3 第 3.2 節的表每一列一案；每一種拒收各一案，訊息有檔名與名字。包含把站著的片段填進 `walk`；新增一套還沒有怪物用的模型，不被拒收。
 - K4 招式：記號那一格落在 `strike` 那一步，而且完全是招式的姿勢；`over` 那一步等於沒有招式的姿勢；改預告秒數、預告比淡入還短時仍成立。連續兩招、縮到一半出招、招式中死掉：相鄰兩步的骨頭移動都在測試寫的上限內。
-- K5 走路：小模型的腳速度是已知的，算出來的一圈長度要相同，往前、往旁邊、往後各一案；骨架的節點順序和動作檔不同、經過 retarget 的一案；公開的 UAL 走路、慢跑要在每秒 0.98、6.00 公尺的 1% 以內；走完一圈的距離，動作剛好播一圈；停下後回到站著。沒寫 `feet` 的照原速播，移動速度改了也不變。
+- K5 走路：小模型的腳速度是已知的，算出來的一圈長度要相同，往前、往旁邊、往後各一案；骨架的節點順序和動作檔不同、經過 retarget 的一案；公開的 UAL 走路、慢跑，量前腳掌（`ball_l`、`ball_r`）要在每秒 0.98、6.00 公尺的 1% 以內（2027-01-01 主會話裁定：補寫清楚，數字沒有改。量腳踝 `foot_l` 是 0.91 與 5.14，因為踩地時腳踝還在往前轉）；走完一圈的距離，動作剛好播一圈；停下後回到站著。沒寫 `feet` 的照原速播，移動速度改了也不變。
 - K6 命中：射線打在動起來的手上算中；打在手原本的位置不中。
-- K7 大框：小模型的手臂在「彎」和「反方向彎」之間混合，中間伸直的那一刻也在框內；最上層骨頭會移動、射線剛好擦過框邊，各一案。
+- K7 大框：小模型的手臂在「彎」和「反方向彎」之間混合，中間伸直的那一刻也在框內；最上層骨頭會移動、射線剛好擦過框邊，各一案。（擦過框邊那一案要用射線，放在第 2 個 PR；主會話 2027-01-01 同意）
 - K8 同一刻：Match 算的形狀和 Client 畫的形狀相同（容許誤差寫在測試裡）；中途加入的 Client 也相同；落在兩步之間的也相同：走路剛好跨過一圈、出招中、剛被打中，各一案。
 - K9 被打中：播完之前再打不重播；招式進行中不播。
 - K10 死亡：接得上死掉那一刻的姿勢；屍體的互動範圍包住最後的姿勢；沒有 `fall`、沒有 `model_shapes`、沒留屍體各一案。
@@ -706,7 +706,7 @@ Match 的新 System `GazeMonsters`，排在 `WalkMonsters` 之後，每一步算
 | 攻擊-0（兩個行動檔） | 不改同一個檔，但 5、6 要用 | 它先 |
 | 攻擊-2（撲） | 巨口的角色檔 | 這裡的 5 先 |
 | 工具「資料」第 2 步（宣告 `tools-data-declaration.zh-Hant.md`） | `hitbox.json`：它要把命中形狀併進 `character.json`，並把 `blocks` 移到部位那一列；`description.json`、「只檢查」 | **這裡的 1 先**，它把 `model_shapes` 和 `shapes` 一起搬（主會話 2026-12-31；格式已寄給它，它照著寫）。它的角色格式 PR 也改 `character.json`（`blocks` 移到部位那一列、加 `id` 與 `hitbox` 等），和 `model` 那一格誰先合都可以。真實大小的推送拖住、而它先能動工時，回主會話改順序 |
-| 工具第 3 步「素材」 | `CharacterRig.cpp`（它的 PR 1 把找縮放、骨架比對的函式搬進 `engine/modules/model`）、`monster_models/` 的表單、`description.json` | 對過。它的 PR 1 和這裡的 1、0b 不同時開，誰先核准誰先；都核准時請它讓 1 先 |
+| 工具第 3 步「素材」 | `CharacterRig.cpp`（它的 PR 5 把找縮放、骨架比對的函式搬進 `engine/modules/model`）、`monster_models/` 的表單、`description.json` | 對過。它的 PR 5 接在這裡的 1 後面，和 0b 不同時改；它的 PR 1～4 不碰這裡的檔 |
 
 先後照第 8.1 節。
 
@@ -780,7 +780,7 @@ Match 的新 System `GazeMonsters`，排在 `WalkMonsters` 之後，每一步算
   - `CMakePresets.json` 加一個 `private`：照 `dev`，輸出到 `build/target-private`。建置資料夾照舊在 `build/target/_build/` 底下，編輯器才找得到。包的路徑預設是這個 checkout 的 `assets/private`，不在就停；放在別處時每次都要給路徑。
   - 寫了 `GYO_PRIVATE_ASSETS`，而輸出位置還是預設的、或同時開了 `BUILD_TESTING` 或 `GYO_ENABLE_PACKAGING`：設定建置時就停，訊息說要改哪一個。
 - 只有使用者試玩的建置打開。測試、`local_check.py`、突變測試、CI 都不打開；上面那條保證忘了也混不進去。
-- 使用者的 Mac 上放在主 checkout 的 `assets/private/`，是私人 repo 的 clone，做 0a 時才 clone（原本寫 `build/private-assets/`；工具「素材」卡 2026-12-31 轉達使用者：編輯器做的東西都在 `assets/` 裡）。公開的 `.gitignore` 加 `/assets/private/`；一定要是 clone，切到沒有那一行的舊分支時，git 才不會把裡面的檔收進公開 repo。工作樹寫同一個路徑，不各自複製。
+- 使用者的 Mac 上放在主 checkout 的 `assets/private/`，是私人 repo 的 clone，做 0a 時才 clone（原本寫 `build/private-assets/`；工具「素材」卡 2026-12-31 轉達使用者：編輯器做的東西都在 `assets/` 裡）。公開的 `.gitignore` 加 `/assets/private`（結尾不寫斜線，連結也擋得住）；一定要是 clone，切到沒有那一行的舊分支時，git 才不會把裡面的檔收進公開 repo。工作樹寫同一個路徑，不各自複製。
 
 **怎麼複製**
 
