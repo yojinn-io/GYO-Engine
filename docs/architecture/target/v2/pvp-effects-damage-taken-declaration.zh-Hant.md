@@ -1,3 +1,4 @@
+<!-- batch: v8-product-pvp-effects-damage-taken -->
 # 〈呪い〉與「受到的傷害」：動工前的設計
 
 批次：`v8-product-pvp-effects-damage-taken`。狀態：**使用者核准動工**（2026-12-31，side chat，主會話核對後轉達，原話「同意動工，打頭可以超過上限，轉給主會話」；依據 `cea07084b` 第 10 節）。F1＋F2 合併後開始。敵對式檢查 2027-01-01 做過（Opus／high），blocker 0，指出的缺漏已改進這一版；數字、對象、順序都沒有改。
