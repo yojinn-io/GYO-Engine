@@ -2,6 +2,9 @@
   "schema": "gyo.bone_masks",
   "version": 1,
   "masks": [
-    { "name": "UpperBody", "include": ["spine_01"] }
+    { "name": "UpperBody", "include": ["spine_01"] },
+    { "name": "UpperBodyNoFingers", "include": ["spine_01"],
+      "exclude": ["index_01_l", "middle_01_l", "ring_01_l", "pinky_01_l", "thumb_01_l",
+                  "index_01_r", "middle_01_r", "ring_01_r", "pinky_01_r", "thumb_01_r"] }
   ]
 }

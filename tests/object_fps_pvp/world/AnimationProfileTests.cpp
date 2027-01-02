@@ -5,11 +5,14 @@
 // that the fades a body keeps move only for its own Resolve.
 #include <doctest/doctest.h>
 
+#include "PoseCases.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
+
+#include "engine/model/Animation.hpp"
 
 #include <algorithm>
 #include <array>
@@ -456,6 +459,101 @@ TEST_CASE("world: with the shipped fades the hit shapes differ from a switch at 
             CHECK_MESSAGE(inside > 0.0, "[pvp-profile-fade-window] the shipped profile fades this switch");
         } else {
             CHECK_MESSAGE(inside == 0.0, "[pvp-profile-respawn-afresh] nothing of the death fades into the new life");
+        }
+    }
+}
+
+namespace {
+
+std::size_t LayerNamed(const C::CharacterRig& rig, const std::string_view name) {
+    for (std::size_t l = 0; l < rig.profile.layers.size(); ++l) {
+        if (rig.profile.layers[l].name == name) return l;
+    }
+    FAIL("no layer " << name);
+    return 0;
+}
+double Degrees(const Math::Quaternion a, const Math::Quaternion b) {
+    const Math::Quaternion turn = Math::Multiply(Math::Conjugate(a), b);
+    return 2.0 * std::atan2(static_cast<double>(Math::Length(Math::Vec3{turn.x, turn.y, turn.z})), std::abs(static_cast<double>(turn.w))) * 180.0 /
+           3.14159265358979323846;
+}
+// A case's poser with its plan chosen, and its plan without the action layer's motion (the breath, a shot, a hit).
+struct Chosen {
+    C::BodyPoser poser;
+    C::BodyPoser still;
+};
+Chosen ChooseCase(const C::CharacterRig& rig, const PoseCase& c) {
+    Chosen chosen{C::MakeBodyPoser(rig), {}};
+    Anim::LayerFades fades;
+    C::ResolveBody(rig, c.locomotion, c.input, fades, chosen.poser);
+    chosen.still = chosen.poser;
+    chosen.still.plan.layers[LayerNamed(rig, "action")].weight = 0.0F;
+    std::vector<Math::Matrix4> unused;
+    C::PoseBody(rig, chosen.poser, unused);
+    C::PoseBody(rig, chosen.still, unused);
+    return chosen;
+}
+
+} // namespace
+
+TEST_CASE("world: a gun points where its aim's clip points it, whatever the legs do (pvp-aim-facing)") {
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
+    RequireSets();
+    const auto& nodes = rig.body->nodes;
+    const auto hand = static_cast<std::size_t>(std::find_if(nodes.begin(), nodes.end(), [](const auto& node) { return node.name == "hand_r"; }) - nodes.begin());
+    REQUIRE(hand < nodes.size());
+    for (const std::uint32_t gun : {kNailer, kAk}) {
+        for (const char* legs : {"idle", "walk", "jog", "crouch_idle", "crouch_move"}) {
+            for (const int variant : {0, 1}) {
+                const PoseCase c = Situation(legs, gun, variant);
+                CAPTURE(c.name);
+                const Chosen chosen = ChooseCase(rig, c);
+                // The aim's clip on its own, its hips and legs with it. Looking level it is one clip, or a blend all at one end.
+                const auto entries = chosen.still.plan.layers[LayerNamed(rig, "aim")].Entries();
+                REQUIRE(entries.size() == 1);
+                const Anim::PlanEntry& aim = entries.front();
+                REQUIRE((aim.sampleCount == 1 || aim.mix == 0.0F || aim.mix == 1.0F));
+                const Anim::PlanSample& at = aim.samples[aim.sampleCount == 2 && aim.mix == 1.0F ? 1 : 0];
+                const Model::AnimationClip& clip = rig.clips[rig.binding.clips[at.clip]];
+                const double seconds = at.mode == Anim::SampleTime::Normalized ? at.time * clip.duration : at.time;
+                std::vector<Model::LocalTransform> own(nodes.size());
+                Model::SampleClip(nodes, clip, static_cast<float>(seconds), at.wrap, own);
+                const double off = Degrees(TurnsInBody(nodes, chosen.still.local)[hand], TurnsInBody(nodes, own)[hand]);
+                CHECK_MESSAGE(off <= 0.1, "[pvp-aim-facing] the right hand is " << off << " degrees off its clip's");
+            }
+        }
+    }
+}
+
+TEST_CASE("world: a hit turns the hands and leaves the fingers closed on what they hold (pvp-hit-fingers)") {
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
+    RequireSets();
+    // The fingers by their names, not by the mask: one the mask forgot is one to find.
+    const auto finger = [&](const std::size_t bone) {
+        const std::string& name = rig.body->nodes[bone].name;
+        return std::ranges::any_of(std::array{"index_", "middle_", "ring_", "pinky_", "thumb_"},
+                                   [&](const char* start) { return name.starts_with(start); });
+    };
+    for (const std::uint32_t held : {kNailer, kAk, kFists}) {
+        for (const char* hit : {"hit_body", "hit_head"}) {
+            for (const int variant : {0, 1}) {
+                const PoseCase c = Situation(hit, held, variant);
+                CAPTURE(c.name);
+                const Chosen chosen = ChooseCase(rig, c);
+                std::size_t fingers = 0;
+                double moved = 0.0;
+                for (std::size_t i = 0; i < rig.body->nodes.size(); ++i) {
+                    const double turned = Degrees(chosen.still.local[i].rotation, chosen.poser.local[i].rotation);
+                    if (finger(i)) {
+                        ++fingers;
+                        CHECK_MESSAGE(turned <= 0.01, "[pvp-hit-fingers] " << rig.body->nodes[i].name << " bends " << turned << " degrees");
+                    } else {
+                        moved = std::max(moved, turned);
+                    }
+                }
+                CHECK_MESSAGE(fingers >= 30U, "[pvp-hit-fingers] three joints of ten fingers, found " << fingers);
+                CHECK_MESSAGE(moved > 1.0, "[pvp-hit-fingers] the hit still plays");
+            }
         }
     }
 }

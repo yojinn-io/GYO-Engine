@@ -136,6 +136,20 @@ AnimationRules MakeAnimationRules(const PresentationFile& file, const double wal
     return rules;
 }
 
+Gait GaitOf(const Math::Vec3& moved, const double seconds, const AnimationRules& rules) noexcept {
+    Gait gait;
+    gait.planar = std::sqrt(static_cast<double>(moved.x) * moved.x + static_cast<double>(moved.z) * moved.z);
+    gait.teleport = gait.planar > std::max(rules.walkCycleDistance, 0.5);
+    gait.speed = seconds > 0 && !gait.teleport ? gait.planar / seconds : 0.0;
+    gait.moving = gait.speed > 0.05 * rules.referenceSpeed;
+    return gait;
+}
+
+double EasedGait(const double weight, const bool moving, const double seconds, const AnimationRules& rules) noexcept {
+    const double ease = rules.transitionSeconds > 0 ? std::min(1.0, seconds / rules.transitionSeconds) : 1.0;
+    return weight + ((moving ? 1.0 : 0.0) - weight) * ease;
+}
+
 bool Advance(Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept {
     // The last reload, kept after it is over; the life it is in (a new one alive: a respawn).
     const auto remember = [&state, &input] {
@@ -163,22 +177,16 @@ bool Advance(Locomotion& state, const AnimationInput& input, const AnimationRule
     const bool newLife = remember();
     const double dt = std::clamp(input.seconds - state.seconds, 0.0, rules.maxFrameDeltaSeconds);
     const Math::Vec3 delta = input.feet - state.feet;
-    const double planar = std::sqrt(static_cast<double>(delta.x) * delta.x + static_cast<double>(delta.z) * delta.z);
-    // A respawn or a correction moves further in one step than a stride: not walked.
-    const bool teleport = planar > std::max(rules.walkCycleDistance, 0.5);
-    const double speed = dt > 0 && !teleport ? planar / dt : 0.0;
-    const bool moving = speed > 0.05 * rules.referenceSpeed;
-    // Eased toward moving or standing over the transition.
-    const double ease = rules.transitionSeconds > 0 ? std::min(1.0, dt / rules.transitionSeconds) : 1.0;
-    state.moveWeight += ((moving ? 1.0 : 0.0) - state.moveWeight) * ease;
-    if (moving) {
-        state.jogWeight = std::clamp((speed - rules.walkNativeSpeed) / (rules.jogNativeSpeed - rules.walkNativeSpeed), 0.0, 1.0);
+    const Gait gait = GaitOf(delta, dt, rules);
+    state.moveWeight = EasedGait(state.moveWeight, gait.moving, dt, rules);
+    if (gait.moving) {
+        state.jogWeight = std::clamp((gait.speed - rules.walkNativeSpeed) / (rules.jogNativeSpeed - rules.walkNativeSpeed), 0.0, 1.0);
     }
-    if (!teleport && planar > 0) {
+    if (!gait.teleport && gait.planar > 0) {
         const double cycle = rules.walkCycleDistance + (rules.jogCycleDistance - rules.walkCycleDistance) * state.jogWeight;
         // Backward when the step goes against the view.
         const double forward = std::sin(input.yaw) * delta.x + std::cos(input.yaw) * delta.z;
-        state.cycles += (forward < 0 ? -planar : planar) / cycle;
+        state.cycles += (forward < 0 ? -gait.planar : gait.planar) / cycle;
     }
     // The jump: leaving the ground starts it, landing ends it; each phase from the moment it began.
     if (state.grounded && !input.grounded) {

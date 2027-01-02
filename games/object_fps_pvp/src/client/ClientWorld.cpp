@@ -868,10 +868,10 @@ K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> u
         if (owner.userId != user->userId) return;
         there = true;
         *last = body;
-        const float eye = sim::EyeHeight(PW::KindOf(*rules, kind).bodySize, body.crouched != 0);
+        const Math::Vec3 eye = PW::EyeOf(PW::KindOf(*rules, kind).bodySize, body);
         cameras.ForEach([&](K::EntityId, K::Mut<T::Transform> camera) {
             T::Transform t = camera.Read();
-            t.translation = body.feet + Math::Vec3{0.0F, eye, 0.0F};
+            t.translation = eye;
             t.rotation = look(body, hud->sample.shakePitchRadians, hud->sample.shakeRollRadians);
             camera.Get() = t;
         });
@@ -1316,7 +1316,7 @@ K::SystemResult ShowHitMarker(K::Res<PW::LocalUser> user, K::Res<WT::ActiveTime>
 // The own player as last seen: it goes on hearing after it is out of the World.
 struct LastEar final {
     std::optional<PW::PlayerBody> body;  // none: there was no player yet
-    float eye = 0.0F;
+    Math::Vec3 eye{};
 };
 // The clips the log has told of: they did not load.
 struct ToldClips final {
@@ -1329,7 +1329,7 @@ K::SystemResult PlayPlacedSounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets
                                  K::Res<ClientOccluders> occluders, K::Local<LastEar> last, K::Local<ToldClips> told,
                                  K::Res<ClientPlacedSounds> here) {
     players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::CharacterKindId& kind, const PW::PlayerBody& body) {
-        if (owner.userId == user->userId) *last = LastEar{body, sim::EyeHeight(PW::KindOf(*rules, kind).bodySize, body.crouched != 0)};
+        if (owner.userId == user->userId) *last = LastEar{body, PW::EyeOf(PW::KindOf(*rules, kind).bodySize, body)};
     });
     if (!last->body || !assets->requested) return {};
     std::vector<PlacedSounds::Placed> placed;
@@ -1342,7 +1342,7 @@ K::SystemResult PlayPlacedSounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets
         }
         placed.push_back({one.id, &one.sound, view->Get(clip)});
     }
-    const PlacedSounds::Ear ear{last->body->feet + Math::Vec3{0.0F, last->eye, 0.0F}, PW::FacingOf(*last->body, controls->controls.Yaw())};
+    const PlacedSounds::Ear ear{last->eye, PW::FacingOf(*last->body, controls->controls.Yaw())};
     here->sounds->Play(placed, ear, here->settings, [&](const Math::Vec3& at) { return Occluded(occluders->View(), ear.at, at); }, TM::MonotonicClock::now());
     return {};
 }
@@ -1394,7 +1394,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     // cue: a SoundCue, or one of the settings' that is none (a monster's).
     const auto heardGains = [&](const auto& cue, const Math::Vec3 source) -> std::optional<present::StereoGains> {
         if (own.body == nullptr) return std::nullopt;
-        const Math::Vec3 ear = own.body->feet + Math::Vec3{0.0F, sim::EyeHeight(*own.size, own.body->crouched != 0), 0.0F};
+        const Math::Vec3 ear = PW::EyeOf(*own.size, *own.body);
         const bool occluded = Occluded(occluders->View(), ear, source);
         return present::HeardGains(cue, ear, PW::FacingOf(*own.body, controls->controls.Yaw()), source, occluded, settings);
     };
