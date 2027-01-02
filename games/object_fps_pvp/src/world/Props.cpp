@@ -66,7 +66,7 @@ const FieldTable<Prop>& PropTable() {
                            return PropName{std::move(id), std::move(model)};
                        })
             .Position("at", &Prop::at, {"位置", "Position"})
-            .Angle("yaw", &Prop::yaw, {"向き", "Direction"}, {.initial = 0.0});
+            .Angle("yaw", &Prop::yaw, {"向き", "Direction"}, {.initial = 0.0, .step = kYawStep});
     return table;
 }
 
