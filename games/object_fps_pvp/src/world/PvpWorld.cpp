@@ -2791,6 +2791,7 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
     const SceneTables tables{ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns, unreadLoot, unreadSpawns, content.characters.kinds,
                              content.brains, PropModelsUnder(reading.Root(), &reading.Given())};
     std::set<std::string> met;
+    std::string unsure; // the first that may have a prop whose model was not come to
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent& scene = content.scenes.emplace_back();
         const std::optional<std::string>& relative = content.arenas[a].scene;
@@ -2809,6 +2810,7 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
         std::string why;
         const auto text = reading.Text(*relative, why);
         if (!text) {
+            if (unsure.empty()) unsure = *relative;
             if (first) {
                 std::string said = its + ": " + path + ": " + why;
                 read.problems.push_back({.path = *relative, .what = {.detail = std::move(why)}, .error = std::move(said)});
@@ -2816,6 +2818,10 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
             continue;
         }
         SceneRead parsed = ReadScene(*text, content.kinds, tables);
+        // An object that only waits for another file was read up to the name of that, which no prop has.
+        if (unsure.empty() && !std::ranges::all_of(parsed.problems, [](const SceneProblem& problem) { return problem.because.has_value(); })) {
+            unsure = *relative;
+        }
         if (first) {
             if (std::ranges::none_of(parsed.problems, [](const SceneProblem& problem) { return problem.because.has_value(); })) reading.Read(*relative);
             for (SceneProblem& problem : parsed.problems) refuse(std::move(problem));
@@ -2833,7 +2839,7 @@ void ReadScenes(ContentReading& reading, const std::vector<std::string>& list, c
         // The prop models it is the first to name.
         reading.ReadGiven(*relative);
     }
-    reading.EndGiven(CheckedWith::Scenes);
+    reading.EndGiven(CheckedWith::Scenes, std::move(unsure));
 }
 
 // Everything a World is made with. withClientContent: the merchants and the quests too, which the Client alone reads.

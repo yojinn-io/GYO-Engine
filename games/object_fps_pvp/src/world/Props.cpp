@@ -286,6 +286,7 @@ PropModels PropModelsUnder(std::string root, data::GivenFiles* const given) {
                 read.model = std::make_shared<const PropModel>(PropModelOf(known->catalog->Fbx(id)));
             } catch (const std::exception& failure) {
                 read.why = failure.what();
+                if (given != nullptr) given->Refuse(*path);
             }
         }
         if (!read.model) {

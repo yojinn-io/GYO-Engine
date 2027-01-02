@@ -1996,11 +1996,24 @@
     "tools-assets declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/world/ContentReading.cpp",
-   "find": "        if (because.empty()) {\n            Read(path);",
-   "replace": "        if (true) {\n            Read(path);",
+   "find": "if (given_.IsRefused(path)) {",
+   "replace": "if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: check: a prop's model is checked*",
    "expect": "as\\-replace\\-prop\\-wrong"
+  },
+  {
+   "id": "as-replace-prop-unsure-unlisted",
+   "what": "a scene that is wrong before its props are read is said to have none of the model: the editor writes one that is wrong",
+   "guards": [
+    "tools-assets declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "reading.EndGiven(CheckedWith::Scenes, std::move(unsure));",
+   "replace": "reading.EndGiven(CheckedWith::Scenes);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: check: a prop's model waits*",
+   "expect": "as\\-replace\\-prop\\-unsure"
   },
   {
    "id": "pvp-exp-failure-from-0",

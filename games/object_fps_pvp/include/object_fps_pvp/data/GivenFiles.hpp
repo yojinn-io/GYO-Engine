@@ -28,10 +28,14 @@ public:
         return &found->text;
     }
     [[nodiscard]] const std::set<std::string>& Taken() const noexcept { return taken_; }
+    // The reader cannot use the file at this path; one that is not given is no matter here.
+    void Refuse(const std::string& path) { refused_.insert(path); }
+    [[nodiscard]] bool IsRefused(const std::string& path) const { return refused_.contains(path); }
 
 private:
     std::span<const ReplacedFile> files_;
     std::set<std::string> taken_;
+    std::set<std::string> refused_;
 };
 
 } // namespace object_fps_pvp::data

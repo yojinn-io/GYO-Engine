@@ -216,6 +216,53 @@ TEST_CASE("world: check: a prop's model is checked as given where a scene has it
     CHECK_MESSAGE(Waits(behind) == crate + " < items/items.json; ", "[as-replace-prop-waits] " << Waits(behind));
 }
 
+TEST_CASE("world: check: a prop's model waits for a scene that is wrong before its props are read, and for no other fault") {
+    ContentFolder folder;
+    const std::string crate = "props/models/crate.fbx", table = "props/models/table.fbx", first = "scenes/first.json", second = "scenes/second.json";
+    std::filesystem::create_directories(folder.root / "props/models");
+    const auto shipped = [](const std::string& path) { return ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / path); };
+    const std::string map = shipped("maps/pvp_arena.json");
+    const std::size_t member = map.find("\"scene\":");
+    REQUIRE(member != std::string::npos);
+    const auto arenaOf = [&](const std::string& scene) { return std::string(map).replace(member, map.find(',', member) - member, "\"scene\": \"" + scene + "\""); };
+    folder.Arenas({{"first.json", arenaOf(first)}, {"second.json", arenaOf(second)}});
+    const std::string crateAt = PropObject(2001, kCrate, {5.0F, 0.0F, 5.0F}), tableAt = PropObject(2002, kTable, {8.0F, 0.0F, 5.0F});
+    const std::string whole = SceneOf(crateAt), none = SceneOf("");
+    folder.Write(crate, shipped(crate));
+    folder.Write(table, shipped(table));
+    const auto ask = [&folder](const std::vector<PW::ReplacedFile>& given) { return PW::CheckGameContent(folder.root.string(), PW::SceneKinds(), given); };
+
+    // Whether the scene has it is not known: the editor is not to write one that is wrong as if none had.
+    std::string misspelt = crateAt;
+    misspelt.insert(misspelt.find("\"model\""), "\"modle\": 1, ");
+    for (const std::string& broken : {std::string("{"), SceneOf(PropObject(2001, kTable, {8.0F, 0.0F, 5.0F}) + "," + crateAt), SceneOf(misspelt)}) {
+        folder.Write(first, none);
+        folder.Write(second, broken);
+        const PW::ContentRead read = ask({{crate, "{"}});
+        REQUIRE_MESSAGE(read.problems.size() == 1, "[as-replace-prop-unsure] " << broken);
+        CHECK_MESSAGE(Waits(read) == crate + " < " + second + "; ", "[as-replace-prop-unsure] " << Waits(read));
+        CHECK_MESSAGE((read.checked.empty() && read.unlisted.empty()), "[as-replace-prop-unsure]");
+        // Another scene has it: then it is known.
+        folder.Write(first, whole);
+        CHECK_MESSAGE(ask({{crate, shipped(crate)}}).checked == std::vector<std::string>{crate}, "[as-replace-prop-known]");
+    }
+
+    // Two of one scene that are wrong are put right one after the other: the other's fault keeps back none that is right.
+    folder.Write(first, SceneOf(crateAt + "," + tableAt));
+    folder.Write(second, whole);
+    folder.Write(crate, "{");
+    folder.Write(table, "{");
+    const PW::ContentRead one = ask({{crate, shipped(crate)}});
+    CHECK_MESSAGE(one.checked == std::vector<std::string>{crate}, "[as-replace-prop-one]");
+    REQUIRE_MESSAGE(one.problems.size() == 1, "[as-replace-prop-one]");
+    CHECK_MESSAGE(one.problems.front().what.object == 2002U, "[as-replace-prop-one] the table's");
+    // Given together each is told of by itself, and both scenes say what is wrong with the one they have.
+    const PW::ContentRead both = ask({{crate, "{"}, {table, shipped(table)}});
+    CHECK_MESSAGE(both.checked == std::vector<std::string>{table}, "[as-replace-prop-both]");
+    CHECK_MESSAGE(Waits(both) == crate + " < " + first + "; ", "[as-replace-prop-both] " << Waits(both));
+    CHECK_MESSAGE(both.problems.size() == 2, "[as-replace-prop-both]");
+}
+
 TEST_CASE("world: monster models: the file's moves are on the model, as large as it is made, its front to +Z") {
     const C::CharacterDefinition& kind = Walker(Small());
     REQUIRE_MESSAGE(kind.monster != nullptr, "[mm-loaded]");

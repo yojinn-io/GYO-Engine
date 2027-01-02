@@ -136,20 +136,17 @@ void ContentReading::Read(const std::string& path) {
 }
 
 void ContentReading::ReadGiven(const std::string& by) {
-    std::string because;
-    if (const auto waiting = std::ranges::find(read_.unread, by, &ContentUnread::path); waiting != read_.unread.end()) because = waiting->because;
-    if (!by.empty() && std::ranges::find(read_.problems, by, &ContentProblem::path) != read_.problems.end()) because = by;
     for (const std::string& path : given_.Taken()) {
         if (!accounted_.insert(path).second) continue;
-        if (because.empty()) {
-            Read(path);
+        if (given_.IsRefused(path)) {
+            read_.unread.push_back({.path = path, .object = {}, .because = by});
         } else {
-            read_.unread.push_back({.path = path, .object = {}, .because = because});
+            Read(path);
         }
     }
 }
 
-void ContentReading::EndGiven(const CheckedWith with) { ended_.insert(with); }
+void ContentReading::EndGiven(const CheckedWith with, std::string unsure) { ended_.emplace(with, std::move(unsure)); }
 
 void ContentReading::Refuse(const std::string& path, data::Refusal refusal) {
     if (refusal.because) {
@@ -202,10 +199,14 @@ void ContentReading::Finish(const std::optional<std::set<std::string>>& scenes) 
         if (std::ranges::find(read_.unread, path, &ContentUnread::path) != read_.unread.end()) continue;
         // What stopped the reading names it, or came before it.
         const std::optional<CheckedWith> with = CheckedWithOf(path);
-        if ((with || given_.Taken().contains(path)) && !ended_.contains(with.value_or(CheckedWith::Characters))) {
-            GYO_ASSERT(!stoppedAt_.empty() && "the models are read unless something stops the reading");
-            read_.unread.push_back({.path = path, .object = {}, .because = stoppedAt_});
-            continue;
+        if (with || given_.Taken().contains(path)) {
+            const auto ended = ended_.find(with.value_or(CheckedWith::Characters));
+            const std::string& because = ended != ended_.end() ? ended->second : stoppedAt_;
+            GYO_ASSERT((ended != ended_.end() || !because.empty()) && "the models are read unless something stops the reading");
+            if (!because.empty()) {
+                read_.unread.push_back({.path = path, .object = {}, .because = because});
+                continue;
+            }
         }
         // Nothing reads one here, also when nothing stops the reading: this has nothing to say of it. One of a weapon's is
         // in the weapons' folder all the same, so it is not left to wait for a weapon that is wrong.
