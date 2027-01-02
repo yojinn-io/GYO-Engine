@@ -68,6 +68,41 @@ TEST_CASE("Bind gives each profile clip its pool index, each mask its weights, a
     CHECK(keyed[kHandL] == 0);
 }
 
+TEST_CASE("Bind marks per layer the nodes where a mask of an override rule begins or changes weight") {
+    const Pool pool = SmallPool();
+    const auto edgesOf = [&pool](const std::string& layers, const std::string& rules) {
+        const auto bound = AM::Bind(Compiled(ProfileText(R"({"name":"act","values":["none","reload"]})", layers, rules)), Skeleton(), Masks(),
+                                    pool.Resolver(), pool.clips);
+        REQUIRE(bound.has_value());
+        return bound->edges;
+    };
+    const auto marked = [](std::initializer_list<Bone> bones) {
+        std::vector<std::uint8_t> edges(kBoneCount, 0);
+        for (const Bone bone : bones) edges[bone] = 1;
+        return edges;
+    };
+    const std::string base = R"({"id":"base.idle","layer":"base","source":)" + Source("Idle") + "}";
+    const auto act = [](const std::string& id, const std::string& more) {
+        return R"(,{"id":"act.)" + id + R"(","layer":"act",)" + more + R"("source":)" + Source("Reload") + "}";
+    };
+    const std::string reloading = R"("when":{"act":"reload"},)";
+    // A layer without a mask has none; the upper body's begins at the spine.
+    auto edges = edgesOf(R"({"name":"base","required":true},{"name":"act","mask":"UpperBody"})", base + act("hold", ""));
+    REQUIRE(edges.size() == 2);
+    CHECK(edges[0].empty());
+    CHECK(edges[1] == marked({kSpine}));
+    // A soft edge: where the weight changes again. Two rules of two masks: the edges of both.
+    edges = edgesOf(R"({"name":"base","required":true},{"name":"act","mask":"SoftUpper"})", base + act("hold", ""));
+    CHECK(edges[1] == marked({kSpine, kHead, kHandL, kHandR}));
+    edges = edgesOf(R"({"name":"base","required":true},{"name":"act","mask":"UpperBody"})",
+                    base + act("hold", "") + act("reload", reloading + R"("mask":"RightSide",)"));
+    CHECK(edges[1] == marked({kSpine, kLegR, kHandR}));
+    // An additive rule's mask makes none: it has no joints to mix with the layers below.
+    edges = edgesOf(R"({"name":"base","required":true},{"name":"act","mask":"UpperBody"})",
+                    base + act("hold", "") + act("reload", reloading + R"("mask":"RightSide","blend":"additive","reference":{"same_clip_at":0},)"));
+    CHECK(edges[1] == marked({kSpine}));
+}
+
 TEST_CASE("BuildMasks builds each mask of a file against the skeleton, or refuses one it does not take with BadMask") {
     AM::BoneMasks file;
     M::MaskSpec upper;

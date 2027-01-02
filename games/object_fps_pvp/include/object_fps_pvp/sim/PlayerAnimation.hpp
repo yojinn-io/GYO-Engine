@@ -137,6 +137,18 @@ struct Locomotion final {
     std::optional<double> life;  // the start of the life or death it last saw (AnimationInput::lifeSeconds)
 };
 
+// How a body went over the ground in a time: its planar way, its speed (0: none, or a jump longer than a stride in one step
+// -- a respawn, a correction -- which is not walked), and whether that is a walk or it stands.
+struct Gait final {
+    double planar = 0;
+    double speed = 0;
+    bool teleport = false;
+    bool moving = false;
+};
+[[nodiscard]] Gait GaitOf(const GYO::Engine::Math::Vec3& moved, double seconds, const AnimationRules& rules) noexcept;
+// How far toward walking (1) or standing (0) a body has gone from weight, after that time of the transition.
+[[nodiscard]] double EasedGait(double weight, bool moving, double seconds, const AnimationRules& rules) noexcept;
+
 // Moves the locomotion to input.seconds. A step longer than maxFrameDeltaSeconds counts as that long; a planar jump
 // longer than a stride in one step (a respawn, a correction) is not walked. Returns whether this moment begins a life
 // after another (a respawn, its death seen or not): a new life's animation starts afresh, nothing of the last fading
