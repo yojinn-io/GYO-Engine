@@ -16,7 +16,8 @@
     { "name": "pocket_4",  "kind": "pocket" },
     { "name": "backpack",  "kind": "backpack", "wear": true },
     { "name": "pocket_5",  "kind": "pocket" },
-    { "name": "pocket_6",  "kind": "pocket" }
+    { "name": "pocket_6",  "kind": "pocket" },
+    { "name": "quick",     "kind": "quick" }
   ],
   "health": {
     "maximum_hp": 100,

@@ -1,8 +1,8 @@
 #pragma once
 
 // The focus card: the one thing said under the crosshair (its place and look are the HUD's document's, ui/pvp_hud.json;
-// its texts ui/lines.json's), and the ring around it that fills while the interaction key is held or the weapon reloads
-// (ui/focus_card.json). Presentation only: no rule reads them.
+// its texts ui/lines.json's), and the ring around it that fills while the interaction key is held, the weapon reloads
+// or an item is used (ui/focus_card.json). Presentation only: no rule reads them.
 
 #include <array>
 #include <cstdint>
@@ -12,7 +12,7 @@
 
 namespace object_fps_pvp::present {
 
-// ui/focus_card.json (version 3). None: the file is not there, and no ring shows.
+// ui/focus_card.json (version 4). None: the file is not there, and no ring shows.
 struct FocusCardSettings final {
     // Clockwise from the top; what is left of it at restAlpha, on a dark ring edgePixels wider on each side.
     struct Ring final {
@@ -23,6 +23,7 @@ struct FocusCardSettings final {
         float restAlpha{};
         std::array<float, 3> holdColor{};
         std::array<float, 3> reloadColor{};
+        std::array<float, 3> useColor{};
     };
     std::optional<Ring> ring;
 };
@@ -34,13 +35,14 @@ struct FocusCardSettings final {
 [[nodiscard]] std::vector<std::string> LeftOut(const FocusCardSettings& settings);
 
 // Which one thing the card says, the first of: a pickup asked for that did not come (Notice; the user's,
-// v8-product-pvp-hud-pick-failure-first), what the view would use, what else came of the last hold (Notice), that no round
-// is left to shoot, that the weapon wants reloading.
-enum class CardSays : std::uint8_t { Nothing, Thing, Notice, NoRounds, Reload };
+// v8-product-pvp-hud-pick-failure-first), what the view would use, what else came of the last hold (Notice), the bad effect
+// just got, that no round is left to shoot, that the weapon wants reloading.
+enum class CardSays : std::uint8_t { Nothing, Thing, Notice, Effect, NoRounds, Reload };
 struct CardMoment final {
     bool thing = false;   // something is looked at that says what the key does
     bool notice = false;  // the last hold's outcome is still said
     bool failed = false;  // and it is that the pickup did not come
+    bool effect = false;  // a bad effect was got a moment ago
     // Of the held weapon; without a magazine none of it says anything.
     bool magazine = false;
     std::uint32_t rounds = 0;

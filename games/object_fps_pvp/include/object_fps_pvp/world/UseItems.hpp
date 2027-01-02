@@ -27,6 +27,16 @@ namespace object_fps_pvp::world {
 // How an item of a definition is taken (nullptr: it is not used, or this end does not know it).
 [[nodiscard]] const sim::ItemTake* TakeOf(const GameRules& rules, std::uint32_t definition);
 
+// What taking an item would do to a body now. Any: something at all (else a use is refused, UseDoesNothing).
+struct TakeDoes final {
+    bool heals = false;  // it gives HP back, and the body lacks some
+    bool cures = false;  // the body has an effect it cures
+    bool gives = false;  // it gives an effect
+    [[nodiscard]] bool Any() const { return heals || cures || gives; }
+    friend bool operator==(const TakeDoes&, const TakeDoes&) = default;
+};
+[[nodiscard]] TakeDoes WhatTakeDoes(const sim::ItemTake& take, std::uint32_t hp, std::uint32_t maximumHp, const BodyEffects& effects);
+
 // What a player asks to use, and what it does and has at that tick.
 struct UseAsked final {
     const GameRules& rules;

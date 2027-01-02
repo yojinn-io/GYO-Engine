@@ -1,2 +1,2 @@
 { "version": 1,
-  "effects": [] }
+  "effects": ["bleeding.json", "move_faster.json"] }

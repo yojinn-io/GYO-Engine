@@ -1,5 +1,6 @@
 #include "client/HudView.hpp"
 
+#include "client/BadEffect.hpp"
 #include "client/ClientExchange.hpp"
 #include "client/ClientScreen.hpp"
 #include "client/DepartureView.hpp"
@@ -28,6 +29,7 @@
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <utility>
 #include <vector>
@@ -77,7 +79,7 @@ HudShown DecideHud(const HudMoment& moment) noexcept {
         // (the pause says the time itself)
         shown.time = moment.timed && moment.page != GamePage::Paused;
         if (moment.alive) {
-            shown.health = shown.weapons = shown.hurt = shown.names = true;
+            shown.health = shown.effects = shown.quick = shown.weapons = shown.hurt = shown.names = true;
             shown.crosshair = shown.hitMarker = shown.card = aiming;
         } else {
             shown.status = moment.respawns ? HudStatus::Respawn : HudStatus::Over;
@@ -115,6 +117,14 @@ std::string NameOf(const present::Ammo ammo) {
     }
     return "enough";
 }
+std::string NameOf(const present::QuickLook look) {
+    switch (look) {
+    case present::QuickLook::Idle: return "idle";
+    case present::QuickLook::Useful: return "useful";
+    case present::QuickLook::Needed: return "needed";
+    }
+    return "idle";
+}
 
 // How much of its reload a held weapon has done at tick, in [0, 1] (none: it does not reload).
 std::optional<double> ReloadDone(const HeldView& held, const ClientView& sim) {
@@ -122,6 +132,65 @@ std::optional<double> ReloadDone(const HeldView& held, const ClientView& sim) {
     const auto steps = static_cast<double>(sim::TicksFor(held.magazine->reloadSeconds, sim.stepNanoseconds));
     const double left = held.reloadEndTick > sim.tick ? static_cast<double>(held.reloadEndTick - sim.tick) : 0.0;
     return steps > 0.0 ? std::clamp(1.0 - left / steps, 0.0, 1.0) : 1.0;
+}
+
+// The effects on the own player's body, a row each, the topmost first: how many more there are, the good ones, the bad
+// ones. Each place is a share of the corner, which the document makes as high as all the rows there can be.
+void SetEffects(Ui::UiBindings& bindings, const PW::BodyEffects& body, const ClientView& sim, const PW::GameRules& rules, const present::HudSettings::Effects& settings) {
+    std::vector<PW::BodyEffect> known;
+    std::vector<bool> good;
+    for (const PW::BodyEffect& on : body.list) {
+        if (on.effect >= rules.effects.size()) continue;
+        known.push_back(on);
+        good.push_back(rules.effects[on.effect].good);
+    }
+    const present::EffectRows rows = present::EffectRowsOf(good, settings.mostRows);
+    if (rows.shown.empty()) return;
+    const std::size_t count = rows.shown.size() + (rows.more != 0 ? 1 : 0);
+    const double high = 1.0 / (settings.mostRows + 1.0);
+    Ui::UiList list;
+    for (std::size_t up = count; up-- > 0;) {
+        Ui::UiListItem row;
+        row.fields["from"] = 1.0 - static_cast<double>(up + 1) * high;
+        row.fields["to"] = 1.0 - static_cast<double>(up) * high;
+        row.fields["divided"] = up + 1 < count;
+        const bool more = up == rows.shown.size();
+        row.fields["more"] = more;
+        row.fields["one"] = !more;
+        row.fields["good"] = false;
+        row.fields["timed"] = false;
+        row.fields["words"] = std::to_string(rows.more);
+        row.fields["seconds"] = std::string();
+        if (!more) {
+            const PW::BodyEffect& on = known[rows.shown[up]];
+            const sim::EffectDefinition& effect = rules.effects[on.effect];
+            row.fields["good"] = effect.good;
+            row.fields["timed"] = on.endTick != 0;
+            row.fields["words"] = effect.name.text;
+            row.fields["seconds"] = std::to_string(present::WholeSeconds(on.endTick > sim.tick ? on.endTick - sim.tick : 0, sim.stepNanoseconds));
+        }
+        list.items.push_back(std::move(row));
+    }
+    bindings.Set("show_effects", true);
+    bindings.Set("effects_top", 1.0 - static_cast<double>(count) * high);
+    bindings.Set("effects", std::move(list));
+}
+
+// What Q uses: its picture (none: a square in the item's colour), how many are left, and the key where it may be used.
+void SetQuick(Ui::UiBindings& bindings, const QuickView& quick, const PW::GameRules& rules, const std::vector<sim::ItemLook>& looks, const bool low) {
+    if (quick.definition >= rules.items.size()) return;
+    const auto found = std::ranges::find(looks, rules.items[quick.definition].id, &sim::ItemLook::id);
+    const sim::ItemLook look = found != looks.end() ? *found : sim::ItemLook{};
+    const present::QuickLook reads = present::QuickLookOf(quick.may && quick.does.Any(), quick.does.heals, low);
+    // As faint as the document's colour of a picture that does nothing now.
+    constexpr float kFaint = 0.4F;
+    bindings.Set("show_quick", true);
+    bindings.Set("quick_keyed", quick.may);
+    bindings.Set("quick_look", NameOf(reads));
+    bindings.Set("quick_picture", look.icon);
+    bindings.Set("quick_plain", look.icon.empty());
+    bindings.Set("quick_color", Ui::UiColor{look.color.x, look.color.y, look.color.z, reads == present::QuickLook::Idle ? kFaint : 1.0F});
+    bindings.Set("quick_count", std::to_string(quick.count));
 }
 
 // The own player's weapons, a row each in their slots' order from the corner's bottom up: the held one's higher. The
@@ -187,9 +256,10 @@ Ui::UiList MonsterBars(const RemoteView& remote, const LivingMonsters& monsters,
 }
 
 // The one thing the card under the crosshair says now, and how it is laid out: a name over a row, over two, or a row alone.
+// effect: the bad effect got a moment ago (empty: none).
 void SetCard(Ui::UiBindings& bindings, const FocusCard& card, const HeldView* held, const PW::PlayerCombat& own, const ClientView& sim,
-             const present::UiLines& lines, const std::optional<present::HudSettings::Weapons>& settings) {
-    present::CardMoment moment{.thing = !card.said.rows.empty(), .notice = !card.notice.empty(), .failed = card.failed};
+             const present::UiLines& lines, const std::optional<present::HudSettings::Weapons>& settings, const std::string& effect) {
+    present::CardMoment moment{.thing = !card.said.rows.empty(), .notice = !card.notice.empty(), .failed = card.failed, .effect = !effect.empty()};
     if (held != nullptr && held->rounds && held->carried) {
         moment.magazine = true;
         moment.rounds = *held->rounds;
@@ -202,6 +272,7 @@ void SetCard(Ui::UiBindings& bindings, const FocusCard& card, const HeldView* he
     FocusCard::Said said;
     std::string key;
     std::string tone = "white";
+    bool marked = false;  // the words behind a bad effect's mark, as over the HP
     const auto alone = [&](std::string words) { said.rows = {{std::move(words), false}}; };
     switch (present::CardSaysOf(moment)) {
     case present::CardSays::Nothing: break;
@@ -211,6 +282,10 @@ void SetCard(Ui::UiBindings& bindings, const FocusCard& card, const HeldView* he
         else tone = "red";
         break;
     case present::CardSays::Notice: alone(card.notice); break;
+    case present::CardSays::Effect:
+        alone(effect);
+        marked = true;
+        break;
     case present::CardSays::NoRounds:
         alone(present::Say(lines, present::UiLine::NoRounds, {}).value_or(std::string()));
         tone = "red";
@@ -230,7 +305,8 @@ void SetCard(Ui::UiBindings& bindings, const FocusCard& card, const HeldView* he
     bindings.Set("card_two_plain", two && !said.holds);
     bindings.Set("card_two_holds", two && said.holds);
     bindings.Set("card_keyed", !key.empty());
-    bindings.Set("card_keyless", key.empty());
+    bindings.Set("card_keyless", key.empty() && !marked);
+    bindings.Set("card_marked", marked);
     bindings.Set("card_name", said.name);
     if (two) bindings.Set("card_first", said.rows.front().words);
     bindings.Set("card_words", said.rows.back().words);
@@ -242,13 +318,17 @@ void SetCard(Ui::UiBindings& bindings, const FocusCard& card, const HeldView* he
 Ui::UiBindings EmptyHud() {
     Ui::UiBindings bindings;
     for (const char* id : {"show_time", "time_short", "show_health", "health_low", "show_weapons", "show_crosshair", "show_status", "show_dead", "show_skip",
-                           "show_card", "card_bare", "card_one", "card_two", "card_two_plain", "card_two_holds", "card_keyed", "card_keyless"}) {
+                           "show_effects", "show_quick", "quick_keyed", "quick_plain", "show_card", "card_bare", "card_one", "card_two", "card_two_plain", "card_two_holds", "card_keyed", "card_keyless", "card_marked"}) {
         bindings.Set(id, false);
     }
-    for (const char* id : {"time", "health", "mismatch", "card_name", "card_first", "card_words", "card_key"}) bindings.Set(id, std::string());
-    for (const char* id : {"health_share", "health_lost", "weapons_top", "ammo_share"}) bindings.Set(id, 0.0);
+    for (const char* id : {"time", "health", "mismatch", "card_name", "card_first", "card_words", "card_key", "quick_picture", "quick_count"}) bindings.Set(id, std::string());
+    for (const char* id : {"health_share", "health_lost", "weapons_top", "ammo_share", "effects_top"}) bindings.Set(id, 0.0);
     bindings.Set("ammo", NameOf(present::Ammo::Enough));
     bindings.Set("weapons", Ui::UiList{});
+    bindings.Set("effects", Ui::UiList{});
+    bindings.Set("quick_look", NameOf(present::QuickLook::Idle));
+    bindings.Set("quick_color", Ui::UiColor{});
+    bindings.Set("quick_key", std::string(kQuickUseKey.name));
     bindings.Set("monsters", Ui::UiList{});
     bindings.Set("status", NameOf(HudStatus::None));
     bindings.Set("skip_key", std::string(kCutsceneSkipKey.name));
@@ -258,6 +338,15 @@ Ui::UiBindings EmptyHud() {
 }
 
 // ---- Systems.
+// The own player's, beside its HP, that the HUD shows.
+struct OwnRecords final {
+    using ParamFields = K::TypeList<K::Query<K::Read<HeldView>>, K::Query<K::Read<PW::BodyEffects>>, K::Query<K::Read<QuickView>>, K::Res<BadEffect>>;
+    K::Query<K::Read<HeldView>> helds;
+    K::Query<K::Read<PW::BodyEffects>> effects;
+    K::Query<K::Read<QuickView>> quicks;
+    K::Res<BadEffect> bad;
+};
+
 K::SystemResult DecideHudNow(K::Res<ClientView> sim, K::Res<GamePageState> page, K::Res<GameReadiness> readiness, K::Res<DeparturePhase> departure,
                              K::Res<CutsceneSkip> skip, K::Res<PW::GameRules> rules, K::Query<K::Read<PW::PlayerCombat>> players, K::ResMut<HudShown> shown) {
     const PW::PlayerCombat* own = sim->ownPlayer != 0 ? players.Get<PW::PlayerCombat>(sim->ownPlayer) : nullptr;
@@ -279,7 +368,7 @@ K::SystemResult DecideHudNow(K::Res<ClientView> sim, K::Res<GamePageState> page,
 
 // The document's bindings, from the last picture of the Sim World (a connection that lags leaves them as they were).
 K::SystemResult FillHud(K::Res<HudShown> shown, K::Res<ClientView> sim, K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules, K::Res<ShownInventory> inventory,
-                        K::Res<FocusCard> card, K::Res<InterfaceLines> lines, K::Res<WT::ActiveTime> time, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::CharacterKindId>> players, K::Query<K::Read<HeldView>> helds,
+                        K::Res<FocusCard> card, K::Res<InterfaceLines> lines, K::Res<WT::ActiveTime> time, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::CharacterKindId>> players, OwnRecords records,
                         K::Res<RemoteView> remote, LivingMonsters monsters, K::Local<present::HealthLoss> loss, K::Query<K::Write<Ui::UiBindings>> roots) {
     auto root = roots.GetMut<Ui::UiBindings>(kHud);
     if (!root) return {};
@@ -301,43 +390,67 @@ K::SystemResult FillHud(K::Res<HudShown> shown, K::Res<ClientView> sim, K::Res<C
     const PW::PlayerCombat* own = players.Get<PW::PlayerCombat>(sim->ownPlayer);
     const PW::CharacterKindId* kind = players.Get<PW::CharacterKindId>(sim->ownPlayer);
     if (own != nullptr) loss->Observe(own->lives, own->hp, static_cast<double>(time->elapsed) / 1e9, settings.health ? settings.health->lostSeconds : 0.0);
+    const std::uint32_t whole = kind != nullptr ? PW::KindOf(*rules, *kind).stats.maximumHp : 0;
+    const bool low = settings.health && own != nullptr && kind != nullptr && present::IsLow(*settings.health, own->hp, whole);
     if (show.health && own != nullptr && kind != nullptr) {
-        const std::uint32_t whole = PW::KindOf(*rules, *kind).stats.maximumHp;
         bindings.Set("show_health", true);
         bindings.Set("health", std::to_string(sim::DisplayPoints(own->hp)));
         bindings.Set("health_share", static_cast<double>(present::HealthFraction(own->hp, whole)));
-        if (settings.health) {
-            bindings.Set("health_low", present::IsLow(*settings.health, own->hp, whole));
-            if (loss->Before()) bindings.Set("health_lost", static_cast<double>(present::HealthFraction(*loss->Before(), whole)));
-        }
+        bindings.Set("health_low", low);
+        if (settings.health && loss->Before()) bindings.Set("health_lost", static_cast<double>(present::HealthFraction(*loss->Before(), whole)));
     }
-    const HeldView* held = helds.Get<HeldView>(sim->ownPlayer);
-    if (show.card && own != nullptr) SetCard(bindings, *card, held, *own, *sim, lines->lines, settings.weapons);
+    if (const PW::BodyEffects* body = records.effects.Get<PW::BodyEffects>(sim->ownPlayer); body != nullptr && show.effects && settings.effects) {
+        SetEffects(bindings, *body, *sim, *rules, *settings.effects);
+    }
+    if (const QuickView* quick = records.quicks.Get<QuickView>(sim->ownPlayer); quick != nullptr && show.quick) {
+        SetQuick(bindings, *quick, *rules, screen->presentation->itemLooks, low);
+    }
+    const HeldView* held = records.helds.Get<HeldView>(sim->ownPlayer);
+    if (show.card && own != nullptr) {
+        const std::optional<BadEffect::Got>& got = records.bad->last;
+        const bool told = got && settings.effects && static_cast<double>(time->elapsed - got->at) / 1e9 < settings.effects->toldSeconds;
+        SetCard(bindings, *card, held, *own, *sim, lines->lines, settings.weapons, told ? rules->effects[got->effect].name.text : std::string());
+    }
     if (show.weapons && settings.weapons) SetWeapons(bindings, inventory->inventory, held, *sim, *rules, *settings.weapons);
     if (show.names) bindings.Set("monsters", MonsterBars(*remote, monsters, *rules));
     if (!(root.Read().values == bindings.values)) root.Get() = std::move(bindings);
     return {};
 }
 
-// The ring around the crosshair: the interaction key's hold as far as it has come, else the held weapon's reload.
+// The ring around the crosshair: the interaction key's hold as far as it has come, else the item used, else the held
+// weapon's reload.
 struct ShownRing final {
-    bool hold = false;
+    enum class Of : std::uint8_t { Reload, Use, Hold };
+    Of of = Of::Reload;
     std::optional<double> done;
     friend bool operator==(const ShownRing&, const ShownRing&) = default;
 };
 K::SystemResult ShowRing(K::Res<HudShown> shown, K::Res<FocusCard> card, K::Res<ClientView> sim, K::Res<ClientScreen> screen, K::Query<K::Read<HeldView>> helds,
-                         K::Local<ShownRing> last, K::Query<K::Write<R::Shape2d>> shapes) {
+                         K::Query<K::Read<PW::ItemUse>> uses, K::Local<ShownRing> last, K::Query<K::Write<R::Shape2d>> shapes) {
     const std::optional<present::FocusCardSettings::Ring>& look = screen->presentation->focusCard.ring;
     ShownRing now;
     if (shown->card && look) {
         const HeldView* held = helds.Get<HeldView>(sim->ownPlayer);
-        now.hold = card->hold.has_value();
-        if (now.hold) now.done = *card->hold;
-        else if (held != nullptr) now.done = ReloadDone(*held, *sim);
+        const PW::ItemUse* use = uses.Get<PW::ItemUse>(sim->ownPlayer);
+        if (card->hold) {
+            now = {ShownRing::Of::Hold, *card->hold};
+        } else if (use != nullptr && use->Using()) {
+            now = {ShownRing::Of::Use, UseDone(*use, sim->tick)};
+        } else if (held != nullptr) {
+            now.done = ReloadDone(*held, *sim);
+        }
     }
     if (now == *last) return {};
     if (auto shape = shapes.GetMut<R::Shape2d>(kHoldRing)) {
-        shape.Get() = now.done ? ProgressRing(*look, now.hold ? look->holdColor : look->reloadColor, static_cast<float>(*now.done)) : R::Shape2d{};
+        const auto color = [&]() -> const std::array<float, 3>& {
+            switch (now.of) {
+            case ShownRing::Of::Hold: return look->holdColor;
+            case ShownRing::Of::Use: return look->useColor;
+            case ShownRing::Of::Reload: break;
+            }
+            return look->reloadColor;
+        };
+        shape.Get() = now.done ? ProgressRing(*look, color(), static_cast<float>(*now.done)) : R::Shape2d{};
     }
     *last = now;
     return {};
@@ -372,7 +485,7 @@ void BuildHudView(O::WorldSetup& setup, K::OrderTarget tracked) {
     r.Resource<HudShown>({.name = "object_fps_pvp.HudShown"});
     r.Resource<HudDocument>({.name = "object_fps_pvp.HudDocument"});
     r.AddSystem<&DecideHudNow>(InUpdate(std::string(DecideHudSystem::kName), {RunCutsceneSystem{}, std::move(tracked)}));
-    r.AddSystem<&FillHud>(InUpdate("object_fps_pvp.FillHud", {DecideHudSystem{}, PromptFocusSystem{}}));
+    r.AddSystem<&FillHud>(InUpdate("object_fps_pvp.FillHud", {DecideHudSystem{}, PromptFocusSystem{}, FollowBadEffectSystem{}}));
     r.AddSystem<&ShowRing>(InUpdate("object_fps_pvp.ShowRing", {DecideHudSystem{}}));
     r.AddSystem<&FitHudCamera>(InUpdate("object_fps_pvp.FitHudCamera"));
     r.AddSystem<&CoverHud>(InUpdate("object_fps_pvp.CoverHud", {DecideHudSystem{}}));
