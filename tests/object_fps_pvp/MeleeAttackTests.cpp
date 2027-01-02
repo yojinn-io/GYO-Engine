@@ -101,6 +101,62 @@ TEST_CASE("PvP attacks: an attack reads as it is written, in the file's order; w
     refused(many, "attacks does not have 1 to 255 attacks");
 }
 
+TEST_CASE("PvP attacks: a bolt reads as it is written, its way chosen before it strikes; each shape takes its own members alone") {
+    const auto flies = [](const std::string& member = "", const std::string& value = "") {
+        Members members{{"metres", "12"}, {"metres_per_second", "10"}, {"radius_metres", "0.2"}, {"from_height_metres", "1.15"}};
+        if (!member.empty()) members[member] = value;
+        std::string text;
+        for (const auto& [name, said] : members) {
+            if (!said.empty()) text += (text.empty() ? "\"" : ", \"") + name + "\": " + said;
+        }
+        return "{" + text + "}";
+    };
+    const auto hex = [&](const Members& own = {}) {
+        Members members{{"shape", R"("bolt")"}, {"arc_degrees", ""}, {"lock_seconds", "0.3"}, {"lead", "0.5"}, {"flies", flies()}};
+        for (const auto& [name, value] : own) members[name] = value;
+        return members;
+    };
+    const MeleeAttack read = Read(hex());
+    CHECK_MESSAGE(read.shape == AttackShape::Bolt, "[pbolt-read]");
+    REQUIRE_MESSAGE(read.bolt.has_value(), "[pbolt-read]");
+    CHECK_MESSAGE(*read.bolt == (BoltThrow{0.3, 0.5F, {12.0F, 10.0F, 0.2F, 1.15F}}), "[pbolt-read]");
+    const AttackSteps steps = StepsOf(read, 15'625'000);
+    CHECK_MESSAGE(steps.locks == 52U - 20U, "[pbolt-read] 0.3 s before it strikes: 19.2 steps");
+    const AttackSteps early = StepsOf(Read(hex({{"lock_seconds", "0.799"}})), 15'625'000);
+    CHECK_MESSAGE((early.strike == 52U && early.locks == 1U), "[pbolt-lock-early] 0.799 s are 52 steps too: not as it begins");
+    for (const char* lead : {"0", "1"}) CHECK_MESSAGE(Read(hex({{"lead", lead}})).bolt.has_value(), "[pbolt-read] " << lead);
+    CHECK_MESSAGE(!Read().bolt.has_value(), "[pbolt-read] a blow throws nothing");
+
+    const auto refused = [](const Members& own, const std::string& why) {
+        std::string error;
+        CHECK_FALSE_MESSAGE(ParseAttacks(File(Slam(own)), kParts, error).has_value(), "[pbolt-refused] " << why);
+        CHECK_MESSAGE(error.find(why) != std::string::npos, "[pbolt-refused] expected '" << why << "', read: " << error);
+    };
+    for (const char* member : {"lock_seconds", "lead", "flies"}) refused(hex({{member, ""}}), "missing member " + std::string(member));
+    for (const char* member : {"metres", "metres_per_second", "radius_metres", "from_height_metres"}) {
+        refused(hex({{"flies", flies(member)}}), "missing member " + std::string(member));
+        refused(hex({{"flies", flies(member, "0")}}), "flies' " + std::string(member));
+    }
+    refused(hex({{"flies", flies("gravity", "1")}}), "flies takes no 'gravity'");
+    refused(hex({{"lock_seconds", "0"}}), "lock_seconds");
+    refused(hex({{"lock_seconds", "0.8"}}), "lock_seconds is not shorter than windup_seconds");
+    refused(hex({{"lead", "1.1"}}), "lead");
+    refused(hex({{"lead", "-0.1"}}), "lead");
+    for (const auto& [member, value] : Members{{"arc_degrees", "60"}, {"radius_metres", "1"}, {"width_metres", "1"}, {"height_metres", "1"}, {"aim", R"("target")"}, {"landings", "1"},
+                                               {"moves", "[]"}, {"exposes", R"({"part": "core", "seconds": 0.5})"}, {"facing_degrees", "60"}}) {
+        refused(hex({{member, value}}), "an attack takes no '" + member + "'");
+    }
+    const Members circle{{"shape", R"("circle")"}, {"arc_degrees", ""}, {"radius_metres", "1"}, {"height_metres", "2"}};
+    const Members box{{"shape", R"("box")"}, {"arc_degrees", ""}, {"width_metres", "1"}, {"height_metres", "2"}};
+    for (const Members& shape : {Members{}, circle, box}) {
+        for (const auto& [member, value] : Members{{"lock_seconds", "0.3"}, {"lead", "1"}, {"flies", flies()}}) {
+            Members own = shape;
+            own[member] = value;
+            refused(own, "an attack takes no '" + member + "'");
+        }
+    }
+}
+
 TEST_CASE("PvP attacks: the shipped spirit's slam reads") {
     std::ifstream file(std::string(PVP_CONTENT_ROOT) + "/characters/hooded_spirit/character.json");
     REQUIRE(file);
@@ -180,6 +236,27 @@ TEST_CASE("PvP attacks: one with landings reads as it is written; without a shap
     const MeleeAttack box = Read(Landing("box"));
     CHECK_MESSAGE((box.shape == AttackShape::Box && box.widthMetres == 3.0F && box.aim == AttackAim::Target && box.landings == 1), "[pb-read] one, at its target");
     CHECK_MESSAGE(Read({{"exposes", R"({"part": "core", "seconds": 0.6})"}}).exposes.has_value(), "[pb-read] an arc may too");
+    for (const char* shape : {"circle", "box"}) {
+        CAPTURE(shape);
+        CHECK_MESSAGE(!Read(Landing(shape)).facingDegrees.has_value(), "[mb-facing-read] unsaid");
+        CHECK_MESSAGE(Read(Landing(shape, {{"facing_degrees", "360"}})).facingDegrees == 360.0F, "[mb-facing-read]");
+    }
+}
+
+TEST_CASE("PvP attacks: one with landings may be aimed at any side, or if it says so only to its front") {
+    // So far to either side of the way it is turned, also where that is across the half turn.
+    for (const char* shape : {"circle", "box"}) {
+        CAPTURE(shape);
+        const MeleeAttack anywhere = Read(Landing(shape)), front = Read(Landing(shape, {{"facing_degrees", "60"}}));
+        for (const float yaw : {0.0F, 170.0F, -100.0F}) {
+            CAPTURE(yaw);
+            const auto aimed = [&](const MeleeAttack& attack, const float aside) { return Aimed(attack, kStriker, yaw * kDegree, At(1.0F, yaw + aside)); };
+            for (const float aside : {0.0F, 29.0F, -29.0F}) CHECK_MESSAGE((aimed(anywhere, aside) && aimed(front, aside)), "[mb-facing] " << aside);
+            for (const float aside : {31.0F, -31.0F, 180.0F}) CHECK_MESSAGE((aimed(anywhere, aside) && !aimed(front, aside)), "[mb-facing] " << aside);
+        }
+        CHECK_MESSAGE(Aimed(front, kStriker, 1.0F, {kStriker.feet, 1.8F, 0.25F}), "[mb-facing] one right under or over it is at any side");
+        CHECK_MESSAGE(!Aimed(front, kStriker, 0.0F, At(6.0F, 0.0F)), "[mb-facing] and it reaches no farther");
+    }
 }
 
 TEST_CASE("PvP attacks: what one with landings may not say is refused, naming it") {
@@ -201,6 +278,11 @@ TEST_CASE("PvP attacks: what one with landings may not say is refused, naming it
              {"circle", "radius_metres"}, {"circle", "height_metres"}, {"box", "width_metres"}, {"box", "height_metres"}}) {
         refused(Landing(shape, {{member, ""}}), "missing member " + member);
         refused(Landing(shape, {{member, "0"}}), member);
+    }
+    refused({{"facing_degrees", "60"}}, "an attack takes no 'facing_degrees'");
+    for (const char* shape : {"circle", "box"}) {
+        for (const char* degrees : {"0", "-60"}) refused(Landing(shape, {{"facing_degrees", degrees}}), "facing_degrees is not a finite positive number");
+        refused(Landing(shape, {{"facing_degrees", "361"}}), "facing_degrees is above 360");
     }
     refused(Landing("circle", {{"aim", R"("all")"}}), "aim 'all' is not target or turns");
     refused(Landing("circle", {{"aim", R"("turns")"}, {"landings", "0"}}), "landings is not 1 to 4");

@@ -74,7 +74,7 @@ struct PlayerSnapshot final {
     K::EntityId id = 0;
     PW::Owner owner;
     std::optional<PW::CharacterKindId> kind;
-    // None: it holds no weapon, or (heldComing) one that is not all here yet: the hand stays as it was shown.
+    // None: it holds no weapon. heldComing: for now only, the fists are not out yet: the hand stays as it was shown.
     std::optional<HeldView> held;
     bool heldComing = false;
     std::optional<PW::PlayerBody> body;

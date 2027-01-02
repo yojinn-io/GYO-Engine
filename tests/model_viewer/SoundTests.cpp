@@ -53,8 +53,8 @@ TEST_CASE("A sound starts where the game starts it") {
         CHECK(schedule[0].event == 1);
         CHECK(schedule[0].sound == "/in.wav");
         CHECK(schedule[0].gain == 0.8F);
-        // ClientWorld: span = the reload's wall length, eventAt = start + span * magazineInSeconds / Duration(), with
-        // magazineInSeconds and Duration() floats; StartOf: the sound starts syncSeconds (a float) before eventAt.
+        // The game: span = the reload's wall length, eventAt = start + span * the event's seconds / Duration(), with
+        // those seconds and Duration() floats; StartOf: the sound starts syncSeconds (a float) before eventAt.
         const double span = static_cast<double>(duration) / speed;
         const float magazineInSeconds = 1.887F;
         const float syncSeconds = 0.33F;

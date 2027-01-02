@@ -2,10 +2,6 @@
 
 #include "editor/foundation/JsonRead.hpp"
 
-#include "engine/base/Assert.hpp"
-#include "engine/json/Writer.hpp"
-
-#include <cstddef>
 #include <utility>
 
 namespace editor::data {
@@ -13,45 +9,6 @@ namespace {
 
 namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
-
-// What fits in here is one line of a file, so that a row of a table is one, and a change of it shows as one.
-constexpr std::size_t kWidth = 120;
-constexpr std::size_t kIndent = 2;
-
-std::string OneLine(const Json::Value& value) {
-    std::string text;
-    Json::Writer writer(text, {.indent = kIndent, .lines = 0});
-    Json::WriteValue(writer, value);
-    // A parsed value is representable; only memory can fail.
-    const auto finished = writer.Finish();
-    GYO_ASSERT(finished.has_value());
-    return text;
-}
-
-// before: how much of its first line is taken. The whole file is never one line.
-void Print(std::string& text, const Json::Value& value, const std::size_t depth, const std::size_t before) {
-    const auto object = value.AsObject();
-    const auto list = value.AsArray();
-    const std::string line = OneLine(value);
-    const bool hasParts = (object && object->Size() > 0) || (list && list->Size() > 0);
-    if (!hasParts || (depth > 0 && before + line.size() <= kWidth)) {
-        text += line;
-        return;
-    }
-    const std::string indent((depth + 1) * kIndent, ' ');
-    const char* between = "\n";
-    const auto print = [&](const std::string& key, const Json::Value& one) {
-        text += std::exchange(between, ",\n") + indent + key;
-        Print(text, one, depth + 1, indent.size() + key.size());
-    };
-    text += object ? '{' : '[';
-    if (object) {
-        for (const Json::Member member : *object) print(detail::Quoted(member.key) + ": ", member.value);
-    } else {
-        for (const Json::Value one : *list) print("", one);
-    }
-    text += "\n" + std::string(depth * kIndent, ' ') + (object ? '}' : ']');
-}
 
 } // namespace
 
@@ -97,9 +54,7 @@ const Chances* DataFile::ChancesOf(const std::string& list) const {
 
 std::string DataFile::Write() const {
     if (held_ && history_.Current() == held_->says) return held_->text;
-    std::string text;
-    Print(text, Now()->Root(), 0, 0);
-    return text += '\n';
+    return detail::Printed(Now()->Root());
 }
 
 } // namespace editor::data

@@ -137,6 +137,7 @@ void WriteField(Json::Writer& writer, const FieldNote& field) {
     WriteBound(writer, "max", field.range.max, field.type);
     WriteBound(writer, "above", field.range.above, field.type);
     WriteTrue(writer, "nonzero", field.range.nonzero);
+    WriteBound(writer, "step", field.step, field.type);
     if (field.decimals) {
         writer.Key("decimals");
         writer.Int(*field.decimals);
@@ -353,6 +354,7 @@ void WriteEvents(Json::Writer& writer, const std::vector<AssetEvent>& events) {
         writer.BeginObject();
         WriteText(writer, "event", event.event);
         WriteTrue(writer, "once", event.once);
+        if (!event.at.empty()) WriteText(writer, "at", event.at);
         WriteWords(writer, "label", event.label);
         if (event.help) WriteWords(writer, "help", *event.help);
         writer.EndObject();

@@ -6,7 +6,7 @@
 
 #include "../world/BindingSupport.hpp"
 #include "../world/ChestTestSupport.hpp"
-#include "../world/PortalRoomSupport.hpp"
+#include "../world/PropSupport.hpp"
 #include "../world/WorldTestSupport.hpp"
 #include "client/Ambience.hpp"
 #include "client/FrameEntities.hpp"
@@ -17,6 +17,7 @@
 #include "client/OwnStash.hpp"
 #include "client/OwnHurt.hpp"
 #include "client/Pages.hpp"
+#include "client/PropView.hpp"
 #include "client/RemoteView.hpp"
 #include "world/Corpses.hpp"
 #include "client/SceneLight.hpp"
@@ -74,6 +75,9 @@
 #include "engine/model/FbxLoader.hpp"
 #include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/Mixer.hpp"
+#ifdef PVP_HAS_TOOL_PLAYBACK
+#include "model_viewer/Sounds.hpp"
+#endif
 #include "engine/base/Log.hpp"
 #include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/boot_logo/BootLogoModule.hpp"
@@ -163,6 +167,7 @@ std::optional<BL::BootLogoOptions> setupBootLogo;
 std::function<PC::ClientContent::Loaded()> setupLoad;
 // A test's change to the presentation the Setup loads (none: as shipped).
 std::function<void(PC::PresentationContent&)> setupPresentation;
+bool setupIsSilent = false;  // no mixer, as on a machine that can sound nothing
 // Where the Setup's assets are read from (none: the shipped content root).
 std::optional<std::string> setupContentRoot;
 // Where the Setup's asset jobs run (none: on its asset threads).
@@ -564,9 +569,11 @@ struct Setup final {
         description.worlds.push_back(std::move(game));
         description.worlds.push_back(std::move(render));
         description.configure = [](O::ProductSetup& setup) {
-            auto mixer = GYO::Engine::Audio::Mixer::Create({});
-            REQUIRE(static_cast<bool>(mixer));
-            setup.Buffer().Create<GYO::Engine::Audio::Mixer>(std::move(mixer).value());
+            if (!setupIsSilent) {
+                auto mixer = GYO::Engine::Audio::Mixer::Create({});
+                REQUIRE(static_cast<bool>(mixer));
+                setup.Buffer().Create<GYO::Engine::Audio::Mixer>(std::move(mixer).value());
+            }
             PC::ConfigureClient(setup);
             if (setupConfigure) setupConfigure(setup);
         };
@@ -2841,6 +2848,15 @@ TEST_CASE("client: the presentation reads without a cue its sound settings do no
                   "[sound-abandoned-named] " << presentation->leftOut.front());
 }
 
+// How many sounds a weapon's first-person clips have, of whatever event.
+std::size_t ClipSoundsOf(const PC::ViewmodelDefinition& viewmodel) {
+    std::size_t count = 0;
+    for (const auto& [event, clips] : viewmodel.clips) {
+        for (const PC::ViewmodelClip& clip : clips) count += clip.sounds.size();
+    }
+    return count;
+}
+
 // Sound settings that write only their version have no groups: no sound with a group is played, the weapons' event
 // sounds included (the main session's ruling v8-arch-gyo2-sound-groups-absent; the weapons' side is the viewmodel's
 // load, unarmed-punch), and the Client starts with them.
@@ -2854,7 +2870,7 @@ TEST_CASE("client: sound settings without groups sound none of the weapons' even
     CHECK_FALSE(presentation->sound.groups);
     std::size_t sounded = 0;
     for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
-        CHECK_MESSAGE(viewmodel.reloadSound.clip.empty(), "[pvp-sound-groups-absent] no reload sound");
+        CHECK_MESSAGE(ClipSoundsOf(viewmodel) == 0U, "[pvp-sound-groups-absent] no reload sound");
         CHECK_MESSAGE(!viewmodel.shotSound, "[pvp-sound-groups-absent] no shot sound");
     }
     // The guns do sound (two at least, the fists aside), so the check above is about the groups.
@@ -2931,7 +2947,7 @@ TEST_CASE("client: no sound settings while there are weapons: the game plays, a 
     REQUIRE_FALSE(presentation->viewmodels.empty());
     CHECK_MESSAGE(presentation->viewmodels.size() == shipped->viewmodels.size(), "[pvp-sfx-absent-weapons] every weapon loads");
     for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
-        CHECK_MESSAGE(viewmodel.reloadSound.clip.empty(), "[pvp-sfx-absent-weapons] no reload sound");
+        CHECK_MESSAGE(ClipSoundsOf(viewmodel) == 0U, "[pvp-sfx-absent-weapons] no reload sound");
         CHECK_MESSAGE(!viewmodel.shotSound, "[pvp-sfx-absent-weapons] no shot sound");
     }
     for (const bool there : {true, false}) {
@@ -3161,6 +3177,205 @@ TEST_CASE("client: every texture a shipped model names is an image of the catalo
         // A model read with its textures has them.
         CHECK_MESSAGE(textured[id] > 0, "[pvp-model-textures] no material of it names a texture");
     }
+}
+
+// ---- What sounds at the first person's clips (tools-assets declaration 7.5, K13)
+
+namespace {
+
+// A clip of two seconds with sounds at those times, each a tenth of a second into its own clip.
+PC::ViewmodelClip SoundingClip(const std::vector<float>& at) {
+    PC::ViewmodelClip clip;
+    auto source = std::make_shared<GYO::Engine::Model::ModelData>();
+    source->clips.resize(1);
+    source->clips[0].duration = 2.0F;
+    clip.source = std::move(source);
+    for (const float seconds : at) clip.sounds.push_back({seconds, {.clip = "s", .syncSeconds = 0.1F}});
+    return clip;
+}
+
+// The times (on the input's clock) at which the sync points of the sounds sent are heard, frame after frame of that length.
+struct Listening final {
+    static constexpr double kStep = 1.0 / 60.0;
+    void Go(PC::ClipSounds& sounds, const double from, const double to, const double frame, const std::function<PC::ViewmodelPick(double)>& pickAt) {
+        for (int i = 0; from + i * frame < to; ++i) {
+            const double now = from + i * frame;
+            for (const PC::ClipSounds::Due& due : sounds.At(pickAt(now), now, kStep, 48000)) {
+                heard.push_back(now + due.start.delaySeconds + due.sound->syncSeconds - due.start.clipFrame / 48000.0);
+            }
+        }
+    }
+    // Each once, in this order.
+    [[nodiscard]] bool Is(const std::vector<double>& times) const {
+        return std::equal(heard.begin(), heard.end(), times.begin(), times.end(), [](const double a, const double b) { return std::abs(a - b) < 1e-3; });
+    }
+    std::vector<double> heard;
+};
+
+PC::ViewmodelPick PickOf(const PC::ViewmodelClip& clip, const double start, const double rate = 1.0) {
+    PC::ViewmodelPick pick;
+    pick.clip = &clip;
+    pick.start = start;
+    pick.rate = rate;
+    return pick;
+}
+
+} // namespace
+
+TEST_CASE("client: each sound of a first-person clip is heard once at its time, at any speed and any frame rate") {
+    const PC::ViewmodelClip clip = SoundingClip({0.0F, 0.5F, 2.0F});
+    const PC::ViewmodelClip other = SoundingClip({});
+    for (const double frame : {1.0 / 240.0, 1.0 / 60.0, 1.0 / 7.0}) {
+        for (const double rate : {0.5, 1.0, 3.0}) {
+            CAPTURE(frame);
+            CAPTURE(rate);
+            PC::ClipSounds sounds;
+            Listening listening;
+            listening.Go(sounds, 9.9, 16.0, frame, [&](const double now) {
+                return now >= 10.0 && now < 10.0 + 2.0 / rate ? PickOf(clip, 10.0, rate) : PickOf(other, 0.0);
+            });
+            CHECK_MESSAGE(listening.Is({10.0, 10.0 + 0.5 / rate, 10.0 + 2.0 / rate}), "[pvp-clip-sounds-once] " << listening.heard.size());
+        }
+    }
+}
+
+TEST_CASE("client: a first-person clip that is broken off sounds no more, begun again it sounds again, and gone on with only what is left") {
+    const PC::ViewmodelClip clip = SoundingClip({0.0F, 0.5F, 1.0F});
+    const PC::ViewmodelClip other = SoundingClip({});
+    constexpr double frame = Listening::kStep;
+    {
+        PC::ClipSounds sounds;
+        Listening listening;
+        listening.Go(sounds, 10.0, 14.0, frame, [&](const double now) { return now < 10.3 ? PickOf(clip, 10.0) : PickOf(other, 0.0); });
+        CHECK_MESSAGE(listening.Is({10.0}), "[pvp-clip-sounds-broken-off] " << listening.heard.size());
+    }
+    {
+        PC::ClipSounds sounds;
+        Listening listening;
+        listening.Go(sounds, 10.0, 14.0, frame, [&](const double now) { return PickOf(clip, now < 10.3 ? 10.0 : 10.3); });
+        CHECK_MESSAGE(listening.Is({10.0, 10.3, 10.8, 11.3}), "[pvp-clip-sounds-again] " << listening.heard.size());
+    }
+    {
+        PC::ClipSounds sounds;
+        Listening listening;
+        listening.Go(sounds, 10.0, 14.0, frame, [&](const double now) { return now < 10.3 || now > 10.7 ? PickOf(clip, 10.0) : PickOf(other, 0.0); });
+        CHECK_MESSAGE(listening.Is({10.0, 11.0}), "[pvp-clip-sounds-gone-on] " << listening.heard.size());
+    }
+}
+
+TEST_CASE("client: a loop of the first person sounds each turn, and nothing of the turn it is first seen in the middle of") {
+    PC::ViewmodelClip clip = SoundingClip({0.5F, 1.5F});
+    clip.wrap = GYO::Engine::Model::Wrap::Loop;
+    PC::ClipSounds sounds;
+    Listening listening;
+    listening.Go(sounds, 11.0, 14.0, Listening::kStep, [&](const double now) { return PickOf(clip, std::floor(now / 2.0) * 2.0); });
+    CHECK_MESSAGE(listening.Is({11.5, 12.5, 13.5}), "[pvp-clip-sounds-loop] " << listening.heard.size());
+}
+
+#ifdef PVP_HAS_TOOL_PLAYBACK
+// K12: one input, and what each of the two makes of it.
+TEST_CASE("client: a first-person clip's sound starts when the editor's timeline has it start, and as far into itself") {
+    namespace TM = GYO::Engine::Time;
+    const auto wall = [](const double seconds) { return std::chrono::duration_cast<TM::Duration>(std::chrono::duration<double>(seconds)); };
+    constexpr double kStart = 10.0;
+    for (const double rate : {0.5, 1.0, 1.7, 3.0}) {
+        for (const float seconds : {0.0F, 0.1F, 0.633F, 1.887F, 2.0F}) {
+            for (const float sync : {0.0F, 0.015F, 0.33F}) {
+                CAPTURE(rate);
+                CAPTURE(seconds);
+                CAPTURE(sync);
+                PC::ViewmodelClip clip = SoundingClip({seconds});
+                clip.sounds[0].sound.syncSeconds = sync;
+                const double after = model_viewer::StartsAfter(seconds, sync, clip.Duration(), rate);
+                PC::ClipSounds sounds;
+                int sent = 0;
+                for (double now = kStart; now < kStart + clip.Duration() / rate; now += Listening::kStep) {
+                    for (const PC::ClipSounds::Due& due : sounds.At(PickOf(clip, kStart, rate), now, Listening::kStep, 48000)) {
+                        ++sent;
+                        const TM::TimePoint at{wall(now)};
+                        const model_viewer::SoundStart start = model_viewer::StartOf(TM::TimePoint{wall(kStart + after)}, at);
+                        CHECK_MESSAGE(std::abs(std::chrono::duration<double>(start.at - at).count() - due.start.delaySeconds) < 1e-6, "[pvp-clip-sounds-editor] when");
+                        CHECK_MESSAGE(std::abs(static_cast<double>(start.clipOffset) - due.start.clipFrame) <= 1.0, "[pvp-clip-sounds-editor] from where");
+                    }
+                }
+                CHECK_MESSAGE(sent == 1, "[pvp-clip-sounds-editor] " << sent);
+            }
+        }
+    }
+}
+#endif
+
+TEST_CASE("client: the pick of a first-person clip says when it began and how fast it goes, as its seconds have it") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    std::set<const PC::ViewmodelClip*> seen;
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CAPTURE(viewmodel.weapon);
+        sim::AnimationInput input;
+        input.lifeSeconds = 3.0;
+        input.drawStart = 10.0;
+        input.drawEnd = 10.7;
+        input.reloadStart = 11.0;
+        input.reloadEnd = 13.5;
+        input.shotSeconds = 14.0;
+        input.hideStart = 20.0;
+        input.hideEnd = 20.6;
+        for (input.seconds = 3.0; input.seconds < 21.0; input.seconds += 0.0625) {
+            const PC::ViewmodelPick pick = PC::ViewmodelClipAt(viewmodel, input);
+            if (pick.clip == nullptr) continue;
+            seen.insert(pick.clip);
+            const double into = std::fmod((input.seconds - pick.start) * pick.rate, pick.clip->wrap == GYO::Engine::Model::Wrap::Loop ? pick.clip->Duration() : 1e9);
+            const double wanted = std::fmod(static_cast<double>(pick.seconds), pick.clip->wrap == GYO::Engine::Model::Wrap::Loop ? pick.clip->Duration() : 1e9);
+            CHECK_MESSAGE(std::abs(into - wanted) < 1e-3, "[pvp-clip-sounds-pick] " << pick.clip->asset << " at " << input.seconds);
+        }
+    }
+    CHECK(seen.size() >= 11U); // five of each gun, and a punch
+}
+
+TEST_CASE("client: every clip of a weapon has the sounds of its events; the fists' first sounds are read") {
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    const std::string fists = "weapons/fists/viewmodel/";
+    const std::string ak = "weapons/patchwood_ak/viewmodel/";
+    const auto edit = [&](const std::string& path, const std::string& from, const std::string& to) {
+        std::string text = ContentFolder::ReadText(folder.root / path);
+        const std::size_t at = text.find(from);
+        REQUIRE_MESSAGE(at != std::string::npos, path << ": " << from);
+        folder.Write(path, text.replace(at, from.size(), to));
+    };
+    edit(ak + "viewmodel.anim_events.json", "\"clips\": [", R"("clips": [
+        {"model_asset_id": "object_fps_pvp.model.animation.patchwood_ak.viewmodel.draw", "clip": "Draw", "events": [{"seconds": 0.25, "event": "rack"}, {"seconds": 0.5, "event": "silent"}]},
+        {"model_asset_id": "object_fps_pvp.model.animation.patchwood_ak.viewmodel.draw", "clip": "Another", "events": [{"seconds": 0.3, "event": "rack"}]},)"); // another clip of the same file is not Draw
+    edit(ak + "viewmodel.event_sounds.json", "\"events\": {", R"("events": {
+        "rack": {"sound_asset_id": "object_fps_pvp.audio.gun_reload", "sync_seconds": 0.1, "gain": 0.5, "group": "effects"},)");
+    // As the editor writes the first sounds of a weapon: two files, their registrations and the two members.
+    edit("asset_catalog.json", "\"assets\": [", R"("assets": [
+        {"id": "object_fps_pvp.anim_events.fists.viewmodel", "type": "text", "path": "weapons/fists/viewmodel/viewmodel.anim_events.json"},
+        {"id": "object_fps_pvp.event_sounds.fists.viewmodel", "type": "text", "path": "weapons/fists/viewmodel/viewmodel.event_sounds.json"},)");
+    edit(fists + "fists_viewmodel.json", "\"version\": 2,", R"("version": 2, "animation_events_asset_id": "object_fps_pvp.anim_events.fists.viewmodel", "event_sounds_asset_id": "object_fps_pvp.event_sounds.fists.viewmodel",)");
+    folder.Write(fists + "viewmodel.anim_events.json", R"({"schema": "gyo.anim_events", "version": 2, "clips": [
+        {"model_asset_id": "object_fps_pvp.model.animation.fists.viewmodel.punch_right", "clip": "Punch_Attack_Right", "events": [{"seconds": 0.1, "event": "step"}]}]})");
+    folder.Write(fists + "viewmodel.event_sounds.json", R"({"schema": "gyo.event_sounds", "version": 2, "animation_events_asset_id": "object_fps_pvp.anim_events.fists.viewmodel", "events": {
+        "step": {"sound_asset_id": "object_fps_pvp.audio.gun_reload", "gain": 1.0, "group": "effects"},
+        "shoot": {"sound_asset_id": "object_fps_pvp.audio.gun_shoot", "gain": 1.0, "group": "effects"}}})");
+    std::string error;
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    const auto of = [&](const std::string_view weapon) {
+        const auto found = std::find_if(presentation->viewmodels.begin(), presentation->viewmodels.end(), [&](const auto& one) { return one.weapon == weapon; });
+        REQUIRE(found != presentation->viewmodels.end());
+        return found;
+    };
+    const auto gun = of("patchwood_ak/weapon.json");
+    const PC::ViewmodelClip& draw = ClipOf(*gun, PC::kViewmodelDraw);
+    REQUIRE_MESSAGE(draw.sounds.size() == 1U, "[pvp-clip-sounds-read]");
+    CHECK_MESSAGE((draw.sounds[0].seconds == 0.25F && draw.sounds[0].sound.clip == "object_fps_pvp.audio.gun_reload" && draw.sounds[0].sound.gain == 0.5F), "[pvp-clip-sounds-read]");
+    const auto& reloading = ClipOf(*gun, PC::kViewmodelReload).sounds;
+    CHECK_MESSAGE((reloading.size() == 1U && reloading[0].seconds == 1.727F), "[pvp-clip-sounds-read] the reload's as before");
+    const auto& punches = *of("fists/weapon.json")->ClipsOf(PC::kViewmodelShoot);
+    CHECK_MESSAGE((punches[0].sounds.empty() && punches[1].sounds.size() == 1U), "[pvp-clip-sounds-fists]");
+    CHECK_MESSAGE(of("fists/weapon.json")->shotSound.has_value(), "[pvp-clip-sounds-fists] the shot's");
 }
 
 // ---- Changing weapons (weapon-switch declaration 4.3)
@@ -3519,7 +3734,7 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
     for (const std::string_view event : {PC::kViewmodelReload, PC::kViewmodelDraw, PC::kViewmodelHide}) {
         CHECK_MESSAGE(fists.ClipsOf(event) == nullptr, "[pvp-fists-fp-rows] H1: " << event);
     }
-    CHECK_MESSAGE(fists.reloadSound.clip.empty(), "[pvp-viewmodel-no-reload-sound]");
+    CHECK_MESSAGE(ClipSoundsOf(fists) == 0U, "[pvp-viewmodel-no-reload-sound]");
     CHECK_MESSAGE(!fists.shotSound.has_value(), "[pvp-fists-no-shot-sound] the fists' punches are silent");
     // The guns: all five events, the reload's sound and the shot's.
     for (const std::string weapon : {"nailer_v2/weapon.json", "patchwood_ak/weapon.json"}) {
@@ -3528,7 +3743,8 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
         for (const std::string_view event : {PC::kViewmodelIdle, PC::kViewmodelShoot, PC::kViewmodelReload, PC::kViewmodelDraw, PC::kViewmodelHide}) {
             CHECK_MESSAGE(gun.ClipsOf(event) != nullptr, "[pvp-viewmodel-guns-five] " << event);
         }
-        CHECK_FALSE(gun.reloadSound.clip.empty());
+        const auto& sounds = ClipOf(gun, PC::kViewmodelReload).sounds;
+        CHECK((sounds.size() == 1U && !sounds[0].sound.clip.empty() && sounds[0].seconds > 0.0F)); // at its magazine_in
         REQUIRE_MESSAGE(gun.shotSound.has_value(), "[pvp-gun-shot-sound]");
         CHECK_MESSAGE(gun.shotSound->clip == "object_fps_pvp.audio.gun_shoot", "[pvp-gun-shot-sound]");
     }
@@ -3557,7 +3773,7 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
     CHECK_MESSAGE(nailer.ClipsOf(PC::kViewmodelShoot)->size() == 2U, "[pvp-viewmodel-row-array]");
     CHECK_MESSAGE(nailer.ClipsOf(PC::kViewmodelReload) == nullptr, "[pvp-viewmodel-rows-optional]");
     CHECK_MESSAGE(nailer.ClipsOf("Slash") != nullptr, "[pvp-viewmodel-row-kept] a row no event plays yet");
-    CHECK_MESSAGE(nailer.reloadSound.clip.empty(), "[pvp-viewmodel-no-reload-sound] no Reload row: no event, no sound");
+    CHECK_MESSAGE(ClipSoundsOf(nailer) == 0U, "[pvp-viewmodel-no-reload-sound] no Reload row: no event, no sound");
     CHECK_MESSAGE(Math::Length(nailer.anchor - shipped->viewmodels[0].anchor) < 1e-6F, "[pvp-viewmodel-anchor] the Idle's start, as before");
     // No Idle: anchored at the weapon model's rest pose.
     table(R"({"version": 2, "clips": {"Shoot": )" + shoot + "}}");
@@ -12003,9 +12219,11 @@ TEST_CASE("client: a reload's sound that starts after its time starts that far i
     constexpr float kSync = 0.2F; // within the shipped reload clip
     setupPresentation = [](PC::PresentationContent& presentation) {
         for (PC::ViewmodelDefinition& viewmodel : presentation.viewmodels) {
-            if (viewmodel.reloadSound.clip.empty()) continue;
-            viewmodel.magazineInSeconds = 0.0F; // the event at the reload's start
-            viewmodel.reloadSound.syncSeconds = kSync;
+            const auto reloads = viewmodel.clips.find(PC::kViewmodelReload);
+            if (reloads == viewmodel.clips.end() || reloads->second.front().sounds.empty()) continue;
+            PC::ViewmodelClip::Sound& sound = reloads->second.front().sounds.front();
+            sound.seconds = 0.0F; // the event at the reload's start
+            sound.sound.syncSeconds = kSync;
         }
     };
     Setup setup;
@@ -12040,6 +12258,47 @@ TEST_CASE("client: a reload's sound that starts after its time starts that far i
     CAPTURE(starts.size());
     for (const std::uint32_t at : starts) CAPTURE(at);
     CHECK_MESSAGE(intoClip, "[pvp-reload-sound-late] a play starts between " << lowest << " and " << highest << " frames into its clip");
+}
+
+// tools-assets declaration 7.5: a dead player's view has no weapon, and so nothing of its clips is heard.
+TEST_CASE("client: the sounds of a first-person clip are heard while the player lives, and not once it is dead") {
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        for (PC::ViewmodelDefinition& viewmodel : presentation.viewmodels) {
+            const auto idle = viewmodel.clips.find(PC::kViewmodelIdle);
+            if (idle == viewmodel.clips.end()) continue;
+            for (PC::ViewmodelClip& clip : idle->second) clip.sounds = {{0.0F, {.clip = "object_fps_pvp.audio.gun_reload"}}};
+        }
+    };
+    {
+        // Where nothing can sound the clip is played all the same.
+        setupIsSilent = true;
+        Setup silent;
+        setupIsSilent = false;
+        silent.Shown();
+        silent.Frames(240);
+        CHECK(PW::OwnPlayer(silent.Sim()) != 0);
+    }
+    Setup setup;
+    setupPresentation = nullptr;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    setup.Frames(120);
+    const float turn = ClipOf(setup.presentation->viewmodels[0], PC::kViewmodelIdle).Duration();
+    const int frames = 2 * static_cast<int>(std::ceil(turn * 60.0F));
+    const std::uint64_t before = SoundsSubmitted(*setup.client);
+    setup.Frames(frames);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) > before, "[pvp-clip-sounds-dead] the premise: Idle sounds each turn");
+    K::World& match = GameWorld(*setup.match);
+    PW::PlayerCombat& combat = *match.GetMut<PW::PlayerCombat>(own);
+    combat.hp = 0;
+    combat.life = sim::LifeState::Dead;
+    combat.respawnTick = TickOf(match) + 100'000;
+    setup.Frames(30);
+    REQUIRE(setup.Sim().Get<PW::PlayerCombat>(own)->life == sim::LifeState::Dead);
+    const std::uint64_t dead = SoundsSubmitted(*setup.client);
+    setup.Frames(frames);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == dead, "[pvp-clip-sounds-dead]");
 }
 
 // A shot sounds its weapon's shot sound (unarmed-punch declaration 4.8): the fists have none, so a punch, the own or
@@ -15739,6 +15998,22 @@ void OtherFollows(Setup& setup, const std::shared_ptr<const PW::GameContent>& co
     };
 }
 
+// How many meshes of each prop the Client shows.
+std::map<K::EntityId, int> PropsShown(K::World& world) {
+    std::map<K::EntityId, int> shown;
+    for (const K::EntityId id : world.Entities()) {
+        if (const auto* prop = world.Get<PC::ShownProp>(id)) ++shown[prop->prop];
+    }
+    return shown;
+}
+
+// The shipped safehouse with a crate far over it, in nobody's way.
+std::shared_ptr<const PW::GameContent> CrateOverSafehouse() {
+    const std::string scene = FileText(PVP_CONTENT_ROOT "/scenes/safehouse_team.json");
+    const std::size_t first = scene.find('[', scene.find("\"objects\"")) + 1;
+    return FurnishedWith(PropObject(2001, kCrate, {10.0F, 50.0F, 10.0F}) + ", " + scene.substr(first, scene.rfind(']') - first), SafehouseArena());
+}
+
 // A multiplayer game on the first leg of an expedition of the test's own (a safehouse that takes nothing, then the leg next, then
 // the safehouse again; survival: each sets off alone), its save as
 // MultiSave() in directory. The Match's program moves on after each of its frames; the other Client follows (OtherFollows).
@@ -15748,9 +16023,9 @@ struct LegsGame {
     // What the other Client was told.
     std::shared_ptr<LegsTold> otherTold = std::make_shared<LegsTold>();
     std::unique_ptr<Setup> setup;
-    explicit LegsGame(const TempDirectory& directory, const Leg next) {
+    explicit LegsGame(const TempDirectory& directory, const Leg next, const std::shared_ptr<const PW::GameContent>& of = ShippedContent()) {
         WriteStart(directory, MultiSave());
-        auto [legs, expedition] = WithExpedition(SafehouseEntering(object_fps_pvp::sim::CarriedEntry::None),
+        auto [legs, expedition] = WithExpedition(SafehouseEntering(object_fps_pvp::sim::CarriedEntry::None, of),
                                                 {Leg{SafehouseArena(), SafehouseStage()}, next});
         content = std::move(legs);
         progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}});
@@ -15794,9 +16069,10 @@ TEST_CASE("client: legs: both Clients follow the Match to its next leg on their 
     TempDirectory directory;
     const auto training = ShippedContent()->FindStage("training");
     REQUIRE(training.has_value());
-    LegsGame game(directory, Leg{BareArena(), *training});
+    LegsGame game(directory, Leg{BareArena(), *training}, CrateOverSafehouse());
     Setup& setup = *game.setup;
     setup.Shown();
+    CHECK_MESSAGE(PropsShown(setup.Client()).size() == 1, "[pvp-prop-shown] the safehouse's crate");
     const PW::PlayerInput look = game.AtGate();
     const auto before = game.Connection();
     REQUIRE(before.has_value());
@@ -15850,6 +16126,7 @@ TEST_CASE("client: legs: both Clients follow the Match to its next leg on their 
     REQUIRE_MESSAGE((PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready), "[pvp-legs-start] the leg starts");
     CHECK_MESSAGE(game.Match().Resource<PW::MatchInfo>()->phase == PW::MatchPhase::Playing, "[pvp-legs-start] once both are ready");
     CHECK_MESSAGE(game.Match().Resource<PW::MatchInfo>()->matchId == matchId, "[pvp-legs-match-id] the same match");
+    CHECK_MESSAGE(PropsShown(setup.Client()).empty(), "[pvp-prop-shown] left with its map");
     CHECK_MESSAGE(PW::OwnPlayer(setup.Sim()) == PlayerOf(game.Match(), 1), "[pvp-legs-client-follows] its own player is the Match's");
     CHECK_MESSAGE(PlayerOf(GameWorld(*setup.other), 2) == PlayerOf(game.Match(), 2), "[pvp-legs-client-follows] and the other's");
     CHECK_MESSAGE(setup.match->Generating("Game") == false, "the Match's World generated");
@@ -22004,6 +22281,50 @@ TEST_CASE("client: portal rooms: the name of a player behind a shell does not sh
     CHECK_MESSAGE(!shows(12.0F), "[portal-name] behind it");
 }
 
+TEST_CASE("client: props: each is drawn as its model where the scene stands it, and once") {
+    const GYO::Engine::Math::Vec3 at{12.0F, 0.0F, 5.0F};
+    auto content = FurnishedWith(PropObject(2001, kCrate, {8.0F, 0.0F, 5.0F}) + ", " + PropObject(2002, kTable, at, 0.5F) + ", " + PropObject(2003, kTable, {8.0F, 0.0F, 9.0F}), 0);
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, content);
+    setup.Shown();
+    const std::map<K::EntityId, int> wanted{{PW::SceneEntity(2001), 1}, {PW::SceneEntity(2002), 1}, {PW::SceneEntity(2003), 1}};
+    CHECK_MESSAGE(PropsShown(setup.Client()) == wanted, "[pvp-prop-shown]");
+    setup.Frames(60);
+    CHECK_MESSAGE(PropsShown(setup.Client()) == wanted, "[pvp-prop-shown] once");
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* prop = setup.Client().Get<PC::ShownProp>(id);
+        if (prop == nullptr || prop->prop != PW::SceneEntity(2002)) continue;
+        const GYO::Engine::Math::Matrix4 drawn = setup.Client().Get<T::GlobalTransform>(id)->matrix;
+        const GYO::Engine::Math::Vec3 corner = GYO::Engine::Math::TransformPoint(drawn, {0.8F, 0.75F, 0.4F});
+        const GYO::Engine::Math::Vec3 there =
+            at + GYO::Engine::Math::Rotate(GYO::Engine::Math::MakeQuaternionFromAxisAngle({0.0F, 1.0F, 0.0F}, 0.5F), {0.8F, 0.75F, 0.4F});
+        CHECK_MESSAGE(GYO::Engine::Math::Distance(corner, there) < 1e-3F, "[pvp-prop-shown] where it stands");
+    }
+}
+
+TEST_CASE("client: props: the name of a player behind crates does not show through them") {
+    // Two high: a player's name is over the head.
+    std::string crates;
+    for (std::uint32_t i = 0; i < 9; ++i) {
+        crates += (i == 0 ? "" : ", ") + PropObject(2001 + i, kCrate, {4.0F + static_cast<float>(i % 3), static_cast<float>(i / 3), 9.0F});
+    }
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, FurnishedWith(crates, 0));
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    match.GetMut<PW::PlayerBody>(own)->feet = {5.0F, 0.0F, 5.0F};
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    const auto shows = [&](const float z) {
+        const K::EntityId rival = PlayerOf(match, 2);
+        REQUIRE(rival != 0);
+        match.GetMut<PW::PlayerBody>(rival)->feet = {5.0F, 0.0F, z};
+        setup.Frames(120);
+        const LabelParts parts = PartsOf(setup.Client(), rival);
+        return parts.name != 0 && NameShows(setup.Client(), parts.name);
+    };
+    CHECK_MESSAGE(shows(7.5F), "[pvp-prop-name] before them");
+    CHECK_MESSAGE(!shows(12.0F), "[pvp-prop-name] behind them");
+}
+
 namespace {
 
 // A game before a shell and its room (ShellAndRoom), under a sky of TestSkies (empty: none).
@@ -22965,6 +23286,7 @@ namespace {
 struct SeenHand final {
     int weapons = 0;  // how often another weapon was in it
     int taken = 0;    // how often a weapon was taken out
+    int putAway = 0;  // how often one was seen put away
     std::uint64_t sounds = 0;
 };
 SeenHand WatchHand(Setup& setup, const int frames, const K::EntityId other = 0) {
@@ -22981,6 +23303,7 @@ SeenHand WatchHand(Setup& setup, const int frames, const K::EntityId other = 0) 
         const PC::HeldView now = hand();
         seen.weapons += now.weapon != was.weapon ? 1 : 0;
         seen.taken += now.change.readyTick != was.change.readyTick ? 1 : 0;
+        seen.putAway += now.change.changing && !was.change.changing ? 1 : 0;
         was = now;
     }
     seen.sounds = SoundsSubmitted(*setup.client) - sounds;
@@ -22992,8 +23315,10 @@ SeenHand WatchHand(Setup& setup, const int frames, const K::EntityId other = 0) 
 TEST_CASE("client: safehouse carried: a gun out of the stash, into a free slot or in the place of the one in hand: the player sees its hand change once, and hears the gun drawn once") {
     // A real Client draws several frames a step.
     int perStep = 1;
+    bool lossy = false;
     SUBCASE("a frame a step") {}
     SUBCASE("four frames a step") { perStep = 4; }
+    SUBCASE("the Match's datagrams lost and late") { lossy = true; }
     CAPTURE(perStep);
     StashGame stage(perStep);
     Setup& setup = stage.setup;
@@ -23001,6 +23326,7 @@ TEST_CASE("client: safehouse carried: a gun out of the stash, into a free slot o
     AskAway(setup, PW::ItemInSlot(stage.game.Match(), stage.Own(), 1));
     stage.Settle(total, "[pvp-stash-hand-seen] put away");
     setup.Frames(120 * perStep);
+    if (lossy) setup.first.first.SetOutgoingImpairment(N::MemoryLinkImpairment{.lossPer10000 = 1000, .delayPer10000 = 3000, .maxDelaySteps = 4});
     const auto takeOut = [&] {
         const std::vector<PC::StashedItem> stash = ReadBack(stage.directory).stash;
         AskOut(setup, static_cast<std::size_t>(std::ranges::find(stash, "nailer_v2", &PC::StashedItem::item) - stash.begin()), "nailer_v2", stage.Own(), 1);
@@ -23009,14 +23335,23 @@ TEST_CASE("client: safehouse carried: a gun out of the stash, into a free slot o
         return seen;
     };
     const SeenHand first = takeOut();
-    CHECK_MESSAGE((first.weapons == 1 && first.taken == 1 && first.sounds == 2), "[pvp-stash-hand-seen] from the fists, put away and the gun drawn: " << first.weapons << " " << first.taken << " " << first.sounds);
-    const SeenHand changed = takeOut();
-    CHECK_MESSAGE((changed.weapons == 0 && changed.taken == 1 && changed.sounds == 1),
-                  "[pvp-stash-hand-seen] changed for the one in hand, no fists between: " << changed.weapons << " " << changed.taken << " " << changed.sounds);
+    if (lossy) {
+        // Known late, the change is over its hide as the Client first runs it: the fists are not seen put away, nor heard.
+        CHECK_MESSAGE((first.weapons == 1 && first.taken == 1 && first.putAway <= 1 && first.sounds == 1U + static_cast<std::uint64_t>(first.putAway)),
+                      "[pvp-stash-hand-seen] from the fists, the gun drawn once, and heard: " << first.weapons << " " << first.taken << " " << first.putAway << " " << first.sounds);
+    } else {
+        CHECK_MESSAGE((first.weapons == 1 && first.taken == 1 && first.sounds == 2), "[pvp-stash-hand-seen] from the fists, put away and the gun drawn: " << first.weapons << " " << first.taken << " " << first.sounds);
+    }
+    for (int i = 0; i < (lossy ? 8 : 1); ++i) {
+        const SeenHand changed = takeOut();
+        CHECK_MESSAGE((changed.weapons == 0 && changed.taken == 1 && changed.sounds == 1),
+                      "[pvp-stash-hand-seen] changed for the one in hand, no fists between: " << changed.weapons << " " << changed.taken << " " << changed.sounds);
+    }
     stage.Whole(total, "[pvp-stash-hand-seen]");
+    if (lossy) CHECK_MESSAGE(setup.first.first.Outgoing().injectedLosses > 0, "[pvp-stash-hand-seen] the premise: datagrams lost");
 }
 
-// The other side of it: a gun known in part never holds the hand for longer than it takes to know.
+// The other side of it: what becomes of the gun in the frame this player first has it.
 TEST_CASE("client: safehouse carried: a gun on its way into the hand is taken back, dropped, or the connection goes: the hand is the Match's soon after") {
     const auto run = [](const int perStep) {
         CAPTURE(perStep);
@@ -23025,13 +23360,10 @@ TEST_CASE("client: safehouse carried: a gun on its way into the hand is taken ba
         K::World& match = stage.game.Match();
         setup.Frames(120 * perStep);
         AskOut(setup, 1, "nailer_v2", stage.Own(), 1);
-        // Its timing is here, what it is is not.
-        REQUIRE_MESSAGE(FramesUntil(setup, [&] {
-            K::World& sim = setup.Sim();
-            return std::ranges::any_of(sim.Keys<PW::WeaponTiming>(), [&](const K::EntityId id) { return sim.Get<PW::Item>(id) == nullptr && sim.Get<PW::ActiveItem>(id) == nullptr; });
-        }, 60 * perStep), "the premise: seen in part");
-        const K::EntityId gun = PW::HeldWeapon(match, stage.Own());
-        REQUIRE(gun != 0);
+        const auto gunSeen = [&] { return PW::ItemInSlot(setup.Sim(), stage.Own(), 1); };
+        const K::EntityId before = gunSeen();
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return gunSeen() != 0 && gunSeen() != before; }, 60 * perStep), "the premise: seen for the first time");
+        const K::EntityId gun = gunSeen();
         const auto agrees = [&] {
             const auto* seen = setup.Client().Get<PC::HeldView>(setup.Client().Resource<PC::ClientView>()->ownPlayer);
             const PW::ActiveItem& hand = *match.Get<PW::ActiveItem>(stage.Own());
@@ -23081,6 +23413,66 @@ TEST_CASE("client: safehouse carried: another player's gun changes for another i
     gunIn(7'400'002, "patchwood_ak");
     const SeenHand hand = WatchHand(*setup, 120, other);
     CHECK_MESSAGE((hand.weapons == 1 && seen()->slot == 1U && seen()->weapon != was), "[pvp-stash-hand-other] " << hand.weapons);
+}
+
+// The step that drops it leaves the slot in hand empty until the next one takes the fists out.
+TEST_CASE("client: the gun in hand dropped, by another player, a single player or this player of a Match: this player sees the gun, then the fists, a hand in every frame") {
+    const auto watch = [](Setup& setup, const K::EntityId player, const std::function<void()>& drop, const int perStep = 1) {
+        const auto seen = [&] { return setup.Client().Get<PC::HeldView>(player); };
+        REQUIRE((seen() != nullptr && seen()->slot == 1U));
+        std::uint32_t weapon = seen()->weapon;
+        int none = 0;
+        int changes = 0;
+        drop();
+        for (int i = 0; i < 120 * perStep; ++i) {
+            setup.Frame();
+            if (seen() == nullptr) {
+                ++none;
+                continue;
+            }
+            changes += seen()->weapon != weapon ? 1 : 0;
+            weapon = seen()->weapon;
+        }
+        CHECK_MESSAGE(none == 0, "[pvp-hand-dropped-seen] frames without a hand: " << none);
+        CHECK_MESSAGE((changes == 1 && seen() != nullptr && seen()->slot == 0U), "[pvp-hand-dropped-seen] the fists, once: " << changes);
+    };
+    SUBCASE("another player") {
+        TempDirectory directory;
+        const auto setup = SafehouseGame(directory, ShippedContent());
+        setup->Shown();
+        K::World& match = GameWorld(*setup->match);
+        REQUIRE(FramesUntil(*setup, [&] { return PlayerOf(match, 2) != 0; }, 400));
+        const K::EntityId other = PlayerOf(match, 2);
+        constexpr K::EntityId kGun = 7'400'001;
+        match.Insert(kGun, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "nailer_v2")});
+        match.Insert(kGun, PW::Magazine{5});
+        match.Insert(kGun, PW::WeaponTiming{});
+        match.Insert(kGun, PW::ItemIn{other, 1U});
+        *match.GetMut<PW::ActiveItem>(other) = PW::ActiveItem::Holding(1);
+        REQUIRE(FramesUntil(*setup, [&] { const auto* seen = setup->Client().Get<PC::HeldView>(other); return seen != nullptr && seen->slot == 1U; }, 400));
+        setup->Frames(120);
+        watch(*setup, other, [&] { match.ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{2, 0, 9002, {.kind = PW::ItemOpKind::Drop, .item = kGun}}); });
+        CHECK_MESSAGE(match.Get<PW::OnGround>(kGun) != nullptr, "the premise: the Match dropped it");
+    }
+    SUBCASE("a single player") {
+        HeldStage stage(false, StashStart());
+        stage.setup->Frames(120);
+        const K::EntityId gun = PW::HeldWeapon(stage.World(), stage.own);
+        REQUIRE(gun != 0);
+        watch(*stage.setup, stage.setup->Client().Resource<PC::ClientView>()->ownPlayer, [&] { stage.setup->Next().keys.push_back(Key(I::KeyCode::G)); });
+        CHECK_MESSAGE(stage.World().Get<PW::OnGround>(gun) != nullptr, "the premise: dropped");
+    }
+    // What the Match says comes in a frame without a step: the rollback of that frame takes its fists out.
+    SUBCASE("this player of a Match, four frames a step") {
+        StashGame stage(4);
+        Setup& setup = stage.setup;
+        setup.Frames(120 * 4);
+        setup.first.first.SetOutgoingImpairment(N::MemoryLinkImpairment{.fixedDelaySteps = 2});
+        const K::EntityId gun = PW::HeldWeapon(stage.game.Match(), stage.Own());
+        REQUIRE(gun != 0);
+        watch(setup, setup.Client().Resource<PC::ClientView>()->ownPlayer, [&] { setup.Next().keys.push_back(Key(I::KeyCode::G)); }, 4);
+        CHECK_MESSAGE(stage.game.Match().Get<PW::OnGround>(gun) != nullptr, "the premise: the Match dropped it");
+    }
 }
 
 TEST_CASE("client: safehouse carried: the gun in hand goes, or stays, as another gun comes into the World: the player sees the hand the Match says") {

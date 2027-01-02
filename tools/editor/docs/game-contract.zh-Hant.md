@@ -101,6 +101,7 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `group` | 物件 | `fields`（同一套，再一層） |
 | `raw` | 任何值；工具顯示原文、不改裡面 | |
 
+- `number` 與 `angle` 可以多寫 `step`：一格多少，大於 0。有寫的欄位在屬性欄是左右兩個按鈕，不能打字也不能拖曳：按一下到那個方向的下一個倍數，按住連續動。`angle` 的是弧度，要能剛好分完一圈；沒有 `min`、`max`、`above` 時走完一圈接回 0，畫面上是 0 到 360 度，檔裡寫 −π 到 π。檔裡已經有的其他值照原樣，工具不改也不提醒；資料的表格裡照舊可以打字。
 - 新放一個時：有 `initial` 就填它；`reference` 沒有 `initial`，填清單的第一筆；`position` 是放的地方；`optional` 的不寫。
 - 必填而工具填不出來的（沒有 `initial` 的 `raw`），那一種**不能從盤子放新的**，只能複製已經有的。現在只有拾取物，它的 `content` 是物品或掉落表二選一。
 - 不認得的 `type` 當成 `raw`。所以遊戲加了新型別，舊的工具照樣打得開；只有 `at`、`yaw`、`box` 指到的欄位，一定要是上表的型別。
@@ -122,12 +123,12 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `pictures` | 選填：模型的貼圖，`path` 與 `id` |
 | `moves` | 選填，`clips` 用：播在哪幾種模型上，全部一起播 |
 | `markers` | 選填，`clips` 用：片段的記號（`gyo.anim_events`），一套一個檔。`path`、`id`、`events` |
-| `sounds` | 選填，要先有 `markers`：哪一刻放哪個聲音（`gyo.event_sounds`），一套一個檔。`path`、`id`；`groups` 是音量的組；`events` 是不在片段上的時刻，例：開槍；`from` 見下 |
+| `sounds` | 選填，要先有 `markers`：哪一刻放哪個聲音（`gyo.event_sounds`），一套一個檔。`path`、`id`；`groups` 是音量的組；`events` 是不在片段上的時刻，例：開槍；`from` 見下。能選的聲音，是 `kinds` 裡第一個 `holds` 是 `sound` 的種類：音樂、環境音這些別的種類寫在它後面 |
 
 - 樣板裡：`{owner}` 是那一套的名字，在路徑裡第一次出現時是一整個資料夾名，之後都要相同；`{file}` 是檔名，在路徑的最後；`{name}` 是代號裡分辨同一種的那一段。有 `owner` 的，每個路徑都要有 `{owner}`；沒有的，路徑和代號都不能有。一套一個檔的（`markers`、`sounds`），代號只能用 `{owner}`。
 - 一個現有的檔，路徑與代號都合樣板才算那一種。貼圖（`pictures`）只看路徑，代號的樣板只用在新的圖。`.json` 是資料，在同一個資料夾裡也不算模型、動作、貼圖或聲音。`{file}` 與 `{name}` 各自比，不必對應。
 - `moves`、`markers`、`sounds` 只有 `clips` 能寫。
-- `events` 的一筆：`event`（檔裡寫的字，不能重複）、`label`、選填的 `help`，和選填的 `once`（一個片段裡最多一次）。
+- `events` 的一筆：`event`（檔裡寫的字，不能重複）、`label`、選填的 `help`，和選填的 `once`（一個片段裡最多一次）。`sounds` 的 `events` 另有選填的 `at`：遊戲的檔在哪個成員底下寫到某段動作，那個時刻就列在那段動作上，例 `"Shoot"`；沒寫就每一段都列。
 - `from`：遊戲從哪個檔找到記號與配的聲音。`path` 是那個檔，`markers`、`sounds` 是它的哪兩個成員寫著代號。三個檔要一起寫進遊戲（`data-contract` 第 4 節）。
 - 登記的 `type`：模型與動作 `model`，貼圖 `image`，聲音 `sound`，記號與配的聲音 `text`。`type` 不對的不算那一種。
 

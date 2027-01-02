@@ -437,6 +437,28 @@ TEST_CASE("PvP sound settings: the shipped stalker breathes once at least betwee
     CHECK_MESSAGE((gains->left > 0.0F && gains->right > 0.0F), "[mn-breath]");
 }
 
+// (pvp-monster-melee-brains declaration 6.1: A12.)
+TEST_CASE("PvP sound settings: the shipped stalker that is wary again and again growls no oftener than its quiet seconds let it") {
+    std::string error;
+    const auto cues = ParseMonsterCues(FileText(std::string(PVP_CONTENT_ROOT) + "/characters/hooded_spirit/character.json"), ProductSettings(), error);
+    REQUIRE_MESSAGE(cues, error);
+    const auto wary = cues->moods.find("wary");
+    REQUIRE((wary != cues->moods.end() && wary->second.enter));
+    const double quiet = wary->second.enter->quietSeconds;
+    // It comes to it again after so long: unless it is kept quiet for longer, nothing here is.
+    constexpr double kHalf = 0.5, kAgain = 2.0 * kHalf;
+    CHECK_MESSAGE(quiet > kAgain, "[mb-growl] " << quiet);
+    MonsterVoiceWatch voice(1);
+    std::vector<double> growls;
+    for (int half = 0; half < 120; ++half) {
+        const double now = kHalf * half;
+        const auto heard = voice.Observe(*cues, {.mood = half % 2 == 0 ? "calm" : "wary"}, now, std::nullopt);
+        if (std::ranges::find(heard, &wary->second.enter->cue) != heard.end()) growls.push_back(now);
+    }
+    REQUIRE_MESSAGE(growls.size() > 1U, "[mb-growl] " << growls.size());
+    for (std::size_t i = 1; i < growls.size(); ++i) CHECK_MESSAGE(growls[i] - growls[i - 1] >= quiet, "[mb-growl] after " << growls[i] - growls[i - 1] << " s");
+}
+
 TEST_CASE("PvP footstep tracker steps every stride on the ground and lands once") {
     SoundSettings settings = ProductSettings();
     settings.footsteps = SoundSettings::Footsteps{.strideDistance = 1, .teleportDistance = 2};
@@ -700,7 +722,7 @@ TEST_CASE("PvP player sounds: put away when a change begins with a weapon in han
 TEST_CASE("PvP player sounds: the first observation that holds a weapon is where its change stands, even after ones without") {
     using Ticks = WeaponChangeTicks;
     PlayerSoundWatch watch;
-    // Seen first with nothing in hand (its weapon's picture comes a frame later), then in the middle of a change.
+    // Seen first with nothing in hand then in the middle of a change.
     CHECK(watch.Observe(PlayerSoundState{}).none());
     CHECK_MESSAGE(watch.Observe(Holding(Ticks{100, true, 20})).none(), "[sound-change-first-held]");
     CHECK(Has(watch.Observe(Holding(Ticks{100, false, 130})), SoundCue::WeaponDraw));
