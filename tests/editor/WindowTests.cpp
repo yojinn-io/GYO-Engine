@@ -8320,7 +8320,7 @@ TEST_CASE("where players start is chosen, dragged, copied and taken out as a thi
     user.Tap(KeyCode::Delete);
     CHECK(Starts(user).empty());
     user.Command(KeyCode::Z);
-    user.Activate({"list", "###" + user.Map().Document().KindOfStarts().kind});
+    user.MoveOver({"list", "###" + user.Map().Document().KindOfStarts().kind}); // they are listed
 
     // Into the wall it does not go.
     user.Map().Choose({804});
