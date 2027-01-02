@@ -117,6 +117,7 @@ TEST_CASE("a new map is flat ground with somewhere to start; it is in the game's
     CHECK(town.Text("trips/inn.json").find("{id}の宿") != std::string::npos); // what was typed is no place
     const std::string arena = town.Text("maps/inn.json");
     for (const char* const spawn : {"[9.0, 0.0, 5.0]", "[11.0, 0.0, 7.0]", "[11.0, 0.0, 5.0]", "[9.0, 0.0, 7.0]"}) CHECK_MESSAGE(arena.find(spawn) != std::string::npos, arena);
+    CHECK_MESSAGE(arena.find("0.785", arena.find("[9.0, 0.0, 5.0]")) < arena.find("[11.0, 0.0, 7.0]"), arena); // each looks at the middle
     // A part of the ground is registered by its file's name, which others in it change.
     const std::string part = FilesUnder(Utf8(town.content / "maps/inn/regions")).front();
     CHECK(project->PathOfId("sample.map.inn." + part.substr(0, part.size() - 5)) == "maps/inn/regions/" + part);
@@ -214,6 +215,16 @@ TEST_CASE("one that the game does not take, or did not get to, is not written; w
     CHECK(std::get<Phrase>(stopped.problems.front().message).word == "maps.not_reached");
     CHECK(saying("loot/crate.json", "").change.has_value());
     CHECK(town.All() == before);
+
+    // An id that became another file's while it was worked out, whichever it is.
+    const MapPlan late = town.Plan(kInn);
+    REQUIRE(late.change.has_value());
+    REQUIRE(late.change->registrations.size() > 1);
+    for (const auto& one : late.change->registrations) {
+        WriteFile(town.content / "asset_catalog.json", R"({"version": 1, "assets": [{"id": "sample.map.town", "type": "voxel_map", "path": "maps/town/map.json"}, {"id": ")" + one.id + R"(", "type": ")" + one.type + R"(", "path": "maps/town.json"}]})");
+        const auto steps = StepsOf(*late.change, town.Read(), town.Kept());
+        CHECK_MESSAGE((!steps && steps.error().code == ErrorCode::ChangedOutside), one.id);
+    }
 }
 
 TEST_CASE("an id that is taken, by a map, a file or a registration, and what is no id, no name or no size are refused before the game is asked") {
@@ -393,6 +404,7 @@ TEST_CASE("the command line opens one and removes it, or says why not, also by h
     const std::string name(op::kNewMap);
     const std::string game = ProjectFolder(town.root);
     CHECK(ends({name}) == 2);
+    CHECK(MapCommandsHelp().find(name) != std::string::npos);
     CHECK(ends({name, game, "inn"}) == 2);
     CHECK(ends({name, game, "inn", "宿", "--width", "7"}) == 2);
     CHECK(ends({name, Utf8(town.root / "nowhere"), "inn", "宿"}) == 3);

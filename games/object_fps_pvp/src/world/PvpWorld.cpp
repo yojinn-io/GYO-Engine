@@ -117,6 +117,7 @@ void HashValue(K::Hasher& h, const PlayerBody& v) {
     HashValue(h, v.crouched);
     HashValue(h, v.viewBasis);
     HashValue(h, v.crossings);
+    HashValue(h, v.walking);
 }
 void HashValue(K::Hasher& h, const PlayerCombat& v) {
     HashValue(h, v.hp);
@@ -243,14 +244,15 @@ N::Codec<PlayerBody> BodyCodec() {
                 w.Value(v.crouched);
                 w.Value(v.viewBasis);
                 w.Value(v.crossings);
+                w.Value(v.walking);
             },
             [](N::NetReader& r, PlayerBody& v) {
                 return r.Value(v.feet.x) && r.Value(v.feet.y) && r.Value(v.feet.z) && r.Value(v.verticalVelocity) &&
                        r.Value(v.yaw) && r.Value(v.pitch) && r.Value(v.grounded) && r.Value(v.crouched) &&
-                       r.Value(v.viewBasis) && r.Value(v.crossings);
+                       r.Value(v.viewBasis) && r.Value(v.crossings) && r.Value(v.walking);
             },
-            // 2: viewBasis and crossings.
-            2};
+            // 2: viewBasis and crossings. 3: walking.
+            3};
 }
 N::Codec<PlayerCombat> CombatCodec() {
     return {[](N::NetWriter& w, const PlayerCombat& v) {
@@ -500,13 +502,24 @@ void GoThrough(const GameRules& rules, const Math::Vec3 start, const float heigh
     ++body.crossings;
 }
 
-// One movement step of a living body of that size with input (present) in the arena, moving with movement
+// Toward walking or standing by the way the body went in this step: not by what it is told, as one that pushes against a wall
+// stands in its pose, and its eye with it. The pose never quite arrives; the body does, so that one at rest stays the same.
+float WalkingAfter(const sim::AnimationRules& rules, const float walking, const Math::Vec3& moved, const double seconds) {
+    constexpr double kArrived = 0.01;
+    const bool moving = sim::GaitOf(moved, seconds, rules).moving;
+    const double target = moving ? 1.0 : 0.0;
+    const double eased = sim::EasedGait(walking, moving, seconds, rules);
+    return static_cast<float>(std::abs(target - eased) < kArrived ? target : eased);
+}
+
+// One movement step of a living body of that kind with input (present) in the arena, moving with movement
 // (FinalMovement): the view, the stance and the jump, then the walk (WalkBody) and the doorway it goes through; a body
 // without input keeps its view and stance and only falls. A character without a crouch speed does not crouch, one without a
 // jump speed does not jump. Gives the downward speed it landed at in this step (0: it did not land).
-Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRules& rules, const sim::BodySize& size,
+Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRules& rules, const character::CharacterDefinition& kind,
                                                const sim::Movement& movement, PlayerBody& body, const PlayerInput& input, const bool alive,
                                                const double seconds) {
+    const sim::BodySize& size = kind.bodySize;
     const bool steering = alive && input.present != 0;
     if (steering) {
         body.yaw = FacingOf(body, input.yaw);
@@ -540,6 +553,8 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRu
     body.feet = walker.feet;
     body.verticalVelocity = walker.verticalVelocity;
     body.grounded = walker.grounded ? 1 : 0;
+    // Before the doorway: what it takes the body to is no way it went.
+    if (kind.rig) body.walking = WalkingAfter(kind.rig->rules, body.walking, body.feet - start, seconds);
     GoThrough(rules, start, height, body);
     return landed;
 }
@@ -610,7 +625,7 @@ K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Read<CharacterKind
         PlayerBody next = body.Read();
         const bool alive = combat.Read().life == sim::LifeState::Alive;
         const sim::Movement movement = FinalMovement(view, id, kind, effects.Get<BodyEffects>(id), active.Get<ItemUse>(id));
-        auto stepped = StepBody(walls, *rules, KindOf(*rules, kind).bodySize, movement, next, Playable(input, *info, now), alive, seconds);
+        auto stepped = StepBody(walls, *rules, KindOf(*rules, kind), movement, next, Playable(input, *info, now), alive, seconds);
         if (!stepped) {
             failure = std::move(stepped).error();
             return;

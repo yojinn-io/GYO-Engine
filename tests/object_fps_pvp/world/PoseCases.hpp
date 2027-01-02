@@ -14,6 +14,8 @@
 
 #include "engine/animation/Resolve.hpp"
 #include "engine/math/linear/Matrix4.hpp"
+#include "engine/math/linear/Quaternion.hpp"
+#include "engine/model/ModelData.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -184,6 +186,17 @@ inline std::vector<PoseCase> CasesNamed(const std::span<const char* const> names
         named.push_back(*found);
     }
     return named;
+}
+
+// Each node's rotation in the body's space: its own after all its parents'.
+inline std::vector<Math::Quaternion> TurnsInBody(const std::vector<GYO::Engine::Model::Node>& nodes,
+                                                 const std::vector<GYO::Engine::Model::LocalTransform>& local) {
+    std::vector<Math::Quaternion> turned;
+    for (std::size_t i = 0; i < local.size(); ++i) {
+        const std::uint32_t parent = nodes[i].parent;
+        turned.push_back(parent == GYO::Engine::Model::kNoParent ? local[i].rotation : Math::Multiply(turned[parent], local[i].rotation));
+    }
+    return turned;
 }
 
 // Every node of the body in the model's space in a case, with nothing of an earlier pose fading out.

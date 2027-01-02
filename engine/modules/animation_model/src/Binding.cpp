@@ -23,6 +23,17 @@ std::uint8_t KeyedOf(const Model::Track& track) noexcept {
     return bits;
 }
 
+// Marks in edges the nodes whose weight is not their parent's. A root node has no parent to turn away from.
+void MarkEdges(const std::span<const Model::Node> skeleton, const std::span<const float> weights,
+               std::vector<std::uint8_t>& edges) {
+    for (std::size_t i = 0; i < skeleton.size(); ++i) {
+        const std::uint32_t parent = skeleton[i].parent;
+        if (parent == Model::kNoParent || weights[i] == weights[parent]) continue;
+        edges.resize(skeleton.size(), 0);
+        edges[i] = 1;
+    }
+}
+
 } // namespace
 
 Base::Result<MaskWeights, BindFailure> BuildMasks(const BoneMasks& masks, const std::span<const Model::Node> skeleton) {
@@ -65,6 +76,11 @@ Base::Result<SkeletalBinding, BindFailure> Bind(const Animation::CompiledProfile
         }
         if (found == nullptr) return Fail(BindCode::UnknownMask, "the profile names a mask the masks do not have", name);
         binding.masks.push_back(found->weights);
+    }
+    binding.edges.resize(profile.layers.size());
+    for (const Animation::CompiledRule& rule : profile.rules) {
+        if (rule.blend != Animation::Blend::Override || rule.mask == Animation::kNone) continue;
+        MarkEdges(skeleton, binding.masks[rule.mask], binding.edges[rule.layer]);
     }
     for (const Animation::ClipName& name : profile.clips) {
         auto index = resolve(name);
