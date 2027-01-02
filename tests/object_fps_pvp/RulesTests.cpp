@@ -126,10 +126,14 @@ TEST_CASE("PvP movement rules: the stance heights are the body's, the speeds and
     body.eyeHeight = 1.7F;
     body.crouchHeight = 1.3F;
     body.crouchEyeHeight = 1.1F;
+    body.crouchWalkEyeHeight = 1.5F;
     CHECK(BodyHeight(body, false) == 2.0F);
     CHECK(BodyHeight(body, true) == 1.3F);
-    CHECK(EyeHeight(body, false) == 1.7F);
-    CHECK(EyeHeight(body, true) == 1.1F);
+    CHECK(EyeHeight(body, false, 0.0F) == 1.7F);
+    CHECK(EyeHeight(body, false, 1.0F) == 1.7F);
+    CHECK(EyeHeight(body, true, 0.0F) == 1.1F);
+    CHECK_MESSAGE(EyeHeight(body, true, 0.5F) == doctest::Approx(1.3F), "[pvp-body-crouch-walk]");
+    CHECK_MESSAGE(EyeHeight(body, true, 1.0F) == doctest::Approx(1.5F), "[pvp-body-crouch-walk]");
     MovementAbility ability;
     ability.movementSpeed = 4.0F;
     ability.crouchSpeedScale = 0.25F;
@@ -232,7 +236,7 @@ TEST_CASE("PvP movement ability: what a character's movement says and what it re
     }
 }
 
-TEST_CASE("PvP movement ability: a step height and a turn are another character's, not the players'") {
+TEST_CASE("PvP movement ability: anyone may have a step height; a turn is another character's, not the players'") {
     std::string error;
     const auto read = [&](const std::string& members, const bool player) {
         return ParseMovementAbility(R"({"movement": {"mode": "walk", "movement_speed": 2.5)" + members + "}}", player, error);
@@ -244,12 +248,14 @@ TEST_CASE("PvP movement ability: a step height and a turn are another character'
     CHECK_FALSE_MESSAGE(read("", false).has_value(), "[mm-movement-turn] it must say how fast it turns");
     CHECK_MESSAGE(error == "missing member turn_degrees_per_second", "[mm-movement-turn] " << error);
     CHECK_MESSAGE(read(R"(, "turn_degrees_per_second": 240)", false).has_value(), "[mm-movement-step] it need not step: " << error);
-    for (const std::string name : {"step_height", "turn_degrees_per_second"}) {
-        for (const std::string value : {"1", "0"}) {
-            CHECK_FALSE_MESSAGE(read(", \"" + name + "\": " + value, true).has_value(), "[mm-movement-players] " << name);
-            CHECK_MESSAGE(error == name + " of the players' character", "[mm-movement-players] " << error);
-        }
+    for (const std::string value : {"1", "0"}) {
+        CHECK_FALSE_MESSAGE(read(", \"turn_degrees_per_second\": " + value, true).has_value(), "[mm-movement-players] " << value);
+        CHECK_MESSAGE(error == "turn_degrees_per_second of the players' character", "[mm-movement-players] " << error);
     }
+    const auto player = read(R"(, "step_height": 0.25)", true);
+    REQUIRE_MESSAGE(player.has_value(), "[mm-movement-players] " << error);
+    CHECK_MESSAGE(player->stepHeight == 0.25F, "[mm-movement-players]");
+    CHECK_FALSE_MESSAGE(read(R"(, "step_height": 0)", true).has_value(), "[mm-movement-players] no step is not said");
     MovementRules world;
     CHECK_MESSAGE(MovementOf(*monster, world).stepHeight == 0.5F, "[mm-movement-step] the body moves with it");
 }
@@ -284,11 +290,13 @@ TEST_CASE("PvP body: what a character file says of its body and what it refuses"
     CHECK(named->eyeHeight == 1.8F);
     CHECK(named->crouchHeight == 1.4F);
     CHECK(named->crouchEyeHeight == 1.2F);
+    CHECK_MESSAGE(named->crouchWalkEyeHeight == 1.2F, "[pvp-body-crouch-walk] not written: where it is still");
     // One that does not crouch: as tall crouched.
     const auto upright = ParseBodySize(R"({"body": {"height": 0.8, "radius": 0.4, "eye_height": 0.6}})", error);
     REQUIRE_MESSAGE(upright.has_value(), error);
     CHECK_MESSAGE(upright->crouchHeight == 0.8F, "[mb-body-upright]");
     CHECK_MESSAGE(upright->crouchEyeHeight == 0.6F, "[mb-body-upright]");
+    CHECK_MESSAGE(upright->crouchWalkEyeHeight == 0.6F, "[mb-body-upright]");
     // The shipped body with members of its own instead (an empty value: without the member).
     using Members = std::map<std::string, std::string>;
     const auto body = [](const Members& own) {
@@ -320,6 +328,16 @@ TEST_CASE("PvP body: what a character file says of its body and what it refuses"
     bad({{"radius", "0.7"}}, "a body is shorter than its two caps");                                          // the crouched body is shorter than its two caps
     CHECK_MESSAGE(!ParseBodySize(R"({"body": 1.8})", error).has_value(), "[pvp-body-refused] not an object");
     CHECK(ParseBodySize(body({{"crouch_height", "0.5"}, {"crouch_eye_height", "0.3"}}), error).has_value());  // exactly its caps
+    // The crouched walk's eye: from the crouched one to the standing one, over the crouched body's top or not.
+    for (const auto& [text, height] : {std::pair{"1.0", 1.0F}, std::pair{"1.25", 1.25F}, std::pair{"1.6", 1.6F}}) {
+        const auto walks = ParseBodySize(body({{"crouch_walk_eye_height", text}}), error);
+        REQUIRE_MESSAGE(walks.has_value(), error);
+        CHECK_MESSAGE(walks->crouchWalkEyeHeight == height, "[pvp-body-crouch-walk]");
+    }
+    bad({{"crouch_walk_eye_height", "0.9"}}, "the crouched walk's eye is not between");
+    bad({{"crouch_walk_eye_height", "1.7"}}, "the crouched walk's eye is not between");
+    bad({{"crouch_walk_eye_height", "0"}}, "crouch_walk_eye_height");
+    bad({{"crouch_walk_eye_height", "1.25"}, {"crouch_height", ""}, {"crouch_eye_height", ""}}, "missing member crouch_height");
 }
 
 TEST_CASE("PvP combat rules: the damage of each part") {

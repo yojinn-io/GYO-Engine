@@ -54,6 +54,10 @@ using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GY
 [[nodiscard]] float FacingOf(const PlayerBody& body, float inputYaw);
 [[nodiscard]] float InputYawOf(const PlayerBody& body);
 
+// Where a body's eye is: its camera, its shots, its hands and its ears go from here, and a monster looks for it here. size:
+// its kind's.
+[[nodiscard]] Math::Vec3 EyeOf(const sim::BodySize& size, const PlayerBody& body);
+
 // The ray from a body's eye along its view. size: its kind's.
 [[nodiscard]] Math::Ray ViewRay(const sim::BodySize& size, const PlayerBody& body);
 
