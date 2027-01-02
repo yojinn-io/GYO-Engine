@@ -129,6 +129,11 @@ TEST_CASE("a description's kinds, fields and lists are there to use") {
     CHECK(slots->label == LocalText{"枠の数", "Slots"});
     CHECK(std::get<std::array<std::string, 3>>(description.FindKind("doors")->box.size)[2] == "thickness");
     CHECK(description.lists.size() == 3);
+    CHECK(chests->rings.empty());
+    CHECK(Need(ParseDescription(ReadFile(kContract / "description_rings.json"))).FindKind("sounds")->rings == std::vector<std::string>{"near", "far"});
+    std::string twice = ReadFile(kContract / "description_rings.json");
+    const std::string rings = R"(["near", "far"])";
+    CHECK_FALSE(ParseDescription(twice.replace(twice.find(rings), rings.size(), R"(["near", "near"])")).has_value());
 }
 
 TEST_CASE("a type this editor does not know is shown as written, a text in one language is shown and said") {

@@ -189,8 +189,12 @@ const Table<FileFields>& FileTable() {
                         {.range = {.min = 0.0, .max = 10.0}, .initial = 1.5, .unit = "s", .refusal = "is not in [0, 10]",
                          .help = Words{"前の環境音が消えるまでと、次の環境音が元の大きさになるまで、それぞれにかかる秒数",
                                        "Seconds for the old ambience to fade out, and for the new one to reach its volume"}})
-                .Group("menu", &Ambience::menu, {"タイトル画面", "Title screen"}, data::AmbienceTable())
-                .Help({"タイトルと、出発する前の画面で流れます。空なら環境音なし", "Plays on the title screen and until departure. Empty: no ambience"});
+                .Group("menu", &Ambience::menu, {"タイトル画面", "Title screen"}, data::AmbienceTable<NoTables>())
+                .Help({"タイトルと、出発する前の画面で流れます。空なら環境音なし", "Plays on the title screen and until departure. Empty: no ambience"})
+                .Integer("placed_voices", &Ambience::placedVoices, {"「音」が同時に鳴る数", "Placed sounds at once"}, SoundSettings::kPlacedVoices,
+                         {.min = 0.0, .max = 16.0})
+                .Help({"マップに置いた「音」のうち、大きく聞こえるものからこの数だけ鳴ります。未入力なら " + std::to_string(SoundSettings::kPlacedVoices) + "。多いほど、銃声や足音に使える数が減ります",
+                       "Of the sounds placed in a map, this many are played, the loudest first. If empty, " + std::to_string(SoundSettings::kPlacedVoices) + ". The more, the fewer are left for shots and steps"});
         return Table<FileFields>()
             .Version(7)
             .Group("cues", &FileFields::cues, {"いつ鳴る音", "When they are heard"}, CueTable())

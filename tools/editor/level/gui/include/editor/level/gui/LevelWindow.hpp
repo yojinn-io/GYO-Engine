@@ -191,6 +191,7 @@ private:
     void DrawTray(const editor::gui::Speech& speech);
     void DrawThings(const editor::gui::Speech& speech, const MapView::Seen& seen);
     void DrawFrame(const MapView::Seen& seen, const ObjectBox& box, ImU32 color) const;
+    void DrawRings(const MapView::Seen& seen, const SceneObject& object, ImU32 color) const;
     void DrawHeld(const editor::gui::Speech& speech, const MapView::Seen& seen) const;
     void DrawHandles(const MapView::Seen& seen) const;
     void DrawAsked(const editor::gui::Speech& speech);

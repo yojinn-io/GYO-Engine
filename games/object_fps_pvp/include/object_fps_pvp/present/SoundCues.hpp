@@ -84,7 +84,11 @@ struct SoundSettings final {
         double fadeSeconds{}; // how long one takes to go, and the next to be as loud as it is
         // The title screen's and that of the pages up to the departure (menu; none: silent). A map's is in its file.
         std::optional<data::Ambience> menu;
+        // How many of a map's placed sounds play at once (placed_voices; none: kPlacedVoices). The mixer's voices are the
+        // shots' and the steps' too, and each of these keeps its own for as long as it is heard.
+        std::optional<std::uint32_t> placedVoices{};
     };
+    static constexpr std::uint32_t kPlacedVoices = 8;
     // None: no place has any.
     std::optional<Ambience> ambience;
 };
@@ -202,9 +206,14 @@ struct StereoGains final {
 // What a sound of a group is sent at: its gains times the group's coefficient.
 // group is an index into the settings' groups (one FindGroup gave).
 [[nodiscard]] StereoGains Grouped(StereoGains gains, std::size_t group, const SoundSettings& settings) noexcept;
-// A cue at a world position heard from the listener: constant-power panning by
-// the bearing relative to the listener's yaw (yaw turns +Z toward +X, as in
-// HitFeedback), and the spatial settings' distance falloff.
+// Which side of the listener a place is on, from -1 (straight to the left) to 1:
+// by the bearing relative to the listener's yaw (yaw turns +Z toward +X, as in
+// HitFeedback). At the listener, or straight above or below, 0.
+[[nodiscard]] float PanOf(GYO::Engine::Math::Vec3 listener, float listenerYaw, GYO::Engine::Math::Vec3 source) noexcept;
+// A volume panned with constant power (at 0 it is the volume on both sides).
+[[nodiscard]] StereoGains PannedGains(float pan, float volume) noexcept;
+// A cue at a world position heard from the listener: panned, with the spatial
+// settings' distance falloff.
 [[nodiscard]] StereoGains SpatialGains(GYO::Engine::Math::Vec3 listener, float listenerYaw,
                                        GYO::Engine::Math::Vec3 source, float volume,
                                        const SoundSettings::Spatial& spatial) noexcept;

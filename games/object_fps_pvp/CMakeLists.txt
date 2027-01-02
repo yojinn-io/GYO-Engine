@@ -34,7 +34,6 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     PUBLIC_LIBRARIES GYO::Math
     PRIVATE_LIBRARIES GYO::Json
     SOURCES
-    src/data/AmbienceFields.cpp
     src/data/FieldTable.cpp
     src/data/JsonFields.cpp
     src/match/AdmissionRefusal.cpp
@@ -52,6 +51,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/InventoryTooltip.cpp
     src/present/MonsterVoice.cpp
     src/present/Overhead.cpp
+    src/present/PlacedSounds.cpp
     src/present/RoundTexts.cpp
     src/present/Skies.cpp
     src/present/SkyCourse.cpp
@@ -166,6 +166,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Rules.cpp
     src/world/Interaction.cpp
     src/world/Pickups.cpp
+    src/world/PlacedSounds.cpp
     src/world/PlayerActions.cpp
     src/world/PortalRooms.cpp
     src/world/PortalScene.cpp
@@ -229,6 +230,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/Merchants.cpp
     src/client/Overhead.cpp
     src/client/OverlayLines.cpp
+    src/client/PlacedSounds.cpp
     src/client/PlayRequest.cpp
     src/client/Quests.cpp
     src/client/ResumeScreen.cpp

@@ -30,6 +30,7 @@ inline constexpr NamedIcon kIcons[]{
     {"target", 0xF1DE}, // bullseye
     {"merchant", 0xF543}, // shop
     {"stash", 0xF653}, // safe2
+    {"sound", 0xF611}, // volume-up
     {"deploy", 0xF549}, // signpost-split
     {"quest_board", 0xF28B}, // clipboard-check
     {"unknown", 0xF1C8}, // box

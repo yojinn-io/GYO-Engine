@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <numbers>
 #include <ranges>
 #include <utility>
 
@@ -821,7 +822,11 @@ void LevelWindow::DrawThings(const Gui::Speech& speech, const MapView::Seen& see
         const Hand::Thing* held = HeldAs(*object);
         const bool isChosen = mouse_.Held() && mouse_.Held()->IsShown() ? held != nullptr : IsChosen(object->Id());
         const bool isOver = wires_.Fits(object->Id()) && wires_.Pulled()->over == object->Id();
-        if (isChosen) DrawFrame(seen, *box, held != nullptr && !held->fits ? color::kError : route_.Chosen() ? kChosenBehind : color::kChosen);
+        if (isChosen) {
+            const ImU32 rgba = held != nullptr && !held->fits ? color::kError : route_.Chosen() ? kChosenBehind : color::kChosen;
+            DrawFrame(seen, *box, rgba);
+            DrawRings(seen, *object, rgba);
+        }
         else if (wires_.Fits(object->Id())) DrawFrame(seen, *box, color::kBlue);
         label(top(*box), isOver ? speech(wires_.Pulled()->isHeld ? "link.let_go" : "link.click", {{"name", NameOf(speech, *object)}}) : NameOf(speech, *object), isChosen || isOver);
     }
@@ -879,6 +884,27 @@ void LevelWindow::DrawFrame(const MapView::Seen& seen, const ObjectBox& box, con
         for (const std::size_t bit : {1U, 2U, 4U}) {
             const std::size_t to = from | bit;
             if (to != from && corners[from] && corners[to]) ImGui::GetWindowDrawList()->AddLine(*corners[from], *corners[to], rgba, 3);
+        }
+    }
+}
+
+void LevelWindow::DrawRings(const MapView::Seen& seen, const SceneObject& object, const ImU32 rgba) const {
+    const Kind* const kind = KindOf(object);
+    const auto place = kind != nullptr ? PlaceOf(*kind, object.Data()) : std::nullopt;
+    if (!place) return;
+    constexpr int kSides = 96;
+    const auto rings = RingsOf(*kind, object.Data());
+    for (std::size_t i = 0; i < rings.size(); ++i) {
+        if (!rings[i]) continue;
+        const auto corner = [&](const int side) {
+            const float turn = 2 * std::numbers::pi_v<float> * static_cast<float>(side) / kSides;
+            return seen.OnScreen(ToVec3(place->at) + Math::Vec3{std::sin(turn), 0, std::cos(turn)} * *rings[i]);
+        };
+        // The first is whole, the others are of dashes: which is which is seen without their colours.
+        for (int side = 0; side < kSides; side += i == 0 ? 1 : 2) {
+            const auto from = corner(side);
+            const auto to = corner(side + 1);
+            if (from && to) ImGui::GetWindowDrawList()->AddLine(*from, *to, rgba, 2);
         }
     }
 }

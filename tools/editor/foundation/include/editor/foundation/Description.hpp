@@ -165,6 +165,8 @@ struct Kind final {
     // The yes or no a thing of it starts with; where it is not written it starts as the one whose state it has, or off.
     // Empty: the game does not say which field that is.
     std::string starts;
+    // Number fields, each how far from where a thing of it is something of it reaches. Drawn around a chosen one.
+    std::vector<std::string> rings;
     std::optional<RouteFields> route;
 
     // '.' goes into a group.

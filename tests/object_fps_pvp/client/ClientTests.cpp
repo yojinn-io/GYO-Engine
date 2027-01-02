@@ -175,15 +175,20 @@ std::optional<std::string> setupContentRoot;
 GYO::Engine::Asset::AssetExecutor* setupAssetJobs = nullptr;
 // What a test adds to the Product after the game's own configure (none: nothing).
 std::function<void(O::ProductSetup&)> setupConfigure;
-// The Setup's maps keep their ambience (WithoutAmbience).
+// The Setup's maps keep their ambience and their placed sounds (WithoutAmbience).
 bool setupKeepsAmbience = false;
 
-// The content with no map's ambience. Which map has one, and how loud, is its author's to choose: a case that counts or hears
-// the sounds of something else does not hear it.
+// The content with no map's ambience and no sound placed in one. Which map has them, and how loud, is its author's to choose:
+// a case that counts or hears the sounds of something else does not hear them.
 std::shared_ptr<const PW::GameContent> WithoutAmbience(std::shared_ptr<const PW::GameContent> content) {
-    if (std::ranges::none_of(content->arenas, [](const sim::ArenaContent& arena) { return arena.ambience.has_value(); })) return content;
+    const auto isSound = [](const PW::SceneObject& object) { return object.data.sound.has_value(); };
+    if (std::ranges::none_of(content->arenas, [](const sim::ArenaContent& arena) { return arena.ambience.has_value(); }) &&
+        std::ranges::none_of(content->scenes, [&](const PW::SceneContent& scene) { return std::ranges::any_of(scene.objects, isSound); })) {
+        return content;
+    }
     auto quiet = std::make_shared<PW::GameContent>(*content);
     for (sim::ArenaContent& arena : quiet->arenas) arena.ambience.reset();
+    for (PW::SceneContent& scene : quiet->scenes) std::erase_if(scene.objects, isSound);
     return quiet;
 }
 
@@ -23642,16 +23647,18 @@ int BiggestStep(const std::vector<int>& heard) {
     for (std::size_t at = 1; at < heard.size(); ++at) step = std::max(step, std::abs(heard[at] - heard[at - 1]));
     return step;
 }
-// Which of the ambience's plays, by their order from 1, there were at the end of what was last listened to. (Its submitter is
-// the Client's second; the handles are as PlayStarts finds them.)
-std::vector<std::uint64_t> AmbiencePlaying(Setup& setup) {
+// Which plays of one of the Client's submitters, by their order from 1, there were at the end of what was last listened to.
+// (The handles are as PlayStarts finds them.)
+std::vector<std::uint64_t> PlayingOf(Setup& setup, const std::uint64_t submitter) {
     namespace AU = GYO::Engine::Audio;
     std::vector<std::uint64_t> playing;
     for (std::uint64_t play = 1; play <= 16; ++play) {
-        if (MixerOf(setup).PlayheadOf(AU::SoundHandle{(std::uint64_t{2} << 57) | play}).status != AU::Playhead::Status::NotPlaying) playing.push_back(play);
+        if (MixerOf(setup).PlayheadOf(AU::SoundHandle{(submitter << 57) | play}).status != AU::Playhead::Status::NotPlaying) playing.push_back(play);
     }
     return playing;
 }
+std::vector<std::uint64_t> AmbiencePlaying(Setup& setup) { return PlayingOf(setup, 2); }
+std::vector<std::uint64_t> PlacedPlaying(Setup& setup) { return PlayingOf(setup, 3); }
 using Plays = std::vector<std::uint64_t>;
 // Frames until that play of the ambience's is there: its sound is loaded in the background.
 bool ComesToPlay(Setup& setup, const std::uint64_t play) {
@@ -23883,4 +23890,88 @@ TEST_CASE("client: ambience: a game joined again from the start has the title sc
     REQUIRE_MESSAGE(ComesToPlay(*setup, 1), "[pvp-ambience-start]");
     CHECK_MESSAGE(Listen(*setup, 1.0).back() == doctest::Approx(kWindLevel * 0.5).epsilon(0.01), "[pvp-ambience-start]");
     CHECK_MESSAGE(AmbiencePlaying(*setup) == Plays{1}, "[pvp-ambience-start] one play from the reconnection's page to the menu");
+}
+
+namespace {
+
+// A map's sounds of the ids 1201 on, and no map's ambience.
+std::shared_ptr<const PW::GameContent> Placing(const std::size_t arena, const std::vector<object_fps_pvp::data::PlacedSound>& sounds) {
+    auto content = std::make_shared<PW::GameContent>(*Sounding({}));
+    if (content->scenes.size() <= arena) content->scenes.resize(arena + 1);
+    std::uint32_t id = 1201;
+    for (const object_fps_pvp::data::PlacedSound& sound : sounds) {
+        content->scenes[arena].objects.push_back({.id = id++, .kind = "sounds", .data = {.digest = 1, .put = [](K::World&, K::EntityId) {}, .sound = sound}});
+    }
+    return content;
+}
+std::unique_ptr<Setup> PlacingSetup(std::optional<PC::ScreenChange> first, std::shared_ptr<const PW::GameContent> content) {
+    return std::make_unique<Setup>(1, 4, 0, std::move(first), std::string{}, std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                   std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content));
+}
+// Of an Ambient's: one is as loud behind the map's walls as before them.
+void LetThroughWalls() {
+    setupPresentation = [set = setupPresentation](PC::PresentationContent& presentation) {
+        set(presentation);
+        presentation.sound.spatial->occludedGain = 1.0F;
+    };
+}
+
+} // namespace
+
+TEST_CASE("client: placed sounds: a map's are heard in it, at the volume of all ambience, and end with it") {
+    const Ambient ambient(std::nullopt, 0.5, 0.5F);
+    LetThroughWalls();
+    // As loud everywhere in the map.
+    const auto setup = PlacingSetup(PC::ScreenChange{}, Placing(kCorners, {{{0, 0, 0}, kWind, 1.0F, 5'000.0F, 10'000.0F}}));
+    CHECK_MESSAGE(Listen(*setup, 0.5).back() == 0, "[pvp-placed-map] none on the title screen");
+    Enter(*setup, SoloIn(kCorners));
+    const auto isThere = [&] { return std::abs(Listen(*setup, 0.01).back() - kWindLevel * 0.5) < kWindLevel * 0.01; };
+    CHECK_MESSAGE(FramesUntil(*setup, isThere, 4000), "[pvp-placed-map] " << Listen(*setup, 0.01).back());
+    CHECK(PlacedPlaying(*setup) == Plays{1});
+    Enter(*setup, SoloIn(kBiome));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Listen(*setup, 0.01).back() == 0 && PlacedPlaying(*setup).empty(); }), "[pvp-placed-map] another map");
+}
+
+TEST_CASE("client: placed sounds: one that does not load keeps nobody out, and the log says why once") {
+    const Ambient ambient(std::nullopt);
+    const std::string nowhere = "object_fps_pvp.ambience.nowhere";
+    const LogNotes notes("the placed sound ");
+    const auto setup = PlacingSetup(PC::ScreenChange{}, Placing(kCorners, {{{0, 0, 0}, nowhere, 1.0F, 5'000.0F, 10'000.0F}, {{1, 0, 0}, nowhere, 1.0F, 5'000.0F, 10'000.0F}}));
+    Enter(*setup, SoloIn(kCorners));
+    setup->Shown();
+    setup->Frames(30);
+    REQUIRE_MESSAGE(notes.Lines().size() == 1, "[pvp-placed-missing] " << notes.Lines().size());
+    CHECK_MESSAGE(notes.Last().starts_with(nowhere), "[pvp-placed-missing] " << notes.Last());
+}
+
+TEST_CASE("client: placed sounds: the ear turns with the view, also once the player is out of the World") {
+    const Ambient ambient(std::nullopt);
+    LetThroughWalls();
+    // So far along +X that it is on that side of all of the map.
+    const auto setup = PlacingSetup(std::nullopt, Placing(0, {{{10'000, 0, 0}, kWind, 1.0F, 1.0F, 1'000'000.0F}}));
+    setup->Shown();
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PlayerOf(match, 1);
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
+    // Mostly on one side: 1 the right, -1 the left.
+    const auto side = [&] {
+        std::vector<std::int16_t> both(960);
+        MixerOf(*setup).Render(GYO::Engine::Base::Span<std::int16_t>(both.data(), both.size()), GYO::Engine::Time::MonotonicClock::now());
+        const int left = both[both.size() - 2];
+        const int right = both.back();
+        return right > kWindLevel / 2 && right > 4 * left ? 1 : left > kWindLevel / 2 && left > 4 * right ? -1 : 0;
+    };
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return side() == 1; }, 2000), "[pvp-placed-ear]");
+    const auto turnAround = [&] {
+        setup->Next().motions.push_back(I::MouseMotion{{std::numbers::pi_v<float> / object_fps_pvp::present::MouseRadiansPerCount, 0.0F}, {}});
+    };
+    turnAround();
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return side() == -1; }), "[pvp-placed-ear] turned around");
+    match.Despawn(own);
+    REQUIRE(FramesUntil(*setup, [&] { return !setup->Sim().Alive(own); }));
+    setup->Frames(5);
+    CHECK_MESSAGE(side() == -1, "[pvp-placed-ear-out] it goes on");
+    turnAround();
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return side() == 1; }), "[pvp-placed-ear-out] turned back");
+    CHECK_MESSAGE(PlacedPlaying(*setup) == Plays{1}, "[pvp-placed-ear-out] one play all along");
 }

@@ -95,7 +95,7 @@ K::SystemResult HearMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
     // Beyond what a player does not walk either (none: the content has no footsteps, nor a monster's).
     const auto& steps = screen->presentation->sound.footsteps;
     const std::optional<float> farthestStep = steps ? std::optional(steps->teleportDistance) : std::nullopt;
-    std::vector<PlacedSound> now;
+    std::vector<MonsterCueAt> now;
     monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kindId, const PW::MonsterBody& body, const PW::MonsterHealth& health,
                          const PW::MonsterAct& act, const PW::MonsterMood& mood) {
         const character::CharacterDefinition& kind = PW::KindOf(*rules, kindId);

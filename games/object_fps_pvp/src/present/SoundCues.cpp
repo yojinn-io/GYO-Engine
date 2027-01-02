@@ -283,21 +283,26 @@ StereoGains Grouped(const StereoGains gains, const std::size_t group, const Soun
     return {gains.left * coefficient, gains.right * coefficient};
 }
 
-StereoGains SpatialGains(const Math::Vec3 listener, const float listenerYaw, const Math::Vec3 source,
-                         const float volume, const SoundSettings::Spatial& spatial) noexcept {
+float PanOf(const Math::Vec3 listener, const float listenerYaw, const Math::Vec3 source) noexcept {
     const float dx = source.x - listener.x, dz = source.z - listener.z;
-    const float distance = std::sqrt(dx * dx + dz * dz + (source.y - listener.y) * (source.y - listener.y));
-    const float falloff = Math::Max(spatial.minimumGain,
-        distance <= spatial.referenceDistance ? 1.0F : spatial.referenceDistance / distance);
-    // At the listener, or straight above or below, the cue is centred.
-    float pan = 0;
-    if (dx * dx + dz * dz > 1e-6F) pan = std::sin(Math::WrapRadians(std::atan2(dx, dz) - listenerYaw));
+    return dx * dx + dz * dz > 1e-6F ? std::sin(Math::WrapRadians(std::atan2(dx, dz) - listenerYaw)) : 0.0F;
+}
+
+StereoGains PannedGains(const float pan, const float volume) noexcept {
     // Constant power: left = cos, right = sin of (pan + 1) * pi / 4, equal at the centre.
     const float angle = (pan + 1.0F) * std::numbers::pi_v<float> * 0.25F;
-    const float scale = volume * falloff * std::numbers::sqrt2_v<float>;
+    const float scale = volume * std::numbers::sqrt2_v<float>;
     // Straight to the right the angle rounds to just above pi / 2, whose cosine is just below 0: no gain the mixer takes.
     const auto within = [](const float gain) { return Math::Max(0.0F, Math::Min(4.0F, gain)); };
     return {within(scale * std::cos(angle)), within(scale * std::sin(angle))};
+}
+
+StereoGains SpatialGains(const Math::Vec3 listener, const float listenerYaw, const Math::Vec3 source,
+                         const float volume, const SoundSettings::Spatial& spatial) noexcept {
+    const float distance = Math::Distance(listener, source);
+    const float falloff = Math::Max(spatial.minimumGain,
+        distance <= spatial.referenceDistance ? 1.0F : spatial.referenceDistance / distance);
+    return PannedGains(PanOf(listener, listenerYaw, source), volume * falloff);
 }
 
 std::optional<StereoGains> HeardGains(const SoundCue cue, const Math::Vec3 listener, const float listenerYaw,
