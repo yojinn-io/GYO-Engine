@@ -8290,6 +8290,7 @@ TEST_CASE("where players start is chosen, dragged, copied and taken out as a thi
     REQUIRE(Starts(user).size() == 3);
     CHECK(Starts(user)[2].at == Three{1, 1, 13});
     CHECK(user.Map().Chosen() == Ids{kFirstStart + 2});
+    CHECK(Says("出現位置 3\ntown")); // as its title; how many there are is said too
     user.Tap(KeyCode::Delete);
     CHECK(Starts(user) == before);
     CHECK(user.Map().Chosen().empty());
@@ -8560,6 +8561,12 @@ TEST_CASE("steps of two histories go back in the order they were made in, and wh
     CHECK(is(order.ToUndo({0, 0}, {1, 2}), false, false));
     order.See({2, 0}, {1, 2});
     CHECK(is(order.ToUndo({2, 0}, {1, 2}), true, false));
+    StepOrder other;
+    other.See({1, 0}, {1, 0});
+    CHECK((is(other.ToUndo({1, 0}, {1, 0}), true, true) && is(other.ToRedo({1, 0}, {1, 0}), false, false)));
+    other.See({0, 0}, {1, 0});
+    other.See({1, 0}, {1, 0});
+    CHECK(is(other.ToUndo({1, 0}, {1, 0}), true, false));
 }
 
 TEST_CASE("a sound that a map is given and not saved is in use there") {
