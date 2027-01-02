@@ -225,7 +225,11 @@ TEST_CASE("world: check: a prop's model waits for a scene that is wrong before i
     const std::size_t member = map.find("\"scene\":");
     REQUIRE(member != std::string::npos);
     const auto arenaOf = [&](const std::string& scene) { return std::string(map).replace(member, map.find(',', member) - member, "\"scene\": \"" + scene + "\""); };
-    folder.Arenas({{"first.json", arenaOf(first)}, {"second.json", arenaOf(second)}});
+    std::string another = arenaOf(second);
+    const std::string id = "\"pvp_training_v1\"";
+    REQUIRE(another.find(id) != std::string::npos);
+    another.replace(another.find(id), id.size(), "\"other_arena\"");
+    folder.Arenas({{"first.json", arenaOf(first)}, {"second.json", another}});
     const std::string crateAt = PropObject(2001, kCrate, {5.0F, 0.0F, 5.0F}), tableAt = PropObject(2002, kTable, {8.0F, 0.0F, 5.0F});
     const std::string whole = SceneOf(crateAt), none = SceneOf("");
     folder.Write(crate, shipped(crate));
