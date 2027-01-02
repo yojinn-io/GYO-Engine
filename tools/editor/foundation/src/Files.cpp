@@ -78,6 +78,16 @@ Result<void> WriteTextReplacing(const std::string& path, const std::string_view 
     return {};
 }
 
+Result<void> MoveReplacing(const std::string& from, const std::string& to) {
+    if (auto made = Os::Files::CreateDirectories(to.substr(0, to.rfind('/'))); !made) return Fail(ErrorCode::WriteFailed, "cannot move", made.error(), to);
+    if (Os::Files::RenameReplacing(from, to)) return {};
+    // Perhaps another volume.
+    const auto text = ReadText(from);
+    if (!text) return Base::Err(text.error());
+    if (auto written = WriteTextReplacing(to, *text); !written) return written;
+    return RemoveIfPresent(from);
+}
+
 Result<void> RemoveIfPresent(const std::string& path) {
     auto removed = Os::Files::RemoveFile(path);
     if (removed || removed.error().code == Os::OSErrorCode::NotFound) return {};

@@ -8,6 +8,7 @@
 #include "editor/level/Operations.hpp"
 #include "editor/level/gui/Hand.hpp"
 #include "editor/level/gui/LinkPanels.hpp"
+#include "editor/level/gui/MapFile.hpp"
 #include "editor/level/gui/MapView.hpp"
 #include "editor/level/gui/Mouse.hpp"
 #include "editor/level/gui/Picture.hpp"
@@ -46,6 +47,9 @@ public:
     void Update(Session::Clock::time_point now);
     // The same game read again.
     void Follow(std::shared_ptr<const Project> project);
+    // The way to the map's own file. While nobody has that, the map's size is what the game was read with, and where
+    // players start is not shown.
+    void Use(std::unique_ptr<MapFile> file);
     // What the map is by itself has changed since it was opened, and nothing here would be lost by opening it again.
     [[nodiscard]] bool IsToReopen() const { return mapChanged_ && !notReopened_ && !IsBusy() && Document().WhereKept() != KeptIn::Nowhere; }
     // Something is held, typed or saved: not to be changed under the hand.
@@ -85,10 +89,13 @@ public:
     // The most lines they take, whatever is chosen: the view does not change its size when something is.
     [[nodiscard]] static std::size_t HintLines(const editor::gui::Speech& speech, float width);
 
+    // Each step of the things and of the map's file, the last first.
     void Undo();
     void Redo();
     void Save();
-    [[nodiscard]] bool CanUndo() const { return editing_ || Document().CanUndo(); }
+    // Of the things and of the map's file, in the order they were made in.
+    [[nodiscard]] bool CanUndo() const;
+    [[nodiscard]] bool CanRedo() const;
     // Until the game has answered.
     [[nodiscard]] bool Saving() const noexcept { return wantsSave_ || session_.level.Saving(); }
 
@@ -102,6 +109,10 @@ public:
     void Choose(std::vector<std::uint64_t> ids);
     [[nodiscard]] const RouteLines& Routes() const noexcept { return route_; }
     [[nodiscard]] const std::optional<Link>& ChosenLink() const noexcept { return wires_.Chosen(); }
+    // The one place to start at that is chosen, by where it is in the map's file.
+    [[nodiscard]] std::optional<std::size_t> ChosenStart() const { return chosen_.size() == 1 ? Level::StartOf(chosen_.front()) : std::nullopt; }
+    // Whether it is about a place to start at in this map.
+    [[nodiscard]] bool IsOfStart(const Problem& problem) const { return StartOf(problem).has_value(); }
     // And no thing.
     void ChooseLink(const Link& link);
     // The window closes, or another map opens: what is not saved was given up.
@@ -173,6 +184,17 @@ private:
     [[nodiscard]] bool HoldsSomething() const { return mouse_.Held() || wires_.Pulled() || (route_.Pulled() && route_.Pulled()->isHeld); }
     // One in the place of another is made at once when nothing else changes.
     void MakeOrAsk(Connect link, LinkOffer offer);
+    // What the map's file says by now.
+    void FollowFile();
+    [[nodiscard]] Steps StepsOfThings() const;
+    [[nodiscard]] Steps StepsOfFile() const { return file_ ? file_->StepsNow() : Steps{}; }
+    void SeeSteps() {
+        if (!editing_ && !(file_ && file_->IsEdited())) order_.See(StepsOfThings(), StepsOfFile()); // until then it is no step
+    }
+    // Of those that were made in the two, which are taken back or brought again.
+    void Went(bool inScene, bool inFile);
+    // Whether it could be.
+    bool ChangeStarts(const std::vector<StartEdit>& edits);
     // One step, or none when a change cannot be made.
     void AsOne(const std::function<bool()>& changes);
     void UseKeys();
@@ -185,6 +207,7 @@ private:
     void ChooseMore(std::uint64_t id);
     // A value that is dragged or typed is one step: it ends when no field goes on being used.
     void EndEdit();
+    void EndEditOfThing(); // not one of the map's file, which has fields beside those
     void ChooseVersion(bool mine);
     void AnswerLeft(bool takes);
 
@@ -202,6 +225,9 @@ private:
 
     // Whether it is about a thing in this map: the game may name one of another map's.
     [[nodiscard]] bool IsHere(const Problem& problem) const;
+    [[nodiscard]] std::optional<std::uint64_t> StartOf(const Problem& problem) const;
+    // The thing it is about; none when there is none here.
+    [[nodiscard]] std::shared_ptr<const SceneObject> ThingOf(const Problem& problem) const;
     [[nodiscard]] const editor::Kind* KindOf(const SceneObject& object) const;
     [[nodiscard]] std::string NameOf(const editor::gui::Speech& speech, const SceneObject& object) const;
     // The link a problem is about; none for one that is about an event, or about no link.
@@ -221,6 +247,9 @@ private:
     Session session_;
     Watch watch_; // the map's file and its draft
     MapView view_;
+    MapEntry listed_; // as the game was read
+    std::unique_ptr<MapFile> file_;
+    StepOrder order_;
     std::vector<std::optional<Problem>> whyNoNew_; // of each kind the description has
     bool trayPressed_ = false;
 

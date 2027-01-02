@@ -36,13 +36,13 @@ std::uint64_t MarkOf(const Marks& marks, const std::string_view kind) {
 
 } // namespace
 
-Result<std::shared_ptr<const SceneObject>> SceneObject::Read(std::string text, const std::string& where) {
+Result<std::shared_ptr<const SceneObject>> SceneObject::Read(std::string text, const std::string& where, const std::uint64_t most) {
     auto document = Json::Parse(text);
     const auto root = document ? document->Root().AsObject() : Json::JsonResult<Json::ObjectView>(Base::Err(document.error()));
     if (!root) return Base::Err(Invalid("an object of the scene is not a JSON object", where));
     const auto id = detail::RequireUint(*root, "id", where);
     if (!id) return Base::Err(id.error());
-    if (*id < 1 || *id > kMaxObjectId) return Base::Err(Invalid("not an id an object can have", detail::Join(where, "id")));
+    if (*id < 1 || *id > most) return Base::Err(Invalid("not an id an object can have", detail::Join(where, "id")));
     auto kind = detail::RequireString(*root, "set", where);
     if (!kind) return Base::Err(std::move(kind).error());
     if (auto data = detail::RequireObject(*root, "data", where); !data) return Base::Err(std::move(data).error());

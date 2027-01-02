@@ -42,6 +42,9 @@ void Print(std::ostream& out, const Problems& problems, const Words& words);
 // The editor's own, then the game's: what the editor says itself is not said again.
 [[nodiscard]] Problems Together(const Problems& own, const Problems& games);
 
+// Files in one line, for a sentence.
+[[nodiscard]] std::string Listed(const std::vector<std::string>& files);
+
 [[nodiscard]] bool HasErrorIn(const Problems& problems, std::string_view path);
 
 } // namespace editor

@@ -444,13 +444,14 @@ python3 tools/pack_editor.py --tools snapshot/gyo-toolchain-windows-x64.tar.gz \
 **收回來**：對方交回 `bin/assets/` 的壓縮檔。**不能整包蓋回 repo**：裡面有建置加工過的檔（天空光照、shader），`asset_catalog.json` 也被建置改寫過。蓋回去建置仍會成功，到執行時才壞。
 
 1. 解到 repo 以外的資料夾。看 `object_fps_pvp/_editor/version.json` 的 `source_revision`，拿出那個 commit 的 `.record.json`。
-2. 先看 `_editor/drafts/` 與 `_editor/set_aside/`。git 忽略這個資料夾，解進工作樹後 `git status` 看不到。裡面有東西就是沒做完的，逐份問或修。要用編輯器開草稿時，用交回的整份內容，不要只搬 `_editor/`：草稿記著原檔的 hash，換行不同就接不起來。
+2. 先看 `_editor/drafts/` 與 `_editor/set_aside/`。git 忽略這個資料夾，解進工作樹後 `git status` 看不到。裡面有東西就是沒做完的，逐份問或修。要用編輯器開草稿時，用交回的整份內容，不要只搬 `_editor/`：草稿記著原檔的 hash，換行不同就接不起來。`_editor/removed_maps/` 是刪掉的地圖，不是沒做完的，不用收。
 3. 從 `source_revision` 開一個分支，每個人的一份各一個，不要從最新的 master 開：master 之後也改過的檔，會被交回的舊檔蓋掉，而且測試不會紅。
 4. 用紀錄檔的 SHA-256 比，只放上有改的與新增的檔。這三樣不放：標著 `processed` 的、`_editor/` 底下的、`asset_catalog.json`（看第 5 步）。紀錄檔裡有、交回沒有的檔：
    - `source_revision` 的 `asset_catalog.json` 有登記，交回的那一份已經沒有任何一筆指到這個路徑：是刪掉或換了路徑，repo 也刪。
-   - 還有一筆指到它，或本來就沒登記（`maps-src/`、`LICENSES/`、`content.json`）：是壓縮時漏了，回頭問。
+   - `maps-src/` 的檔，`_editor/removed_maps/` 裡有它：是刪掉的地圖，repo 也刪。
+   - 還有一筆指到它，或本來就沒登記（其他的 `maps-src/`、`LICENSES/`、`content.json`）：是壓縮時漏了，回頭問。
 5. `asset_catalog.json` 只把新增、刪掉、換了路徑的那幾筆套到 repo 的那一份，加工過的那些筆不動。`LICENSES/sources.json`（素材的作者與授權）也只套有增減或改過的那幾筆。
-6. Commit，**再把 master 併進來**。兩邊改到同一處時 git 會說，逐處問或解。
+6. Commit，**再把 master 併進來**。兩邊改到同一處時 git 會說，逐處問或解。併完核對每個人新增的地圖與遠征都還在 `maps/arenas.json` 與 `expeditions/expeditions.json` 裡：兩個人各開一張時，兩份清單的最後一行一定衝突，漏掉一條遠征，那張圖就進不去，而且沒有測試會說。
 7. **重烘怪物走的面**。編輯器不烘，由收件的人做；併完 master 才烘。有下面任何一項就要：
    - 地圖上會擋人的東西有新增、刪除、移動、轉向或改大小。只有怪物、拾取物、區域不擋人；門、寶箱、撤離點等其他的都擋。**擺設（`props`）例外，看下面。**
    - 地形換過。
@@ -459,7 +460,14 @@ python3 tools/pack_editor.py --tools snapshot/gyo-toolchain-windows-x64.tar.gz \
    已經有面的地圖，照 [assets.zh-Hant.md](object_fps_pvp/assets.zh-Hant.md) 第 3.0 節的四步：`inspect nav-settings … --write` 產生 `<地圖>.nav.json`、`bake-nav`、重新登記，`bodies` 變了時再對上地圖檔的 `nav.surfaces`。還沒有面的也一樣，烘好登記後，在地圖檔加上 `nav`。
    不確定有沒有漏時，跑遊戲的檢查（`inspect check`；要先寫一個「問」的檔，寫法在 [game-contract.zh-Hant.md](../tools/editor/docs/game-contract.zh-Hant.md) 第 3 節）：`warnings` 說「マップが変わりました…」的是改過沒重烘，說「まだ計算していません…」的是有會走的怪物但還沒有面。`world: navigation` 的測試也會擋下出貨的地圖。
    **擺設先留著**：烘焙還不認得擺設，怪物不會繞開。交回的 `scenes/kiriyu_extraction_250m.json` 與 `scenes/pvp_arena.json` 裡有 `props` 時，這兩個檔的擺設先不收（留在交回的那一份），同一份的其他改動照收；之後新開的、有會走的怪物的地圖也一樣；烘焙認得擺設之後再補上並重烘。沒有怪物的地圖，擺設照收。
-8. 跑遊戲的檢查與測試，照第 10.1 節開 PR。
+8. **`.gox` 每次推之前，先列圖層清單給使用者看，他同意才推。** repo 是公開的，沒勾的圖層也在檔裡，推了就留在歷史裡拿不掉。`maps-src/<地圖>/terrain.gox` 有新增或改過的每一張地圖都跑一次，把印出來的整份給他：
+
+   ```sh
+   gyo_editor level.terrain_layers games/object_fps_pvp <地圖>
+   ```
+
+   清單有每一層的名字、有沒有用、幾個方塊，還有檔裡其他的東西的種類（例：`PREV` 是預覽圖）。它不認得的只印出種類，所以預覽圖與檔裡的文字（本機路徑、帳號）要另外打開看，一起列給他。更新已有的地圖時，只列有變的也可以，但要寫明其他層沒變。
+9. 跑遊戲的檢查與測試，照第 10.1 節開 PR。
 
 ## 11. 產品組裝與驗收（細節）
 
