@@ -472,6 +472,58 @@
       ]
     },
     {
+      "kind": "sounds",
+      "label": {
+        "ja": "音",
+        "en": "Sound"
+      },
+      "icon": "sound",
+      "first_id": 1201,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": [0.4, 0.4, 0.4],
+        "pivot": [0.5, 0.5, 0.5],
+        "color": [0.95, 0.65, 0.2]
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "help": {"ja": "音には影響しません。どの向きにも同じように聞こえます", "en": "Of no effect: it is heard alike all around"}, "step": 0.2617994, "initial": 0.0},
+        {"name": "clip", "type": "reference", "label": {"ja": "流す音", "en": "Sound"}, "help": {"ja": "「素材」の環境音から選びます。終わりと始まりがつながる、モノラルの音にしてください。ステレオだと、横に立ったとき片側の音が聞こえません", "en": "Picked from the ambience in Assets. Its end should run into its start. Use mono: beside a stereo one, one of its sides is not heard"}, "list": "ambience"},
+        {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "ここで流すときだけの大きさ。1＝元の音。「効果音と環境音」の全体の音量も掛かります", "en": "Only when played here. 1 = as recorded. The overall volume of the ambience applies too"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0},
+        {"name": "near", "type": "number", "label": {"ja": "元の大きさで聞こえる距離", "en": "Full volume within"}, "help": {"ja": "これより近づいても、もう大きくなりません", "en": "Any nearer, it is no louder"}, "unit": "m", "min": 0.0, "initial": 2.0},
+        {"name": "far", "type": "number", "label": {"ja": "聞こえなくなる距離", "en": "Not heard from"}, "help": {"ja": "ここまで少しずつ小さくなり、ここから先は聞こえません", "en": "It gets quieter up to here, and is not heard beyond"}, "unit": "m", "above": 0.0, "initial": 15.0}
+      ],
+      "rings": [
+        "near",
+        "far"
+      ]
+    },
+    {
+      "kind": "sound_areas",
+      "label": {
+        "ja": "音のエリア",
+        "en": "Sound area"
+      },
+      "icon": "sound_area",
+      "first_id": 1301,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": "size",
+        "pivot": [0.5, 0.0, 0.5],
+        "color": [0.95, 0.65, 0.2]
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "step": 0.2617994, "initial": 0.0},
+        {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [10.0, 5.0, 10.0]},
+        {"name": "ambience", "type": "group", "label": {"ja": "環境音", "en": "Ambience"}, "help": {"ja": "この中では、マップの環境音のかわりにこれが流れます。マップと同じ音なら、音量だけが変わります", "en": "Heard in here in place of the map's ambience. If it is the same sound, only its volume changes"}, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "流す音", "en": "Sound"}, "help": {"ja": "「素材」の環境音から選びます。終わりと始まりがつながる音にしてください", "en": "Picked from the ambience in Assets. Its end should run into its start"}, "list": "ambience"}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "ここで流すときだけの大きさ。1＝元の音。大きすぎると、離れた足音が聞こえなくなります", "en": "Only when played here. 1 = as recorded. Too loud, and distant footsteps cannot be heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}]}
+      ]
+    },
+    {
       "kind": "props",
       "label": {
         "ja": "小道具",
@@ -747,7 +799,7 @@
         {"name": "groups", "type": "group", "label": {"ja": "音量の組", "en": "Volume groups"}, "help": {"ja": "たくさんの音の大きさをまとめて変えます。クリアすると、ここの音も、銃声も、モンスターの音も鳴らなくなります", "en": "Changes how loud many sounds are at once. Cleared, none of the sounds here, no shot and no monster is heard"}, "optional": true, "fields": [{"name": "effects", "type": "number", "label": {"ja": "効果音", "en": "Effects"}, "help": {"ja": "この組の音ぜんぶに掛ける大きさ。1 でそのまま、0.5 で半分、0 なら聞こえません", "en": "All sounds of this group are multiplied by it. 1: as they are, 0.5: half, 0: not heard"}, "unit": "×", "min": 0.0, "max": 1.0, "initial": 1.0}]},
         {"name": "spatial", "type": "group", "label": {"ja": "距離と壁", "en": "Distance and walls"}, "help": {"ja": "場所のある音が、離れるとどう小さくなるか。クリアすると、場所のある音は鳴らなくなります", "en": "How a sound that comes from a place gets quieter. Cleared, no such sound is played"}, "optional": true, "fields": [{"name": "reference_distance", "type": "number", "label": {"ja": "小さくならない距離", "en": "Full volume within"}, "help": {"ja": "ここまでは元の大きさで聞こえます。その先は、距離が 2 倍になるごとに半分になります", "en": "As loud as it is up to here. Beyond, half as loud each time the distance doubles"}, "unit": "m", "min": 0.01, "max": 1000.0, "initial": 3.0}, {"name": "minimum_gain", "type": "number", "label": {"ja": "遠くでの最小", "en": "Least, far away"}, "help": {"ja": "どれだけ遠くても、これより小さくはなりません（間に壁があれば、さらに「壁の向こう」を掛けます）。「聞こえる距離」を過ぎた音は鳴りません", "en": "However far away, it is not quieter than this (with a wall between, times Behind a wall as well). Past where it is heard from, it is not played"}, "unit": "×", "min": 0.0, "max": 1.0, "initial": 0.08}, {"name": "occluded_gain", "type": "number", "label": {"ja": "壁の向こう", "en": "Behind a wall"}, "help": {"ja": "間に壁があるとき掛ける大きさ。1 で壁がないときと同じ、0 なら聞こえません", "en": "It is multiplied by this with a wall between. 1: as without the wall, 0: not heard"}, "unit": "×", "min": 0.0, "max": 1.0, "initial": 0.25}]},
         {"name": "footsteps", "type": "group", "label": {"ja": "足音の間隔", "en": "Footsteps"}, "help": {"ja": "クリアすると、足音と着地の音は鳴らなくなります", "en": "Cleared, no footstep and no landing is played"}, "optional": true, "fields": [{"name": "stride_distance", "type": "number", "label": {"ja": "一歩の長さ", "en": "Length of a step"}, "help": {"ja": "これだけ進むごとに足音が 1 回鳴ります。短いほど回数が増えます", "en": "One footstep each time someone has gone this far: the shorter, the more often"}, "unit": "m", "min": 0.01, "max": 100.0, "initial": 1.5}, {"name": "teleport_distance", "type": "number", "label": {"ja": "瞬間移動とみなす距離", "en": "Counts as a teleport"}, "help": {"ja": "一瞬でこれより遠くへ動いたとき（復活など）は、歩いたことにせず、足音を鳴らしません", "en": "Whoever is farther away than this from one moment to the next (as they come back to life) has not walked there: no footstep"}, "unit": "m", "min": 0.01, "max": 1000.0, "initial": 2.0}]},
-        {"name": "ambience", "type": "group", "label": {"ja": "環境音", "en": "Ambience"}, "help": {"ja": "タイトル画面の環境音と、環境音全体の設定。マップの環境音は「マップの設定」で選びます", "en": "The title screen's ambience, and settings for all ambience. Each map's is picked in Map settings"}, "optional": true, "fields": [{"name": "volume", "type": "number", "label": {"ja": "全体の音量", "en": "Overall volume"}, "help": {"ja": "どの環境音にも掛かります。聞こえる大きさ＝流す所の音量×これ×プレイヤーの音量設定", "en": "Applies to all ambience. Heard = the volume where it is played × this × the player's volume setting"}, "unit": "×", "min": 0.0, "max": 1.0, "initial": 1.0}, {"name": "fade_seconds", "type": "number", "label": {"ja": "切り替えの秒数", "en": "Fade time"}, "help": {"ja": "前の環境音が消えるまでと、次の環境音が元の大きさになるまで、それぞれにかかる秒数", "en": "Seconds for the old ambience to fade out, and for the new one to reach its volume"}, "unit": "s", "min": 0.0, "max": 10.0, "initial": 1.5}, {"name": "menu", "type": "group", "label": {"ja": "タイトル画面", "en": "Title screen"}, "help": {"ja": "タイトルと、出発する前の画面で流れます。空なら環境音なし", "en": "Plays on the title screen and until departure. Empty: no ambience"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "流す音", "en": "Sound"}, "help": {"ja": "「素材」の環境音から選びます。終わりと始まりがつながる音にしてください", "en": "Picked from the ambience in Assets. Its end should run into its start"}, "list": "ambience"}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "ここで流すときだけの大きさ。1＝元の音。大きすぎると、離れた足音が聞こえなくなります", "en": "Only when played here. 1 = as recorded. Too loud, and distant footsteps cannot be heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}]}]}
+        {"name": "ambience", "type": "group", "label": {"ja": "環境音", "en": "Ambience"}, "help": {"ja": "タイトル画面の環境音と、環境音全体の設定。マップの環境音は「マップの設定」で選びます", "en": "The title screen's ambience, and settings for all ambience. Each map's is picked in Map settings"}, "optional": true, "fields": [{"name": "volume", "type": "number", "label": {"ja": "全体の音量", "en": "Overall volume"}, "help": {"ja": "どの環境音にも掛かります。聞こえる大きさ＝流す所の音量×これ×プレイヤーの音量設定", "en": "Applies to all ambience. Heard = the volume where it is played × this × the player's volume setting"}, "unit": "×", "min": 0.0, "max": 1.0, "initial": 1.0}, {"name": "fade_seconds", "type": "number", "label": {"ja": "切り替えの秒数", "en": "Fade time"}, "help": {"ja": "前の環境音が消えるまでと、次の環境音が元の大きさになるまで、それぞれにかかる秒数", "en": "Seconds for the old ambience to fade out, and for the new one to reach its volume"}, "unit": "s", "min": 0.0, "max": 10.0, "initial": 1.5}, {"name": "menu", "type": "group", "label": {"ja": "タイトル画面", "en": "Title screen"}, "help": {"ja": "タイトルと、出発する前の画面で流れます。空なら環境音なし", "en": "Plays on the title screen and until departure. Empty: no ambience"}, "optional": true, "fields": [{"name": "clip", "type": "reference", "label": {"ja": "流す音", "en": "Sound"}, "help": {"ja": "「素材」の環境音から選びます。終わりと始まりがつながる音にしてください", "en": "Picked from the ambience in Assets. Its end should run into its start"}, "list": "ambience"}, {"name": "volume", "type": "number", "label": {"ja": "音量", "en": "Volume"}, "help": {"ja": "ここで流すときだけの大きさ。1＝元の音。大きすぎると、離れた足音が聞こえなくなります", "en": "Only when played here. 1 = as recorded. Too loud, and distant footsteps cannot be heard"}, "unit": "×", "min": 0.0, "max": 4.0, "initial": 1.0}]}, {"name": "placed_voices", "type": "integer", "label": {"ja": "「音」が同時に鳴る数", "en": "Placed sounds at once"}, "help": {"ja": "マップに置いた「音」のうち、大きく聞こえるものからこの数だけ鳴ります。未入力なら 8。多いほど、銃声や足音に使える数が減ります", "en": "Of the sounds placed in a map, this many are played, the loudest first. If empty, 8. The more, the fewer are left for shots and steps"}, "optional": true, "min": 0, "max": 16, "initial": 8}]}
       ]
     },
     {

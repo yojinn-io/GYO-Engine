@@ -114,7 +114,7 @@ assets/object_fps_pvp/
 | 音效 | `audio/[<group>/]<name>.wav`（48 kHz PCM16，Engine 的音效契約） | 小寫 snake_case |
 | 環境音（一個地方從頭到尾循環的那一段） | 同上，也在 `audio/`；分得出來靠 catalog 的代號 `object_fps_pvp.ambience.<name>`（一次性的音效是 `object_fps_pvp.audio.<name>`，配樂是 `object_fps_pvp.bgm.<name>`）。頭尾要接得起來，遊戲整段重複播。哪裡播哪一段：地圖寫在 `maps/<name>.json` 的 `ambience`（`clip`、`volume`），主選單到出發前的畫面寫在 `audio/sfx.json` 的 `ambience.menu`；不寫就安靜。讀不到那一段時照樣進得了遊戲，紀錄一行 | 小寫 snake_case |
 | 遊戲的 shader（HLSL） | `shaders/`（放在 `assets/object_fps_pvp/` 底下，不放 `games/` 的程式碼旁；Engine 的基礎 shader 在 Engine 與 Plugin）。catalog 照一般 asset 一個一個登記，建置時由處理器轉成各平台的檔（[asset 頁](../architecture/target/v2/asset.zh-Hant.md)第 10 節） | 小寫 snake_case |
-| 音效設定 | `audio/sfx.json`（version 7：開槍的 cue 只有音量與距離，聲音是武器的；怪物的聲音在牠的 `character.json`，第 3.8 節；`ambience` 是環境音全體的音量、換地方時淡入淡出的秒數與主選單的那一段）。編輯器的「データ」→「効果音と環境音」可以改、可以試聽 | |
+| 音效設定 | `audio/sfx.json`（version 7：開槍的 cue 只有音量與距離，聲音是武器的；怪物的聲音在牠的 `character.json`，第 3.8 節；`ambience` 是環境音全體的音量、換地方時淡入淡出的秒數、主選單的那一段，與地圖上擺的聲音一次最多響幾個〔`placed_voices`，不寫是 8〕）。編輯器的「データ」→「効果音と環境音」可以改、可以試聽 | |
 | 操作設定 | `controls/controls.json`。編輯器的「データ」→「操作」可以改 | |
 | Match 規則資料 | `rules/<topic>.json`，列進同一份 catalog | 主題名，小寫 snake_case |
 | 地圖 | `maps/`，arena 和它引用的烘焙地圖放在一起 | `pvp_<name>.json`、`pvp_<name>.voxel_mesh.json` |

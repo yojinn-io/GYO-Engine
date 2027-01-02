@@ -13,6 +13,7 @@
 // wire ids do not move.
 
 #include "object_fps_pvp/character/CharacterDefinition.hpp"
+#include "object_fps_pvp/data/PlacedSound.hpp"
 #include "object_fps_pvp/data/Refusal.hpp"
 #include "object_fps_pvp/data/Words.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
@@ -46,13 +47,14 @@ using data::Words;
 // What a kind read from one object of a scene file: the digest of the values it read (into the scene digest), what it
 // puts on the object's entity (its components, before the first frame; the scene's glue decides the entity:
 // world/Scene.hpp SceneEntity), the timelines it names (asset ids: a Client loads them with the game screen, as the
-// scene's assets; cutscene product-deploy-shot J2) and the names it is shown by (DisplayName ids: a Client tells which its
-// lines do not write).
+// scene's assets; cutscene product-deploy-shot J2), the names it is shown by (DisplayName ids: a Client tells which its
+// lines do not write) and what it sounds like (a Client's too: it is loaded as the timelines are).
 struct SceneData final {
     std::uint64_t digest = 0;
     std::function<void(K::World&, K::EntityId)> put;
     std::vector<std::string> timelines{};
     std::vector<std::string> names{};
+    std::optional<data::PlacedSound> sound{};
     // Of a kind that is on or off (SceneKind::onOff): how the object writes it starts (none: it does not write it).
     std::optional<bool> startsOn{};
     // What the kind's link reads again (empty: it has none, or needs nothing of this object). Only the kind knows its type.

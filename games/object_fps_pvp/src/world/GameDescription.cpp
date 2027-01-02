@@ -464,6 +464,7 @@ std::string DescribeGame() {
         writer.Bool(placeable.againstWall);
         WriteFields(writer, placeable.fields);
         if (placeable.route) WriteRoute(writer, *placeable.route);
+        if (!placeable.rings.empty()) WriteNames(writer, "rings", placeable.rings);
         WriteConnections(writer, kind.scene);
         // One of it may have another's state (scene-format 3.2).
         WriteTrue(writer, "state", kind.scene.onOff);

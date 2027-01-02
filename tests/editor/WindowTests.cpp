@@ -726,6 +726,45 @@ TEST_CASE("the chosen thing has a frame of its edges where it is seen") {
     CHECK(frameFrom({2, 1.3, 3}).size() * 3 == whole.size());
 }
 
+TEST_CASE("around the chosen thing a ring shows how far it reaches: the first whole, the next of dashes") {
+    const auto root = MakeTown("window-rings");
+    const auto change = [](const fs::path& file, const std::string& after, const std::string& more) {
+        std::string text = ReadFile(file);
+        REQUIRE(text.find(after) != std::string::npos);
+        WriteFile(file, text.insert(text.find(after) + after.size(), more));
+    };
+    // Two chests of one size: 801 says how far it reaches, 803 does not.
+    change(ContentFolder(root) / kPath, "\"slots\": 12,", " \"reach\": 1.5,");
+    const fs::path description = DescriptionPath(ProjectFolder(root));
+    const std::string icon = "\"icon\": \"chest\",";
+    // How many corners 801's ring has.
+    const auto cornersOfRing = [&] {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        LookDown(user);
+        user.Map().Choose({803});
+        user.Settle();
+        const std::size_t frame = Drawn(Gui::color::kChosen).size();
+        user.Map().Choose({801});
+        user.Settle();
+        const auto drawn = Drawn(Gui::color::kChosen);
+        for (const Math::Vec3 way : {Math::Vec3{1.5F, 0, 0}, Math::Vec3{-1.5F, 0, 0}, Math::Vec3{0, 0, 1.5F}, Math::Vec3{0, 0, -1.5F}}) {
+            user.MoveTo(Math::Vec3{2, 1, 3} + way);
+            CHECK(std::ranges::any_of(drawn, [&](const ImVec2 one) { return std::hypot(one.x - user.Mouse().x, one.y - user.Mouse().y) < 4; }));
+        }
+        REQUIRE(drawn.size() > frame);
+        return drawn.size() - frame;
+    };
+    const std::string before = ReadFile(description);
+    change(description, icon, R"( "rings": ["reach"],)");
+    const std::size_t whole = cornersOfRing();
+    // The first has no size here, and is not drawn: the other is the second all the same.
+    WriteFile(description, before);
+    change(description, icon, R"( "rings": ["wide", "reach"],)");
+    change(description, R"("initial": [0.45, 0.32, 0.18]},)", R"( {"name": "wide", "type": "number", "label": {"ja": "幅", "en": "Wide"}, "optional": true},)");
+    CHECK(cornersOfRing() < whole);
+}
+
 TEST_CASE("the keys and the mouse move the eye as the hints say") {
     const auto root = MakeTown("window-fly");
     User user(root, ProjectFolder(root));

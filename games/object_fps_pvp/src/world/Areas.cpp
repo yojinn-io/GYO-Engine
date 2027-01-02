@@ -1,8 +1,8 @@
 #include "object_fps_pvp/world/Areas.hpp"
 
 #include "object_fps_pvp/world/ContentHash.hpp"
+#include "world/AreaFields.hpp"
 #include "world/Placeables.hpp"
-#include "world/SceneFields.hpp"
 
 #include <algorithm>
 #include <any>
@@ -30,10 +30,11 @@ float ReachAlong(const Area& area, const Math::Vec3& way) {
 
 } // namespace
 
-bool Area::Holds(const Math::Vec3& place) const noexcept {
+bool Area::Holds(const Math::Vec3& place, const float past) const noexcept {
     const Math::Vec3 by = place - at;
     const std::array<Math::Vec3, 2> sides = SidesOf(*this);
-    return by.y >= 0.0F && by.y <= size.y && std::abs(Along(sides[0], by)) <= 0.5F * size.x && std::abs(Along(sides[1], by)) <= 0.5F * size.z;
+    return by.y >= -past && by.y <= size.y + past && std::abs(Along(sides[0], by)) <= 0.5F * size.x + past &&
+           std::abs(Along(sides[1], by)) <= 0.5F * size.z + past;
 }
 
 bool Overlap(const Area& a, const Area& b) noexcept {
@@ -69,8 +70,6 @@ const Area* AreaAt(const K::World& world, const Math::Vec3& place) {
     return nullptr;
 }
 
-namespace {
-
 const FieldTable<Area>& AreaTable() {
     static const FieldTable<Area> table = FieldTable<Area>()
                                               .Position("at", &Area::at, {"位置", "Position"})
@@ -78,6 +77,8 @@ const FieldTable<Area>& AreaTable() {
                                               .Size("size", &Area::size, {"大きさ", "Size"}, {10.0, 5.0, 10.0});
     return table;
 }
+
+namespace {
 
 std::optional<SceneData> ReadArea(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
     return ReadObject(AreaTable(), data, tables, "an area", problem, [](const Area& area) {

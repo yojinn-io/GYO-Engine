@@ -118,6 +118,15 @@ std::optional<ObjectBox> BoxOf(const Kind& kind, const Json::ObjectView& data) {
     return ObjectBox{ToVec3(center), ToVec3(*size) * 0.5F, static_cast<float>(*place->yaw)};
 }
 
+std::vector<std::optional<float>> RingsOf(const Kind& kind, const Json::ObjectView& data) {
+    std::vector<std::optional<float>> rings;
+    for (const std::string& name : kind.rings) {
+        const auto radius = NumberIn(data, name);
+        rings.push_back(radius && *radius > 0 && IsInReach(*radius) ? std::optional(static_cast<float>(*radius)) : std::nullopt);
+    }
+    return rings;
+}
+
 bool Solid::Fits(const ObjectBox& box) const {
     if (floor_ && box.center.y - box.half.y < *floor_ - kTouch) return false;
     const Math::Vec3 right = box.Right();

@@ -40,13 +40,13 @@ private:
 };
 
 // Those of this frame, for PlaySounds (a Resource).
-struct PlacedSound final {
+struct MonsterCueAt final {
     present::SoundSettings::Cue cue;
     GYO::Engine::Math::Vec3 at{};
 };
 struct MonsterSounds final {
     static constexpr bool kInSummary = false;
-    std::vector<PlacedSound> now;
+    std::vector<MonsterCueAt> now;
 };
 
 struct HearMonstersSystem final {

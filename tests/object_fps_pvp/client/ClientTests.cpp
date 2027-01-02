@@ -14,6 +14,7 @@
 #include "client/GameOrigin.hpp"
 #include "client/ItemRequestsSent.hpp"
 #include "client/MonsterView.hpp"
+#include "client/OwnEar.hpp"
 #include "client/OwnStash.hpp"
 #include "client/OwnHurt.hpp"
 #include "client/Pages.hpp"
@@ -58,6 +59,7 @@
 #include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
+#include "object_fps_pvp/world/SoundAreas.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
 #include "gyo_test/LoopbackListener.hpp"
@@ -175,15 +177,20 @@ std::optional<std::string> setupContentRoot;
 GYO::Engine::Asset::AssetExecutor* setupAssetJobs = nullptr;
 // What a test adds to the Product after the game's own configure (none: nothing).
 std::function<void(O::ProductSetup&)> setupConfigure;
-// The Setup's maps keep their ambience (WithoutAmbience).
+// The Setup's maps keep their ambience and their placed sounds (WithoutAmbience).
 bool setupKeepsAmbience = false;
 
-// The content with no map's ambience. Which map has one, and how loud, is its author's to choose: a case that counts or hears
-// the sounds of something else does not hear it.
+// The content with no map's ambience, and no sound or sound area placed in one. Which map has them, and how loud, is its author's to choose:
+// a case that counts or hears the sounds of something else does not hear them.
 std::shared_ptr<const PW::GameContent> WithoutAmbience(std::shared_ptr<const PW::GameContent> content) {
-    if (std::ranges::none_of(content->arenas, [](const sim::ArenaContent& arena) { return arena.ambience.has_value(); })) return content;
+    const auto isSound = [](const PW::SceneObject& object) { return object.data.sound.has_value() || object.kind == PW::kSoundAreasKind; };
+    if (std::ranges::none_of(content->arenas, [](const sim::ArenaContent& arena) { return arena.ambience.has_value(); }) &&
+        std::ranges::none_of(content->scenes, [&](const PW::SceneContent& scene) { return std::ranges::any_of(scene.objects, isSound); })) {
+        return content;
+    }
     auto quiet = std::make_shared<PW::GameContent>(*content);
     for (sim::ArenaContent& arena : quiet->arenas) arena.ambience.reset();
+    for (PW::SceneContent& scene : quiet->scenes) std::erase_if(scene.objects, isSound);
     return quiet;
 }
 
@@ -23559,18 +23566,20 @@ const std::string kWind = "object_fps_pvp.ambience.test_wind";
 const std::string kHum = "object_fps_pvp.ambience.test_hum";
 constexpr int kWindLevel = 8'000;
 constexpr int kHumLevel = 2'000;
+// As loud as the hum, and longer than any case.
+const std::string kLong = "object_fps_pvp.ambience.test_long";
+constexpr std::uint32_t kLongFrames = 60 * 48'000;
 // Arenas without a scene: nothing else sounds there.
 constexpr std::size_t kCorners = 1;
 constexpr std::size_t kBiome = 2;
 
-std::string WavOf(const int level) {
+std::string WavOf(const int level, const std::uint32_t frames = 4800) {
     std::string wav;
     const auto number = [&](const std::uint32_t written, const int bytes) {
         for (int at = 0; at < bytes; ++at) wav += static_cast<char>((written >> (8 * at)) & 0xFFU);
     };
-    constexpr std::uint32_t kFrames = 4800;
     wav += "RIFF";
-    number(36 + kFrames * 2, 4);
+    number(36 + frames * 2, 4);
     wav += "WAVEfmt ";
     number(16, 4);
     number(1, 2);  // PCM
@@ -23580,8 +23589,8 @@ std::string WavOf(const int level) {
     number(2, 2);
     number(16, 2);
     wav += "data";
-    number(kFrames * 2, 4);
-    for (std::uint32_t frame = 0; frame < kFrames; ++frame) number(static_cast<std::uint16_t>(level), 2);
+    number(frames * 2, 4);
+    for (std::uint32_t frame = 0; frame < frames; ++frame) number(static_cast<std::uint16_t>(level), 2);
     return wav;
 }
 
@@ -23594,10 +23603,11 @@ struct Ambient {
             Files() {
                 Add(kWind, "audio/test_wind.wav", kWindLevel);
                 Add(kHum, "audio/test_hum.wav", kHumLevel);
+                Add(kLong, "audio/test_long.wav", kHumLevel, kLongFrames);
             }
-            void Add(const std::string& id, const std::string& file, const int level) const {
+            void Add(const std::string& id, const std::string& file, const int level, const std::uint32_t frames = 4800) const {
                 root.Catalog(R"({"id": ")" + id + R"(", "type": "sound", "path": ")" + file + "\"}");
-                root.Write(file, WavOf(level));
+                root.Write(file, WavOf(level, frames));
             }
         };
         static const Files files;
@@ -23642,16 +23652,18 @@ int BiggestStep(const std::vector<int>& heard) {
     for (std::size_t at = 1; at < heard.size(); ++at) step = std::max(step, std::abs(heard[at] - heard[at - 1]));
     return step;
 }
-// Which of the ambience's plays, by their order from 1, there were at the end of what was last listened to. (Its submitter is
-// the Client's second; the handles are as PlayStarts finds them.)
-std::vector<std::uint64_t> AmbiencePlaying(Setup& setup) {
+// Which plays of one of the Client's submitters, by their order from 1, there were at the end of what was last listened to.
+// (The handles are as PlayStarts finds them.)
+std::vector<std::uint64_t> PlayingOf(Setup& setup, const std::uint64_t submitter) {
     namespace AU = GYO::Engine::Audio;
     std::vector<std::uint64_t> playing;
     for (std::uint64_t play = 1; play <= 16; ++play) {
-        if (MixerOf(setup).PlayheadOf(AU::SoundHandle{(std::uint64_t{2} << 57) | play}).status != AU::Playhead::Status::NotPlaying) playing.push_back(play);
+        if (MixerOf(setup).PlayheadOf(AU::SoundHandle{(submitter << 57) | play}).status != AU::Playhead::Status::NotPlaying) playing.push_back(play);
     }
     return playing;
 }
+std::vector<std::uint64_t> AmbiencePlaying(Setup& setup) { return PlayingOf(setup, 2); }
+std::vector<std::uint64_t> PlacedPlaying(Setup& setup) { return PlayingOf(setup, 3); }
 using Plays = std::vector<std::uint64_t>;
 // Frames until that play of the ambience's is there: its sound is loaded in the background.
 bool ComesToPlay(Setup& setup, const std::uint64_t play) {
@@ -23883,4 +23895,213 @@ TEST_CASE("client: ambience: a game joined again from the start has the title sc
     REQUIRE_MESSAGE(ComesToPlay(*setup, 1), "[pvp-ambience-start]");
     CHECK_MESSAGE(Listen(*setup, 1.0).back() == doctest::Approx(kWindLevel * 0.5).epsilon(0.01), "[pvp-ambience-start]");
     CHECK_MESSAGE(AmbiencePlaying(*setup) == Plays{1}, "[pvp-ambience-start] one play from the reconnection's page to the menu");
+}
+
+namespace {
+
+// The content with more objects in an arena's scene.
+std::shared_ptr<const PW::GameContent> With(std::shared_ptr<const PW::GameContent> content, const std::size_t arena, const std::vector<PW::SceneObject>& objects) {
+    auto more = std::make_shared<PW::GameContent>(*content);
+    if (more->scenes.size() <= arena) more->scenes.resize(arena + 1);
+    for (const PW::SceneObject& object : objects) more->scenes[arena].objects.push_back(object);
+    return more;
+}
+// A map's sounds of the ids 1201 on, and no map's ambience but what the content has.
+std::shared_ptr<const PW::GameContent> Placing(const std::size_t arena, const std::vector<object_fps_pvp::data::PlacedSound>& sounds,
+                                               std::shared_ptr<const PW::GameContent> content = Sounding({})) {
+    std::vector<PW::SceneObject> objects;
+    std::uint32_t id = 1201;
+    for (const object_fps_pvp::data::PlacedSound& sound : sounds) {
+        objects.push_back({.id = id++, .kind = "sounds", .data = {.digest = 1, .put = [](K::World&, K::EntityId) {}, .sound = sound}});
+    }
+    return With(std::move(content), arena, objects);
+}
+PW::SceneObject SoundAreaOf(const std::uint32_t id, const PW::Area& box, const Place& ambience) {
+    return {.id = id, .kind = PW::kSoundAreasKind,
+            .data = {.digest = 1, .put = [](K::World&, K::EntityId) {}, .read = PW::SoundArea{.box = box, .ambience = ambience}}};
+}
+std::unique_ptr<Setup> PlacingSetup(std::optional<PC::ScreenChange> first, std::shared_ptr<const PW::GameContent> content) {
+    return std::make_unique<Setup>(1, 4, 0, std::move(first), std::string{}, std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                   std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content));
+}
+// Of an Ambient's: one is as loud behind the map's walls as before them.
+void LetThroughWalls() {
+    setupPresentation = [set = setupPresentation](PC::PresentationContent& presentation) {
+        set(presentation);
+        presentation.sound.spatial->occludedGain = 1.0F;
+    };
+}
+
+} // namespace
+
+TEST_CASE("client: placed sounds: a map's are heard in it, at the volume of all ambience, and end with it") {
+    const Ambient ambient(std::nullopt, 0.5, 0.5F);
+    LetThroughWalls();
+    // As loud everywhere in the map.
+    const auto setup = PlacingSetup(PC::ScreenChange{}, Placing(kCorners, {{{0, 0, 0}, kWind, 1.0F, 5'000.0F, 10'000.0F}}));
+    CHECK_MESSAGE(Listen(*setup, 0.5).back() == 0, "[pvp-placed-map] none on the title screen");
+    Enter(*setup, SoloIn(kCorners));
+    const auto isThere = [&] { return std::abs(Listen(*setup, 0.01).back() - kWindLevel * 0.5) < kWindLevel * 0.01; };
+    CHECK_MESSAGE(FramesUntil(*setup, isThere, 4000), "[pvp-placed-map] " << Listen(*setup, 0.01).back());
+    CHECK(PlacedPlaying(*setup) == Plays{1});
+    Enter(*setup, SoloIn(kBiome));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Listen(*setup, 0.01).back() == 0 && PlacedPlaying(*setup).empty(); }), "[pvp-placed-map] another map");
+}
+
+TEST_CASE("client: placed sounds: one that does not load keeps nobody out, and the log says why once") {
+    const Ambient ambient(std::nullopt);
+    const std::string nowhere = "object_fps_pvp.ambience.nowhere";
+    const LogNotes notes("the placed sound ");
+    const auto setup = PlacingSetup(PC::ScreenChange{}, Placing(kCorners, {{{0, 0, 0}, nowhere, 1.0F, 5'000.0F, 10'000.0F}, {{1, 0, 0}, nowhere, 1.0F, 5'000.0F, 10'000.0F}}));
+    Enter(*setup, SoloIn(kCorners));
+    setup->Shown();
+    setup->Frames(30);
+    REQUIRE_MESSAGE(notes.Lines().size() == 1, "[pvp-placed-missing] " << notes.Lines().size());
+    CHECK_MESSAGE(notes.Last().starts_with(nowhere), "[pvp-placed-missing] " << notes.Last());
+}
+
+TEST_CASE("client: placed sounds: the ear turns with the view, also once the player is out of the World") {
+    const Ambient ambient(std::nullopt);
+    LetThroughWalls();
+    // So far along +X that it is on that side of all of the map.
+    const auto setup = PlacingSetup(std::nullopt, Placing(0, {{{10'000, 0, 0}, kWind, 1.0F, 1.0F, 1'000'000.0F}}));
+    setup->Shown();
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PlayerOf(match, 1);
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
+    // Mostly on one side: 1 the right, -1 the left.
+    const auto side = [&] {
+        std::vector<std::int16_t> both(960);
+        MixerOf(*setup).Render(GYO::Engine::Base::Span<std::int16_t>(both.data(), both.size()), GYO::Engine::Time::MonotonicClock::now());
+        const int left = both[both.size() - 2];
+        const int right = both.back();
+        return right > kWindLevel / 2 && right > 4 * left ? 1 : left > kWindLevel / 2 && left > 4 * right ? -1 : 0;
+    };
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return side() == 1; }, 2000), "[pvp-placed-ear]");
+    const auto turnAround = [&] {
+        setup->Next().motions.push_back(I::MouseMotion{{std::numbers::pi_v<float> / object_fps_pvp::present::MouseRadiansPerCount, 0.0F}, {}});
+    };
+    turnAround();
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return side() == -1; }), "[pvp-placed-ear] turned around");
+    match.Despawn(own);
+    REQUIRE(FramesUntil(*setup, [&] { return !setup->Sim().Alive(own); }));
+    setup->Frames(5);
+    CHECK_MESSAGE(side() == -1, "[pvp-placed-ear-out] it goes on");
+    turnAround();
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return side() == 1; }), "[pvp-placed-ear-out] turned back");
+    CHECK_MESSAGE(PlacedPlaying(*setup) == Plays{1}, "[pvp-placed-ear-out] one play all along");
+}
+
+namespace {
+
+// Two places of the Match's first arena, further apart than an area of theirs is wide.
+constexpr GYO::Engine::Math::Vec3 kInside{7.0F, 0.0F, 4.0F};
+constexpr GYO::Engine::Math::Vec3 kElsewhere{14.5F, 0.0F, 3.5F};
+PW::Area Around(const GYO::Engine::Math::Vec3 place) { return {.at = {place.x, -1.0F, place.z}, .yaw = 0.0F, .size = {3.0F, 6.0F, 3.0F}}; }
+
+// The own player is put somewhere, until its Client hears from there.
+void PutOwn(Setup& setup, const GYO::Engine::Math::Vec3 place) {
+    K::World& match = GameWorld(*setup.match);
+    match.GetMut<PW::PlayerBody>(PlayerOf(match, 1))->feet = place;
+    REQUIRE(FramesUntil(setup, [&] {
+        const std::optional<GYO::Engine::Math::Vec3> ear = setup.Client().Resource<PC::OwnEar>()->at;
+        return ear && std::hypot(ear->x - place.x, ear->z - place.z) < 0.5F;
+    }));
+}
+// Until it is as loud as that and stays so: on the way to another level it only passes it.
+bool ComesToBe(Setup& setup, const double level) {
+    return FramesUntil(setup, [&] {
+        const std::vector<int> heard = Listen(setup, 0.05);
+        return std::ranges::all_of(std::array{heard.front(), heard.back()}, [&](const int one) { return std::abs(one - level) < level * 0.01 + 1; });
+    }, 4000);
+}
+
+} // namespace
+
+TEST_CASE("client: sound areas: going in and out changes the ambience: the same sound goes on, another takes its place") {
+    const Ambient ambient(std::nullopt, 0.3);
+    // (not as loud as the hum: one going as the other comes would be that loud all the way)
+    const auto setup = PlacingSetup(std::nullopt, With(Sounding({{0, Place{kWind, 1.0F}}}), 0,
+                                                       {SoundAreaOf(1301, Around(kInside), Place{kWind, 0.5F}), SoundAreaOf(1302, Around(kElsewhere), Place{kHum, 1.0F})}));
+    setup->Shown();
+    PutOwn(*setup, kInside);
+    CHECK_MESSAGE(ComesToBe(*setup, kWindLevel * 0.5), "[pvp-sound-area-same] " << Listen(*setup, 0.01).back());
+    CHECK_MESSAGE(AmbiencePlaying(*setup) == Plays{1}, "[pvp-sound-area-same] the map's went on");
+    PutOwn(*setup, kElsewhere);
+    REQUIRE_MESSAGE(ComesToPlay(*setup, 2), "[pvp-sound-area-other]");
+    CHECK_MESSAGE(ComesToBe(*setup, kHumLevel), "[pvp-sound-area-other] " << Listen(*setup, 0.01).back());
+    CHECK_MESSAGE(AmbiencePlaying(*setup) == Plays{2}, "[pvp-sound-area-other]");
+    PutOwn(*setup, {kInside.x + 3.0F, kInside.y, kInside.z});
+    CHECK_MESSAGE(ComesToBe(*setup, kWindLevel), "[pvp-sound-area-out] the map's again");
+}
+
+TEST_CASE("client: sound areas: a map's sound come back to is where it would be by now") {
+    using Clock = GYO::Engine::Time::MonotonicClock;
+    const Ambient ambient(std::nullopt, 0.1);
+    const auto beforeFirst = Clock::now();
+    const auto setup = PlacingSetup(std::nullopt, With(Sounding({{0, Place{kLong, 1.0F}}}), 0, {SoundAreaOf(1301, Around(kInside), Place{kWind, 1.0F})}));
+    REQUIRE(ComesToPlay(*setup, 1));
+    const auto afterFirst = Clock::now();
+    setup->Shown();
+    PutOwn(*setup, kInside);
+    REQUIRE(ComesToPlay(*setup, 2));
+    (void)Listen(*setup, 0.5);
+    const auto beforeBack = Clock::now();
+    PutOwn(*setup, kElsewhere);
+    REQUIRE(ComesToPlay(*setup, 3));
+    const auto frames = [](const GYO::Engine::Time::Duration time) { return std::chrono::duration<double>(time).count() * 48'000; };
+    REQUIRE_MESSAGE(frames(Clock::now() - beforeFirst) < kLongFrames, "the premise: it has not gone round");
+    // (seen before its first frame is heard: where it begins)
+    const double from = MixerOf(*setup).PlayheadOf(GYO::Engine::Audio::SoundHandle{(std::uint64_t{2} << 57) | 3}).clipFrame;
+    CHECK_MESSAGE((from >= frames(beforeBack - afterFirst) - 1 && from <= frames(Clock::now() - beforeFirst)), "[pvp-sound-area-time] " << from);
+}
+
+TEST_CASE("client: sound areas: a game joined again in one plays on what it played there") {
+    const Ambient ambient(std::nullopt, 0.1);
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    // All of the map: the player is in it from the start and after.
+    const auto content = With(Sounding({{0, Place{kHum, 1.0F}}, {kCorners, Place{kWind, 1.0F}}}, HoldContent(30.0)), kCorners,
+                              {SoundAreaOf(1301, {.at = {0, -100, 0}, .yaw = 0.0F, .size = {2'000, 1'000, 2'000}}, Place{kHum, 0.5F})});
+    // The Match plays another arena than the Client's own, which an attempt has until it has joined.
+    const auto setup = std::make_unique<Setup>(1, 4, kCorners, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                               QuickReconnect, nullptr, content, 0, content, HandInMatch());
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE_MESSAGE(ComesToBe(*setup, kHumLevel * 0.5), "[pvp-sound-area-resume]");
+    const Plays played = AmbiencePlaying(*setup);
+    REQUIRE(played.size() == 1);
+    CutLink(*setup, true);
+    const auto isPlayed = [&] { return AmbiencePlaying(*setup) == played && Listen(*setup, 0.5).back() == doctest::Approx(kHumLevel * 0.5).epsilon(0.01); };
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    setup->Frames(5);
+    CHECK_MESSAGE(isPlayed(), "[pvp-sound-area-resume] the connection lost");
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame; }, 400));
+    setup->Frames(5);
+    CHECK_MESSAGE(isPlayed(), "[pvp-sound-area-resume] an attempt");
+    CutLink(*setup, false);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup->Client()).playing; }, 2000));
+    for (int frame = 0; frame < 30; ++frame) {
+        setup->Frames(1);
+        REQUIRE_MESSAGE(isPlayed(), "[pvp-sound-area-resume] joined again, " << frame);
+    }
+}
+
+TEST_CASE("client: ambience: what a cutscene makes of the volume is of the placed sounds too, and is over in the next map") {
+    const Ambient ambient(std::nullopt, 0.2);
+    LetThroughWalls();
+    const object_fps_pvp::data::PlacedSound hum{{0, 0, 0}, kHum, 1.0F, 5'000.0F, 10'000.0F};
+    const auto places = Sounding({{kCorners, Place{kWind, 0.5F}}, {kBiome, Place{kWind, 0.5F}}});
+    const auto setup = PlacingSetup(PC::ScreenChange{}, Placing(kBiome, {hum}, Placing(kCorners, {hum}, places)));
+    Enter(*setup, SoloIn(kCorners));
+    REQUIRE(ComesToBe(*setup, kWindLevel * 0.5 + kHumLevel));
+    auto* const ambience = setup->client->Buffer().Find<PC::Ambience>();
+    ambience->ScaleTo(0.5F, 0.2, GYO::Engine::Time::MonotonicClock::now());
+    CHECK_MESSAGE(ComesToBe(*setup, (kWindLevel * 0.5 + kHumLevel) * 0.5), "[pvp-ambience-scale]");
+    ambience->ScaleTo(0.0F, 0.2, GYO::Engine::Time::MonotonicClock::now());
+    CHECK_MESSAGE(ComesToBe(*setup, 0), "[pvp-ambience-scale] nothing");
+    ambience->ChangeVolume(1.0F, 0.1);
+    setup->Frames(5);
+    CHECK_MESSAGE(Listen(*setup, 0.5).back() == 0, "[pvp-ambience-scale] a place's change does not undo it");
+    Enter(*setup, SoloIn(kBiome));
+    CHECK_MESSAGE(ComesToBe(*setup, kWindLevel * 0.5 + kHumLevel), "[pvp-ambience-scale] over");
 }

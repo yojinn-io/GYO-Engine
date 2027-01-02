@@ -122,6 +122,12 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
     REQUIRE_MESSAGE(withMenu, "[pvp-ambience-settings] " << error);
     CHECK((withMenu->ambience->volume == 0.5F && withMenu->ambience->fadeSeconds == 2.0));
     CHECK(withMenu->ambience->menu == object_fps_pvp::data::Ambience{"title", 1.5F});
+    CHECK_FALSE_MESSAGE(withMenu->ambience->placedVoices, "[pvp-placed-voices] not written: the game's own");
+    for (const auto& [voices, isRead] : {std::pair{"0", true}, std::pair{"16", true}, std::pair{"17", false}, std::pair{"-1", false}, std::pair{"1.5", false}}) {
+        const auto read = ParseSoundSettings(R"({"version": 7, "ambience": {"volume": 0.5, "fade_seconds": 2, "placed_voices": )" + std::string(voices) + "}}", error);
+        CHECK_MESSAGE(read.has_value() == isRead, "[pvp-placed-voices] " << voices);
+        if (read) CHECK(std::to_string(read->ambience->placedVoices.value()) == voices);
+    }
     CHECK_FALSE(ParseSoundSettings("{}", error));
     CHECK_FALSE(error.empty());
     for (const auto& [what, text] : std::vector<std::pair<std::string, std::string>>{

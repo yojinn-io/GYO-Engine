@@ -30,7 +30,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `id` | scene 的名字，1～64 bytes | 缺、空、超過 64 |
 | `objects` | 物件的陣列，照檔內順序放進 World | 不是陣列 |
 | `objects[].id` | 物件的**穩定身分**：正整數 1～99 999，scene 內唯一 | 0、超過範圍、和另一個物件相同 |
-| `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`、`merchants`、`stash`、`deploy`、`extracts`、`chests`、`monsters`、`portal_shells`、`portal_rooms`、`switches`、`areas`、`props`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
+| `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`、`merchants`、`stash`、`deploy`、`extracts`、`chests`、`monsters`、`portal_shells`、`portal_rooms`、`switches`、`areas`、`sounds`、`sound_areas`、`props`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
 | `objects[].data` | 那一種物件自己的資料（物件），由種類的 `readScene` 解析 | 不是物件、或種類的 reader 說的 |
 | `objects[].on` | 選填：這個物件發生什麼事時，要哪些物件做什麼（第 3.1 節） | 第 3.1 節 |
 | `objects[].state` | 選填：和哪個物件共用同一個「開或關」（第 3.2 節） | 第 3.2 節 |
@@ -56,6 +56,8 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
   - 傳送門的外殼（`portal_shells`）從 901 起、房間（`portal_rooms`）從 951 起（傳送門宣告第 6.1 節）。
   - 開關（`switches`）從 1001 起（場景綁定宣告）。
   - 區域（`areas`）從 1101 起（Boss 宣告第 6.1 節）。
+  - 聲音（`sounds`）從 1201 起（定點的聲音宣告）。
+  - 聲音的區域（`sound_areas`）從 1301 起（同上）。
   - 擺設（`props`）從 2001 起：可能有幾千個，所以放在其他種類的後面（擺設宣告第 3.1 節）。
   - 之後由工具負責分配。
 - **`last_ids`**：檔案頂層的選填成員，例 `"last_ids": { "chests": 809 }`：這一種曾經用到幾號。只有刪掉的正好是這一種最大的號時才寫，否則看現有的物件就知道。寫檔的人（工具或手寫）分配新號時要跳過它。Game 不讀它，也不進 `sceneDigest`（[tools-level-objects-declaration.zh-Hant.md](../../../docs/architecture/target/v2/tools-level-objects-declaration.zh-Hant.md) 第 8.5 節）。
@@ -84,7 +86,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `stash` | `used` | `open_stash`※ |
 | `deploy` | `used` | `deploy`※ |
 | `extracts` | `used` | `extract`※ |
-| `targets`、`pickups`、`monsters`、`portal_shells`、`portal_rooms`、`areas`、`props` | 無 | 無 |
+| `targets`、`pickups`、`monsters`、`portal_shells`、`portal_rooms`、`areas`、`sounds`、`sound_areas`、`props` | 無 | 無 |
 
 ※ 要有人按：只能接在 `used`，一個 `used` 最多一個。
 
@@ -147,7 +149,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 
 - version 1：本頁。
 - 改格式（加必填欄位、改意思）時版本加一，舊版本讀取失敗（Client 與 Match 從同一個 commit 建，沒有舊檔要讀）。
-- 各種類 `data` 的欄位由那一種定，寫在那一種的說明（門：宣告 5.1「門的 `data`」；靶子 `targets`：頭頂 UI 宣告 3.5，欄位名照 11.2 第 1 列的 `reset_seconds`；商人、倉庫箱、出發口、撤離點、寶箱、開關：下面第 6.1 節；怪物的生成點：第 6.2 節；傳送門的外殼與房間：第 6.3 節；區域：第 6.4 節）。
+- 各種類 `data` 的欄位由那一種定，寫在那一種的說明（門：宣告 5.1「門的 `data`」；靶子 `targets`：頭頂 UI 宣告 3.5，欄位名照 11.2 第 1 列的 `reset_seconds`；商人、倉庫箱、出發口、撤離點、寶箱、開關：下面第 6.1 節；怪物的生成點：第 6.2 節；傳送門的外殼與房間：第 6.3 節；區域：第 6.4 節；聲音：第 6.5 節）。
 
 ### 6.1 商人、倉庫箱、出發口、撤離點、寶箱、開關的 `data`
 
@@ -264,6 +266,47 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 - 擋的形狀由兩端各自從模型算出來（`physics_3d` 的 `BoxesOfMesh`），不寫在任何檔裡。
 - 角度相同、或差 90° 的倍數的擺設，在 World 裡是同一個碰撞體，放在編號最小的那個物件上；其他物件沒有元件。
 - `sceneDigest` 收全部三欄，加上模型算出來的形狀：同一個代號、兩端的模型檔不同時，連不上。
+
+### 6.6 聲音（`sounds`）的 `data`
+
+[定點的聲音宣告](../../../docs/architecture/target/v2/pvp-placed-sound-declaration.zh-Hant.md)。地圖上一個位置一直在響的聲音，例如收音機、火堆、滴水；越靠近越大聲。看不到、碰不到，只有 Client 用得到。
+
+```json
+{ "id": 1201, "set": "sounds", "data": { "at": [12, 1.2, 8], "yaw": 0, "clip": "object_fps_pvp.ambience.radio", "volume": 1, "near": 2, "far": 15 } }
+```
+
+| 欄位 | 意思 | 讀不進的情形 |
+|---|---|---|
+| `at` | 聲音的位置 `[x, y, z]`（公尺） | 缺、不是三個有限數 |
+| `yaw` | 對聲音沒有作用：往每個方向都一樣。編輯器擺的每一種都有這一欄 | 缺、不是有限數 |
+| `clip` | 放哪一段：環境音的 asset id。頭尾要接得起來，用單聲道的檔。catalog 裡沒有或讀不了時那個聲音不響，Client 記一行紀錄 | 缺、不是字串、空的 |
+| `volume` | 只在這裡放時的大小，1＝原來的大小。還會乘上 `audio/sfx.json` 的 `ambience.volume` | 缺、不在 0～4 |
+| `near` | 離這麼近以內是原來的大小（公尺） | 缺、小於 0 |
+| `far` | 到這裡漸漸變小，從這裡起聽不到（公尺） | 缺、不大於 0、不大於 `near` |
+
+- 中間隔著牆時乘上 `audio/sfx.json` 的 `spatial.occluded_gain`。
+- 一次最多放 `audio/sfx.json` 的 `ambience.placed_voices` 個，從聽起來最大聲的開始。沒有輪到的不響，時間照樣走：再聽到時接在那時該在的地方。
+- `audio/sfx.json` 沒有 `ambience` 或 `spatial` 時都不響。
+- `sceneDigest` 只收「有這一個物件」，**六欄都不進**：換聲音、調大小、搬位置，不必同時換 Match 的檔。
+
+### 6.7 聲音的區域（`sound_areas`）的 `data`
+
+[定點的聲音宣告](../../../docs/architecture/target/v2/pvp-placed-sound-declaration.zh-Hant.md)。一個看不到、碰不到的盒子，在裡面時聽到的環境音和外面不同，例如小屋裡風聲變小、山洞裡是滴水聲。和 `areas` 是兩回事：`areas` 管怪物知不知道外面有人，這裡只管聲音。
+
+```json
+{ "id": 1301, "set": "sound_areas", "data": { "at": [10, 0, 8], "yaw": 0, "size": [6, 3, 4], "ambience": { "clip": "object_fps_pvp.ambience.wind", "volume": 0.3 } } }
+```
+
+| 欄位 | 意思 | 讀不進的情形 |
+|---|---|---|
+| `at`、`yaw`、`size` | 盒子，和 `areas` 一樣 | 和 `areas` 一樣 |
+| `ambience` | 在裡面聽到的：`clip` 與 `volume`，和地圖的環境音同一種寫法。`volume` 是 0 時裡面是安靜的 | 缺，或 `clip`、`volume` 讀不進 |
+
+- 看的是耳朵（眼睛的高度）在不在裡面。出來要離開盒子 0.5 公尺才換回去，站在門口不會來回換。
+- 可以重疊：在好幾個裡面時用體積最小的，一樣大時用 id 小的。都不在裡面時是地圖的環境音。
+- 和現在放的是同一段時只變大小，不重頭；不同時在 `audio/sfx.json` 的 `ambience.fade_seconds` 內換過去。同一張圖裡換回來時，接在那時該在的地方。
+- 不影響 `sounds`。
+- `sceneDigest` 只收「有這一個物件」，內容都不進，和 `sounds` 一樣。
 
 ## 7. 工具
 

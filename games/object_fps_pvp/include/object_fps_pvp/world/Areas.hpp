@@ -21,8 +21,8 @@ struct Area final {
     float yaw = 0.0F;
     // Width, height and depth.
     Math::Vec3 size{};
-    // Whether a place is in it, its sides counted.
-    [[nodiscard]] bool Holds(const Math::Vec3& place) const noexcept;
+    // Whether a place is in it, its sides counted, or no further than so many metres past one.
+    [[nodiscard]] bool Holds(const Math::Vec3& place, float past = 0.0F) const noexcept;
 };
 void HashValue(K::Hasher& h, const Area& v);
 
