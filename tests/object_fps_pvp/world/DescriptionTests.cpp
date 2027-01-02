@@ -653,7 +653,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         {"weapons", {3, {{"viewmodel", R"("viewmodel/a.json")"}}, {"weapons", "rules", "magazine"}, [](const std::string& text, std::string& error) { return PS::ParseWeapon(text, error).has_value(); }}},
         // Two of what a use does, so that either may be left out: one that does nothing is refused (InventoryRulesTests),
         // as is an effect given twice.
-        {"items", {5, {{"hp", ""}, {"cures", ""}}, {"ammo"}, [](const std::string& text, std::string& error) {
+        {"items", {6, {{"hp", ""}, {"cures", ""}}, {"ammo"}, [](const std::string& text, std::string& error) {
              const bool item = PS::ParseItem(text, error).has_value();
              std::string other;
              CHECK_MESSAGE(PS::ParseItemLook(text, other).has_value() == item, "[pvp-description-readers] " << text << ": " << error << other);

@@ -1,8 +1,8 @@
 # GYO Item Editor
 
-Edits an item database: for each item its text (name, description), its look
-(ground size, color, weapon file) and its numbers (stack, caliber, the slots it
-fits, what it holds). It saves them in its own document (`gyo.item_db`), one
+Edits an item database: for each item its text (name, counter, description), its
+look (ground size, color, weapon file) and its numbers (stack, caliber, the slots
+it fits, what it holds). It saves them in its own document (`gyo.item_db`), one
 file for the whole database. It reads no catalog and writes nothing a game
 reads: AssetBuilder turns the document into the game's data. One executable has
 the window and the command line (`info`, `roundtrip`, `set`, `add`, `remove`).
@@ -40,7 +40,8 @@ unknown command, and so is anything more.
   (a plain one, or a copy of the one selected), move it up or down, or remove
   it. Removing asks first: what else names its id is not changed, and making
   the game's data without it is where that shows.
-- **Record** (right): name and description; ground size, color and the weapon
+- **Record** (right): name, counter (the word a number of it is said with; the
+  document may leave it out, a game may ask for it) and description; ground size, color and the weapon
   file (chosen in a dialog, shown as the document writes it); stack and
   caliber; the slots it fits; whether it holds other items, and its container
   slots. A field is applied when it is let go: one edit, one undo step.
@@ -58,6 +59,7 @@ unknown command, and so is anything more.
     {
       "id": "nail_ammo",
       "name": "Nails",
+      "counter": "pcs",
       "description": "A box of nails.",
       "slots": [
         "pocket",

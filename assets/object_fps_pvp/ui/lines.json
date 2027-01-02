@@ -20,6 +20,7 @@
     { "line": "prompt.extract", "text": "撤離する" },
     { "line": "item.count", "text": "{name} ×{count}" },
     { "line": "item.rounds", "text": "{name}（{rounds}）" },
+    { "line": "item.counted", "text": "{count} {counter}" },
     { "line": "item.left", "text": "{count} 個残り" },
     { "line": "item.missed", "text": "枠の上で離してください" },
     { "line": "item.drop", "text": "捨てる" },

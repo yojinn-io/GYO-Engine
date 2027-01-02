@@ -5,6 +5,7 @@
     {
       "id": "nail_ammo",
       "name": "Nails",
+      "counter": "pcs",
       "description": "A box of nails.",
       "slots": [
         "pocket",

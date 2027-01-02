@@ -2001,6 +2001,19 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: check: a leg nobody can finish*",
    "expect": "pvp\\-exp\\-warning"
+   },
+   {
+   "id": "pvp-item-counter-not-hashed",
+   "what": "the word an item is counted in is not in the rules digest: two ends could show two words",
+   "guards": [
+    "pvp-quest-board declaration 4.14"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.counter);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows each rule value*",
+   "expect": "pvp\\-rules\\-digest\\-item\\-counter"
   }
  ]
 }
