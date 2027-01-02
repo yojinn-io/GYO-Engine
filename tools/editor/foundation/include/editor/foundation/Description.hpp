@@ -69,6 +69,9 @@ struct Field final {
     std::optional<double> max;
     std::optional<double> above;
     bool nonzero = false;
+    // Number, Angle: it is changed by buttons, from one multiple of this to the next, and not typed but in a table. An
+    // Angle's divides a turn.
+    std::optional<double> step;
     // Number: how many decimals the value may have, however it is written.
     std::optional<std::uint64_t> decimals;
     // Text, Id, a Line's text.

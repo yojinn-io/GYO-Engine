@@ -137,6 +137,7 @@ void WriteField(Json::Writer& writer, const FieldNote& field) {
     WriteBound(writer, "max", field.range.max, field.type);
     WriteBound(writer, "above", field.range.above, field.type);
     WriteTrue(writer, "nonzero", field.range.nonzero);
+    WriteBound(writer, "step", field.step, field.type);
     if (field.decimals) {
         writer.Key("decimals");
         writer.Int(*field.decimals);

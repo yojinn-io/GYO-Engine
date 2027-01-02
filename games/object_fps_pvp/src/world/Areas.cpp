@@ -73,7 +73,7 @@ const Area* AreaAt(const K::World& world, const Math::Vec3& place) {
 const FieldTable<Area>& AreaTable() {
     static const FieldTable<Area> table = FieldTable<Area>()
                                               .Position("at", &Area::at, {"位置", "Position"})
-                                              .Angle("yaw", &Area::yaw, {"向き", "Direction"}, {.initial = 0.0})
+                                              .Angle("yaw", &Area::yaw, {"向き", "Direction"}, {.initial = 0.0, .step = kYawStep})
                                               .Size("size", &Area::size, {"大きさ", "Size"}, {10.0, 5.0, 10.0});
     return table;
 }
