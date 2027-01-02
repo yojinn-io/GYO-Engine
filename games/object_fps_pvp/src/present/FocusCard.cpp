@@ -22,10 +22,10 @@ std::optional<FocusCardSettings> ParseFocusCardSettings(const std::string& text,
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the settings");
-        if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 4) throw std::runtime_error("unsupported version");
         data::OnlyMembers(json, {"version", "ring"}, "the settings");
         const auto object = data::AsObject(data::Member(json, "ring"), "ring");
-        data::OnlyMembers(object, {"radius_pixels", "width_pixels", "edge_pixels", "edge_color", "edge_alpha", "rest_color", "rest_alpha", "hold_color", "reload_color"},
+        data::OnlyMembers(object, {"radius_pixels", "width_pixels", "edge_pixels", "edge_color", "edge_alpha", "rest_color", "rest_alpha", "hold_color", "reload_color", "use_color"},
                           "ring");
         FocusCardSettings::Ring ring;
         ring.radiusPixels = data::Positive(data::Member(object, "radius_pixels"), "ring.radius_pixels");
@@ -37,6 +37,7 @@ std::optional<FocusCardSettings> ParseFocusCardSettings(const std::string& text,
         ring.restAlpha = data::Share(data::Member(object, "rest_alpha"), "ring.rest_alpha");
         ring.holdColor = Color(object, "hold_color");
         ring.reloadColor = Color(object, "reload_color");
+        ring.useColor = Color(object, "use_color");
         return FocusCardSettings{ring};
     } catch (const std::exception& exception) {
         error = "focus card settings: " + std::string(exception.what());
@@ -46,13 +47,14 @@ std::optional<FocusCardSettings> ParseFocusCardSettings(const std::string& text,
 
 std::vector<std::string> LeftOut(const FocusCardSettings& settings) {
     if (settings.ring) return {};
-    return {"the ring (neither a hold nor a reload shows how far it is)"};
+    return {"the ring (neither a hold, a reload nor a use shows how far it is)"};
 }
 
 CardSays CardSaysOf(const CardMoment& moment) noexcept {
     if (moment.notice && moment.failed) return CardSays::Notice;
     if (moment.thing) return CardSays::Thing;
     if (moment.notice) return CardSays::Notice;
+    if (moment.effect) return CardSays::Effect;
     if (!moment.magazine || moment.rounds > 0) return CardSays::Nothing;
     if (moment.carried == 0) return moment.dry && moment.mayFire ? CardSays::NoRounds : CardSays::Nothing;
     return moment.mayReload && !moment.reloading ? CardSays::Reload : CardSays::Nothing;

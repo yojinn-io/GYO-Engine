@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <stdexcept>
 
 namespace object_fps_pvp::present {
@@ -46,20 +47,26 @@ SlotGrid GridOf(const Json::ObjectView& grids, const std::string& name) {
 // The members of the layout, which come together.
 constexpr std::array<const char*, 5> kLayoutMembers{"places", "carried", "window", "corpse", "grids"};
 
+SlotList ListOf(const std::string& name, const std::string& what) {
+    if (name == "weapon") return SlotList::Weapon;
+    if (name == "gear") return SlotList::Gear;
+    if (name == "quick") return SlotList::Quick;
+    throw std::runtime_error(what + " is not weapon, gear or quick");
+}
+
 InventoryLayout LayoutOf(const Json::ObjectView& settings) {
     InventoryLayout layout;
     for (const auto member : data::AsObject(data::Member(settings, "places"), "places")) {
         const std::string what = "places." + std::string(member.key);
         const auto json = data::AsObject(member.value, what);
-        data::OnlyMembers(json, {"list", "at", "at_corpse", "at_searched"}, what);
+        data::OnlyMembers(json, {"list", "at", "at_corpse", "at_searched", "at_stash"}, what);
         SlotPlace place;
         place.slot = std::string(member.key);
-        const std::string list = data::String(data::Member(json, "list"), what + ".list");
-        if (list != "weapon" && list != "gear") throw std::runtime_error(what + ".list is not weapon or gear");
-        place.list = list == "weapon" ? SlotList::Weapon : SlotList::Gear;
+        place.list = ListOf(data::String(data::Member(json, "list"), what + ".list"), what + ".list");
         place.at = Pair(data::Member(json, "at"), what + ".at");
         place.atCorpse = Pair(data::Member(json, "at_corpse"), what + ".at_corpse");
         if (data::HasMember(json, "at_searched")) place.atSearched = Pair(data::Member(json, "at_searched"), what + ".at_searched");
+        if (data::HasMember(json, "at_stash")) place.atStash = Pair(data::Member(json, "at_stash"), what + ".at_stash");
         layout.places.push_back(std::move(place));
     }
     // A part of the page with a place while something is opened and one while nothing is.
@@ -82,6 +89,17 @@ InventoryLayout LayoutOf(const Json::ObjectView& settings) {
     return layout;
 }
 
+// A number of seconds as it is read: 2, 1.5.
+std::string SecondsText(const double seconds) {
+    std::array<char, 32> text{};
+    std::snprintf(text.data(), text.size(), "%g", seconds);
+    return text.data();
+}
+
+std::string EffectName(const sim::NamedEffect& named, const std::span<const sim::EffectDefinition> effects) {
+    return named.effect && *named.effect < effects.size() ? effects[*named.effect].name.text : named.id;
+}
+
 } // namespace
 
 std::array<float, 2> PlaceIn(const SlotGrid& grid, const std::uint32_t index) noexcept {
@@ -98,7 +116,7 @@ std::optional<InventorySettings> ParseInventorySettings(const std::string& text,
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the settings");
-        if (data::Integer(data::Member(json, "version"), "version") != 5) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 6) throw std::runtime_error("unsupported version");
         data::OnlyMembers(json, {"version", "double_click_seconds", "tooltip", "places", "carried", "window", "corpse", "grids"}, "the settings");
         InventorySettings settings;
         if (std::ranges::any_of(kLayoutMembers, [&](const char* member) { return data::HasMember(json, member); })) settings.layout = LayoutOf(json);
@@ -158,10 +176,29 @@ std::array<float, 2> PlaceTooltip(const std::array<float, 2> pointer, const std:
     return at;
 }
 
+std::string UseText(const UiLines& lines, const sim::ItemTake& take, const std::span<const sim::EffectDefinition> effects) {
+    std::string does;
+    const auto add = [&](std::optional<std::string> part) {
+        if (!part) return;
+        does = does.empty() ? std::move(*part) : Say(lines, UiLine::ItemUseAnd, {{"before", does}, {"then", *part}}).value_or(does);
+    };
+    if (take.hp) add(Say(lines, UiLine::ItemUseHp, {{"points", std::to_string(*take.hp)}}));
+    for (const sim::NamedEffect& cured : take.cures) add(Say(lines, UiLine::ItemUseCures, {{"effect", EffectName(cured, effects)}}));
+    for (const sim::GivenEffect& given : take.gives) {
+        const std::string name = EffectName(given.effect, effects);
+        add(given.seconds ? Say(lines, UiLine::ItemUseFor, {{"effect", name}, {"seconds", SecondsText(*given.seconds)}}) : name);
+    }
+    const std::optional<std::string> takes = Say(lines, UiLine::ItemUseSeconds, {{"seconds", SecondsText(take.seconds)}});
+    if (!takes) return does;
+    return does.empty() ? *takes : does + "\n" + *takes;
+}
+
 TooltipContent TooltipOf(const UiLines& lines, const sim::ItemDefinition& item, const std::uint32_t rounds, const std::uint32_t count,
-                         const std::span<const sim::ItemLook> looks) {
+                         const std::span<const sim::ItemLook> looks, const std::span<const sim::EffectDefinition> effects) {
     TooltipContent content;
     content.label = ItemLabel(lines, item.name.text, rounds, count);
+    // (No line of them written: nothing said, and no empty line of it.)
+    if (std::string use = item.take ? UseText(lines, *item.take, effects) : std::string(); !use.empty()) content.use = std::move(use);
     if (item.description) content.description = item.description->text;
     const auto look = std::find_if(looks.begin(), looks.end(), [&](const sim::ItemLook& found) { return found.id == item.id; });
     const sim::ItemLook shown = look != looks.end() ? *look : sim::ItemLook{};

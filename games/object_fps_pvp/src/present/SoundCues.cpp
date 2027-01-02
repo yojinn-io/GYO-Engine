@@ -23,7 +23,8 @@ namespace {
 
 constexpr auto CueNames = std::to_array<const char*>({"local_shot", "remote_shot", "hit_taken", "hit_confirmed", "footstep",
                                                        "landing", "door_open", "door_close", "weapon_holster", "weapon_draw",
-                                                       "dry_fire", "player_death", "item_pickup"});
+                                                       "dry_fire", "player_death", "item_pickup", "use_begin", "use_end",
+                                                       "effect_bad"});
 static_assert(CueNames.size() == SoundCueCount, "a name for every cue");
 
 constexpr std::int64_t kEventSoundsVersion = 2;
@@ -378,6 +379,12 @@ PlayerSoundWatch::Cues PlayerSoundWatch::Observe(const PlayerSoundState& state) 
     cues[at(SoundCue::DryFire)] = dry_.Observe(state.dryTick);
     cues[at(SoundCue::PlayerDeath)] = death_.Observe(state.dead ? state.lifeTick : 0);
     if (state.pickupTick) cues[at(SoundCue::ItemPickup)] = pickup_.Observe(*state.pickupTick);
+    if (state.use) {
+        cues[at(SoundCue::UseBegin)] = use_.Observe(state.use->start);
+        const bool gone = using_.end != 0 && state.use->start != using_.start;
+        cues[at(SoundCue::UseEnd)] = gone && state.tick >= using_.end;
+        using_ = *state.use;
+    }
     return cues;
 }
 

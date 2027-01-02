@@ -402,6 +402,26 @@ TEST_CASE("world: extraction: in a session: the one who extracts is settled with
     CHECK_MESSAGE(std::hypot(after.x - before.x, after.z - before.z) > 0.5F, "[pvp-extract-one] its Client still controls it");
 }
 
+TEST_CASE("world: extraction: what a player has in its quick slot is taken out with it") {
+    const auto content = PointContent();
+    std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers();
+    carried[1].push_back(PW::CarriedItem{"bandage", "quick", 0, 2});
+    Session session(1, 4, SafehouseArena(), content, {}, 60, std::nullopt, content, Survival(), {}, carried, &WithSeenRounds,
+                    [](PW::WorldOptions& options) { options.stage = Stage("raid"); });
+    session.Frames(60);
+    K::World& match = session.Match();
+    const K::EntityId one = PlayerOf(match, 1);
+    REQUIRE(one != 0);
+    match.GetMut<PW::PlayerBody>(one)->feet = kBeforeGate;
+    session.Frames(30, {Look(kAlongX)});
+    session.Frame({Pressed(Look(kAlongX), PW::kPressInteract)});
+    for (int i = 0; i < 40 && match.Alive(one); ++i) session.Frame({Look(kAlongX)});
+    const SeenRounds& seen = *match.Resource<SeenRounds>();
+    REQUIRE(seen.outs.size() == 1U);
+    CHECK_MESSAGE(seen.outs.front().result == PW::RoundResult::Extracted, "the premise: out");
+    CHECK_MESSAGE(seen.outs.front().items == carried[1], "[pvp-quick-extract]");
+}
+
 // ---- What a round came to (pvp-result-page declaration 2.1).
 
 TEST_CASE("world: extraction: the report: how the round ended and how long it was played, from the start of the match on the leg") {

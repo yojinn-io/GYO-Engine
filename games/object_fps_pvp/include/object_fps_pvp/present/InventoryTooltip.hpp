@@ -9,6 +9,7 @@
 // scene/main/viewport.cpp). Not while an item is dragged.
 
 #include "object_fps_pvp/present/UiLines.hpp"
+#include "object_fps_pvp/sim/EffectDefinition.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 
 #include <array>
@@ -41,12 +42,12 @@ struct SlotGrid final {
 [[nodiscard]] std::array<float, 2> PlaceIn(const SlotGrid& grid, std::uint32_t index) noexcept;
 
 // Where the inventory page puts the slots (the lists and how a cell looks are the canvas's, ui/pvp_inventory.json). An
-// equipment slot of the character has a place of its own, by its name: in the weapons' list (a wide cell) or the gear's
-// (a square one). The character's other slots, what it wears and what is opened stand in grids, whose places are the
+// equipment slot of the character has a place of its own, by its name: in the weapons' list (a wide cell), the gear's
+// (a square one) or that of what a key uses (a cell as high as a weapon's). The character's other slots, what it wears and what is opened stand in grids, whose places are the
 // canvas's. The pockets and the pack are one part of the page, the carried, which is moved whole: what the page is about
 // stands on its left (pvp-pack-rules declaration 7), the equipment while nothing is opened, else what is carried. A
 // corpse has the character's slots: each has its place there too, the pockets and the pack it wears their grids'.
-enum class SlotList : std::uint8_t { Weapon, Gear };
+enum class SlotList : std::uint8_t { Weapon, Gear, Quick };
 struct SlotPlace final {
     std::string slot;
     SlotList list = SlotList::Gear;
@@ -54,6 +55,8 @@ struct SlotPlace final {
     std::array<float, 2> atCorpse{};  // a corpse's, from the top left of the opened's list
     // While a holder is searched the equipment does not show, but a slot with this place: from the pockets' list's top left.
     std::optional<std::array<float, 2>> atSearched;
+    // ... and so on the page of the stash.
+    std::optional<std::array<float, 2>> atStash{};
     friend bool operator==(const SlotPlace&, const SlotPlace&) = default;
 };
 struct CarriedPlace final {
@@ -92,8 +95,8 @@ struct InventorySettings final {
     std::optional<InventoryLayout> layout;
     std::optional<double> doubleClickSeconds;
 };
-// Reads it (version 5: "double_click_seconds": not negative; "tooltip": delay_seconds, rearm_pixels, offset_pixels, each not negative; "places": by slot, list
-// "weapon" or "gear", at, at_corpse and, or not, at_searched; "carried" and "window": each at and at_opened; "corpse": pocket and
+// Reads it (version 6: "double_click_seconds": not negative; "tooltip": delay_seconds, rearm_pixels, offset_pixels, each not negative; "places": by slot, list
+// "weapon", "gear" or "quick", at, at_corpse and, or not, at_searched and at_stash; "carried" and "window": each at and at_opened; "corpse": pocket and
 // pack; "grids": pocket, pack and opened, each columns, rows and step; the last five come together); none, with error.
 [[nodiscard]] std::optional<InventorySettings> ParseInventorySettings(const std::string& text, std::string& error);
 // What it does not write, one line each.
@@ -125,15 +128,22 @@ struct TooltipWait final {
 [[nodiscard]] std::array<float, 2> PlaceTooltip(std::array<float, 2> pointer, std::array<float, 2> size, std::array<float, 2> page,
                                                 const TooltipSettings& settings);
 
-// What it says of an item: its label (name with a stack's count or a weapon's rounds: ItemLabel), its description (none:
-// the item has none), and the colour of its swatch (the item's look; one not there, the looks' default).
+// What using an item does, from its own numbers and the effects' names, so that it is never other than what happens: a
+// line of what it does (HP given back, then each effect cured, then each given), and one of how long it takes. What the
+// lines do not write is left out.
+[[nodiscard]] std::string UseText(const UiLines& lines, const sim::ItemTake& take, std::span<const sim::EffectDefinition> effects);
+
+// What it says of an item: its label (name with a stack's count or a weapon's rounds: ItemLabel), what using it does
+// (UseText; none: it is not used), its description (none: the item has none), and the colour of its swatch (the item's
+// look; one not there, the looks' default).
 struct TooltipContent final {
     std::string label;
+    std::optional<std::string> use;
     std::optional<std::string> description;
     std::array<float, 3> swatch{};
     friend bool operator==(const TooltipContent&, const TooltipContent&) = default;
 };
 [[nodiscard]] TooltipContent TooltipOf(const UiLines& lines, const sim::ItemDefinition& item, std::uint32_t rounds, std::uint32_t count,
-                                       std::span<const sim::ItemLook> looks);
+                                       std::span<const sim::ItemLook> looks, std::span<const sim::EffectDefinition> effects = {});
 
 } // namespace object_fps_pvp::present

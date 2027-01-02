@@ -113,6 +113,23 @@ TEST_CASE("world: corpses: on the training ground a shot player leaves one corps
     CHECK_MESSAGE(match.World().Keys<PW::Corpse>().size() == 1U, "[pvp-i4death-corpse-once] one corpse for one death");
 }
 
+TEST_CASE("world: corpses: what a player has in its quick slot goes the way of its pockets: onto the corpse, or kept where the dead keep theirs") {
+    const List carried{Entry("nail_ammo", "pocket_1", 0, 60), Entry("bandage", "quick", 0, 2)};
+    for (const auto* stage : {"training", "field"}) {
+        CAPTURE(stage);
+        CorpseMatch match(*ShippedContent()->FindStage(stage));
+        const K::EntityId player = match.AddPlayer({5, 0, 3}, 0.0F, carried);
+        const std::map<K::EntityId, std::uint32_t> before = HeldBy(match.World(), player);
+        REQUIRE(before.size() == 2U);
+        match.FallOut(player);
+        match.Run(1);
+        REQUIRE(match.Combat(player).life == sim::LifeState::Dead);
+        const std::vector<K::EntityId> corpses = match.World().Keys<PW::Corpse>();
+        REQUIRE(corpses.size() == (std::string(stage) == "training" ? 1U : 0U));
+        CHECK_MESSAGE(HeldBy(match.World(), corpses.empty() ? player : corpses.front()) == before, "[pvp-quick-death]");
+    }
+}
+
 // inventory-i4-corpse-search declaration 7.1: the corpse a death leaves (not one a test lays) is what a search finds.
 TEST_CASE("world: corpses: the corpse a shot player leaves is searched: E at it, its first slot's item revealed first") {
     CorpseMatch match;

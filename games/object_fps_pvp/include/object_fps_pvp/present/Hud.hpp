@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -29,9 +30,14 @@ struct HudSettings final {
         std::uint32_t mostReserve{};  // more rounds carried than this are not written as a number
     };
     std::optional<Weapons> weapons;
+    struct Effects final {
+        std::uint32_t mostRows{};  // more effects than this are told as how many more
+        double toldSeconds{};      // how long a bad one just got is told under the crosshair
+    };
+    std::optional<Effects> effects;
 };
 
-// Parses ui/hud.json (version 2); nullopt with an error otherwise. A section it does not have is left out; a section it
+// Parses ui/hud.json (version 3); nullopt with an error otherwise. A section it does not have is left out; a section it
 // has is read whole, and a member it does not know is an error.
 [[nodiscard]] std::optional<HudSettings> ParseHudSettings(const std::string& text, std::string& error);
 
@@ -61,5 +67,23 @@ private:
 // How the held weapon's rounds read.
 enum class Ammo : std::uint8_t { Enough, Low, Empty, Reloading };
 [[nodiscard]] Ammo AmmoOf(std::uint32_t rounds, std::uint32_t capacity, bool reloading, float lowShare) noexcept;
+
+// Which of a body's effects show, from the HP's plate up: the bad ones, then the good ones, each kind in the order they
+// were got. Of more than most, the last of these do not show.
+struct EffectRows final {
+    std::vector<std::size_t> shown;  // indices into good
+    std::size_t more = 0;            // how many do not show
+    friend bool operator==(const EffectRows&, const EffectRows&) = default;
+};
+// good: of each effect, in the order they were got, whether it is a good one.
+[[nodiscard]] EffectRows EffectRowsOf(const std::vector<bool>& good, std::uint32_t most);
+
+// So many steps in seconds, a part of one counted as a whole: what is there still never reads as 0.
+[[nodiscard]] std::uint64_t WholeSeconds(std::uint64_t steps, std::uint64_t stepNanoseconds) noexcept;
+
+// How the picture of the quick slot's item reads: what it would do now, and whether the player needs it.
+enum class QuickLook : std::uint8_t { Idle, Useful, Needed };
+// does: using it now may be done and would do something; heals: it would give HP back; low: the HP is low.
+[[nodiscard]] QuickLook QuickLookOf(bool does, bool heals, bool low) noexcept;
 
 } // namespace object_fps_pvp::present

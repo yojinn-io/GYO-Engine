@@ -17,6 +17,9 @@ The maps they name are the shipped ones, so a map that goes, goes from here too.
 `spawns/hooded_spirit.json` gives the shipped scene's monster no brain: a test in that arena that is not about monsters is
 not to be hunted in the middle of it. What the shipped one does is checked on the shipped content itself (`PVP_SHIPPED_ROOT`).
 
+`items/bandage`, `items/swift_tonic` and `characters/hooded_spirit` do nothing here: they name no effect, so that a test may
+write a list of effects of its own. The items used and the blows that give effects are the tests' own (in their code).
+
 `audio/sfx.json` and `controls/controls.json` are whole: a member their readers gain is written here as well. The logic tests
 read them where they are.
 

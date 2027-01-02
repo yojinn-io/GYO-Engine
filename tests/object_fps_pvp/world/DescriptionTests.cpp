@@ -680,7 +680,7 @@ TEST_CASE("world: description: what it says a file of the content may be is what
          }}},
         {"expeditions", {5, {}, {}, [](const std::string& text, std::string& error) { return PW::ParseExpedition(text, error).has_value(); },
                          " legs (counted from 1)"}},
-        {"sound_settings", {7, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseSoundSettings(text, error).has_value(); }}},
+        {"sound_settings", {8, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseSoundSettings(text, error).has_value(); }}},
         // The ring of a hold comes before the hold ends.
         {"controls", {2, {}, {}, [](const std::string& text, std::string& error) { return object_fps_pvp::present::ParseControlsSettings(text, error).has_value(); },
                       "is not under pick_up_hold_seconds"}},
@@ -872,7 +872,7 @@ TEST_CASE("world: description: every kind of the game the editor places is in it
 TEST_CASE("world: description: the box a monster point is drawn as holds every monster that walks one can bring out") {
     // The editor tells by it whether there is room. (It has one size for them all: with one as large as what stands in its
     // own hall, no room would do for the others. One that does not walk is told of by MonsterAreaTests.cpp if it is in a wall.)
-    const PW::GameContent& content = *ShippedContent();
+    const PW::GameContent& content = *ContentAsShipped();
     REQUIRE_FALSE(content.monsterSpawns.empty());
     for (const Json::ObjectView& kind : Kinds()) {
         if (Text(kind, "kind") != "monsters") continue;

@@ -27,12 +27,12 @@ namespace {
 // The game played: loaded, connected, alive, on a leg with a limit.
 HudMoment Playing() { return {.covered = true, .connected = true, .there = true, .alive = true, .timed = true}; }
 
-// The blocks that show, a letter each: Time, Health, Weapons, crossHair (X), hit Marker, hUrt, Card, Names, Skip; then
-// the status's name.
+// The blocks that show, a letter each: Time, Health, Effects, Quick slot, Weapons, crossHair (X), hit Marker, hUrt, Card, Names,
+// Skip; then the status's name.
 std::string Blocks(const HudMoment& moment) {
     const HudShown shown = DecideHud(moment);
     std::string out;
-    for (const auto& [on, letter] : std::vector<std::pair<bool, char>>{{shown.time, 'T'}, {shown.health, 'H'}, {shown.weapons, 'W'}, {shown.crosshair, 'X'},
+    for (const auto& [on, letter] : std::vector<std::pair<bool, char>>{{shown.time, 'T'}, {shown.health, 'H'}, {shown.effects, 'E'}, {shown.quick, 'Q'}, {shown.weapons, 'W'}, {shown.crosshair, 'X'},
                                                                       {shown.hitMarker, 'M'}, {shown.hurt, 'U'}, {shown.card, 'C'}, {shown.names, 'N'},
                                                                       {shown.skip, 'S'}}) {
         if (on) out += letter;
@@ -99,9 +99,9 @@ Math::Vec2 Out(const float radius, const float turns) {
 
 TEST_CASE("client: hud: each page leaves of it what the design says") {
     for (const auto& [page, blocks] : std::vector<std::pair<GamePage, std::string>>{
-             {GamePage::Loading, "THWXMUCN"}, {GamePage::Playing, "THWXMUCN"}, {GamePage::Console, "THWXMUCN"},
-             {GamePage::Paused, "HWUN"},      {GamePage::Leaving, "THWUN"},    {GamePage::Talk, "THWUN"},
-             {GamePage::Shop, "THWUN"},       {GamePage::Settings, ""},        {GamePage::Inventory, ""},
+             {GamePage::Loading, "THEQWXMUCN"}, {GamePage::Playing, "THEQWXMUCN"}, {GamePage::Console, "THEQWXMUCN"},
+             {GamePage::Paused, "HEQWUN"},      {GamePage::Leaving, "THEQWUN"},    {GamePage::Talk, "THEQWUN"},
+             {GamePage::Shop, "THEQWUN"},       {GamePage::Settings, ""},        {GamePage::Inventory, ""},
              {GamePage::Stash, ""},           {GamePage::Round, ""},           {GamePage::Waiting, ""},
              {GamePage::WaitingLeave, ""},    {GamePage::TimeUp, ""}}) {
         CAPTURE(static_cast<int>(page));
@@ -119,11 +119,11 @@ TEST_CASE("client: hud: what the player is doing leaves of it what the design sa
         return Blocks(moment);
     };
     CHECK_MESSAGE(with([](HudMoment& m) { m.covered = false; }).empty(), "[pvp-hud-covered] nothing before the loading screen covers the game");
-    CHECK_MESSAGE(with([](HudMoment& m) { m.timed = false; }) == "HWXMUCN", "[pvp-hud-no-limit]");
+    CHECK_MESSAGE(with([](HudMoment& m) { m.timed = false; }) == "HEQWXMUCN", "[pvp-hud-no-limit]");
     // The cutscene: its skip alone, once it is offered.
     CHECK_MESSAGE(with([](HudMoment& m) { m.cutscene = true; }).empty(), "[pvp-hud-cutscene]");
     CHECK_MESSAGE(with([](HudMoment& m) { m.cutscene = m.skipOffered = true; }) == "S", "[pvp-hud-cutscene]");
-    CHECK_MESSAGE(with([](HudMoment& m) { m.skipOffered = true; }) == "THWXMUCN", "[pvp-hud-cutscene] no skip without one");
+    CHECK_MESSAGE(with([](HudMoment& m) { m.skipOffered = true; }) == "THEQWXMUCN", "[pvp-hud-cutscene] no skip without one");
     CHECK_MESSAGE(with([](HudMoment& m) { m.cutscene = m.skipOffered = true; m.page = GamePage::Settings; }).empty(), "[pvp-hud-cutscene] a page that hides the HUD hides its skip");
     for (const GamePage page : {GamePage::Paused, GamePage::Leaving}) {
         CHECK_MESSAGE(with([page](HudMoment& m) { m.cutscene = m.skipOffered = true; m.page = page; }).empty(), "[pvp-hud-cutscene-paused] the key skips nothing there");
@@ -142,25 +142,37 @@ TEST_CASE("client: hud: what the player is doing leaves of it what the design sa
     CHECK_MESSAGE(with([](HudMoment& m) { m.alive = false; m.page = GamePage::Paused; }) == " over", "[pvp-hud-dead] the pause says the time itself");
 }
 
-// Two files have the weapons' corner between them: a row's height is written in pixels in hud.json and is a share of the
-// corner in pvp_hud.json; they agree when the two rows are the corner's height.
-TEST_CASE("client: hud: the weapons' two rows are as high together as their corner in the document") {
-    namespace Ui = GYO::Engine::Ui;
-    std::string error;
-    const auto settings = object_fps_pvp::present::ParseHudSettings(Shipped("hud.json"), error);
-    REQUIRE_MESSAGE(settings.has_value(), error);
+// Two files have a corner between them: its rows are in hud.json, and each is a share of the corner in pvp_hud.json. They
+// agree when the rows there can be are the corner's height.
+namespace {
+namespace Ui = GYO::Engine::Ui;
+
+Ui::UiElement ShippedElement(const std::string& id) {
     const auto document = Ui::UiDocumentCodec::Parse(Shipped("pvp_hud.json"));
     REQUIRE(document.has_value());
     const Ui::UiElement* corner = nullptr;
     const auto find = [&](const auto& self, const std::vector<Ui::UiElement>& elements) -> void {
         for (const Ui::UiElement& element : elements) {
-            if (element.id == "weapons_corner") corner = &element;
+            if (element.id == id) corner = &element;
             self(self, element.children);
         }
     };
     for (const Ui::UiCanvas& canvas : document->canvases) find(find, canvas.children);
     REQUIRE(corner != nullptr);
-    CHECK_MESSAGE(settings->weapons->heldRow + settings->weapons->otherRow == doctest::Approx(corner->rect.sizeDelta.y), "[pvp-hud-weapon-rows]");
+    return *corner;
+}
+float CornerHeight(const std::string& id) { return ShippedElement(id).rect.sizeDelta.y; }
+} // namespace
+
+TEST_CASE("client: hud: the weapons' two rows, and the effects' with the one that counts the rest, are as high together as their corners in the document") {
+    std::string error;
+    const auto settings = object_fps_pvp::present::ParseHudSettings(Shipped("hud.json"), error);
+    REQUIRE_MESSAGE(settings.has_value(), error);
+    CHECK_MESSAGE(settings->weapons->heldRow + settings->weapons->otherRow == doctest::Approx(CornerHeight("weapons_corner")), "[pvp-hud-weapon-rows]");
+    // A row of the effects is 36 high in the design.
+    CHECK_MESSAGE(static_cast<float>(settings->effects->mostRows + 1) * 36.0F == doctest::Approx(CornerHeight("effects_corner")), "[pvp-hud-effect-rows]");
+    // More than the list lays out would leave out the last, the bad ones next to the HP.
+    CHECK_MESSAGE(ShippedElement("effect_rows").maxItems == settings->effects->mostRows + 1, "[pvp-hud-effect-rows]");
 }
 
 TEST_CASE("client: hud: the shapes around the crosshair and the labels' plates paint what they are, half as strong where they end") {

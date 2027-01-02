@@ -66,6 +66,14 @@ enum class UiLine : std::uint8_t {
     ItemWindow,      // item.window: {item}, {place} (the title of the window of what is in it)
     ItemPlaceOf,     // item.place_of: {holder}, {slot} (a place there in another's)
     ItemPutAway,     // item.put_away: ... on the stash's page (into the stash)
+    ItemUse,         // item.use: the button that uses the item selected
+    ItemUsing,       // item.using: ... while one is used
+    // What using an item does (UseText): each part of it, two parts one after the other, and how long it takes.
+    ItemUseHp,       // item.use.hp: {points}
+    ItemUseCures,    // item.use.cures: {effect}
+    ItemUseFor,      // item.use.for: {effect}, {seconds} (an effect it gives that ends by itself)
+    ItemUseAnd,      // item.use.and: {before}, {then}
+    ItemUseSeconds,  // item.use.seconds: {seconds}
     // refusal.item.*: one for each world::ItemRefusal, in its order (RefusalLine).
     RefusalNoPlayer,
     RefusalNotPlaying,

@@ -1,6 +1,7 @@
 {
-  "version": 2,
+  "version": 3,
   "time": { "short_seconds": 60 },
   "health": { "low_share": 0.3, "lost_seconds": 0.6 },
-  "weapons": { "low_share": 0.25, "held_row": 76, "other_row": 44, "dry_seconds": 1, "most_reserve": 999 }
+  "weapons": { "low_share": 0.25, "held_row": 76, "other_row": 44, "dry_seconds": 1, "most_reserve": 999 },
+  "effects": { "most_rows": 5, "told_seconds": 1.5 }
 }

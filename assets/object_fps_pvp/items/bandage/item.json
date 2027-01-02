@@ -1,0 +1,5 @@
+{ "version": 5, "id": "bandage", "name": { "line": "item.bandage.name", "text": "包帯" },
+  "description": { "line": "item.bandage.description", "text": "布を巻いて傷をふさぐ。" },
+  "slots": ["quick", "pocket", "pack"], "stack": 5,
+  "use": { "take": { "seconds": 3, "walk": 500, "hp": 20, "cures": ["bleeding"] } },
+  "ground": { "size": [0.16, 0.12, 0.16] }, "look": { "color": [0.9, 0.88, 0.82], "icon": "object_fps_pvp.icon.bandage" } }
