@@ -204,12 +204,15 @@ TEST_CASE("client: placed sounds: one come back to has gone on meanwhile") {
     map.Place({0, 0, 1}, ClipOf(rising));
     // It is heard the mixer's delay after its time.
     const auto due = [&] { return std::fmod(std::chrono::duration<double>(map.now - AU::MixerConfig{}.scheduleDelay - TM::TimePoint{}).count(), 1.0) * 12'000; };
-    CHECK_MESSAGE(map.Hear(1560ms).left.back() == doctest::Approx(due()).epsilon(0.01), "[pvp-placed-time]");
+    // (apart from due(): of the sides of a comparison either may be first, and hearing moves the time on)
+    const int first = map.Hear(1560ms).left.back();
+    CHECK_MESSAGE(first == doctest::Approx(due()).epsilon(0.01), "[pvp-placed-time]");
     map.ear.at.z = 100;
     (void)map.Hear(730ms);
     CHECK(map.Playing().empty());
     map.ear.at.z = 0;
-    CHECK_MESSAGE(map.Hear(1560ms).left.back() == doctest::Approx(due()).epsilon(0.01), "[pvp-placed-time] back");
+    const int back = map.Hear(1560ms).left.back();
+    CHECK_MESSAGE(back == doctest::Approx(due()).epsilon(0.01), "[pvp-placed-time] back");
     CHECK(map.Playing() == Plays{2});
 }
 

@@ -213,7 +213,7 @@ struct ClientPlacedSounds final {
     };
     PlacedSounds* sounds = nullptr;
     PlacedSounds::Settings settings;
-    std::vector<Placed> placed;
+    std::vector<Placed> placed{};
 };
 
 // The controls' state of the Frame World: client/ControlsState.hpp.
