@@ -7936,7 +7936,9 @@ TEST_CASE("no map is made when the game says no, a list changed meanwhile or ano
     user.Settle();
     WriteFile(WaitOf(root), "");
     AskNewMap(user, "inn");
-    user.Tap(KeyCode::Escape); // it is no longer looked at when the answer comes
+    user.MoveOver({"list", "##filter"}); // it is no longer looked at when the answer comes
+    user.Press(MouseButton::Left);
+    user.Release(MouseButton::Left);
     user.Settle();
     CHECK(context->OpenPopupStack.Size == 0);
     fs::remove(WaitOf(root));
