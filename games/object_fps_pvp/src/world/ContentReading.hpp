@@ -53,11 +53,12 @@ public:
     void Read(const std::string& path);
     // The replaced files, for a reader that finds its own (character::LoadCharacters, PropModelsUnder).
     [[nodiscard]] data::GivenFiles& Given() noexcept { return given_; }
-    // Those it took since the last call were read to their end. by: the file that names them; while something is wrong in it
-    // or it waits, they wait for the same.
+    // Those it took since the last call were read to their end, but for the refused: they wait for by, the file that names
+    // them, where the refusal is said.
     void ReadGiven(const std::string& by = {});
-    // All that these name were read: no other will be.
-    void EndGiven(CheckedWith with);
+    // No other will be read with these. unsure: one of them that is wrong before all it names was read ("": none); what
+    // nothing was found to name waits for it.
+    void EndGiven(CheckedWith with, std::string unsure = {});
     // The file is wrong, or was not read to its end because of another. A file has one problem: the first.
     void Refuse(const std::string& path, data::Refusal refusal);
     [[nodiscard]] bool Wrong() const noexcept { return !read_.problems.empty(); }
@@ -78,7 +79,8 @@ private:
     std::span<const ReplacedFile> replaced_;
     data::GivenFiles given_;
     std::set<std::string> accounted_;
-    std::set<CheckedWith> ended_;
+    // With what is unsure of each.
+    std::map<CheckedWith, std::string> ended_;
     GYO::Engine::IO::FS::NativeFileSystem files_;
     ContentRead read_;
     // By the index: what it lists; nullopt: it does not read.
