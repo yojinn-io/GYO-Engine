@@ -37,6 +37,12 @@ PvP 射擊的 Client：玩家按前進，Client 不等伺服器，當場預測�
 
 `RollbackOptions::frameSchedule`（決定、還原、重跑與修正掛的 frame schedule）空字串＝時間 Module 的 `WorldTimeOptions::frameSchedule`（沒有時間的選項時是預設骨架的）。
 
+`RollbackRestored`（選了策略的 World 才有的 schedule，一個 stage `Update`）〔`v8-arch-gyo2-net-whole-spawn`；名字與條文使用者 2027-01-02 核准〕：每次回滾跑一次，在 `Restore` 之後、`Resimulate` 之前；沒有回滾的幀不跑。給「回滾放回了實體，重跑前要補上它不回滾的資料」的 Module 用（網路頁第 13 節的 `WriteWaiting`），作者自己寫的策略也跑到。
+- 看到的：可回滾的資料與存活的實體是目標步的；`Tick`、時間與輸入還是現在的；「重跑中」已舉起。
+- 策略的義務：`Restore` 回來時，World 已經完整地在目標步。
+- 掛在這裡的 System 的義務：只寫不回滾的資料，不生成、不刪除實體（第一次跑沒有這一段，寫了就違反 R-2；帶 `KeepThroughRollback` 的實體除外）。不加檢查。
+- 守衛：`[rb-restored-schedule]`、`[rb-r4-no-schedule]`。
+
 重跑的每一步外面有一段 trace（經 Base 的門面，category `rollback`、name `resimulate`；回滾份 10.4）：祖先裡有 `span.rollback` 的段是重跑，第一次跑沒有這一層。不依賴 trace Module，不讀寫 World 的值。
 
 `RollbackInbox`（所有策略共用、World 的 Resource）：`Value<T>(entity, tick, value)`、`Removed<T>(entity, tick)`、`ConfirmedThrough(tick)`；〔實作，合併前核准定稿；網路 PR-2 閘口 1 的 G〕`Entered(entity, tick)`、`Exited(entity, tick)`、`ResourceValue<T>(tick, value)` 實作；〔實作，合併前核准定稿；網路第 5 步〕`NotSent(entity, tick)`（那一 tick 的那一份沒帶這個實體）；`PartialValue`、`FromEvent` 照舊回 `RollbackFailure`（NotImplemented；網路宣告第 13 節：不用）。
