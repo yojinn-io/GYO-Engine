@@ -659,13 +659,10 @@ void Fire(WeaponTiming& timing, PlayerCombat& combat, const sim::WeaponRules& we
 //     begins (nothing to put away: it ends at once, over the default weapon's draw);
 //   - (b) the weapon put away and the slot it goes to holds no weapon: the change ends where it began; when that slot
 //     holds none either, it goes to the default weapon from now.
-// At a Client a weapon new to it may be here with its timing alone: net writes what rolls back of an entity before the
-// rest, and the steps are run again in between (arriving). A slot without a weapon may be that one's then: neither
-// (a) nor (b) is concluded until it is known.
 K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerCombat>, K::Write<ActiveItem>, K::Write<ItemUse>> players, HeldQuery held,
                               ItemQuery items, K::Query<K::Write<WeaponTiming>> timings,
-                              K::Query<K::With<WeaponTiming>, K::Without<Item>, K::Without<ActiveItem>> arriving, K::MessageReader<WeaponTaken> taken,
-                              K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
+                              K::MessageReader<WeaponTaken> taken, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
+                              K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const std::uint64_t step = StepNanos(*time);
     std::map<K::EntityId, std::vector<const WeaponTaken*>> picked;
@@ -694,7 +691,7 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
             }
         }
         const std::optional<Wielded> inHand = WeaponInSlot(*rules, held, items, id, active.slot);
-        if (!active.Changing() && active.slot != 0 && !inHand && arriving.Count() == 0) change(0, now, 0);
+        if (!active.Changing() && active.slot != 0 && !inHand) change(0, now, 0);
         const std::uint32_t wanted = input.select == kSelectDefaultWeapon ? 0U : input.select;
         if (!active.Changing() && input.present != 0 && input.select != 0 && wanted != active.slot &&
             WeaponInSlot(*rules, held, items, id, wanted)) {
@@ -705,8 +702,6 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
             if (now >= PutAwayTick(active.since, hide, step)) {
                 if (const std::optional<Wielded> next = WeaponInSlot(*rules, held, items, id, active.target)) {
                     TakeOut(active, active.target, *next, now, step);
-                } else if (arriving.Count() != 0) {
-                    // It may be the slot's: the change waits for it.
                 } else if (active.slot == 0 || inHand) {
                     // The slot it goes to no longer holds a weapon: the change ends where it began.
                     active.target = active.slot;
