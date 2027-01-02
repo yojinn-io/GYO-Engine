@@ -662,7 +662,7 @@ struct NetReplicaState final {
     std::vector<Kernel::EntityId> hiddenPlaced;
     std::optional<std::uint32_t> inboxConfirmed;
     // K3: the values of components that do not roll back for an entity the World does not have yet as the server
-    // means it (it comes with the rollback that puts it back, R-8 A), written once it is there; by entity.
+    // means it (it comes with the rollback that puts it back, R-8 A), written by WriteWaiting; by entity.
     struct WaitingDirect {
         // A spawn's: written only once the rollback has decided at a confirmed point at or after the spawn's tick,
         // so not on the entity of before that a rollback to a point before the spawn may still remove (S1 b of
@@ -1833,6 +1833,9 @@ SystemResult ReceiveInputs(ReplicaWorld world);
 SystemResult SendInputs(ReplicaWorld world);
 SystemResult ReplicateOut(ReplicaWorld world);
 SystemResult ApplyReplication(ReplicaWorld world);
+// K3: writes the values that wait for their entity (waitingDirect, waitingRelationships) once the rollback has decided
+// at a confirmed point that has it.
+SystemResult WriteWaiting(ReplicaWorld world);
 SystemResult NotifyReplica(Kernel::ResMut<NetReplicaState> state, Kernel::MessageWriter<ServerWorldReplaced> replaced,
                            Kernel::MessageWriter<ServerWorldRefused> refused);
 // Client, Main/Last: the server World the author asked for with JoinServerWorld (NetJoin::Manual), asked for at the
